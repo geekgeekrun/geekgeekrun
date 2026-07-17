@@ -1,15 +1,15 @@
 # DeepWiki 快照勘误审计（geekgeekrun-deepwiki.md vs 代码）
 
 > 审计对象：[`docs/geekgeekrun-deepwiki.md`](./geekgeekrun-deepwiki.md)（DeepWiki 全站快照）
-> 对照代码基线：`c4ebdb0`
-> 审计时间：2026-07-17
+> 对照代码基线：`c4ebdb0`（复核时代码未变，`c4ebdb0..HEAD` 仅改 `docs/`、`openspec/`、`.claude/`，无源码改动）
+> 审计时间：2026-07-17（初版）；2026-07-17 复核补充第「三」节
 > 方法：按 11 章子系统拆分，逐节将文档论断与源码逐项核对，证据同时给出「文档行号」与「代码 file:line」。
 
 ## 总体结论
 
 文档**整体可信度较高**——实体 / 枚举 / 列名 / 版本号 / 配置文件清单等绝大多数具体事实与代码一致。但存在四类系统性问题：
 
-1. **有一个子系统整章描述的是遗留代码路径**——§2.2 IPC / worker 通信。
+1. **有两个子系统整章描述的是遗留/改名前的代码路径**——§2.2 IPC / worker 通信，以及 §2.5「浏览器与依赖下载」的 Code Components（`CHECK_AND_DOWNLOAD_DEPENDENCIES`，见第三节 C1）。
 2. **行号系统性漂移**——文档引用的 `index.mjs`、`ipc/index.ts` 行号普遍对不上当前代码，表明 DeepWiki 基于**比 `c4ebdb0` 更早的提交**生成。
 3. **文档内部自相矛盾**——ER 图 vs 表格、§3.2 vs §3.3。
 4. **多处有意义的遗漏**，尤其是 LLM 提醒管线、配置回退机制、CI/构建。
@@ -69,11 +69,11 @@
 
 ### 自动开聊
 - `common-job-condition-config.json` 的**每字段回退机制**（`fieldsForUseCommonConfig.*` 决定 city/salary/三条正则/expectCompanies 等筛选项的真实来源，`index.mjs:116-224`）。
-- **行业过滤豁免文件** `internal-config/job-filter-industry-filter-exemption-20241002.json` + `sel-industry-<index>` 索引映射（`index.mjs:61-76,615-641`，行业列表上限 0-3 项）。
+- **行业过滤豁免文件** `internal-config/job-filter-industry-filter-exemption-20241002.json` + `sel-industry-<index>` 索引映射（`index.mjs:61-76,615-641`；行业列表上限 0-3 项实为 `combineCalculator.mjs:71,116` 的 `combineWithZero(industryList, 0, 3)`）。
 - `expectJobRegExpStr` 遗留回退（三条正则为空时复制到全部，`index.mjs:133,214-224`）。
 - 每日限额 **1 小时冷却**（`STARTUP_CHAT_ERROR_DUE_TO_TODAY_CHANCE_HAS_USED_OUT` 时 sleep 3600s，`index.mjs:1653-1659`）。
 - `PAGE_JUMPED_TO_CHAT_PAGE` 成功路径（解析失败但已跳转 `/web/geek/chat` 视为成功，`index.mjs:1546-1553,1637-1641`）。
-- 多个 `*NotMatchStrategy`/scope 配置字段（`expectWorkExpNotMatchStrategy`、`expectSalaryNotMatchStrategy`、`blockCompanyNameRegMatchStrategy` 等，`index.mjs:165-183`）未进 §3.5 表单模型。
+- 多个 `*NotMatchStrategy`/scope 配置字段（`expectSalaryNotMatchStrategy` `index.mjs:165`、`expectWorkExpNotMatchStrategy` `index.mjs:182`、`blockCompanyNameRegMatchStrategy` `index.mjs:302` 等）未进 §3.5 表单模型。
 - `NO_OP` 门控的列表级预屏蔽（仅当策略为 NO_OP 时按 cityName 预加入 `blockJobNotSuit`，`index.mjs:958-980`）；`STATIC_COMBINE`/`isSkipEmptyConditionForCombineRecommendJobFilter` 运行时效果（`index.mjs:129-132,822-870`）。
 
 ### 架构 / 构建 / CI
@@ -92,6 +92,32 @@
 - `BrowserAutoFind` 页面/路由 `/browserAutoFind`（`router/index.ts:27-33`）未文档化。
 - 过滤 UI 组件 `AnyCombineBossRecommendFilter`/`StaticCombineBossRecommendFilter`/`JobSourceDragOrderer` 未进 §9。
 - 路由 `/readNoReplyReminderLlmMock`、`/commonJobConditionConfig`（`router/index.ts:55-68`）未进 §9.1 路由表。
+
+---
+
+## 三、复核补充（2026-07-17 二次复核发现，初版审计遗漏）
+
+> 说明：初版审计对 §2.2 IPC、§3.2 过滤、§4.2 LLM 已充分覆盖，但**漏审了 deepwiki §1.4 / §2.5「浏览器与依赖下载」整块**。以下均已在当前代码逐条复核（部分为作者亲验）。
+
+### 新增矛盾
+
+| # | 问题 | 文档 | 代码实际 |
+|---|------|------|----------|
+| C1 🔴 | **下载依赖流程整块名称错误**（§2.5「Code Components」）。文档反复用 `CHECK_AND_DOWNLOAD_DEPENDENCIES` 流程 / `checkAndDownloadDependenciesForInit()` 函数 / `--mode CHECK_AND_DOWNLOAD_DEPENDENCIES` | 行 609/618/649/686/725/737/760/766/768/772-774/801，路径 `flow/CHECK_AND_DOWNLOAD_DEPENDENCIES/index.ts` | 目录为 `packages/ui/src/main/flow/DOWNLOAD_DEPENDENCIES/`，函数 `downloadDependenciesForInit()`（`DOWNLOAD_DEPENDENCIES/index.ts:12`），mode 为 `downloadDependenciesForInit`（`main/index.ts:38-41`，`browserDownloadProgressWindow.ts:66-67` 以 `--mode=downloadDependenciesForInit` 拉起）。全仓库 grep 无 `CHECK_AND_DOWNLOAD_DEPENDENCIES` —— §2.5 整节引的是不存在的文件（性质同 H1 遗留章节） |
+| C2 🟠 | **下载超时值错误且自相矛盾** | 行 773「5000ms / 5 秒无进度即 reject」 | `DOWNLOAD_DEPENDENCIES/index.ts:50-53` 为 `10*1000`（10 秒，reject `PROGRESS_NOT_CHANGED_TOO_LONG`）；deepwiki 行 2129 自己又写「10 seconds」→ 内部矛盾 |
+| C3 🟠 | **进度节流间隔错误** | 行 772「throttleProgressTimer 限制 2500ms 一次」 | `DOWNLOAD_DEPENDENCIES/index.ts:74-76` 为 `500`（500ms） |
+| C4 🟠 | **运行时数据目录位置错误** | 行 778「`%APPDATA%\GeekGeekRun`（Electron userData）」 | `runtime-file-utils.mjs:24` 为 `path.join(os.homedir(), '.geekgeekrun')`（config/storage 均在 `~/.geekgeekrun/` 下）；`main/constant.ts:4`、`browser-history.ts:13`、`overrideConsole.ts:11` 同根 |
+| C5 🟠 | **运行库文件名错误** | 行 786「`database.sqlite`」 | 运行库为 `~/.geekgeekrun/storage/public.db`（`runtime-file-utils.mjs:253-254` `getPublicDbFilePath()`，`run-core-of-geek-auto-start-chat-with-boss/main.mjs:40` 消费）；`database.sqlite` 仅出现在 `.gitignore`（开发/typeorm 临时库） |
+| C6 🟡 | **年包薪资公式不完整** | 行 3382「ANNUAL_PACKAGE = `high*month/10`」 | `index.mjs:997-1007` 对 **low 与 high 都** 乘 `salaryDataMonth/10`（`salaryDataMonth = salaryData.month || 12`，缺「X薪」时默认 12），再 `hasIntersection` 取交集；文档丢了 low 边界与 `||12` 默认 |
+
+### 新增遗漏
+
+- **O1** 浏览器启动参数：`mainLoop` 以 `headless:false` / `ignoreHTTPSErrors:true` / 固定视口 `{width:1440, height:900-140=760}` 启动（`index.mjs:1702-1709`），文档未覆盖。
+- **O2** sage-time 输入清洗与关闭规则：`sageTimeOpTimes` 非法或 `<1`→100、`sageTimePauseMinute` 非法或 `<0`→15，且 `pauseMinute===0` **强制关闭** sage 模式（`sage-time.mjs:9-21`）；文档只提默认值 100/15，未提 0-关闭与清洗。
+- **O3** `recentMessageQuantityForLlm` 的 `[8,20]` clamp **只在渲染层**（`ReadNoReplyReminder.vue:412-418`）；worker 侧原样 `?? 8` 不 clamp（`READ_NO_REPLY_AUTO_REMINDER_MAIN/index.ts:54-55`）。deepwiki 行 5374 声称「clamped to [8,20]，引 boss.json:29」与实际有偏差（越界的持久化值会被 worker 原样使用）。
+- **O4** 过滤耗尽 / 换源重试延时：`CANNOT_FIND_EXCEPT_JOB_IN_THIS_FILTER_CONDITION` sleep 25s 后切下一过滤组合（`index.mjs:1649-1651`）；末源耗尽后随机 20-50s、回 `/web/geek/jobs`、重置到 source 0（`index.mjs:1683-1688`）；换源之间随机 10-25s（`index.mjs:1691`）。均未文档化。
+
+> C4/C5 之所以此前漏网：初版「附」节的「`~/.geekgeekrun` 配置/存储清单与代码一致」核对的是 §7 文件清单，未覆盖 §1.4 的 `%APPDATA%\GeekGeekRun` + `database.sqlite` 说法——恰是冲突所在。
 
 ---
 
