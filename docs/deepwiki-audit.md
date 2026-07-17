@@ -2,7 +2,7 @@
 
 > 审计对象：[`docs/geekgeekrun-deepwiki.md`](./geekgeekrun-deepwiki.md)（DeepWiki 全站快照）
 > 对照代码基线：`c4ebdb0`（复核时代码未变，`c4ebdb0..HEAD` 仅改 `docs/`、`openspec/`、`.claude/`，无源码改动）
-> 审计时间：2026-07-17（初版）；2026-07-17 复核补充第「三」节；2026-07-17 三次复核补充第「四」节（多代理交叉核对）；2026-07-18 四次复核补充第「五」节（四代理分区独立核对，含对前文两处自身错误的更正）；2026-07-18 五次收敛复核补充第「六」节（最少着墨章节 + 未覆盖模块扫描，两代理均判「趋于收敛」）；2026-07-18 六次收敛复核补充第「七」节（四代理分区：leaf 包 / UI 渲染层 / sqlite·构建·CI / §1·§11·图表；含对 F1 一处自身措辞的更正，四代理均判「已收敛」）；2026-07-18 七次长尾深挖补充第「八」节（四代理：行锚完整性扫描 / 未覆盖源文件 / 高风险三章逐行 / 数据层字段级；确认行锚越 EOF 为系统性，新增 2 中等项）
+> 审计时间：2026-07-17（初版）；2026-07-17 复核补充第「三」节；2026-07-17 三次复核补充第「四」节（多代理交叉核对）；2026-07-18 四次复核补充第「五」节（四代理分区独立核对，含对前文两处自身错误的更正）；2026-07-18 五次收敛复核补充第「六」节（最少着墨章节 + 未覆盖模块扫描，两代理均判「趋于收敛」）；2026-07-18 六次收敛复核补充第「七」节（四代理分区：leaf 包 / UI 渲染层 / sqlite·构建·CI / §1·§11·图表；含对 F1 一处自身措辞的更正，四代理均判「已收敛」）；2026-07-18 七次长尾深挖补充第「八」节（四代理：行锚完整性扫描 / 未覆盖源文件 / 高风险三章逐行 / 数据层字段级；确认行锚越 EOF 为系统性，新增 2 中等项）；2026-07-18 八次长尾深挖补充第「九」节（preload/构建配置自审 + 三代理：全 117 张 mermaid 图语义扫描 / 配置·提示词模板值 / 退出码全枚举·README 引用；新增 6 中等图表与退出码表错，配置模板确认全准）
 > 复核基线核验：`c4ebdb0..HEAD` 至今仅新增 `.gitignore`+`CLAUDE.md`（非源码），**源码零改动**，故前六节所有针对 `c4ebdb0` 的结论对当前 HEAD 仍成立。
 > 方法：按 11 章子系统拆分，逐节将文档论断与源码逐项核对，证据同时给出「文档行号」与「代码 file:line」。
 
@@ -311,6 +311,43 @@
 ### 收敛判断
 
 **长尾深挖后仍收敛。** 第 8 轮把 §3.2、数据层字段、enum 全量确认为高度准确，且未推翻任何前七节结论。本轮 2 条中等——I1（LLM 上下文语义：自发消息负例 + 实时 DOM 来源，而非双向历史 + DB 实体）与 I5（worker_threads DB 读取层）——均为**已记「§4.2 以 mock 为中心、非 worker」「进程模型」主题下的更深一层细节**，非新方向。I3 把行锚问题从个例升为「短包 manifest 页脚系统性伪造」的规律性结论。**至此第 7/8 两轮的新增已明显收敛为长尾细化与图表简化**，建议将 I1/I5 纳入未来 §4.2/§2.4/§8 的以代码为准重写清单，其余为可选低优先填充。
+
+---
+
+## 九、第八次长尾深挖复核补充（2026-07-18，preload/构建配置自审 + 全 117 张 mermaid 图 / 配置模板值 / 退出码·README）
+
+> 说明：本轮主审直接核 preload + 构建工具链配置（前八轮从未审），另三代理分别做：(1) 全文 **117 张 mermaid 图**逐一语义核对（节点/边/标签 vs 代码）；(2) 配置模板与提示词模板的**字面默认值**核对；(3) **退出码全枚举** + README 引用准确性。结论：**配置/提示词模板值全部准确**（该面已收敛，无新增）；退出码空间完整枚举（无 87+）；**117 图中约 105 张准确**，新增集中在少数被凭空捏造的边/标签，以及两张退出码表的漏列。前八节主干无一被推翻。下列已主审亲验：`pm-->autochat` 伪边、`save-config-file-from-ui` 输出集、调用顺序倒置、§10 退出码表漏 83/85、README:157-159 错配、渲染层 vite 插件误列。
+
+### A. 新增矛盾（deepwiki 错，前八节亦漏）
+
+| # | 严重度 | 问题 | 文档 | 代码实际 |
+|---|--------|------|------|----------|
+| J1 | 🟠 中 | **§10.1 依赖图伪造边 `pm --> autochat`** | 行 8616 | `pm/package.json:21-24` 依赖仅 `JSONStream`+`split2`，从不 import 自动开聊包；pm 是通用 daemon/worker 管理器。图标注 sourced to package.json，伪边尤其突出（承接 §四/§六 dep 图 F4/`PM-->UI` 系列，为**又一条**伪依赖边）|
+| J2 | 🟠 中 | **保存配置数据流图的输出集错误**：`save-config-file-from-ui` 的产物画错 | 行 4347（节点 `boss.json`/`dingtalk.json`/**`common-job-condition-config.json`**）| 该 handler 实写 `dingtalk.json`(`ipc/index.ts:73`)、`boss.json`(`:179`)、`target-company-list.json`(`:183`)——**不写** `common-job-condition-config.json`（后者经独立窗口路径 `commonJobConditionConfigWindow.ts:48`）。图凭空加了 CommonConfig、又漏了 target-company-list |
+| J3 | 🟠 中 | **auto-chat 调用图顺序倒置** | 行 2740 边链 `toRecommendPage --> initPuppeteer --> launchBrowser` | `index.mjs:1697-1734`：`mainLoop` 先 `initPuppeteer()`→`puppeteer.launch()`，**之后**才 `toRecommendPage(hooks)`。真实序为 mainLoop→initPuppeteer→launch→toRecommendPage |
+| J4 | 🟠 中 | **`main.mjs` 启动子图伪造 `ApplyPlugins --> GtagPlugin` 边** | 行 2254（subgraph "Application Startup [main.mjs]"）| CLI `main.mjs:38-41` initPlugins 只 apply `DingtalkPlugin`+`SqlitePlugin`；`GtagPlugin` 仅 UI worker（`GEEK_..._MAIN/index.ts:44`）。承接第一节🟠「GtagPlugin 属 UI 变体」，此为该错的**图形化实例** |
+| J5 | 🟠 中 | **§10 退出码表漏列 83 与 85** | 行 9399-9403 仅列 `81 COOKIE_INVALID`/`82 LOGIN_STATUS_INVALID`/`84 ACCESS_IS_DENIED`，Sources 却引 `enums.mjs:1-17` | `run-core-.../enums.mjs:6,8` 明有 `ERR_INTERNET_DISCONNECTED=83`、`PUPPETEER_IS_NOT_EXECUTABLE=85`。此表独立于 §3 表（后者 3738-3745 列全 0/81-85），前八节未记 |
+| J6 | 🟡 低 | **全文从不记录退出码 86（LLM_UNAVAILABLE）** | §3 退出码表 3738-3745 只到 85，Sources 引 `auto-start-chat.ts:1-9`（含定义 86 的第 8 行）；全文 grep `LLM_UNAVAILABLE`/`code 86`/`CANNOT_FIND_A_USABLE_MODEL` 零命中 | `auto-start-chat.ts:8` `LLM_UNAVAILABLE=86`，live 退出点 `READ_NO_REPLY..._MAIN/index.ts:808`。前文仅把 86 作为「LLM 管线遗漏」记，未点明它在退出码表中的缺位＋Sources 区间含该行 |
+| J7 | 🟡 低 | **渲染层 Vite 插件误列 `auto-import, components`** | 行 8412「Renderer Process: …Vite plugins (auto-import, components, UnoCSS)」| `electron.vite.config.ts:35-41` rendererPlugins 只注册 `vue()`+`UnoCSS()`；`unplugin-auto-import`/`unplugin-vue-components` 虽装在 `package.json:82,84` 却**未接入配置**（装而未用）。与 deepwiki 自己的 §10 表行 1193（只列 vue()/UnoCSS()/alias）矛盾 |
+| J8 | 🟡 低 | **RunningOverlay 的 README 引用张冠李戴** | 行 505-507 称「Running Status Overlay…todo/pending/fulfilled/rejected」引 `README.md:157-159` | `README.md:157-159` 实为「下载 Debugtron 调试本程序、查看日志」，与 RunningOverlay 毫无关系；该断言仅由同引的 `RunningOverlay/index.vue:1-234` 支撑，README 锚为错配 |
+| J9 | 🟡 低 | **窗口/流程图节点路径 `LAUNCH_DAEMON/index.ts` 不存在** | 行 1243 | 实为单文件 `flow/LAUNCH_DAEMON.ts`（无目录）；`launchDaemon()` 本体在 `OPEN_SETTING_WINDOW/launch-daemon.ts:24`。§2.1 行 910 引对了→内部矛盾 |
+| J10 | 🟡 低 | **prerequisite-check 状态图步骤 id 伪造** | 行 1927 节点 `check-browser`/`check-cookie` | 实际 id 为 `puppeteer-executable-check`/`basic-cookie-check`/`login-status-check`/`worker-launch`（`GEEK_..._MAIN/index.ts:71-93`；第四节 C 曾列这些真 id，此为图侧的错标）|
+| J11 | 🟡 低 | **sqlite 保存时序图伪造返回值 `mid`** | 行 2363 `DB-->>Handler: mid` | `saveChatStartupRecord` 存 `ChatStartupLog` 且返回 void；`mid` 是 `ChatMessageRecord` 字段，与此流程无关（`handlers.ts:245-268`）|
+| J12 | 🟡 低 | **聊天抽取图节点选择器 `.__vue__.list$` 用错流程** | 行 4491 | 本提醒流程中 `saveCurrentChatRecord` 读 `.message-content .chat-record`→`.__vue__.records$`、`.chat-conversation .chat-record`→`.__vue__.boss`；聊天列表遍历用 `.main-wrap .chat-user`→`.__vue__.list`（`READ_NO_REPLY..._MAIN/index.ts:139-169,493-498,607`）。承接第一节行 50 的 list$/list 混淆，此为图侧又一实例 |
+| J13 | 🟡 低 | **§9.1 MainLayout 图节点 `GlobalConfigPart.vue` 拼写与真实文件不符** | 行 7524 | 真实文件是拼写错误的 `GlabalConfigPart.vue`；改「正」后的 `Global` 拼写匹配不到任何文件（doc 自身源清单 7453 用的是错拼）→内部不一致 |
+
+### B. 新增遗漏
+
+- **J14 🟡 低** preload 实际只暴露 `@electron-toolkit/preload` 的完整 `electronAPI`（挂 `window.electron`）＋一个**空** `api = {}`（挂 `window.api`）（`preload/index.ts:5,12-13`）；deepwiki 多处（行 180/1014/8413）称其暴露「limited APIs / limited Node.js APIs」措辞偏松——实为整套 electronAPI 且自定义 api 为空，renderer 全部 IPC 走 `window.electron.ipcRenderer`。
+
+### 去重说明（同根不同图）
+
+- 行 5123/6035/5204/4347 是 resume/llm 保存·加载数据流的**另外 4 张 mermaid 图**，均携带已记录的「`read/write-storage-file` vs 实为 config 文件夹的 `save-llm-config`/`save-resume-content`」错（第一节行 39/40、G2、第八节 I4 已就 prose 记录）——此处仅补记这些错误在图中的额外落点，不另立新条。
+- 行 3344/3361（§3.2 Stage-2 公司子图 `MatchBL-->|Yes| Skip`）同第一节行 36「短路 vs 收集全部理由」根因，仅为子图落点。
+
+### 收敛判断
+
+**长尾进一步收窄。** 本轮把「配置/提示词模板值」「退出码空间」两面确认为准确且完整（模板面零新增），117 张 mermaid 图约 90% 准确；新增以**局部被捏造的图边/标签**（J1-J4）和**两张退出码表的漏列**（J5/J6）为主，无新系统性问题、无主干推翻。至此三轮（七/八/九）的新增已稳定收敛为「图表局部错 + 表格漏列 + 边角遗漏」三类长尾。建议：若后续要以代码为准重画图，优先修正 J1-J4 这批被捏造的关键边；退出码表按 J5/J6 补全 83/85/86。
 
 ---
 
