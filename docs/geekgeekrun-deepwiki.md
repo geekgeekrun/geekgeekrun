@@ -3,6 +3,8 @@
 > 来源：https://deepwiki.com/geekgeekrun/geekgeekrun  
 > 抓取时间：2026-07-17 ｜ 对应代码基线 commit `c4ebdb0`  
 > 本文件由 DeepWiki 全站页面自动抓取合并，供 AI 开发与规范梳理参考，非人工维护。
+>
+> ⚠️ **已知偏差**：本快照与实际代码存在若干矛盾与遗漏（含行号漂移、§2.2 IPC / §3.2 过滤流水线 / §4.2 LLM 管线等高风险章节基于更早提交生成）。引用前请先看勘误：[deepwiki-audit.md](./deepwiki-audit.md)。
 
 ---
 
