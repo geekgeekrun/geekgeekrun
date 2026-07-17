@@ -1,4 +1,5 @@
 node_modules
 database.sqlite
 .env.local
+.claude/settings.local.json
 
