@@ -2,7 +2,7 @@
 
 > 审计对象：[`docs/geekgeekrun-deepwiki.md`](./geekgeekrun-deepwiki.md)（DeepWiki 全站快照）
 > 对照代码基线：`c4ebdb0`（复核时代码未变，`c4ebdb0..HEAD` 仅改 `docs/`、`openspec/`、`.claude/`，无源码改动）
-> 审计时间：2026-07-17（初版）；2026-07-17 复核补充第「三」节；2026-07-17 三次复核补充第「四」节（多代理交叉核对）；2026-07-18 四次复核补充第「五」节（四代理分区独立核对，含对前文两处自身错误的更正）；2026-07-18 五次收敛复核补充第「六」节（最少着墨章节 + 未覆盖模块扫描，两代理均判「趋于收敛」）；2026-07-18 六次收敛复核补充第「七」节（四代理分区：leaf 包 / UI 渲染层 / sqlite·构建·CI / §1·§11·图表；含对 F1 一处自身措辞的更正，四代理均判「已收敛」）
+> 审计时间：2026-07-17（初版）；2026-07-17 复核补充第「三」节；2026-07-17 三次复核补充第「四」节（多代理交叉核对）；2026-07-18 四次复核补充第「五」节（四代理分区独立核对，含对前文两处自身错误的更正）；2026-07-18 五次收敛复核补充第「六」节（最少着墨章节 + 未覆盖模块扫描，两代理均判「趋于收敛」）；2026-07-18 六次收敛复核补充第「七」节（四代理分区：leaf 包 / UI 渲染层 / sqlite·构建·CI / §1·§11·图表；含对 F1 一处自身措辞的更正，四代理均判「已收敛」）；2026-07-18 七次长尾深挖补充第「八」节（四代理：行锚完整性扫描 / 未覆盖源文件 / 高风险三章逐行 / 数据层字段级；确认行锚越 EOF 为系统性，新增 2 中等项）
 > 复核基线核验：`c4ebdb0..HEAD` 至今仅新增 `.gitignore`+`CLAUDE.md`（非源码），**源码零改动**，故前六节所有针对 `c4ebdb0` 的结论对当前 HEAD 仍成立。
 > 方法：按 11 章子系统拆分，逐节将文档论断与源码逐项核对，证据同时给出「文档行号」与「代码 file:line」。
 
@@ -283,6 +283,34 @@
 ### 收敛判断
 
 **本审计确认已收敛。** 第 7 轮四代理分区独立核对后，前六节主干结论无一被推翻；唯一自身更正为 F1 一处措辞（G-fix，已就地改）。新增 15 条中，仅 G1/G2 为中等冲突（且二者 deepwiki 均**自相矛盾**——正确说法在文档他处已存在），其余 13 条为低severity 长尾（过 EOF 伪行锚、headful 误标、小助手/宿主进程细节的遗漏、图表局部）。§1 版本、§11 术语、§8 物理 ER、§10 依赖表大面积准确。**冲突面已稳定，可停止迭代**；剩余长尾可按需增补，不影响「以代码为准重梳 §2.2 IPC / §3.2 过滤 / §4.2 LLM 高风险章节」的既有结论。
+
+---
+
+## 八、第七次长尾深挖复核补充（2026-07-18，四代理：行锚完整性 / 未覆盖源文件 / 高风险三章逐行 / 数据层字段级）
+
+> 说明：应「继续追长尾」要求，本轮四代理分别做：(1) 全文 `file:line` 行锚完整性扫描（越 EOF / 张冠李戴类）；(2) 未被两文档提及的源文件普查（遗漏类）；(3) §2.2 IPC / §3.2 过滤 / §4.2 LLM 三高风险章逐行重读；(4) sqlite handlers/entity/view/enum 字段级核对。结论：**前七节主干与结论无一被推翻**；§3.2、数据层字段、enum 全量经逐条核对**高度准确**。本轮 2 条中等（I1 LLM 上下文语义、I5 worker_threads DB 读取层），其余长尾；并把 G5 的行锚问题**确证为系统性**。下列均已主审亲验（LLM `isSelf`+DOM 来源、fd:4 伪造、5 个短包 package.json 越 EOF、worker_threads DB 层、字段缺列）。
+
+### A. 新增矛盾（deepwiki 错，前七节亦漏）
+
+| # | 问题 | 文档 | 代码实际 |
+|---|------|------|----------|
+| I1 🟠 中 | **LLM 上下文实为「求职者自己发过的消息」，非双向聊天记录，且取自实时 DOM 而非 `ChatMessageRecord` 库** | 行 4938/4944/4949-4951/4964-4966 称上下文为「Chat History (Last N Messages)」「conversation continuity」，来源标为 `ChatMessageRecord` SQLite 实体，且「Messages include both text and images」| `READ_NO_REPLY_AUTO_REMINDER_MAIN/index.ts:629-631` `messageList = historyMessageList.filter(it=>it.bizType!==101 && **it.isSelf**).slice(-recentMessageQuantityForLlm)`——**仅求职者自己发出的消息**，boss 回复被排除；来源是实时页面 DOM `.message-content .chat-record` 的 `.__vue__.list$`（`index.ts:604-609`），非 DB 实体。这些消息被作为 `assistant` 轮＋固定反重复 `user` 提示推入（`boss-operation.ts:162-175`），实为「勿与这些雷同」的负例，而非会话上下文。区别于 O3（8-20 clamp）与第四节行 164（时间窗/节流）|
+| I2 🟡 低 | **§2.2「Stdio Configuration」伪造 fd:4 IPC channel** | 行 1404-1411 称子进程以 `stdio:['inherit','inherit','inherit','pipe','ipc']` 拉起、「**fd:4: IPC channel for process coordination**」，引 `ipc/index.ts:264-265` | 该文件唯一 spawn（`open-site-with-boss-cookie`）为 `stdio:['inherit','inherit','inherit','pipe']`（**4 元素、无 `'ipc'`/fd:4**，`ipc/index.ts:369`）。fd:3 pipe+JSONStream 半截属实（同 M2），fd:4 IPC 为凭空虚构。区别于 H1（pm-daemon worker 用 `['ignore','pipe','pipe']`）与 E1（handler 表）|
+| I3 🟡 低 | **短子包 `package.json` 的 `Sources` 行锚系统性越过 EOF**（把 G5 从个例升为系统性规律）| 行 189 `pm/package.json:97-102` / 行 195 `:95-107`（文件 25 行）；行 211 `geek-auto-start-chat-with-boss/package.json:59-64`（15 行）；行 222 `run-core-.../package.json:108-122`（20 行）；行 284 `launch-bosszhipin-.../package.json:80-94`（17 行）；行 2994 `constant.mjs:35-38`（6 行）| 五个短子包 manifest ＋ 6 行的 `constant.mjs` 被引的**每一个** `:NN-MM` 多行范围都超出真实行数。抽验 40 文件：`.mjs/.ts/.vue` 源锚均落在 EOF 内（属第一节行 58 的「漂移」另一类），唯**短 `package.json`/常量文件的 `Sources` 页脚**被 DeepWiki 凭空编造合理外观的多行范围——低severity 但完全系统性 |
+| I4 🟡 低 | **§2.3 变更检测表把 `getJobInfoIfIsEqual` 少列为 6 字段**，且与 §8.3 自相矛盾 | 行 1701 称其只比较 `jobName/positionName/salaryDesc/address/postDescription/showSkills`（6 个）| `handlers.ts:73-99` 实比较 13 字段（`encryptUserId/invalidStatus/jobName/positionName/locationName/experienceName/degreeName/salaryDesc/payTypeDesc/address/jobStatusDesc` ＋ `postDescription` 清洗 ＋ `showSkills` 排序）；**§8.3 副本行 7057 反而完整正确**→内部不一致 |
+
+### B. 新增遗漏（代码有实质逻辑，deepwiki + 前七节均无）
+
+- **I5 🟠 中** **一整套 `node:worker_threads` 线程内 DB 读取层**（`OPEN_SETTING_WINDOW/utils/db/index.ts` ＋ `.../db/worker/index.ts`），是与两文档聚焦的 pm daemon/worker **进程**模型并存的**第二套线程并发模型**：`db/index.ts` 经 electron-vite `?nodeWorker&url` 惰性起线程，做 `DB_INIT_SUCCESS/DB_INIT_FAIL` 握手、`workerExitCode` 跟踪＋退出后重建（`:8-33`），并以 **UUID 关联的请求/响应 RPC** 走 `parentPort`（`createWorkerPromise`，`:35-51`）；`db/worker/index.ts` 经 `initDb(getPublicDbFilePath())` 开 `public.db`，服务 5 视图实体的分页 `findAndCount`（默认 pageSize 10、chat/mark 按 `date DESC`）、`getJobHistoryByEncryptId`、以及 `saveAndGetCurrentRunRecord`（建 `AutoStartChatRunRecord`——**UI 侧 run-record ID 来源**，与第四节行 174 的 CLI `--run-record-id` 互补，`:166-172`）。deepwiki 仅在 §3.4 一处「Relevant source files」引用块列了这两文件，并把其降为 IPC handler 表里的一行「Query via X()」，线程架构/RPC/握手全无描述。
+- **I6 🟡 低** 渲染层表单逻辑模块 `renderer/src/page/MainLayout/GeekAutoStartChatWithBoss/common.ts`：**薪资计薪方式 月↔年 换算**（切换时 `×10/12`，`:240-274`）、`ensureSalaryRangeCorrect`（解析/clamp/low>high 交换，`:50-69`）、三条正则的**实时校验器（发 gtag 事件）**、预设模板列表（`expectCompanyTemplateList` 大厂/阿里/字节/百度/腾讯/外包、`blockCompanyNameRegExpTemplateList`，`:150-198`）、`normalizeCommaSplittedStr`（`:276-282`）。deepwiki 只提配置字段 `expectSalaryCalculateWay`，不提此文件及其换算/预设/校验逻辑。
+- **I7 🟡 低** `dingtalk-plugin/service.mjs` 的**真正钉钉机器人 HTTP 传输层**：`requestDingtalkNotify` 以 `access_token` query 参 POST `https://oapi.dingtalk.com/robot/send`（`:13-30`）、`createTextMessage` 组 `{msgtype:'text',...}` body（`:1-11`）。§6 与 E9/G14 只覆盖 `index.mjs` 的定时/队列，发送端点与 payload 形状无描述。
+- **I8 🟡 低** `OPEN_SETTING_WINDOW/app-menu.ts` ＋ `main/commands/index.ts`：import 期构建的 Electron 应用菜单（mac/非 mac 变体）与**隐藏的按窗口 devtools 快捷键 `CommandOrControl+Shift+I`**（「为当前窗口打开调试工具」→`openDevTools(win)`，`app-menu.ts:50-64`、`commands/index.ts:3-5`）。两文档零命中。
+- **I9 🟡 低** LLM「open」模板**在 rechat 场景也被无条件作为首个 user 轮注入**：`requestNewMessageContent` 恒 `getValidTemplate({type:'open'})` 并在历史之前 push 一条 `role:'user'`（`boss-operation.ts:156-160`），与 rechat/open 场景无关。deepwiki §4.2「Context Building」（行 4930-4968）只描述简历 system 提示＋聊天历史，漏此第二模板（区别于已记的 `openContentSource`/`constantOpenContent` open 分支遗漏）。
+- **I10 🟡 低** §8.2 ER 图/schema 表**漏若干真实实体列**（区别于第一节行 40 已记的命名错）：`LlmModelUsageRecord.promptCacheHitTokens`/`promptCacheMissTokens`（DeepSeek 缓存 token，`LlmModelUsageRecord.ts:34,39`）在 §8.2 ER 与 schema 表均无；`MarkAsNotSuitLog` §8.2 schema 表漏 `encryptCurrentUserId`(`:15`)/`markFrom`(`:23`)/`autoStartupChatRecordId`(`:43`)，其中 `autoStartupChatRecordId` §8.2 ER 亦无；`JobInfo.publishDate`(`:36`) 两处 ER 块均无（schema 表 6569 有）。均为图/表简化遗漏，非代码侧事实错。
+
+### 收敛判断
+
+**长尾深挖后仍收敛。** 第 8 轮把 §3.2、数据层字段、enum 全量确认为高度准确，且未推翻任何前七节结论。本轮 2 条中等——I1（LLM 上下文语义：自发消息负例 + 实时 DOM 来源，而非双向历史 + DB 实体）与 I5（worker_threads DB 读取层）——均为**已记「§4.2 以 mock 为中心、非 worker」「进程模型」主题下的更深一层细节**，非新方向。I3 把行锚问题从个例升为「短包 manifest 页脚系统性伪造」的规律性结论。**至此第 7/8 两轮的新增已明显收敛为长尾细化与图表简化**，建议将 I1/I5 纳入未来 §4.2/§2.4/§8 的以代码为准重写清单，其余为可选低优先填充。
 
 ---
 
