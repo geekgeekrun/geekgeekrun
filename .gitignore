@@ -3,3 +3,4 @@ database.sqlite
 .env.local
 .claude/settings.local.json
 
+coverage
