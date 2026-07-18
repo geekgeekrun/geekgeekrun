@@ -1,10 +1,10 @@
 ## 1. 框架与配置搭建
 
-- [ ] 1.1 根 `package.json` 新增 devDependencies：`vitest`、`@vitest/coverage-v8`、`@vue/test-utils`、`happy-dom`、`@playwright/test`（用 pnpm 安装）
-- [ ] 1.2 创建根 `vitest.workspace.ts`：定义 `node` 与 `web`（happy-dom）两类 project 及各自 include glob
-- [ ] 1.3 配置覆盖率：v8 provider、全局 `lines >= 80`；`coverage.exclude` 列入三个 BOSS 主脚本、`**/*.d.ts`/`types.ts`、electron 主入口与纯装配窗口引导、`*.config.*`/`scripts/**`、空包，**逐项注明理由**
-- [ ] 1.4 新增测试 setup 文件：在 import 前将 `USERPROFILE`/`HOME` 指向临时目录（隔离 `runtime-file-utils` 模块级副作用），提供通用 mock 助手（electron / 网络 / os.homedir）
-- [ ] 1.5 根 `package.json` 新增脚本：`test`、`test:unit`、`test:coverage`、`test:e2e`
+- [x] 1.1 根 `package.json` 新增 devDependencies：`vitest`、`@vitest/coverage-v8`、`@vue/test-utils`、`happy-dom`、`@playwright/test`（用 pnpm 安装）
+- [x] 1.2 创建 Vitest 多 project 配置（`node` 与 `web`/happy-dom 两类环境及各自 include glob）；注：vitest@4 用根配置 `test.projects` 取代已弃用的 `vitest.workspace.ts`
+- [x] 1.3 配置覆盖率：v8 provider、全局 `lines >= 80`；`coverage.exclude` 列入三个 BOSS 主脚本、`**/*.d.ts`/`types.ts`、electron 主入口、`*.config.*`/`scripts/**`，逐项注明理由
+- [x] 1.4 新增测试 setup 文件（`test/setup/home-isolation.ts`）：在 import 前将 `USERPROFILE`/`HOME` 指向临时目录（隔离 `runtime-file-utils` 模块级副作用）；worker 级由 `test.env` 兜底
+- [x] 1.5 根 `package.json` 新增脚本：`test`、`test:unit`、`test:watch`、`test:coverage`、`test:e2e`
 
 ## 2. 单元测试 — node 环境（非 UI 包 + main/preload/common 纯逻辑）
 

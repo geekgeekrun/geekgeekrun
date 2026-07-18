@@ -1,0 +1,92 @@
+import { defineConfig } from 'vitest/config'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
+// 运行时目录隔离：worker 启动即注入，早于任何测试模块加载（含 runtime-file-utils
+// 的模块级副作用）。setupFiles(home-isolation) 再兜底一次。
+const TEST_HOME = path.join(os.tmpdir(), 'ggr-vitest-home')
+fs.mkdirSync(TEST_HOME, { recursive: true })
+
+const COMMON_EXCLUDE = ['**/node_modules/**', '**/dist/**', '**/out/**']
+
+export default defineConfig({
+  test: {
+    env: {
+      USERPROFILE: TEST_HOME,
+      HOME: TEST_HOME
+    },
+    // Vitest 4：以 projects 取代已弃用的 vitest.workspace.ts
+    projects: [
+      {
+        test: {
+          name: 'node',
+          environment: 'node',
+          setupFiles: ['./test/setup/home-isolation.ts'],
+          include: [
+            'packages/utils/**/*.{test,spec}.{ts,mjs,js}',
+            'packages/sqlite-plugin/**/*.{test,spec}.{ts,mjs,js}',
+            'packages/dingtalk-plugin/**/*.{test,spec}.{ts,mjs,js}',
+            'packages/laodeng/**/*.{test,spec}.{ts,mjs,js}',
+            'packages/geek-auto-start-chat-with-boss/**/*.{test,spec}.{ts,mjs,js}',
+            'packages/launch-bosszhipin-login-page-with-preload-extension/**/*.{test,spec}.{ts,mjs,js}',
+            'packages/run-core-of-geek-auto-start-chat-with-boss/**/*.{test,spec}.{ts,mjs,js}',
+            'packages/ui/src/main/**/*.{test,spec}.{ts,mjs,js}',
+            'packages/ui/src/preload/**/*.{test,spec}.{ts,mjs,js}',
+            'packages/ui/src/common/**/*.{test,spec}.{ts,mjs,js}'
+          ],
+          exclude: COMMON_EXCLUDE
+        }
+      },
+      {
+        test: {
+          name: 'web',
+          environment: 'happy-dom',
+          setupFiles: ['./test/setup/home-isolation.ts', './test/setup/vue.ts'],
+          include: ['packages/ui/src/renderer/**/*.{test,spec}.{ts,mjs,js}'],
+          exclude: COMMON_EXCLUDE
+        }
+      }
+    ],
+    coverage: {
+      provider: 'v8',
+      all: true,
+      reporter: ['text', 'text-summary', 'html'],
+      // 门槛只针对下方 include 且未被 exclude 的范围
+      thresholds: {
+        lines: 80
+      },
+      include: [
+        'packages/utils/**/*.{mjs,js,ts}',
+        'packages/sqlite-plugin/src/**/*.ts',
+        'packages/dingtalk-plugin/**/*.mjs',
+        'packages/laodeng/**/*.js',
+        'packages/geek-auto-start-chat-with-boss/**/*.mjs',
+        'packages/launch-bosszhipin-login-page-with-preload-extension/**/*.mjs',
+        'packages/run-core-of-geek-auto-start-chat-with-boss/**/*.mjs',
+        'packages/ui/src/**/*.{ts,vue,js}'
+      ],
+      exclude: [
+        // —— 完全依赖 BOSS 直聘、无法脱站测试的主脚本（提案明确排除）——
+        'packages/geek-auto-start-chat-with-boss/index.mjs',
+        'packages/ui/src/main/flow/GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN/**',
+        'packages/ui/src/main/flow/READ_NO_REPLY_AUTO_REMINDER_MAIN/**',
+        // —— 纯类型，无可执行逻辑 ——
+        '**/*.d.ts',
+        '**/types.ts',
+        // —— Electron 主入口：交 E2E 覆盖 ——
+        'packages/ui/src/main/index.ts',
+        // —— 构建/配置/脚本，非运行时源码 ——
+        '**/*.config.{ts,js,mjs,cjs}',
+        'packages/ui/scripts/**',
+        // —— 通用排除 ——
+        ...COMMON_EXCLUDE,
+        '**/build/**',
+        '**/resources/**',
+        '**/*.{test,spec}.*',
+        'test/**',
+        'e2e/**'
+      ]
+    }
+  }
+})
