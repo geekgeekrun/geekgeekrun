@@ -1,0 +1,114 @@
+## ADDED Requirements
+
+### Requirement: 职位来源归一化
+
+系统 SHALL 把用户配置的 `jobSourceList` 归一化为可遍历的 `normalizedJobSource`：跳过未启用项、按 `type` 去重，`search` 类型 MUST 展开其 `children`（每个非空关键词展开为一项），若归一化结果为空则 MUST 兜底为一条 `expect` 来源。进入页面后各来源 MUST 被抹平为统一的 `{getIsCurrentActiveSource, setToActiveSource}` 接口，并在落库时映射为 `JobSource` 枚举（expect=1 / recommend=2 / search=3）。
+
+#### Scenario: search 来源展开多关键词
+- **WHEN** 某个启用的 `search` 来源含多个非空关键词 children
+- **THEN** 系统为每个非空关键词生成一条独立来源项
+- **AND** 该来源的 `setToActiveSource` 会清空搜索框、重新输入关键词并回车
+
+#### Scenario: 来源全部为空时的兜底
+- **WHEN** 归一化后 `normalizedJobSource` 为空
+- **THEN** 系统兜底注入一条 `expect`（期望职位）来源
+
+### Requirement: 筛选条件组合遍历
+
+系统 SHALL 依据 `combineRecommendJobFilterType` 在 ANY_COMBINE 与 STATIC_COMBINE 两种模式间二选一枚举筛选条件组合。ANY_COMBINE 模式 MUST 对城市/薪资/经验/学历/行业/规模六个维度按各自基数约束（城市 0..1、薪资 0..1、行业 0..3、经验/学历/规模 0..length）取笛卡尔积惰性生成；STATIC_COMBINE 模式 MUST 使用用户显式列出的条件（按 key 去重）。含「不限」(code 0) 的维度中 `0` MUST 不与其它值叠加。
+
+#### Scenario: 使用 ANY_COMBINE 模式
+- **WHEN** 配置的组合模式为 ANY_COMBINE
+- **THEN** 系统对各筛选维度按基数约束枚举子集并取笛卡尔积逐一遍历
+- **AND** 城市与薪资各至多取 1 个、行业至多取 3 个
+
+#### Scenario: 使用 STATIC_COMBINE 模式
+- **WHEN** 配置的组合模式为 STATIC_COMBINE 且用户未列出任何条件
+- **THEN** 系统兜底产出一条各维度数组全空的组合，而非空列表
+
+#### Scenario: 跳过 ANY_COMBINE 的空组合
+- **WHEN** 组合模式为 ANY_COMBINE、开启了 `isSkipEmptyConditionForCombineRecommendJobFilter` 且当前组合各维度数组全空
+- **THEN** 系统跳过该「全不限」组合，continue 到下一条筛选组合
+
+### Requirement: 筛选条件落到搜索页
+
+系统 SHALL 通过 `setFilterCondition(selectedFilters)` 把一条逻辑组合落到 BOSS 直聘搜索页的下拉与弹窗上。城市维度 MUST 走 `.city-select-dialog` 弹窗，先在热门城市列表按名称精确匹配，匹配不到才回退按首字母索引定位；其余维度 MUST 走悬停下拉并按 `ka` 前缀点选，先取消「已选但不在本条件内」的项再补选缺失项，其中行业 MUST 借助 `code → index` 映射转换为页面下拉序号。
+
+#### Scenario: 城市走弹窗两级定位
+- **WHEN** 组合中包含一个城市
+- **THEN** 系统先在热门城市列表 `ul.city-list-hot` 中按名称精确匹配点选
+- **AND** 若热门列表中不存在则回退到按该城市首字母索引展开后再点选
+
+#### Scenario: 行业维度按 index 点选
+- **WHEN** 组合中包含行业 code
+- **THEN** 系统通过行业 `codeToIndex` 映射把 code 翻译为页面下拉项 `sel-industry-<index>` 的序号再点击
+
+### Requirement: 职位列表级预筛
+
+系统 SHALL 在每次刷新职位列表数据后立即做列表级预筛，凡能在列表淘汰的职位 MUST 加入 `blockJobNotSuit` 而不进入详情。薪资文案 `parseSalary` 解析不出 `low` 或 `high`（如面议/日结/兼职/实习）的职位 MUST 被拉黑；当城市/经验/薪资任一维度策略为 `NO_OP` 且该维度启用时，城市不在 `expectCityList` 的职位 MUST 被提前拉黑。
+
+#### Scenario: 无结构化薪资的职位被预淘汰
+- **WHEN** 列表中某职位的 `salaryDesc` 无法解析出薪资区间
+- **THEN** 系统将其 `encryptJobId` 加入 `blockJobNotSuit`，该职位不再进入详情
+
+#### Scenario: NO_OP 策略下城市不符预淘汰
+- **WHEN** 城市维度策略为 `NO_OP`、`expectCityList` 非空，且列表职位城市不在 `expectCityList`
+- **THEN** 系统将该职位加入 `blockJobNotSuit` 直接跳过
+
+### Requirement: 职位详情级六维判定
+
+系统 SHALL 对进入详情的候选职位按六个维度（公司名黑名单、BOSS 活跃度、工作地、工作经验、职位名/类型/描述、薪资）判定，并将每个命中的维度以「原因 → 策略」登记进 `notSuitReasonIdToStrategyMap`。职位名/类型/描述 MUST 用三条正则按 `matchLogic`（SOME 取或、EVERY 取与）合并，三条正则全空时 MUST 恒判为匹配（不误判为不合适）。薪资 MUST 按 `expectSalaryCalculateWay` 以月薪或年包口径用区间相交判定，期望上下界皆空时 MUST 恒相交。活跃度缺失（`activeTimeDesc` 为空）MUST 被视为「半年前活跃」参与不活跃判定。
+
+#### Scenario: 三条正则全空不误判
+- **WHEN** 职位名/类型/描述三条期望正则全为空且 matchLogic 为 EVERY
+- **THEN** 系统对该维度恒判为匹配，不把职位标记为职位描述不合适
+
+#### Scenario: 薪资区间相交判定
+- **WHEN** 职位薪资区间与期望薪资区间存在交集
+- **THEN** 系统判定薪资维度匹配，不登记薪资不合适原因
+- **AND** 期望上下界均未配置时视为 `[-Infinity, Infinity]`，与任意职位区间相交
+
+#### Scenario: 活跃度缺失按不活跃处理
+- **WHEN** 职位的 `activeTimeDesc` 为空字符串且活跃度维度启用
+- **THEN** 系统将其视为「半年前活跃」，其索引落入阈值内即登记为 BOSS 不活跃
+
+### Requirement: 标记不合适的三级策略与作用域
+
+系统 SHALL 以固定优先级裁决多维度同时命中的不合适职位：先执行策略为 `MARK_AS_NOT_SUIT_ON_BOSS` 的原因，否则执行 `MARK_AS_NOT_SUIT_ON_LOCAL`，再否则执行 `NO_OP`，每轮 MUST 只处理一个原因并把职位加入 block set 后重扫列表。启用公司白名单时系统默认只对白名单内职位进详情；当某维度的 `strategyScopeOptionWhenMarkJobXxxNotMatch` 设为 `ALL_JOB` 时，白名单外职位 MUST 也进详情以便在 BOSS 侧标记不合适。
+
+#### Scenario: 多维度命中按优先级只处理一个
+- **WHEN** 一个职位同时命中多个维度且其中至少一个策略为 `MARK_AS_NOT_SUIT_ON_BOSS`
+- **THEN** 系统仅执行该 BOSS 侧标记原因的 handler，随后 continue 重扫列表
+- **AND** 被标记职位已进 block set，重扫时被跳过
+
+#### Scenario: ALL_JOB 作用域放行白名单外职位进详情
+- **WHEN** 启用公司白名单、某维度策略非 NO_OP 且其作用域为 `ALL_JOB`，职位公司不在白名单
+- **THEN** 系统仍让该职位进入详情，以便在 BOSS 侧把它标记不合适清出推荐流
+
+### Requirement: 开聊触发
+
+系统 SHALL 仅在候选职位六维全部匹配后触发开聊。点击前 MUST 再过两道放行闸：启用公司白名单时重测白名单与 block set，以及「立即沟通」按钮 `innerHTML` 必须恰为 `立即沟通`（否则说明已沟通过，加入 `blockBossNotNewChat` 跳过）。点击后 MUST 用 `waitForResponse` 精确匹配带对应 `jobId` 的 `friend/add.json`，并对二次确认弹窗（剩 N 次机会等）点确认后递归再等一次响应；命中「今日沟通人数已达上限」时 MUST 抛 `STARTUP_CHAT_ERROR_DUE_TO_TODAY_CHANCE_HAS_USED_OUT`。
+
+#### Scenario: 按钮文案非「立即沟通」时跳过
+- **WHEN** 候选职位详情的沟通按钮 `innerHTML` 不等于 `立即沟通`
+- **THEN** 系统判定已沟通过，将该 boss 加入 `blockBossNotNewChat` 并跳过，不点击
+
+#### Scenario: 二次确认弹窗递归处理
+- **WHEN** `friend/add.json` 返回 `bizCode === 1` 且提示剩余沟通机会
+- **THEN** 系统点击确认按钮后重新等待一次加好友响应并递归处理
+
+#### Scenario: 当日配额耗尽
+- **WHEN** 加好友响应提示「今日沟通人数已达上限，请明天再试」
+- **THEN** 系统抛出 `STARTUP_CHAT_ERROR_DUE_TO_TODAY_CHANCE_HAS_USED_OUT`，由外层睡约一小时后重抛，经 `main.mjs` 主循环捕获并做进程内软重启（关闭并重开浏览器、重跑 `mainLoop`），子进程不退出
+
+### Requirement: sage time 休整期节流
+
+系统 SHALL 通过 `waitForSageTimeOrJustContinue` 在来源切换、翻页、看详情、标记、开聊等关键动作前后计数，累计操作次数严格大于 `sageTimeOpTimes` 时 MUST 依次触发 `sageTimeEnter` 钩子、睡 `sageTimePauseMinute` 分钟、触发 `sageTimeExit` 钩子并清零计数。配置项 MUST 做归一化：`isSageTimeEnabled` 默认 true、`sageTimeOpTimes` 非法或 <1 回落 100、`sageTimePauseMinute` 非法或 <0 回落 15 且 `=== 0` 时强制关闭休整。
+
+#### Scenario: 达阈值触发休整
+- **WHEN** 累计的 `recordedOpCount` 严格大于 `sageTimeOpTimes`
+- **THEN** 系统触发 `sageTimeEnter`、睡 `sageTimePauseMinute` 分钟、触发 `sageTimeExit`，然后把计数清零
+
+#### Scenario: 暂停分钟为 0 时关闭休整
+- **WHEN** `sageTimePauseMinute` 归一化为 0
+- **THEN** 系统强制 `isSageTimeEnabled` 为 false，不再触发任何休整暂停

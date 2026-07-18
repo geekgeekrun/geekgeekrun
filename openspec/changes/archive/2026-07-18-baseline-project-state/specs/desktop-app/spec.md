@@ -1,0 +1,118 @@
+## ADDED Requirements
+
+### Requirement: 主进程窗口体系与桌面模式分发
+
+Electron 主进程 MUST 以 `packages/ui/src/main/index.ts` 为单一入口：先按开关覆写 `console`，再用 `minimist` 解析命令行 `--mode` 并分发到不同角色；对桌面 UI 而言走 `default` 分支，设置进程角色为 `'ui'`、拉起守护进程后动态调用 `openSettingWindow()`。主进程 MUST 定义 9 个 `BrowserWindow` 工厂（全部位于 `window/` 目录），其中除主窗口外的 8 个均为按需拉起的模态子窗口或置顶辅助窗口，各自持有模块级单例引用并在关闭时置回 `null`。所有窗口 MUST 使用一致的 `webPreferences`（同一 preload、`sandbox: false`），并遵循「开发用 `ELECTRON_RENDERER_URL`、生产用 `file://.../renderer/index.html` + hash」的统一页面加载逻辑。
+
+#### Scenario: 无参或未知 mode 启动进入桌面 UI
+
+- **WHEN** 主进程以无 `--mode` 参数、或以任何未被专门处理的 `--mode` 值启动
+- **THEN** `switch` 落入 `default` 分支，设置 `globalThis.GEEKGEEKRUN_PROCESS_ROLE = 'ui'`、启动守护进程，并动态 import 调用 `openSettingWindow()` 启动完整桌面界面
+
+#### Scenario: 子窗口按需拉起并复用单例
+
+- **WHEN** 某个模态/辅助窗口被其 IPC 或 feature 包装函数触发
+- **THEN** 主进程创建对应 `BrowserWindow` 并加载其专属 hash 路由（如 `#/llmConfig`、`#/cookieAssistant`），窗口关闭时把其模块级单例引用置回 `null`
+
+### Requirement: 设置主窗口编排与应用菜单
+
+`openSettingWindow()` MUST 作为桌面模式的编排中枢，按「抢单实例锁 → 等 `app.whenReady()` → 创建主窗口 → 装配 IPC → 注册全局快捷键 → 与守护进程握手 → 注册退出清理」的线性时序执行；抢不到单实例锁时 MUST 立即 `app.exit(0)`。`createMainWindow()` MUST 创建固定 `1280×720`、`minWidth: 1280`、`autoHideMenuBar: true`、初始 `show: false` 的主窗口，并拦截 `window.open` 把站外链接交给系统浏览器（`shell.openExternal` 后 `return { action: 'deny' }`），同时把守护进程的 `worker-to-gui-message` 原样转发给渲染进程。应用菜单 MUST 通过对 `app-menu.ts` 的副作用 import 在模块求值时 `Menu.setApplicationMenu(...)` 装配，模板按平台分为 App（仅 macOS）、Edit、Help 三段，其中 Help 提供「为当前窗口打开调试工具」项（快捷键 `CommandOrControl+Shift+I`）。
+
+#### Scenario: 已有 UI 进程时新实例退出
+
+- **WHEN** 已有一个桌面 UI 进程在运行，用户再次启动
+- **THEN** 新进程 `requestSingleInstanceLock()` 失败，立即 `app.exit(0)` 退出以保证桌面端单例
+
+#### Scenario: 主窗口点击站外链接
+
+- **WHEN** 主窗口内触发 `window.open`（站外链接）
+- **THEN** `setWindowOpenHandler` 调 `shell.openExternal(details.url)` 用系统浏览器打开，并返回 `{ action: 'deny' }` 阻止新开 Electron 窗口
+
+#### Scenario: 全部窗口关闭后退出应用
+
+- **WHEN** 所有窗口被关闭
+- **THEN** 主进程在 `window-all-closed` 中对任意平台一律 `app.quit()`，并调用 `closeDaemonClient` 断开守护连接
+
+### Requirement: 自动更新检查（GitHub Releases 轮询）
+
+主进程 MUST 提供纯查询式的版本检查器 `checkUpdateForUi()`，由 IPC `check-update` 调用后把结果返回渲染进程。该检查器 MUST 请求 GitHub Releases API（带 `Accept: application/vnd.github+json` 与 `X-GitHub-Api-Version: 2022-11-28` 头），取第一个非 draft 且非 prerelease 的 release，将其 `tag_name` 去掉 `ui-v` 前缀作为版本号，并用 `semver.gt` 与当前 `packageJson.version` 比较。命中新版本时 MUST 按平台筛选安装包资产（`win32` 取 `.exe`、`darwin` 取 `.dmg`、`linux` 取 `.deb`）并返回含版本号、release 页 URL、资产下载 URL、资产名与 release note 的对象，否则返回 `null`。此模块 MUST 只报告「有无新版本 + 下载链接」，不下载也不安装（不使用 electron-updater 的 autoUpdater）。
+
+#### Scenario: 存在更高版本 release
+
+- **WHEN** GitHub 上最新正式 release 的版本号高于当前应用版本
+- **THEN** `checkUpdateForUi()` 按当前平台挑选安装包资产、返回新版本信息，并上报 `update_found` 埋点（含 `currentVersion` / `newVersion`）
+
+#### Scenario: 无更新或请求失败
+
+- **WHEN** 没有更高版本，或 `fetch` 请求抛出异常
+- **THEN** 检查器返回 `null`（无更新），异常时另上报 `check_update_error` 埋点
+
+### Requirement: 首次启动协议门槛与模态窗口惯用法
+
+主进程 MUST 由 `features/first-launch-notice-window.ts` 把守首启协议门槛：以标志文件 `~/.geekgeekrun/storage/ui-first-launch-notice-flag` 是否存在决定是否弹出 `#/first-run-readme` 窗口；用户同意后 MUST 写入标志文件（含 `buildInfo.version`），用户拒绝（关窗且未同意）时调用方 MUST `app.exit(0)` 直接退出。项目全部模态窗口 MUST 遵循统一惯用法：以 Promise 包裹一次性 IPC 事件（`ipcMain.once`）+ 窗口 `closed` 收尾，成功置 `processDone` 后 `resolve`，否则 `reject`（用户取消）；`login-with-cookie-assistant`、`config-with-browser-assistant`、`common-job-condition`、`open-browser-download-window` 均如此。
+
+#### Scenario: 首次启动用户不同意条款
+
+- **WHEN** 标志文件缺失，弹出首启必读窗口后用户关闭而未点同意
+- **THEN** `waitForUserApproveAgreement()` 以「用户取消」reject，`pre-enter-setting-ui` 捕获后 `app.exit(0)` 退出应用
+
+#### Scenario: 已确认过条款的后续启动
+
+- **WHEN** 标志文件已存在
+- **THEN** 主进程跳过首启弹窗，直接进入设置界面
+
+### Requirement: 桌面集成横切工具
+
+主进程 MUST 提供一组横切桌面集成工具。`overrideConsole.ts` MUST 在 `NODE_ENV === 'development'` 或 `GEEKGEEKRUN_ENABLE_LOG_TO_FILE === '1'` 时把 `console.log/warn/error` 替换为「原样输出 + 追加写文件」的版本，日志落盘到 `~/.geekgeekrun/log/` 下的 `log.log`/`warn.log`/`error.log`，每行带时间戳、级别与 PID 前缀。`commands/index.ts` MUST 导出 `openDevTools(win)`，供 Help 菜单项与开发期主窗口自动开 DevTools 共用。`screenshot.ts` MUST 提供 `pushCurrentPageScreenshot(page)` 把 Puppeteer 页面截为 base64 JPEG 经 `sendToDaemon({ type: 'worker-screenshot' })` 上报。GA 埋点 MUST 分三层实现：`gtag(name, params)` 合并公共参数（`app_version`/`app_build_hash`/`os_info`/时间戳）并把事件名中的 `-` 转 `_`；`Analytics.ts` 作为 GA4 Measurement Protocol 客户端以 `node-machine-id` 的 `machineId()` 为 `client_id`、向 `mp/collect` POST 事件；`GtagPlugin.ts` 作为 tapable 插件把自动开聊核心钩子桥接为埋点事件。
+
+#### Scenario: 启用日志落盘
+
+- **WHEN** 应用以开发模式启动，或环境变量 `GEEKGEEKRUN_ENABLE_LOG_TO_FILE` 为 `'1'`
+- **THEN** `console.log/warn/error` 在原样输出的同时把带时间戳与 PID 前缀的行追加写入 `~/.geekgeekrun/log/` 下对应级别的日志文件
+
+#### Scenario: 从菜单为当前窗口打开 DevTools
+
+- **WHEN** 用户在 Help 菜单点击「为当前窗口打开调试工具」或按 `CommandOrControl+Shift+I`
+- **THEN** `openDevTools(win)` 对当前聚焦窗口调用 `win.webContents.openDevTools()`
+
+### Requirement: 渲染进程技术栈与启动链路
+
+渲染进程 MUST 以 `index.html` 为静态入口，其 `<head>` 声明 CSP（`default-src 'self'`、`script-src 'self'`、`style-src 'self' 'unsafe-inline'`、`img-src 'self' data:`），`<body>` 仅有 `#app` 挂载点并以 module 方式引入 `/src/main.ts`。`main.ts` MUST 创建 Pinia 实例后以链式 `createApp(App).use(pinia).use(router).use(ElementPlus).mount('#app')` 完成装配，并注册 `toast-message` 全局监听以 `ElMessage` 弹出主进程推来的提示。全局样式（normalize.css、UnoCSS `virtual:uno.css`、element-plus、animate.css 等）MUST 在 `main.ts` 顶部一次性引入。`App.vue` MUST 用 `el-config-provider` 把 element-plus 语言设为简体中文，并以 `<Suspense>` 包裹 `<RouterView />` 为异步路由组件提供统一挂起边界。
+
+#### Scenario: 应用挂载
+
+- **WHEN** 渲染进程加载 `main.ts`
+- **THEN** 依次注册 Pinia、vue-router、element-plus（全量）后挂载到 `#app`，并订阅 `toast-message` 以驱动全局 toast
+
+#### Scenario: 主进程推送全局提示
+
+- **WHEN** 主进程任一流程通过 `toast-message` 通道推送提示
+- **THEN** 渲染进程调用 element-plus 的 `ElMessage(payload)` 弹出全局消息
+
+### Requirement: 单构建多窗口的路由页面映射
+
+渲染进程 MUST 采用「单渲染进程构建、多 BrowserWindow 复用」架构：所有页面打包进同一 `index.html`，路由用 `createWebHashHistory()` 创建，主进程通过 `loadURL(... + '#/route')` 把不同用途的窗口定位到对应路由。根组件 `BootstrapSplash` MUST 被静态 import 以保证首屏无需等待分包，其余页面 MUST 用动态 `import()` 懒加载。`/main-layout` MUST 是唯一带 `children` 与 `redirect` 的主路由（重定向到「自动开聊」子页），其子路由 MUST 在主壳的 `<RouterView>` 中以 `KeepAlive` 缓存。路由 `afterEach` 守卫 MUST 依据 `to.meta.title` 写入 `document.title`（无 title 回退到应用名），并每次导航连打 `router_path_changed` 与 `page_view` 两个埋点。
+
+#### Scenario: 各专属窗口按 hash 定位页面
+
+- **WHEN** 主进程创建某辅助/配置窗口（如 cookie 助手、LLM 配置）
+- **THEN** 该窗口加载同一构建产物但带对应 hash（如 `#/cookieAssistant`、`#/llmConfig`），vue-router 据 hash 渲染对应页面组件
+
+#### Scenario: 导航后刷新标题与埋点
+
+- **WHEN** 路由发生一次导航
+- **THEN** `afterEach` 把 `document.title` 设为 `<meta.title> - GeekGeekRun 牛人快跑`（无 title 时回退为应用名），并上报 `router_path_changed` 与 `page_view` 埋点
+
+### Requirement: Pinia 轮询状态与渲染-主进程通信
+
+渲染进程的全局状态 MUST 极简，仅 `store/index.ts` 中两个用 setup 语法定义的轮询型 store：`useUpdateStore` 持有 `availableNewRelease`，创建即通过 `ipcRenderer.invoke('check-update')` 查一次并每 900 秒周期刷新（失败静默兜底 `null`）；`useTaskManagerStore` 持有 `runningTasks`，以节流后的 `get-task-manager-list` 每 2 秒轮询一次。两个 store MUST 在工厂函数体内直接副作用式自启轮询（首次 `useXxxStore()` 即开始）。渲染进程 MUST 通过 `electron.ipcRenderer` 的三类原语与主进程通信：`invoke` 用于请求/响应、`send` 用于单向通知、`on/once` 用于接收主进程推送；跨组件但不经主进程的事件 MUST 走 `mittBus`（mitt 单例），跨页面共享状态走 Pinia。
+
+#### Scenario: 更新状态轮询驱动主壳提示
+
+- **WHEN** 主壳首次实例化 `useUpdateStore()`
+- **THEN** store 立即 `invoke('check-update')` 拉取新版本并每 900 秒刷新，主壳左下角据 `availableNewRelease` 展示「最新版本」与下载/更新按钮
+
+#### Scenario: 运行任务列表节流轮询
+
+- **WHEN** 主壳实例化 `useTaskManagerStore()`
+- **THEN** store 以节流版 `get-task-manager-list` 每 2 秒轮询 `runningTasks`，供 `RunningOverlay`、任务管理列表与两大配置页判断是否有同名 worker 在跑
