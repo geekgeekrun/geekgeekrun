@@ -1273,7 +1273,7 @@ flowchart TD
 1622            }
 ```
 
-BOSS 的加好友接口不是简单成功/失败，而是可能弹「剩 N 次沟通机会」「猎头提醒」等**二次确认弹窗**（`bizCode === 1`）。代码对这两类点确认后**递归**再等一次响应 `packages/geek-auto-start-chat-with-boss/index.mjs:1585-1611`；对「今日沟通人数已达上限 / 明天再来」则抛 `STARTUP_CHAT_ERROR_DUE_TO_TODAY_CHANCE_HAS_USED_OUT` —— 该错误在外层被捕获后 `sleep` 一小时再重抛，触发守护重启 `packages/geek-auto-start-chat-with-boss/index.mjs:1653-1660`。成功（`code === 0`）则走 `waitAndHandleChatSuccess`：调 `hooks.newChatStartup`（携 `ChatStartupFrom.AutoFromRecommendList` 与 `JobSource`）、把 boss 加入 `blockBossNotNewChat`、落盘、关掉打招呼弹窗 `packages/geek-auto-start-chat-with-boss/index.mjs:1556-1580`。
+BOSS 的加好友接口不是简单成功/失败，而是可能弹「剩 N 次沟通机会」「猎头提醒」等**二次确认弹窗**（`bizCode === 1`）。代码对这两类点确认后**递归**再等一次响应 `packages/geek-auto-start-chat-with-boss/index.mjs:1585-1611`；对「今日沟通人数已达上限 / 明天再来」则抛 `STARTUP_CHAT_ERROR_DUE_TO_TODAY_CHANCE_HAS_USED_OUT` —— 该错误在外层被捕获后 `sleep` 一小时再重抛；因其消息不含 LOGIN/INTERNET/ACCESS 等关键字，`main.mjs` 主循环不会 `process.exit`，而是做进程内软重启（关闭并重开浏览器、重跑 `mainLoop`），子进程不退出、守护进程级重启不被触发 `packages/geek-auto-start-chat-with-boss/index.mjs:1653-1660`。成功（`code === 0`）则走 `waitAndHandleChatSuccess`：调 `hooks.newChatStartup`（携 `ChatStartupFrom.AutoFromRecommendList` 与 `JobSource`）、把 boss 加入 `blockBossNotNewChat`、落盘、关掉打招呼弹窗 `packages/geek-auto-start-chat-with-boss/index.mjs:1556-1580`。
 
 > **注 —— 监听器移除可能未生效（疑似 bug）**：翻页监听里调用 `page.off(reqHandler)` / `page.off(resHandler)` 时只传了 handler 未传事件名 `packages/geek-auto-start-chat-with-boss/index.mjs:919`、`packages/geek-auto-start-chat-with-boss/index.mjs:926`。EventEmitter 的 `off(eventName, handler)` 需要事件名，此写法可能无法真正解绑，长时间运行有监听器累积风险。标记为疑点（依赖 puppeteer 事件实现，未运行验证）。
 
@@ -2013,7 +2013,7 @@ graph TB
 
 #### CookieAssistant 窗口：编排者
 
-`createCookieAssistantWindow()` 建一个 960×720、始终置顶片刻后取消置顶的无边框菜单窗口，开发态加载 `#/cookieAssistant` 路由、生产态加载本地 HTML `packages/ui/src/main/window/cookieAssistantWindow.ts:17-45`。窗口注册两个 IPC 监听：`launch-bosszhipin-login-page-with-preload-extension`（启动登录子进程）与 `kill-bosszhipin-login-page-with-preload-extension`（杀掉子进程）`packages/ui/src/main/window/cookieAssistantWindow.ts:118-129`。窗口关闭时会连带杀子进程并注销这两个监听，避免泄漏 `packages/ui/src/main/window/cookieAssistantWindow.ts:130-134`。
+`createCookieAssistantWindow()` 建一个 960×720、始终置顶片刻后取消置顶、自动隐藏菜单栏且可缩放的窗口（有系统边框 `frame: true`、`autoHideMenuBar: true`、`resizable: true`），开发态加载 `#/cookieAssistant` 路由、生产态加载本地 HTML `packages/ui/src/main/window/cookieAssistantWindow.ts:17-45`。窗口注册两个 IPC 监听：`launch-bosszhipin-login-page-with-preload-extension`（启动登录子进程）与 `kill-bosszhipin-login-page-with-preload-extension`（杀掉子进程）`packages/ui/src/main/window/cookieAssistantWindow.ts:118-129`。窗口关闭时会连带杀子进程并注销这两个监听，避免泄漏 `packages/ui/src/main/window/cookieAssistantWindow.ts:130-134`。
 
 启动前先解决「用哪个浏览器」：`launchHandler` 调 `getLastUsedAndAvailableBrowser()`，若无则弹 BrowserAssistant 自动查找，仍无则弹错误框并中止 `packages/ui/src/main/window/cookieAssistantWindow.ts:58-82`。拿到可执行路径后，通过 `PUPPETEER_EXECUTABLE_PATH` 环境变量透传给子进程 `packages/ui/src/main/window/cookieAssistantWindow.ts:83-86`。子进程用 `childProcess.spawn(process.argv[0], [...,'--mode=launchBossZhipinLoginPageWithPreloadExtension'], { stdio: [null, null, null, 'pipe', 'ipc'] })` 派生——注意 `stdio` 的第 4 位（fd 3）是 `'pipe'`，这就是子进程回传采集结果的专用通道 `packages/ui/src/main/window/cookieAssistantWindow.ts:87-96`。
 
