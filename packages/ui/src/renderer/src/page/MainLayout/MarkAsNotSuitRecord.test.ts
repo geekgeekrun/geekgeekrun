@@ -1,0 +1,302 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { mount, flushPromises } from '@vue/test-utils'
+import { defineComponent, h, provide, inject } from 'vue'
+import ElementPlus from 'element-plus'
+import { MarkAsNotSuitReason } from '@geekgeekrun/sqlite-plugin/src/enums'
+import MarkAsNotSuitRecord from './MarkAsNotSuitRecord.vue'
+
+// el-table 与 happy-dom 不兼容，用 provide/inject 轻量替身复刻（支持 #default 作用域插槽与 formatter）。
+const ROW_CTX = Symbol('rowCtx')
+const RowProvider = defineComponent({
+  name: 'RowProvider',
+  props: { ctx: { type: Object, required: true } },
+  setup(props, { slots }) {
+    provide(ROW_CTX, props.ctx)
+    return () => h('div', { class: 'el-table-row' }, slots.default?.())
+  }
+})
+const ElTableStub = defineComponent({
+  name: 'ElTable',
+  props: { data: { type: Array, default: () => [] } },
+  setup(props, { slots, expose }) {
+    expose({ setScrollTop: () => {} })
+    return () => {
+      const data = props.data ?? []
+      const header = h('div', { class: 'el-table-header' }, slots.default?.())
+      if (!data.length) {
+        return h('div', { class: 'el-table-stub' }, [
+          header,
+          h('div', { class: 'el-table-empty' }, slots.empty?.())
+        ])
+      }
+      return h('div', { class: 'el-table-stub' }, [
+        header,
+        h(
+          'div',
+          { class: 'el-table__body' },
+          data.map((row, $index) =>
+            h(RowProvider, { ctx: { row, $index }, key: $index }, { default: slots.default })
+          )
+        )
+      ])
+    }
+  }
+})
+const ElTableColumnStub = defineComponent({
+  name: 'ElTableColumn',
+  props: {
+    prop: String,
+    label: String,
+    width: [String, Number],
+    fixed: [String, Boolean],
+    formatter: Function
+  },
+  setup(props, { slots }) {
+    return () => {
+      const ctx = inject<{ row: any; $index: number } | null>(ROW_CTX, null)
+      if (!ctx) {
+        return h('div', { class: 'el-table-col-header' }, slots.header?.() ?? props.label ?? '')
+      }
+      let content: any
+      if (slots.default) {
+        content = slots.default({ row: ctx.row, $index: ctx.$index })
+      } else if (props.formatter) {
+        content = String(
+          props.formatter(ctx.row, {}, props.prop ? ctx.row?.[props.prop] : undefined) ?? ''
+        )
+      } else {
+        content = String(ctx.row?.[props.prop as string] ?? '')
+      }
+      return h('div', { class: 'el-table-cell' }, content)
+    }
+  }
+})
+const ElPaginationStub = defineComponent({
+  name: 'ElPagination',
+  props: ['currentPage', 'pageSize', 'pageSizes', 'total', 'disabled', 'layout', 'small'],
+  emits: ['update:currentPage', 'update:pageSize', 'size-change', 'current-change'],
+  setup(props) {
+    return () => h('div', { class: 'el-pagination-stub' }, `total:${props.total}`)
+  }
+})
+const passthrough = (name: string) => ({ name, template: '<div><slot /></div>' })
+
+const invoke = vi.fn()
+const send = vi.fn()
+
+const rows = [
+  {
+    encryptJobId: 'j1',
+    companyName: '某某科技',
+    jobName: '前端工程师',
+    positionName: '前端开发',
+    date: '2024-10-04T00:12:20.000Z',
+    bossName: '张三',
+    experienceName: '3-5年',
+    salaryLow: 20,
+    salaryHigh: 35,
+    salaryMonth: 0,
+    markReason: MarkAsNotSuitReason.BOSS_INACTIVE,
+    extInfo: JSON.stringify({
+      bossActiveTimeDesc: '本月活跃',
+      chosenReasonInUi: { text: 'BOSS长期不活跃' }
+    })
+  },
+  {
+    encryptJobId: 'j2',
+    companyName: '另一公司',
+    jobName: 'Java工程师',
+    positionName: '后端开发',
+    date: '2024-10-05T00:12:20.000Z',
+    bossName: '李四',
+    experienceName: '5-10年',
+    salaryLow: 30,
+    salaryHigh: 50,
+    salaryMonth: 0,
+    markReason: MarkAsNotSuitReason.JOB_SALARY_NOT_SUIT,
+    extInfo: JSON.stringify({ salaryDesc: '30-50K', chosenReasonInUi: { text: '薪资偏低' } })
+  },
+  {
+    encryptJobId: 'j3',
+    companyName: '第三公司',
+    jobName: '测试工程师',
+    positionName: '测试',
+    date: '2024-10-06T00:12:20.000Z',
+    bossName: '王五',
+    experienceName: '1-3年',
+    salaryLow: 10,
+    salaryHigh: 20,
+    salaryMonth: 0,
+    markReason: MarkAsNotSuitReason.JOB_NOT_SUIT,
+    extInfo: ''
+  },
+  {
+    encryptJobId: 'j4',
+    companyName: '第四公司',
+    jobName: '运维工程师',
+    positionName: '运维',
+    date: '2024-10-07T00:12:20.000Z',
+    bossName: '赵六',
+    experienceName: '3-5年',
+    salaryLow: 15,
+    salaryHigh: 25,
+    salaryMonth: 0,
+    markReason: MarkAsNotSuitReason.JOB_CITY_NOT_SUIT,
+    extInfo: JSON.stringify({ chosenReasonInUi: { text: '城市不匹配' } })
+  },
+  {
+    encryptJobId: 'j5',
+    companyName: '第五公司',
+    jobName: '产品经理',
+    positionName: '产品',
+    date: '2024-10-08T00:12:20.000Z',
+    bossName: '孙七',
+    experienceName: '5-10年',
+    salaryLow: 25,
+    salaryHigh: 40,
+    salaryMonth: 0,
+    markReason: MarkAsNotSuitReason.JOB_WORK_EXP_NOT_SUIT,
+    extInfo: JSON.stringify({ chosenReasonInUi: { text: '经验不符' } })
+  },
+  {
+    encryptJobId: 'j6',
+    companyName: '第六公司',
+    jobName: '数据分析师',
+    positionName: '数据',
+    date: '2024-10-09T00:12:20.000Z',
+    bossName: '周八',
+    experienceName: '1-3年',
+    salaryLow: 12,
+    salaryHigh: 22,
+    salaryMonth: 0,
+    markReason: MarkAsNotSuitReason.COMPANY_NAME_NOT_SUIT,
+    extInfo: JSON.stringify({ chosenReasonInUi: { text: '公司名黑名单' } })
+  },
+  {
+    encryptJobId: 'j7',
+    companyName: '第七公司',
+    jobName: 'UI设计师',
+    positionName: '设计',
+    date: '2024-10-10T00:12:20.000Z',
+    bossName: '吴九',
+    experienceName: '3-5年',
+    salaryLow: 14,
+    salaryHigh: 24,
+    salaryMonth: 0,
+    markReason: MarkAsNotSuitReason.USER_MANUAL_OPERATION_WITH_UNKNOWN_REASON,
+    // extInfo 非法 JSON，验证 formatMarkReason 的容错分支
+    extInfo: '{not-valid-json'
+  }
+]
+
+function res(data: any[]) {
+  return { data: { data, totalItemCount: data.length, pageNo: 1, pageSize: 100 } }
+}
+
+function mountLib() {
+  return mount(MarkAsNotSuitRecord, {
+    global: {
+      plugins: [ElementPlus],
+      stubs: {
+        ElTable: ElTableStub,
+        ElTableColumn: ElTableColumnStub,
+        ElPagination: ElPaginationStub,
+        ElDrawer: passthrough('ElDrawer'),
+        JobInfoSnapshot: passthrough('JobInfoSnapshot')
+      }
+    }
+  })
+}
+
+beforeEach(() => {
+  invoke.mockReset()
+  send.mockReset()
+  vi.stubGlobal('electron', { ipcRenderer: { invoke, send } })
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+  )
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+describe('MarkAsNotSuitRecord', () => {
+  it('挂载即以初始分页请求 get-mark-as-not-suit-record', async () => {
+    invoke.mockResolvedValue(res([]))
+    mountLib()
+    expect(invoke).toHaveBeenCalledWith('get-mark-as-not-suit-record', { pageNo: 1, pageSize: 100 })
+    await flushPromises()
+  })
+
+  it('空数据时不渲染任何行且不崩溃', async () => {
+    invoke.mockResolvedValue(res([]))
+    const wrapper = mountLib()
+    await flushPromises()
+    expect(wrapper.findAll('.el-table__body .el-table-row')).toHaveLength(0)
+  })
+
+  it('有数据时逐行渲染，并按 markReason 展示标题与格式化原因', async () => {
+    invoke.mockResolvedValue(res(rows))
+    const wrapper = mountLib()
+    await flushPromises()
+    expect(wrapper.findAll('.el-table__body .el-table-row')).toHaveLength(7)
+    const text = wrapper.text()
+    // 各类原因标题
+    expect(text).toContain('BOSS不活跃')
+    expect(text).toContain('薪资不合适')
+    expect(text).toContain('职位不合适')
+    expect(text).toContain('工作地不合适')
+    expect(text).toContain('工作经验不合适')
+    expect(text).toContain('公司名称不匹配')
+    expect(text).toContain('手动标记不合适')
+    // formatMarkReason 解析 extInfo 后的详情
+    expect(text).toContain('BOSS活跃情况：本月活跃')
+    expect(text).toContain('BOSS选项内容：BOSS长期不活跃')
+    expect(text).toContain('薪资：30-50K')
+    expect(text).toContain('BOSS选项内容：城市不匹配')
+    expect(text).toContain('BOSS选项内容：经验不符')
+    expect(text).toContain('BOSS选项内容：公司名黑名单')
+  })
+
+  it('点击“快照”打开抽屉并选中该行', async () => {
+    invoke.mockResolvedValue(res(rows))
+    const wrapper = mountLib()
+    await flushPromises()
+    const btn = wrapper.findAll('button').find((b) => b.text().includes('快照'))
+    await btn!.trigger('click')
+    const vm = wrapper.vm as any
+    expect(vm.drawVisibleModelValue).toBe(true)
+    expect(vm.selectedJobInfoForViewSnapshot).toMatchObject({ encryptJobId: 'j1' })
+  })
+
+  it('点击“线上”按 encryptJobId 打开线上职位页', async () => {
+    invoke.mockResolvedValue(res(rows))
+    const wrapper = mountLib()
+    await flushPromises()
+    invoke.mockClear()
+    invoke.mockResolvedValue({})
+    const btn = wrapper.findAll('button').find((b) => b.text().includes('线上'))
+    await btn!.trigger('click')
+    await flushPromises()
+    expect(invoke).toHaveBeenCalledWith('open-site-with-boss-cookie', {
+      url: 'https://www.zhipin.com/job_detail/j1.html'
+    })
+  })
+
+  it('IPC 抛错时清空表格且不崩溃', async () => {
+    invoke.mockRejectedValue(new Error('db error'))
+    const wrapper = mountLib()
+    await flushPromises()
+    expect(wrapper.findAll('.el-table__body .el-table-row')).toHaveLength(0)
+    expect(send).toHaveBeenCalledWith(
+      'gtag',
+      expect.objectContaining({ name: 'mansr_request_error' })
+    )
+  })
+})

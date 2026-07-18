@@ -96,10 +96,17 @@ export default defineConfig({
         'packages/ui/src/preload/**', // contextBridge 桥接装配
         'packages/ui/src/renderer/src/main.ts', // Vue 应用引导挂载
         'packages/ui/src/renderer/src/App.vue', // 根壳组件
-        // —— renderer 整窗页面视图（设置/LLM 配置/公司名单/简历/登录助手/
-        //    自动开聊与已读不回页面等）：属 e2e-testing 规范的 Playwright 覆盖目标，
-        //    交 E2E；可复用逻辑已下沉到 features/store/utils/common 并单测 ——
-        'packages/ui/src/renderer/src/page/**',
+        // —— BOSS 自动开聊页面（renderer）：与已排除的 BOSS 自动开聊主脚本强耦合、
+        //    ~3600 行运行态 UI，交 E2E ——
+        'packages/ui/src/renderer/src/page/MainLayout/GeekAutoStartChatWithBoss/**',
+        // —— 纯浏览器/启动窗口壳（依赖 Chromium 下载/查找与启动引导，无独立可测
+        //    逻辑）：交 E2E ——
+        'packages/ui/src/renderer/src/page/BrowserAssistant/**',
+        'packages/ui/src/renderer/src/page/BrowserAutoFind/**',
+        'packages/ui/src/renderer/src/page/BrowserDownloadProgress/**',
+        'packages/ui/src/renderer/src/page/BootstrapSplash/**',
+        // 其余 page 视图（LLM 配置/职位条件/简历/数据库视图 tab/首启/cookie 助手等）
+        // 改由 @vue/test-utils 组件测覆盖（见各 *.test.ts）
         // —— 构建/配置/脚本，非运行时源码 ——
         '**/*.config.{ts,js,mjs,cjs}',
         'packages/ui/scripts/**',
