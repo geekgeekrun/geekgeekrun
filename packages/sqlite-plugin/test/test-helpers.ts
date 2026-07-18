@@ -2,7 +2,7 @@ import 'reflect-metadata'
 import { getMetadataArgsStorage, type DataSource } from 'typeorm'
 // Importing index registers every entity's columns into the global
 // getMetadataArgsStorage() as a side effect of decorator evaluation.
-import { initDb } from './src/index'
+import { initDb } from '../src/index'
 
 /**
  * Explicit reflected-type overrides for columns whose TypeScript type is a

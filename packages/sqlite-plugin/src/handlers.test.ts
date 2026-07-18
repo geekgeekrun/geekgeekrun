@@ -1,7 +1,7 @@
 import 'reflect-metadata'
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import type { DataSource } from 'typeorm'
-import { createDb } from '../test-helpers'
+import { createDb } from '../test/test-helpers'
 import {
   saveJobInfoFromRecommendPage,
   saveChatStartupRecord,
