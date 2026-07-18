@@ -1,9 +1,9 @@
 ## Context
 
-项目为成熟的 pnpm monorepo（11 个 package），但 `openspec/specs/` 为空，缺少可供后续变更 diff 的行为基准。现状已在 `docs/geekgeekrun-deepwiki.md`（6263 行，DeepWiki 风格）完整梳理，覆盖总览、架构、逐子系统深入与逐行解读。本变更把该文档提炼为 requirement 化的 capability specs，是一次**纯文档基线沉淀，不改动任何运行代码**。
+项目为成熟的 pnpm monorepo（11 个 package），但 `openspec/specs/` 为空，缺少可供后续变更 diff 的行为基准。现状已在 `reference-deepwiki-5921a97.md`（本变更夹内）（6263 行，DeepWiki 风格）完整梳理，覆盖总览、架构、逐子系统深入与逐行解读。本变更把该文档提炼为 requirement 化的 capability specs，是一次**纯文档基线沉淀，不改动任何运行代码**。
 
 - 基线对应 commit：`5921a97`
-- 内容来源：`docs/geekgeekrun-deepwiki.md`
+- 内容来源：`reference-deepwiki-5921a97.md`（本变更夹内）
 - 约束：只读代码 / 只写 `openspec/specs/**`，不碰 `packages/**`
 
 ## Goals / Non-Goals

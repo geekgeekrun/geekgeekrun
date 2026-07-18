@@ -1,12 +1,12 @@
 ## Why
 
-项目已有 11 个 package 的成熟实现，但 OpenSpec 的 `specs/` 尚为空——后续任何变更都缺少可 diff 的行为基准。本变更把项目「截至 commit `5921a97` 的现状」沉淀为一组正式 capability specs，作为规范驱动开发的起点。现状已在 `docs/geekgeekrun-deepwiki.md`（6263 行）中完整梳理，本变更负责将其提炼为 requirement 化的 specs。
+项目已有 11 个 package 的成熟实现，但 OpenSpec 的 `specs/` 尚为空——后续任何变更都缺少可 diff 的行为基准。本变更把项目「截至 commit `5921a97` 的现状」沉淀为一组正式 capability specs，作为规范驱动开发的起点。现状已在 `reference-deepwiki-5921a97.md`（本变更夹内）（6263 行）中完整梳理，本变更负责将其提炼为 requirement 化的 specs。
 
 本变更**只记录既有行为、不改动任何运行代码**，是一次纯基线沉淀。
 
 ## What Changes
 
-- 基于 `docs/geekgeekrun-deepwiki.md`，将系统现有行为提炼为 10 个新 capability 的 `spec.md`（requirement + scenario 格式）。
+- 基于 `reference-deepwiki-5921a97.md`（本变更夹内），将系统现有行为提炼为 10 个新 capability 的 `spec.md`（requirement + scenario 格式）。
 - 每份 spec 只描述「系统当前是怎样的」，不引入新需求、不写 commit 号（溯源信息仅记录在本 proposal）。
 - 不修改 `packages/**` 任何源码；不改依赖、配置模板或数据库结构。
 
@@ -31,5 +31,5 @@
 
 - **新增**：`openspec/specs/<capability>/spec.md` ×10（纯文档）。
 - **不影响**：`packages/**` 源码、依赖、配置模板、数据库结构——零运行时改动。
-- **溯源**：基线对应 commit `5921a97`；内容来源 `docs/geekgeekrun-deepwiki.md`。
+- **溯源**：基线对应 commit `5921a97`；内容来源 `reference-deepwiki-5921a97.md`（本变更夹内）。
 - **后续**：归档（`/opsx:archive`）时这些 delta specs 将同步进 `openspec/specs/`，成为后续变更的 diff 基准。
