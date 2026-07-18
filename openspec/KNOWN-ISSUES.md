@@ -22,6 +22,11 @@
 | KI-3 | 🟡 中低 | dingtalk-plugin 幽灵依赖 dayjs | OPEN | — |
 | KI-4 | 🟡 低 | 更新轮询间隔疑似笔误 | OPEN | — |
 | KI-5 | 🟢 低 | error 日志被误标为 `[warn]` | OPEN | — |
+| KI-6 | 🟡 低 | 更新检查在 win32/linux 多同后缀资产时静默不更新 | OPEN | — |
+| KI-7 | 🟢 低 | `waitForPage` 命中后未 break，可能对更低索引页重复 resolve | OPEN | — |
+| KI-8 | 🟢 低 | `formatStaticCombineFilters(undefined)` 抛 `SyntaxError` | OPEN | — |
+
+> KI-6 ~ KI-8 由 `add-testing-infrastructure` 变更编写单测时发现，并已用测试锁定现状（断言当前行为，未改产品源码）。KI-5 亦在该变更中被单测复现确认。
 
 ---
 
@@ -68,6 +73,27 @@
 - **问题**：`console.error` 覆写的 `lineHead` 标签写成 `[warn]`（复制自 warn 分支未改），写入 `errorFileStream` 的每行都被标为 warn。
 - **影响**：`error.log` 行标签错误，误导排障（日志内容/去向正确，仅标签错）。
 - **修复方向**：把该行标签改为 `[error]`。
+
+### KI-6 · 更新检查在 win32/linux 多同后缀资产时静默不更新 🟡
+
+- **位置**：`packages/ui/src/main/features/updater.ts`（`findTargetAsset`，约 :47-51）
+- **问题**：`findTargetAsset` 仅对 darwin 按 arch 消歧；win32/linux 若某次 release 存在多个同后缀资产，`targetAsset` 会是 `undefined` → 返回 `null`，导致「明明有新版却不提示更新」。
+- **影响**：特定 release 资产布局下自动更新静默失效（不报错、不提示）。
+- **修复方向**：为 win32/linux 增加确定性的资产选择（按文件名/arch 精确匹配），或在多候选时给出稳定优先级。
+
+### KI-7 · `waitForPage` 命中后未 break，可能重复 resolve 🟢
+
+- **位置**：`packages/utils/puppeteer/wait.mjs`
+- **问题**：遍历页面命中后未 `break`，继续遍历时可能对更低索引页再次 `resolve`（Promise 已 settle，后续为 no-op）。当前实现「取最高索引页」的行为正因此成立。
+- **影响**：无实际危害（重复 resolve 为 no-op），属代码整洁性小瑕疵。
+- **修复方向**：命中后 `break`，并明确取「最高索引」还是「首个匹配」的语义。
+
+### KI-8 · `formatStaticCombineFilters(undefined)` 抛 SyntaxError 🟢
+
+- **位置**：`packages/geek-auto-start-chat-with-boss/combineCalculator.mjs`（`formatStaticCombineFilters`）
+- **问题**：实现用 `JSON.parse(JSON.stringify(x))` 深拷贝；传 `undefined` 时 `JSON.stringify(undefined)` 得 `undefined`，`JSON.parse` 抛 `SyntaxError`。传 `null` 则正常返回单个全空条件。
+- **影响**：边界输入（`undefined`）会抛异常而非优雅兜底；当前调用方是否会传 `undefined` 需确认。
+- **修复方向**：入参前置 `?? []` 或跳过深拷贝的空值分支。
 
 ---
 
