@@ -1,0 +1,38 @@
+import { test, expect } from './fixtures/electron-app'
+
+/**
+ * 冒烟测试：应用能启动、主窗口出现并完成渲染、主进程无致命错误。
+ * 不触发任何 BOSS 直聘登录 / 开聊逻辑。
+ */
+test.describe('应用启动冒烟', () => {
+  test('主窗口出现并渲染引导页，主进程存活', async ({ electronApp, mainWindow }) => {
+    // 收集渲染进程未捕获异常，用于断言无致命错误
+    const pageErrors: string[] = []
+    mainWindow.on('pageerror', (err) => pageErrors.push(String(err)))
+
+    // 主进程存活：能取到 app 版本号
+    const appVersion = await electronApp.evaluate(async ({ app }) => app.getVersion())
+    expect(appVersion, 'app.getVersion() 应返回版本号').toBeTruthy()
+
+    // 渲染进程：Vue 应用根节点存在
+    await expect(mainWindow.locator('#app')).toBeAttached()
+
+    // 引导启动页文案可见（BootstrapSplash），代表渲染完成
+    await expect(mainWindow.getByText('愿你薪想事成')).toBeVisible()
+
+    // 主窗口在主进程侧确实创建且可见。
+    // 窗口以 show:false 创建、在 ready-to-show 时才 show，故用 poll 等待其变为可见。
+    await expect
+      .poll(
+        async () =>
+          electronApp.evaluate(async ({ BrowserWindow }) =>
+            BrowserWindow.getAllWindows().some((w) => w.isVisible())
+          ),
+        { message: '应至少有一个可见窗口', timeout: 15_000 }
+      )
+      .toBe(true)
+
+    // 无渲染进程未捕获异常
+    expect(pageErrors, `渲染进程存在未捕获异常：\n${pageErrors.join('\n')}`).toEqual([])
+  })
+})
