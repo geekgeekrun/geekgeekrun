@@ -46,7 +46,20 @@ pnpm --filter geekgeekrun-ui typecheck           # 类型检查（node + web）
 pnpm --filter geekgeekrun-ui lint                # eslint --fix
 pnpm --filter geekgeekrun-ui format              # prettier
 pnpm --filter geekgeekrun-ui build:win           # 打包 Windows 安装包
+
+# 测试（Vitest 单测 + Playwright E2E）
+pnpm test                # = test:unit
+pnpm test:unit           # Vitest 全量单测（node + happy-dom 两 project）
+pnpm test:watch          # 监听模式
+pnpm test:coverage       # 覆盖率 + 门槛 gate（可测范围行覆盖率 ≥80%）
+pnpm test:e2e            # Playwright E2E（需先 pnpm --filter geekgeekrun-ui build:unpack + 桌面环境）
 ```
+
+### 测试约定（详见 openspec/specs/unit-testing、e2e-testing）
+- **框架**：单测 Vitest 4（根 `vitest.config.ts` 用 `test.projects` 分 node/web 环境），E2E Playwright + Electron。
+- **隔离铁律**：测试**不得**触达真实 BOSS 直聘、不出网、不读写用户真实 `~/.geekgeekrun`。单测经 `test.env` + `test/setup/home-isolation.ts` 把 HOME/USERPROFILE 重定向到临时目录（规避 `runtime-file-utils` 模块级副作用）；E2E 经 fixture 注入隔离 HOME。
+- **覆盖范围**：覆盖除「BOSS 依赖主脚本」与「Electron 窗口/引导/整窗页面视图」外的全部源码；后两类计入 `coverage.exclude`（逐项注明）并交 E2E。测试文件与源码同目录（`*.test.{ts,mjs}`）。
+- **sqlite-plugin 单测**直接测 `src/*.ts`；`tsconfig.json` 已将 `*.test.ts` 与 `test-helpers.ts` 排除出 `tsc` 构建（否则会破坏 `dist/` 扁平布局）。
 
 ## 运行时数据与配置
 

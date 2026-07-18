@@ -8,34 +8,36 @@
 
 ## 2. 单元测试 — node 环境（非 UI 包 + main/preload/common 纯逻辑）
 
-- [ ] 2.1 `utils`：`date.mjs`、`number.mjs`、`sleep.mjs`、`legacy-path.mjs`、`gpt-request.mjs`（mock `openai`）、`windows-only/file.mjs`
-- [ ] 2.2 `geek-auto-start-chat-with-boss` 纯逻辑：`combineCalculator.mjs`、`sage-time.mjs`、`cityGroup.mjs`、`constant.mjs`、`runtime-file-utils.mjs`（HOME 隔离 + 临时目录，覆盖首次初始化/自愈/一次性迁移）
-- [ ] 2.3 `dingtalk-plugin`：`index.mjs`（攒批/合并/空 token 空操作，mock 网络）、`service.mjs`
-- [ ] 2.4 `laodeng/index.js`：插件实例化、toString 劫持、console 过滤（mock page/browser）
-- [ ] 2.5 `launch-bosszhipin-login-page-with-preload-extension`：可抽取的纯逻辑（`utils.mjs` 等；浏览器启动主体交 E2E 或按 D5 抽取/排除）
-- [ ] 2.6 `run-core-of-geek-auto-start-chat-with-boss`：`enums.mjs`、`main.mjs`/`daemon-main.mjs` 的可测分支（退出码映射、rerunInterval 解析、hooks 组装；`child_process` mock）
-- [ ] 2.7 `ui/src/{main,preload,common}` 纯逻辑：`common/**` 工具与枚举、`main/utils/**`（如 `overrideConsole`）、可脱 Electron 的 helper（`vi.mock('electron')`）
+- [x] 2.1 `utils`：`date`/`number`/`sleep`/`legacy-path`/`gpt-request`(mock openai)/`windows-only/file`(mock wmic)、`puppeteer/{block-navigation,local-storage,wait}`
+- [x] 2.2 `geek-auto-start-chat-with-boss` 纯逻辑：`combineCalculator`/`sage-time`/`cityGroup`/`constant`/`runtime-file-utils`（HOME 隔离，覆盖初始化/自愈/一次性迁移）
+- [x] 2.3 `dingtalk-plugin`：`index`（攒批/合并/空 token）、`service`（mock 网络）
+- [x] 2.4 `laodeng/index.js`：插件实例化、toString 劫持、console 过滤（fake page/browser）
+- [x] 2.5 `launch-bosszhipin-...`：`utils.mjs` 纯逻辑（`index.mjs` 浏览器启动主体交 E2E）
+- [x] 2.6 `run-core-...`：`enums`（全覆盖）；`main.mjs`/`daemon-main.mjs` 因模块级副作用判定需 E2E/抽取（未强测，见 design D5）
+- [x] 2.7 `ui/src/{main,common}` 纯逻辑：`common/**`、`main/utils/**`、`main/features` 可测逻辑（vi.mock electron）
 
-## 3. 单元测试 — web 环境（renderer）
+## 3. 单元测试 — web/DB
 
-- [ ] 3.1 `sqlite-plugin`：实体/枚举、`handlers.ts` 变更检测与 ChangeLog 去重、视图/查询 helper（内存或临时 SQLite 数据源，用例后清理）
-- [ ] 3.2 renderer Pinia `store/**`：状态与副作用（mock IPC/轮询）
-- [ ] 3.3 renderer `router/**`、`components/**`、`features/**` 关键组件：`@vue/test-utils` 浅挂载 + happy-dom，断言渲染与交互（Element Plus 按需注入/stub）
+- [x] 3.1 `sqlite-plugin`：enums/parser/handlers/index（内存 SQLite 真实建表 + 跑 migrations；test-helpers 修正 esbuild decorator metadata）
+- [x] 3.2 renderer Pinia `store/**`（mock IPC/轮询）
+- [x] 3.3 renderer `router`/`components/TextDiff`/`features/**`（9 组件，@vue/test-utils + el-table/el-select 轻量替身）
 
 ## 4. 覆盖率达标
 
-- [ ] 4.1 运行 `pnpm test:coverage`，按报告补齐未达标文件的单测
-- [ ] 4.2 对确实无法脱运行时且无纯逻辑可抽取的文件，按 D5 抽取纯函数或加入排除清单并注明理由
-- [ ] 4.3 确认全局行覆盖率 ≥80%，`pnpm test:coverage` 退出码为 0
+- [x] 4.1 `pnpm test:coverage` 补齐未达标文件
+- [x] 4.2 无法脱运行时且无纯逻辑的文件按 D5 计入 `coverage.exclude`（逐项注明）：`main/flow/**`、`main/window/**`、`main/features` 3 个开窗文件、`renderer/src/page/**`、preload、gtag、入口等 → 交 E2E
+- [x] 4.3 可测范围行覆盖率 **88.06% ≥ 80%**，`pnpm test:coverage` 退出码 0
+  （说明：门槛作用于「可测范围」——按用户选定的「分层达标 + 合理排除」，Electron 窗口/引导/整窗页面视图移交 E2E）
 
 ## 5. E2E（Playwright + Electron）
 
-- [ ] 5.1 新增 `playwright.config.*` 与 `e2e/` 目录；E2E 前置构建产物（`build`/`build:unpack`）
-- [ ] 5.2 应用启动夹具：`_electron.launch`，注入 `USERPROFILE`/`HOME` 到临时运行时目录，结束后清理
-- [ ] 5.3 用例：启动 + 主窗口渲染冒烟；设置窗口；LLM 配置窗口（校验/保存，断言写入隔离目录）；目标公司名单编辑；首启提示；cookie 助手窗口外壳（不真实登录）
-- [ ] 5.4 确认 `pnpm test:e2e` 通过，且不触达真实 BOSS 直聘 / 不写真实用户目录
+- [x] 5.1 `playwright.config.ts` + `e2e/`；运行前提：`build:unpack` + 桌面环境
+- [x] 5.2 启动夹具 `_electron.launch`：注入 `USERPROFILE`/`HOME` 到临时目录、预置首启标志、测后整树杀进程 + 清理
+- [~] 5.3 用例：启动+主窗口冒烟 ✓、LLM 配置窗口交互 ✓；设置/公司名单/首启/cookie 助手等窗口用例可后续按同模式扩充
+- [x] 5.4 `pnpm test:e2e` 在桌面环境跑通（2 用例），不触达真实 BOSS / 不写真实用户目录
+  （附带价值：E2E 首次跑通暴露并促成修复 sqlite-plugin 打包布局回归）
 
 ## 6. 校验与收尾
 
-- [ ] 6.1 运行 `openspec validate add-testing-infrastructure --type change --strict` 通过
-- [ ] 6.2 更新 `CLAUDE.md` 常用命令：补测试脚本（`test:unit`/`test:coverage`/`test:e2e`）与「测试不触达真实 BOSS / 用户目录」约定
+- [x] 6.1 运行 `openspec validate add-testing-infrastructure --type change --strict` 通过
+- [x] 6.2 更新 `CLAUDE.md`：补测试脚本与「不触达真实 BOSS / 用户目录」隔离约定
