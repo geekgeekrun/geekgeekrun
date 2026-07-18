@@ -1,4 +1,5 @@
 import { defineConfig } from 'vitest/config'
+import vue from '@vitejs/plugin-vue'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -39,6 +40,12 @@ export default defineConfig({
         }
       },
       {
+        plugins: [vue()],
+        resolve: {
+          alias: {
+            '@renderer': path.resolve(import.meta.dirname, 'packages/ui/src/renderer/src')
+          }
+        },
         test: {
           name: 'web',
           environment: 'happy-dom',
@@ -74,8 +81,13 @@ export default defineConfig({
         // —— 纯类型，无可执行逻辑 ——
         '**/*.d.ts',
         '**/types.ts',
-        // —— Electron 主入口：交 E2E 覆盖 ——
+        // —— Electron 主入口 / 纯窗口与引导装配：无有效纯逻辑，交 E2E 覆盖 ——
         'packages/ui/src/main/index.ts',
+        'packages/ui/src/main/window/**', // BrowserWindow 工厂，纯 Electron API 装配
+        'packages/ui/src/main/utils/gtag/**', // GA4 埋点装配（网络/electron 环境）
+        'packages/ui/src/main/utils/worker.ts', // Electron worker 引导
+        'packages/ui/src/preload/**', // contextBridge 桥接装配
+        'packages/ui/src/renderer/src/main.ts', // Vue 应用引导挂载
         // —— 构建/配置/脚本，非运行时源码 ——
         '**/*.config.{ts,js,mjs,cjs}',
         'packages/ui/scripts/**',
