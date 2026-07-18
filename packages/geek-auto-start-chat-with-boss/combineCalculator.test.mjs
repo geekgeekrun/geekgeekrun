@@ -1,0 +1,189 @@
+import { describe, it, expect } from 'vitest'
+import {
+  combineFiltersWithConstraintsGenerator,
+  calculateTotalCombinations,
+  checkAnyCombineBossRecommendFilterHasCondition,
+  getStaticCombineFilterKey,
+  formatStaticCombineFilters
+} from './combineCalculator.mjs'
+
+const emptyFilters = {
+  cityList: [],
+  salaryList: [],
+  experienceList: [],
+  degreeList: [],
+  scaleList: [],
+  industryList: []
+}
+
+describe('calculateTotalCombinations', () => {
+  it('全空条件：includeEmpty=true 得 1（仅空组合），false 得 0', () => {
+    expect(calculateTotalCombinations({ ...emptyFilters }, true)).toBe(1)
+    expect(calculateTotalCombinations({ ...emptyFilters }, false)).toBe(0)
+  })
+
+  it('city 0-1 个：两个城市产生 [[],[c1],[c2]] 共 3 种', () => {
+    const filters = { ...emptyFilters, cityList: [101, 102] }
+    // 其它维度均为空 → 长度 1；总数 = 3 * 1^5 = 3
+    expect(calculateTotalCombinations(filters, true)).toBe(3)
+    expect(calculateTotalCombinations(filters, false)).toBe(2)
+  })
+
+  it('experience 为幂集：n 项无 0 → 2^n（含空集）', () => {
+    const filters = { ...emptyFilters, experienceList: [1, 2, 3] }
+    expect(calculateTotalCombinations(filters, true)).toBe(8) // 2^3
+    expect(calculateTotalCombinations(filters, false)).toBe(7)
+  })
+
+  it('0（不限）不与其它值叠加：会被剔除后再组合', () => {
+    // [0, 101, 102] → 过滤 0 → [101,102] → 0-1 个 → [[],[101],[102]] = 3
+    const withZero = { ...emptyFilters, cityList: [0, 101, 102] }
+    expect(calculateTotalCombinations(withZero, true)).toBe(3)
+    // 仅含 0 等价于空 → 只有空组合
+    const onlyZero = { ...emptyFilters, cityList: [0] }
+    expect(calculateTotalCombinations(onlyZero, true)).toBe(1)
+  })
+
+  it('industry 上限 3 个：4 项时长度 = C(4,0..3) = 1+4+6+4 = 15', () => {
+    const filters = { ...emptyFilters, industryList: [1, 2, 3, 4] }
+    expect(calculateTotalCombinations(filters, true)).toBe(15)
+  })
+
+  it('多维度相乘：city(3) * experience(2^1=2) = 6', () => {
+    const filters = { ...emptyFilters, cityList: [1, 2], experienceList: [9] }
+    expect(calculateTotalCombinations(filters, true)).toBe(6)
+    expect(calculateTotalCombinations(filters, false)).toBe(5)
+  })
+
+  it('缺省字段（未提供）走解构默认值 []，不抛错', () => {
+    expect(calculateTotalCombinations({}, true)).toBe(1)
+    expect(calculateTotalCombinations({ cityList: [1, 2] }, true)).toBe(3)
+  })
+})
+
+describe('combineFiltersWithConstraintsGenerator', () => {
+  it('产出数量等于 includeEmpty=true 的组合总数', () => {
+    const filters = { ...emptyFilters, cityList: [1, 2], experienceList: [9] }
+    const yielded = [...combineFiltersWithConstraintsGenerator(filters)]
+    expect(yielded.length).toBe(calculateTotalCombinations(filters, true))
+    expect(yielded.length).toBe(6)
+  })
+
+  it('每个产出对象含全部 6 个维度键', () => {
+    const filters = { ...emptyFilters, cityList: [1] }
+    const [first] = [...combineFiltersWithConstraintsGenerator(filters)]
+    expect(Object.keys(first).sort()).toEqual(
+      ['cityList', 'degreeList', 'experienceList', 'industryList', 'salaryList', 'scaleList']
+    )
+  })
+
+  it('全空时只产出一个全空组合', () => {
+    const yielded = [...combineFiltersWithConstraintsGenerator({ ...emptyFilters })]
+    expect(yielded).toEqual([
+      {
+        cityList: [],
+        salaryList: [],
+        experienceList: [],
+        degreeList: [],
+        scaleList: [],
+        industryList: []
+      }
+    ])
+  })
+
+  it('0（不限）被剔除后再枚举城市', () => {
+    const filters = { ...emptyFilters, cityList: [0, 101] }
+    const cities = [...combineFiltersWithConstraintsGenerator(filters)].map((x) => x.cityList)
+    expect(cities).toEqual([[], [101]])
+  })
+})
+
+describe('checkAnyCombineBossRecommendFilterHasCondition', () => {
+  it('空对象 / undefined / null 均返回 false', () => {
+    expect(checkAnyCombineBossRecommendFilterHasCondition({})).toBe(false)
+    expect(checkAnyCombineBossRecommendFilterHasCondition(undefined)).toBe(false)
+    expect(checkAnyCombineBossRecommendFilterHasCondition(null)).toBe(false)
+  })
+
+  it('所有值均为空数组时返回 false', () => {
+    expect(
+      checkAnyCombineBossRecommendFilterHasCondition({ cityList: [], salaryList: [] })
+    ).toBe(false)
+  })
+
+  it('任一维度非空即返回 true', () => {
+    expect(
+      checkAnyCombineBossRecommendFilterHasCondition({ cityList: [], salaryList: [5] })
+    ).toBe(true)
+  })
+})
+
+describe('getStaticCombineFilterKey', () => {
+  it('键按字母序排列，忽略 null/undefined 值', () => {
+    const key = getStaticCombineFilterKey({ salary: 5, city: 101, degree: null, scale: undefined })
+    expect(key).toBe('{"city":101,"salary":5}')
+  })
+
+  it('键顺序不影响结果（稳定 key）', () => {
+    const a = getStaticCombineFilterKey({ city: 1, salary: 2 })
+    const b = getStaticCombineFilterKey({ salary: 2, city: 1 })
+    expect(a).toBe(b)
+  })
+
+  it('undefined / null 输入得到 "{}"', () => {
+    expect(getStaticCombineFilterKey(undefined)).toBe('{}')
+    expect(getStaticCombineFilterKey(null)).toBe('{}')
+  })
+})
+
+describe('formatStaticCombineFilters', () => {
+  it('将单值条件展开为对应列表', () => {
+    const result = formatStaticCombineFilters([{ city: 101, salary: 5 }])
+    expect(result).toEqual([
+      {
+        cityList: [101],
+        salaryList: [5],
+        experienceList: [],
+        degreeList: [],
+        scaleList: [],
+        industryList: []
+      }
+    ])
+  })
+
+  it('按 key 去重相同条件', () => {
+    const result = formatStaticCombineFilters([{ city: 101 }, { city: 101 }])
+    expect(result).toHaveLength(1)
+    expect(result[0].cityList).toEqual([101])
+  })
+
+  it('空数组返回单个全空条件', () => {
+    expect(formatStaticCombineFilters([])).toEqual([
+      {
+        cityList: [],
+        salaryList: [],
+        experienceList: [],
+        degreeList: [],
+        scaleList: [],
+        industryList: []
+      }
+    ])
+  })
+
+  it('null 输入返回单个全空条件（JSON.stringify(null)="null" 可解析）', () => {
+    expect(formatStaticCombineFilters(null)).toHaveLength(1)
+    expect(formatStaticCombineFilters(null)[0].cityList).toEqual([])
+  })
+
+  it('undefined 输入会抛错：JSON.stringify(undefined) 得 undefined，无法 JSON.parse（记录现状行为）', () => {
+    // 现状实现先做 JSON.parse(JSON.stringify(x))，x=undefined 时抛 SyntaxError。
+    expect(() => formatStaticCombineFilters(undefined)).toThrow()
+  })
+
+  it('不修改入参（内部深拷贝）', () => {
+    const input = [{ city: 101 }]
+    const snapshot = JSON.parse(JSON.stringify(input))
+    formatStaticCombineFilters(input)
+    expect(input).toEqual(snapshot)
+  })
+})

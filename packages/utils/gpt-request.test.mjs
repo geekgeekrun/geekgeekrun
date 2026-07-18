@@ -1,0 +1,85 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+
+// 以 vi.hoisted 提供可在 mock 工厂与用例中共享的替身，避免真实出网。
+const { createMock, OpenAICtor } = vi.hoisted(() => {
+  const createMock = vi.fn()
+  const OpenAICtor = vi.fn(function (opts) {
+    this.__opts = opts
+    this.chat = { completions: { create: createMock } }
+  })
+  return { createMock, OpenAICtor }
+})
+
+vi.mock('openai', () => ({ default: OpenAICtor }))
+
+const { completes } = await import('./gpt-request.mjs')
+
+const makeCompletion = (content = 'hello') => ({
+  choices: [{ message: { content } }]
+})
+
+beforeEach(() => {
+  createMock.mockReset()
+  OpenAICtor.mockClear()
+  // 抑制源码中的 console.log 输出
+  vi.spyOn(console, 'log').mockImplementation(() => {})
+})
+
+describe('completes', () => {
+  it('用 baseURL/apiKey 构造 OpenAI 客户端', async () => {
+    createMock.mockResolvedValue(makeCompletion())
+    await completes(
+      { baseURL: 'https://api.example.com', apiKey: 'sk-test', model: 'gpt-x' },
+      [{ role: 'user', content: 'hi' }]
+    )
+
+    expect(OpenAICtor).toHaveBeenCalledTimes(1)
+    expect(OpenAICtor).toHaveBeenCalledWith({
+      baseURL: 'https://api.example.com',
+      apiKey: 'sk-test'
+    })
+    // 注意：model 不应传入构造函数
+    expect(OpenAICtor.mock.calls[0][0]).not.toHaveProperty('model')
+  })
+
+  it('以固定的采样参数发起 chat.completions.create', async () => {
+    createMock.mockResolvedValue(makeCompletion())
+    const messages = [{ role: 'user', content: 'ping' }]
+    await completes(
+      { baseURL: 'b', apiKey: 'k', model: 'my-model' },
+      messages
+    )
+
+    expect(createMock).toHaveBeenCalledTimes(1)
+    expect(createMock).toHaveBeenCalledWith({
+      messages,
+      model: 'my-model',
+      frequency_penalty: 0,
+      max_tokens: 100,
+      temperature: 0.1
+    })
+  })
+
+  it('原样返回底层 completion 对象', async () => {
+    const completion = makeCompletion('返回内容')
+    createMock.mockResolvedValue(completion)
+    const result = await completes(
+      { baseURL: 'b', apiKey: 'k', model: 'm' },
+      []
+    )
+    expect(result).toBe(completion)
+  })
+
+  it('打印首个 choice 的消息内容', async () => {
+    createMock.mockResolvedValue(makeCompletion('打印我'))
+    await completes({ baseURL: 'b', apiKey: 'k', model: 'm' }, [])
+    expect(console.log).toHaveBeenCalledWith('打印我')
+  })
+
+  it('底层调用抛错时向上传播', async () => {
+    createMock.mockRejectedValue(new Error('boom'))
+    await expect(
+      completes({ baseURL: 'b', apiKey: 'k', model: 'm' }, [])
+    ).rejects.toThrow('boom')
+  })
+})
