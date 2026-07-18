@@ -73,3 +73,4 @@ pnpm --filter geekgeekrun-ui build:win           # 打包 Windows 安装包
 - 发起变更：`/opsx:propose "想法"` → 实现：`/opsx:apply` → 归档沉淀：`/opsx:archive`
 - 探索现状 / 厘清需求：`/opsx:explore`
 - specs 增量生长，无需预先补齐全量规范；项目上下文见 `openspec/config.yaml`
+- 已知代码缺陷 / 待修复 backlog 见 `openspec/KNOWN-ISSUES.md`（后续按需转成变更修复）
