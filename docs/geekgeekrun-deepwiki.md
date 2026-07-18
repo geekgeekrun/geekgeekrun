@@ -158,6 +158,8 @@
 
 **辅助功能** —— BOSS 登录助手（简化 Cookie/登录凭证的获取，见 [6 会话管理与登录鉴权](#sec-6)）、大语言模型设置（支持配置多个备用模型以做随机化与故障回退，见 [8 外部集成：LLM 与钉钉通知](#sec-8)）、复聊提示词模板编辑、复聊提醒过程模拟，以及为关键配置提供的「配置模板」以降低上手门槛 `README.md:89-121`。
 
+**运行数据记录与数据库浏览** —— 桌面端左侧「运行数据」分组提供五个数据浏览页：**开聊记录、标记不合适记录、职位库、BOSS库、公司库**，用于回看历史开聊/标记行为以及积累的职位、BOSS、公司数据 `packages/ui/src/renderer/src/page/MainLayout/LeftNavBar/RunDataRecordPart.vue:3-9`；数据来源为本地 SQLite，详见 [10 数据模型与持久化](#sec-10)。
+
 > **注 —— 领域用语约定**：BOSS直聘中「BOSS」指招聘方/HR，「牛人」指求职者；本文档沿用项目与产品原文用语。「开聊」指主动发起沟通，「已读不回」指对方已读消息但未回复。这些术语与其代码实体的对应见 [15 术语表](#sec-15)。
 
 **Sources:** `README.md:40-121`, `README.md:163-170`
@@ -221,6 +223,12 @@
 **支持平台**（发行版层面）：Windows x86_64（最低 Windows 10 1507）、Linux x86_64（Ubuntu 20.04 + 默认桌面）、macOS（Apple Silicon 与 x86_64，Sonoma 14.0）`README.md:123-127`。项目主要在 Windows 上开发运行，平台相关代码集中在 `packages/utils/windows-only/` `CLAUDE.md`。
 
 **终端用户安装**：从 GitHub Releases 下载对应平台安装包（Windows `.exe` / Linux `.deb` / macOS `.dmg`）；macOS 因发行包无签名，需在终端执行 `sudo spctl --master-disable` 与 `xattr -cr /Applications/GeekGeekRun.app` 解除限制 `README.md:129-148`。
+
+**首次启动的浏览器内核准备**：桌面端在进入设置界面前（`pre-enter-setting-ui`）会检测本机是否有可用的 Puppeteer 浏览器；检测不到时，通过「浏览器助手」自动查找本机已装 Chrome/Chromium，或下载 Puppeteer 专用 Chromium 内核 `packages/ui/src/main/flow/OPEN_SETTING_WINDOW/ipc/index.ts:581-598`、`packages/ui/src/main/window/browserAssistantWindow.ts:92-100`。下载由独立子进程 `--mode=downloadDependenciesForInit` 执行、经 fd 3 管道向进度窗汇报，10 秒内进度无变化即判网络异常中止 `packages/ui/src/main/flow/DOWNLOAD_DEPENDENCIES/index.ts:12-53`；成功以退出码 0 结束，失败以退出码 **80**（`DOWNLOAD_ERROR`）结束并弹窗可重试 `packages/ui/src/main/flow/DOWNLOAD_DEPENDENCIES/index.ts:8-10`、`packages/ui/src/main/flow/DOWNLOAD_DEPENDENCIES/index.ts:87-108`。**因此首次启动需要可用网络以联网下载浏览器内核。** 完整机制见 [7 浏览器自动化与反检测](#sec-7)。
+
+> **注 —— 首次启动的强制免责确认门**：桌面端进入设置界面前会检查 `~/.geekgeekrun/storage/ui-first-launch-notice-flag` 标记；不存在则弹出免责声明窗口并阻塞，用户必须点「同意」才写入标记并继续，关窗而未同意则直接 `app.exit(0)` 退出 `packages/ui/src/main/flow/OPEN_SETTING_WINDOW/ipc/index.ts:565-580`、`packages/ui/src/main/features/first-launch-notice-window.ts:12-42`。这正是 README「本程序首次启动时，您还会再看到一次」免责声明的实现 `README.md:173`。
+
+> **注 —— 匿名使用遥测**：桌面端内置基于 Google Analytics 4 Measurement Protocol 的事件上报，事件仅附带应用版本、构建哈希与操作系统信息，`client_id` 取自 `node-machine-id` 生成的设备指纹，不含可直接识别身份的个人信息 `packages/ui/src/main/utils/gtag/index.ts:55-81`、`packages/ui/src/main/utils/gtag/Analytics.ts:28-30`。惟当前仓库源码中的 `MEASUREMENT_ID` / `API_SECRET` 仍是占位符 `packages/ui/src/main/utils/gtag/Analytics.ts:7-8`，未在构建期注入真实凭据时该上报并不会真正送达 GA（埋点体系见 [12.5](#sec-12-5)）。
 
 **开发者本地运行**（详见 [14 开发与构建指南](#sec-14)）：
 
@@ -815,7 +823,7 @@ graph TB
 
 #### 把一条组合落到页面：setFilterCondition
 
-`setFilterCondition(selectedFilters)` 用三条平行数组把「逻辑维度」对齐到「页面下拉」：`placeholderTexts`（占位文案）、`optionKaPrefixes`（选项 `ka` 前缀）、`conditionArr`（对应的取值数组）`packages/geek-auto-start-chat-with-boss/index.mjs:495-497`。城市是特例，走 `.city-select-dialog` 弹窗、必要时按首字母 `firstChar` 从 `flattedCityList` 定位再点击 `packages/geek-auto-start-chat-with-boss/index.mjs:533-577`；其余维度走悬停下拉 + 按 `ka` 点选，并先取消「已选但不在本条件内」的项、再补选缺失项（行业需 `code → index` 转换）`packages/geek-auto-start-chat-with-boss/index.mjs:602-667`。
+`setFilterCondition(selectedFilters)` 用三条平行数组把「逻辑维度」对齐到「页面下拉」：`placeholderTexts`（占位文案）、`optionKaPrefixes`（选项 `ka` 前缀）、`conditionArr`（对应的取值数组）`packages/geek-auto-start-chat-with-boss/index.mjs:495-497`。城市是特例，走 `.city-select-dialog` 弹窗，且分两级定位：先在**热门城市**列表 `ul.city-list-hot li` 里按名称精确匹配 `packages/geek-auto-start-chat-with-boss/index.mjs:551-554`，匹配不到才回退到 `flattedCityList` 查该城市首字母 `firstChar`、点字母索引 `ul.city-char-list` 里对应字母、再在展开的 `.list-select-list a` 里按名称点选 `packages/geek-auto-start-chat-with-boss/index.mjs:555-573`；其余维度走悬停下拉 + 按 `ka` 点选，并先取消「已选但不在本条件内」的项、再补选缺失项（行业需 `code → index` 转换）`packages/geek-auto-start-chat-with-boss/index.mjs:602-667`。
 
 > **注 —— 三条平行数组的顺序对齐**：`placeholderTexts` 为 `[城市, 薪资待遇, 工作经验, 学历要求, 公司行业, 公司规模]`，而 `conditionArr` 为 `[cityList, salaryList, experienceList, degreeList, industryList, scaleList]` —— 注意 `conditionArr` 把 industry 排在 scale **之前**，与 `placeholderTexts` 的「公司行业在公司规模之前」一致，`optionKaPrefixes` 同序 `packages/geek-auto-start-chat-with-boss/index.mjs:495-497`。改动任一数组都必须同步三者，否则维度会错位。
 
@@ -875,6 +883,8 @@ flowchart TD
 > **注 —— 「空正则 = 恒匹配」陷阱**：在 `EVERY` 逻辑下，每个维度的初值是 `true`，只有当对应正则非空时才真正 `test`（`SOME` 逻辑下初值为 `false`）`packages/geek-auto-start-chat-with-boss/index.mjs:453-476`。因此三条正则全空 + `EVERY` ⇒ 恒返回 `true`（永远匹配）。顶层代码正是据此在三者全空时强制 `EVERY`，保证「没填正则」不会把所有职位判为不合适 `packages/geek-auto-start-chat-with-boss/index.mjs:226-234`。
 
 **薪资**由 `checkIfSalarySuit(salaryDesc)` 判定，按 `expectSalaryCalculateWay` 分月薪 / 年包两种口径 `packages/sqlite-plugin/src/enums.ts:23-26`：月薪直接把职位区间 `[low, high]`（单位 K）与期望区间比；年包则把职位区间按 `low/high * 月数 / 10` 折算成「万/年」再比 `packages/geek-auto-start-chat-with-boss/index.mjs:987-1010`。两种口径都用 `hasIntersection` 判区间是否相交，且把 `null` 端点视为 `±Infinity`（即单边无约束）`packages/utils/number.mjs:1-16`。
+
+> **注 —— 年包折算的月数默认取 12**：`checkIfSalarySuit` 在 `ANNUAL_PACKAGE` 口径下用 `salaryDataMonth = salaryData.month || 12`——职位薪资文案里没有「X薪」标注（`parseSalary` 抽不出月数）时按 12 个月折算年包，再乘 `1/10` 换算成「万/年」`packages/geek-auto-start-chat-with-boss/index.mjs:998`、`packages/geek-auto-start-chat-with-boss/index.mjs:1003-1005`。
 
 > **注 —— 薪资未配置时恒相交**：期望上下界都为空时，`ourSalaryInterval` 归一化为 `[-Infinity, Infinity]`，与任何职位区间都相交，`checkIfSalarySuit` 恒真，故薪资维度不会误判 `packages/geek-auto-start-chat-with-boss/index.mjs:989-1008`、`packages/utils/number.mjs:3-15`。
 
@@ -1036,6 +1046,32 @@ flowchart TD
 
 三种来源被抹平成同一副接口 `{getIsCurrentActiveSource, setToActiveSource}`，使主循环无需关心来源差异。`recommend` 与 `expect` 靠 `constant.mjs` 里的选择器（`RECOMMEND_JOB_ENTRY_SELECTOR` / `USER_SET_EXPECT_JOB_ENTRIES_SELECTOR`）定位 tab `packages/geek-auto-start-chat-with-boss/constant.mjs:5-7`；`expect` 会展开成页面上每个期望职位一项 `packages/geek-auto-start-chat-with-boss/index.mjs:738-767`；`search` 则清空搜索框重输关键词回车 `packages/geek-auto-start-chat-with-boss/index.mjs:768-796`。
 
+**第 802–820 行 —— 每轮循环开头关闭「设置密保」弹窗**
+
+`afterPageLoad` 主循环每一轮的第一件事，是探测并关掉 BOSS 直聘可能弹出的「设置密保」提示框，以免它挡住后续的来源切换与筛选点击：
+
+```javascript
+804    try {
+805      setSecurityQuestionTipModelProxy = await page.waitForSelector('.dialog-wrap.dialog-account-safe', { timeout: 3 * 1000 })
+806    }
+807    catch(err) {
+808      console.log(`cannot find set security question tip modal, just continue`)
+809    }
+810    if (
+811      setSecurityQuestionTipModelProxy
+812    ) {
+813      await sleep(1000)
+814      setSecurityQuestionTipModelProxy = await page.$('.dialog-wrap.dialog-account-safe')
+815      const closeButtonProxy = await setSecurityQuestionTipModelProxy?.$('.close')
+816
+817      if (setSecurityQuestionTipModelProxy && closeButtonProxy) {
+818        await closeButtonProxy.click()
+819      }
+820    }
+```
+
+`waitForSelector` 最多等 3 秒，等不到就 `catch` 掉、打印日志继续 `packages/geek-auto-start-chat-with-boss/index.mjs:802-809`；若确实弹出，`sleep(1000)` 后取其 `.close` 按钮点击关闭 `packages/geek-auto-start-chat-with-boss/index.mjs:810-819`。这是每轮都执行、却容易被忽略的一个页面交互。
+
 **第 856–871 行 —— 空条件跳过**
 
 ```javascript
@@ -1130,6 +1166,30 @@ flowchart TD
 
 > **注 —— block set 的 key 疑似不一致（疑似 bug）**：候选判定用 `it.encryptBossId` 查 `blockBossNotNewChat` / `blockBossNotActive` `packages/geek-auto-start-chat-with-boss/index.mjs:1013-1014`，但写入这两个 set 时用的是详情数据的 `targetJobData.jobInfo.encryptUserId` `packages/geek-auto-start-chat-with-boss/index.mjs:1199`、`packages/geek-auto-start-chat-with-boss/index.mjs:1492`、`packages/geek-auto-start-chat-with-boss/index.mjs:1564`。若列表字段 `encryptBossId` 与详情字段 `encryptUserId` 取值不同，去重将失效。类似地，第 1482-1485 行用 `encryptId`（职位 id）去 `blockBossNotActive`（存的是 boss id）里查，几乎不可能命中 `packages/geek-auto-start-chat-with-boss/index.mjs:1482-1485`。无法在静态阅读下确认两字段是否等值，标记为疑点。
 
+**第 1068–1110 行 —— continueFind：滚动翻页与「到底」判定**
+
+`continueFind` 是最内层的翻页扫描循环，正好填在候选判定（1067）与三级标记（1456）之间。当 `getTempTargetJobIndexToCheckDetail()` 在当前已加载列表里找不到候选时，就靠鼠标滚轮下滚触发 BOSS 的下一页加载：
+
+```javascript
+1082                  while (
+1083                    !requestNextPagePromiseWithResolver &&
+1084                    !hasReachLastPage
+1085                  ) {
+1086                    scrolledHeight += increase
+1087                    await page.mouse.wheel({deltaY: increase});
+1088                    await sleep(100)
+1089                    await requestNextPagePromiseWithResolver?.promise
+1090                    hasReachLastPage = await page.evaluate(`
+1091                      !(document.querySelector('.page-jobs-main')?.__vue__?.hasMore)
+1092                    `)
+1093                    if (hasReachLastPage) {
+1094                      console.log(`Arrive the terminal of the job list.`)
+1095                    }
+1096                  }
+```
+
+每轮滚动步长 `increase = 40 + Math.floor(30 * Math.random())`（40–69px 随机）`packages/geek-auto-start-chat-with-boss/index.mjs:1080`，`page.mouse.wheel` 逐次下滚、每次 `sleep(100)` 并 `await` 翻页请求 promise，是否到底由列表 vue 的 `hasMore` 标志判定 `packages/geek-auto-start-chat-with-boss/index.mjs:1087-1092`。取到新一页后先过 sage time、`sleep(5000)`、再 `updateJobListData()` 刷新并重算候选 `packages/geek-auto-start-chat-with-boss/index.mjs:1098-1104`；若已到底仍无候选，则 `reject(CANNOT_FIND_EXCEPT_JOB_IN_THIS_FILTER_CONDITION)` 交外层换下一条筛选组合 `packages/geek-auto-start-chat-with-boss/index.mjs:1107-1110`。
+
 **第 1456–1495 行 —— 三级标记与放行**
 
 ```javascript
@@ -1219,7 +1279,7 @@ BOSS 的加好友接口不是简单成功/失败，而是可能弹「剩 N 次�
 
 **第 1646–1693 行 —— 错误分诊与来源推进**
 
-开聊/查找过程的错误在 `catch` 里分诊：`CANNOT_FIND_EXCEPT_JOB_IN_THIS_FILTER_CONDITION` 睡 25 秒后 `continue iterateFilterCondition`（换下一条筛选组合）；配额耗尽睡 1 小时后重抛；其余调 `hooks.errorEncounter` 后重抛 `packages/geek-auto-start-chat-with-boss/index.mjs:1646-1674`。当一个来源的所有筛选组合都遍历完，`for...of` 自然结束，外层据 `currentSourceIndex` 决定推进到下一个来源，或（已是最后一个来源）重置为 0 并刷新推荐页，重新开始整轮 `packages/geek-auto-start-chat-with-boss/index.mjs:1678-1693`。
+开聊/查找过程的错误在 `catch` 里分诊：`CANNOT_FIND_EXCEPT_JOB_IN_THIS_FILTER_CONDITION` 睡 25 秒后 `continue iterateFilterCondition`（换下一条筛选组合）；配额耗尽睡 1 小时后重抛；其余调 `hooks.errorEncounter` 后重抛 `packages/geek-auto-start-chat-with-boss/index.mjs:1646-1674`。当一个来源的所有筛选组合都遍历完，`for...of` 自然结束，外层据 `currentSourceIndex` 决定推进到下一个来源，或（已是最后一个来源）重置为 0 并刷新推荐页，重新开始整轮 `packages/geek-auto-start-chat-with-boss/index.mjs:1678-1693`。来源推进本身也被随机延时节流：换下一个来源前 `sleep((10 + 15 * Math.random()) * 1000)`（10–25 秒）`packages/geek-auto-start-chat-with-boss/index.mjs:1691`，已是最后一个来源、准备重置并 `goto` 回推荐页重启整轮前 `sleep((20 + 30 * Math.random()) * 1000)`（20–50 秒）`packages/geek-auto-start-chat-with-boss/index.mjs:1683`；连同 `CANNOT_FIND` 分支的 `sleepWithRandomDelay(25 * 1000)` `packages/geek-auto-start-chat-with-boss/index.mjs:1650`，三处延时共同拉长来源/组合切换节奏以规避风控。
 
 #### 整体脉络
 
@@ -1418,6 +1478,8 @@ flowchart TD
 
 默认 `boss.json` 模板里的 `autoReminder` 仅含 `throttleIntervalMinutes`、`rechatLimitDay`、`geminiApiKey`、`rechatContentSource`、`recentMessageQuantityForLlm`、`rechatLlmFallback`、`onlyRemindBossWithExpectJobType` 七项 `boss.json:24-32`；`openContentSource`、`constantOpenContent`、`onlyRemindBossWithoutBlockCompanyName` 不在模板中，仅靠代码 `??` 兜底。
 
+> **注 —— 数值字段的范围约束只在渲染层，worker 不做钳制**：配置页在读回配置时把 `recentMessageQuantityForLlm` 钳到 `[8, 20]` `packages/ui/src/renderer/src/page/MainLayout/ReadNoReplyReminder.vue:412-419`（输入框亦带 `:min="8"` `ReadNoReplyReminder.vue:222`）；`throttleIntervalMinutes` 则在失焦时被下限保护到 `3`（小于 3 即回填 3）`ReadNoReplyReminder.vue:260,698-705`。但 worker 侧只用 `readConfigFile('boss.json').autoReminder?.xxx ?? 默认值` 直接取值、不做任何范围校正 `packages/ui/src/main/flow/READ_NO_REPLY_AUTO_REMINDER_MAIN/index.ts:51-55`。因此手工直编 `boss.json` 写入越界值（如上下文条数填 50、跟进间隔填 0）时 worker 会原样采用，只有渲染层下次加载才纠回——UI 表单是这些数值的唯一护栏。
+
 期望职位正则 `expectJobTypeRegExpStr` 与公司黑名单 `blockCompanyNameRegExpStr` 会依据 `fieldsForUseCommonConfig` 决定从 `boss.json` 还是从 `common-job-condition-config.json`（公共岗位条件）读取 `index.ts:63-90`；黑名单编译为忽略大小写的 `RegExp('…','im')`，非法则退化为 `null` `index.ts:78-87`。
 
 **Sources:** `packages/ui/src/main/flow/READ_NO_REPLY_AUTO_REMINDER_MAIN/index.ts:51-107`, `packages/geek-auto-start-chat-with-boss/default-config-file/boss.json:24-32`
@@ -1507,6 +1569,8 @@ flowchart TD
 #### LLM 内容：简历 + 提示词 + 上下文
 
 LLM 路径经 `getGptContent`（薄封装，`requestScene = readNoReplyAutoReminder`）调用 `requestNewMessageContent` `boss-operation.ts:271-278`。后者组装对话：① `system` 消息用 `rechat` 提示词模板，把占位符 `__REPLACE_REAL_RESUME_HERE__` 替换为简历 markdown；② `user` 消息用 `open` 提示词模板；③ 对每条历史我方消息，追加一对 `assistant`(该条内容) + `user`(要求「不得雷同」的续写指令)，形成 few-shot 去重上下文 `boss-operation.ts:137-175`。
+
+> **注 —— 开场/复聊只分在 `index.ts` 选内容来源，一旦走 LLM，组装的 prompt 结构完全相同**：`requestNewMessageContent` 不接收「开场还是复聊」的标志、也不据此分支——无论此前有没有发过实质消息，它都先放 `system`（简历模板），再**无条件**把 `open` 模板作为首个 `user` 轮压入，最后回放历史我方消息的 few-shot `packages/ui/src/main/flow/READ_NO_REPLY_AUTO_REMINDER_MAIN/boss-operation.ts:147-175`。也就是说，即便是「已聊过、走复聊」的场景，请求里同样带着那段「开场」指令；两条路径（见下方决策图）的差异只在 `index.ts` 选 `constantOpenContent` / 表情 / `getGptContent`，与 LLM 实际收到的 prompt 无关。
 
 - **简历来源**：`readConfigFile('resumes.json')?.[0]`，经 `formatResumeJsonToMarkdown` 转成带 `# 姓名 / # 工作年限 / # 期望职位 / # 个人优势 / # 工作经历 / # 项目经历` 的 markdown `boss-operation.ts:148-149`、`resume.ts:25-79`。`resume.ts` 另有 `checkIsResumeContentValid`（校验首个工作 / 项目经历非空）`resume.ts:81-87` 与 `resumeContentEnoughDetect`（markdown 长度 > 800）`resume.ts:89-91`，供设置页判断简历是否够用（见 [13 渲染进程界面](#sec-13)）。
 - **提示词模板**：`getValidTemplate({type})` 先读用户存储文件（`auto-reminder-resume-system-message-template.md` / `auto-reminder-open-message-template.md`），不存在则写入 `defaultPromptMap` 默认模板；`rechat` 模板必须含简历占位符，否则抛 `RESUME_PLACEHOLDER_NOT_EXIST` `boss-operation.ts:62-135`。
@@ -1885,7 +1949,7 @@ LLM 路径经 `getGptContent`（薄封装，`requestScene = readNoReplyAutoRemin
 
 必须字段集来自 `checkCookieListFormat` 内部的 `allExpectKeySet` `packages/ui/src/common/utils/cookie.ts:2-10`；`sameSite` 在注入回浏览器时的改写见 `packages/ui/src/main/flow/LAUNCH_BOSS_SITE/index.ts:377-380`。
 
-> **注 —— localStorage 快照的写入路径不对称**：`boss-local-storage.json` 有明确的**消费**路径（`launchBossSite` 通过 `setDomainLocalStorage` 注入，见 [6.6](#sec-6-6)），但在本节涉及的登录采集代码里并未见到对应的**生产**路径——登录助手 `main()` 只采集并写回 Cookie，未采集 localStorage `packages/launch-bosszhipin-login-page-with-preload-extension/index.mjs:109-114`。因此该文件在纯登录流程中通常保持为默认空对象 `{}`，其真实内容的来源需在其它流程中确认。
+> **注 —— localStorage 快照的写入路径不对称**：`boss-local-storage.json` 有明确的**消费**路径（`launchBossSite` 通过 `setDomainLocalStorage` 注入，见 [6.6](#sec-6-6)），但在本节涉及的登录采集代码里并未见到对应的**生产**路径——登录助手 `main()` 只采集并写回 Cookie，未采集 localStorage `packages/launch-bosszhipin-login-page-with-preload-extension/index.mjs:109-114`。因此该文件在纯登录流程中通常保持为默认空对象 `{}`；其真实内容的**生产方**是自动开聊核心的 `storeStorage(page)`——它并行读取当前页 `page.cookies()` 与 `page.evaluate(() => JSON.stringify(window.localStorage))` 再写回这两个文件 `packages/geek-auto-start-chat-with-boss/index.mjs:1757-1772`，并在主循环多个节点被 `await storeStorage(page).catch(() => void 0)` 调用（用户信息校验通过后 `:710`、切换职位来源后 `:887`、成功开聊后 `:1566`、当日次数用尽分支 `:1621`），即 `boss-local-storage.json` 是自动开聊过程中从已登录直聘页「就地采下」的，逐行见 [4 自动开聊核心](#sec-4)。
 
 **Sources:** `packages/geek-auto-start-chat-with-boss/runtime-file-utils.mjs:178-251`, `packages/geek-auto-start-chat-with-boss/default-storage-file/boss-cookies.json:1`, `packages/geek-auto-start-chat-with-boss/default-storage-file/boss-local-storage.json:1`, `packages/ui/src/common/utils/cookie.ts:2-10`, `packages/launch-bosszhipin-login-page-with-preload-extension/index.mjs:109-114`
 
@@ -3726,6 +3790,8 @@ cookie 与 localStorage 是登录会话的落点：自动开聊核心在登录�
 
 `initDb` 是被导出的自由函数，Electron 侧的 DB worker 直接 `import { initDb } from '@geekgeekrun/sqlite-plugin'` 来自建数据源（`packages/ui/src/main/flow/OPEN_SETTING_WINDOW/utils/db/worker/index.ts`），因此同一套建表/迁移逻辑在"CLI 核心"和"UI DB worker"两处复用（详见 [#sec-11](#sec-11)）。
 
+> **注 —— 同一个 `public.db` 被约 6 处独立 `initDb` 打开、多数是写入方**：`getPublicDbFilePath()` 恒定返回 `<storageFilePath>/public.db` 这一个文件 `packages/geek-auto-start-chat-with-boss/runtime-file-utils.mjs:253-255`，而全项目对它 `initDb`（或经 `new SqlitePlugin(...)`，其构造内部再 `initDb` `packages/sqlite-plugin/src/index.ts:91`）的入口不止"CLI 核心 + UI DB worker"两处，至少有六个且多数会写：① CLI 核心 `packages/run-core-of-geek-auto-start-chat-with-boss/main.mjs:40`；② UI 自动开聊主流程 `packages/ui/src/main/flow/GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN/index.ts:43`；③ LLM 用量日志 `packages/ui/src/main/features/llm-request-log.ts:17`；④ 浏览器助手 `packages/ui/src/main/flow/LAUNCH_BOSS_SITE/index.ts:44`；⑤ 已读不回提醒 `packages/ui/src/main/flow/READ_NO_REPLY_AUTO_REMINDER_MAIN/index.ts:109`；⑥ 设置窗只读 DB worker `packages/ui/src/main/flow/OPEN_SETTING_WINDOW/utils/db/worker/index.ts:16`。即持久层是"单文件、多 DataSource 并发打开"，其中 ①–⑤ 都会写，一致性依赖 SQLite 的文件级锁而非单一连接——并非严格的"单写多读"。
+
 **Sources:** `packages/sqlite-plugin/src/index.ts:44-84`
 
 ---
@@ -3990,6 +4056,8 @@ erDiagram
 
 `LlmModelUsageRecord`（表 `llm_model_usage_record`）—— 大模型（LLM）请求用量记录，`id`(PK,自增)，带联合索引 `@Index(["providerCompleteApiUrl", "model", "providerApiSecret"])`，记录 token 用量（`completionTokens`/`promptTokens`/`promptCacheHitTokens`/`promptCacheMissTokens`/`totalTokens`）、请求起止时间、`hasError`/`errorMessage`、`requestScene` `packages/sqlite-plugin/src/entity/LlmModelUsageRecord.ts:4-64`。
 
+> **注 —— `requestScene` 的取值语义在 UI 包里**：`requestScene` 是可空整数列 `packages/sqlite-plugin/src/entity/LlmModelUsageRecord.ts:60-63`，实体本身不带枚举约束；其语义由调用方（UI 包）的 `RequestSceneEnum` 给出——`testing=1`（连通性测试）、`readNoReplyAutoReminder=2`（已读不回自动提醒）、`geekAutoStartChatWithBoss=3`（自动开聊）`packages/ui/src/main/features/llm-request-log.ts:3-7`，用于标记本次 LLM 调用来自哪条业务流程。故该枚举**不在**共享 `enums.ts`（[10.6](#sec-10-6)）中。
+
 **Sources:** `packages/sqlite-plugin/src/entity/ChatStartupLog.ts:1-38`, `packages/sqlite-plugin/src/entity/MarkAsNotSuitLog.ts:1-49`, `packages/sqlite-plugin/src/entity/BossActiveStatusRecord.ts:1-19`, `packages/sqlite-plugin/src/entity/JobHireStatusRecord.ts:1-15`, `packages/sqlite-plugin/src/entity/AutoStartChatRunRecord.ts:1-11`, `packages/sqlite-plugin/src/entity/ChatMessageRecord.ts:1-49`, `packages/sqlite-plugin/src/entity/LlmModelUsageRecord.ts:1-64`
 
 ---
@@ -4040,6 +4108,8 @@ Boss / Company / Job 三类实体采用"**快照表 + 变更日志表**"双写�
 `postDescription` 的比较先经 `cleanMultiLineTextForCompare` 归一化：去连续空行、折叠连续空白、去每行首尾空白，避免因排版空白差异误判为"变更" `packages/sqlite-plugin/src/handlers.ts:54-62,88-93`。
 
 > **注 —— 比较字段与快照表字段并不一一对应**：比较函数读的是**原始抓取对象**（如 `brandComInfo.stage`/`scale`/`industry`/`introduce`/`labels`、`jobInfo.locationName`/`salaryDesc` 等），而快照表 `CompanyInfo`/`JobInfo` 存的是**加工后**字段（如 `stageName`、`scaleLow/High`、`salaryLow/High/Month`）。因此"变更判定"基于原始 JSON，"快照"基于解析结果，两者字段名不一致是正常的——变更日志表 `dataAsJson` 才是原始数据的忠实副本。`packages/sqlite-plugin/src/handlers.ts:42-50,159-170`
+
+> **注 —— 三类变更日志只有 Job 的历史被读回展示**：`*_change_log` 表虽都在写入，但只有 `job_info_change_log` 的完整历史有对外读取方——UI 的 DB worker 以 `getJobHistoryByEncryptId` 按 `encryptJobId` 取出该岗位全部变更日志 `packages/ui/src/main/flow/OPEN_SETTING_WINDOW/utils/db/worker/index.ts:155-165`，经 IPC `get-job-history-by-encrypt-id` `packages/ui/src/main/flow/OPEN_SETTING_WINDOW/ipc/index.ts:413-414` 供「岗位库」页的「查看岗位历史」弹窗使用 `packages/ui/src/renderer/src/page/MainLayout/JobLibrary.vue:208-273`。而 `boss_info_change_log` / `company_info_change_log` **没有任何历史读取方**：二者仅在写入侧被 `findOne`（取最近一条做变更比较）读取 `packages/sqlite-plugin/src/handlers.ts:110-119,140`，从不对外展示——这是本机制「写多读少」的具体落点。
 
 **Sources:** `packages/sqlite-plugin/src/handlers.ts:16-101,103-214`
 
@@ -4532,9 +4602,13 @@ graph LR
 
 `start-worker` 消息进入 `handleMessage` 后先幂等去重（`workers.has(workerId)` 则直接返回），随后调用 `startWorker({ workerId, command, args, env })`，并把该 workerId 记入**发起方 socket** 的归属集合 `packages/pm/daemon.js:186-219`。`startWorker` 用 `child_process.spawn` 启动进程，`stdio` 为 `['ignore','pipe','pipe']`，并在环境变量里注入 `GEEKGEEKRUND_WORKER_ID` 与 `GEEKGEEKRUND_RESTART_COUNT` `packages/pm/daemon.js:257-265`。启动信息（含 `restartCount`、`runtimeStorage`、命令行）写入 `workers` 与 `pidToProcessInfoMap`，最后 `broadcastStatus()` 推送给所有 GUI 客户端 `packages/pm/daemon.js:344-362`。
 
+> **注 —— 「每种模式至多一个 worker」是双层幂等，守护进程侧只是其一**：除守护进程用 `workers.has(workerId)` 去重外，发起方 `runCommon({ mode })` 在请求启动前先 `sendToDaemon({ type: 'get-status' })` 拉取全部 worker，若已存在 `workerId === mode` 的运行任务则**完全跳过 spawn**，用 `minimist` 从该 worker 已存 `args` 里解析出 `run-record-id`、直接返回 `{ runRecordId, isAlreadyRunning: true }` `packages/ui/src/main/features/run-common.ts:15-34`；两个独立启动器进程据此在「任务已在运行」时 `process.exit(0)`、不重复拉起 `packages/ui/src/main/index.ts:67-84`。此外 `runCommon` 注册的 `worker-exited` 监听器仅在 `workerId === mode && !restarting && GEEKGEEKRUN_PROCESS_ROLE !== 'ui'` 时才 `process.exit(0)` `packages/ui/src/main/features/run-common.ts:60-70`——即只有这类短命启动器进程会随 worker 退出而退出，常驻 UI 进程（`role='ui'`）永不因某个 worker 停止而被拖垮。
+
 #### 退出与自动重启判定
 
 进程 `exit` 时，先按 pid 从 `pidToProcessInfoMap` 反查 workerInfo `packages/pm/daemon.js:277-281`。是否重启由**退出码**决定：`noAutoRestartExitCodeSet` 初始为 `{0}`，再并入 `env.GEEKGEEKRUND_NO_AUTO_RESTART_EXIT_CODE` 里逗号分隔的码；`shouldRestart = !noAutoRestartExitCodeSet.has(code)` `packages/pm/daemon.js:248-253`、`packages/pm/daemon.js:287`。满足 `shouldRestart && !stoppedWorkers.has(workerId)` 时，延迟 `2000ms` 后重启，且重启前会二次校验（见 [11.3](#sec-11-3)）`packages/pm/daemon.js:304-311`。
+
+> **注 —— 进程级容错：断裂管道被吞、worker 崩溃转为退出码喂回重启**：所有角色共用的入口 `packages/ui/src/main/index.ts` 在最顶层装了一个 `uncaughtException` 处理器——遇 `EPIPE` / `ERR_STREAM_DESTROYED`（守护进程↔worker 管道断裂的典型错误）静默 `return`，其余错误照常 `throw` `packages/ui/src/main/index.ts:14-20`。这保证对端进程消失引发的 socket/管道写错误不会连累本进程崩溃——是整套「JSONL over 管道/套接字」架构在对端随时可能死亡时仍稳健的前提。与之互补，已读不回复聊 worker 主动把未捕获异常收敛成退出码：`process.once('uncaughtException' / 'unhandledRejection')` 一律 `process.exit(1)` `packages/ui/src/main/flow/READ_NO_REPLY_AUTO_REMINDER_MAIN/index.ts:821-827`；因 `1` 不在「不自动重启」集合（见上表"其它非 0 → 是"），一次崩溃即被守护进程 2000ms 后自愈重启。
 
 该"不自动重启"的退出码集合由 `run-common.ts` 注入，取自 `AUTO_CHAT_ERROR_EXIT_CODE`：
 
@@ -5217,7 +5291,7 @@ sequenceDiagram
 埋点分三层：
 
 - **`gtag/index.ts`** —— 默认导出 `gtag(name, params)` `packages/ui/src/main/utils/gtag/index.ts:64-81`：合并公共参数 `getCommonParams()`（`app_version` / `app_build_hash` / `os_info` / 时间戳 `t`，取自 `build-info.json` 与 `os`）`:55-62`，删除值为 `null/undefined` 的键，动态 `import('./Analytics')` 后 `fireEvent(name.replace(/-/g, '_'), params)`——即事件名里的 `-` 统一转 `_`。事件名类型用递归模板字面量类型 `ValidString<T>` 在**编译期**约束为「小写字母开头、以小写/数字结尾、仅含 `[a-z0-9_]`」`:4-53`。另有 `gtagPageView` / `gtagApplicationError` 两个辅助 `:84-106`。
-- **`gtag/Analytics.ts`** —— GA4 Measurement Protocol 客户端 `packages/ui/src/main/utils/gtag/Analytics.ts:19-101`：`client_id` 用 `node-machine-id` 的 `machineId()`（机器级稳定标识）`:28-30`；会话 30 分钟无活动即新建，`sessionData` 仅存内存 `:34-58`；`fireEvent` 向 `https://www.google-analytics.com/mp/collect` POST 事件，开发期（`NODE_ENV === 'development'`）改用 `/debug/mp/collect` 并打印返回 `:61-98`；模块导出单例 `new Analytics(process.env.NODE_ENV === 'development')` `:101`。
+- **`gtag/Analytics.ts`** —— GA4 Measurement Protocol 客户端 `packages/ui/src/main/utils/gtag/Analytics.ts:19-101`：`client_id` 用 `node-machine-id` 的 `machineId()`（机器级稳定标识）`:28-30`；会话 30 分钟无活动即新建，`sessionData` 仅存内存 `:34-58`；`fireEvent` 向 `https://www.google-analytics.com/mp/collect` POST 事件，开发期（`NODE_ENV === 'development'`）改用 `/debug/mp/collect` 并打印返回 `:61-98`；模块导出单例 `new Analytics(process.env.NODE_ENV === 'development')` `:101`。发送前 `fireEvent` 还会为缺省参数兜底：无 `session_id` 时取 `getOrCreateSessionId()`（值即当前毫秒时间戳字符串），无 `engagement_time_msec` 时填默认 `DEFAULT_ENGAGEMENT_TIME_MSEC = 100` `packages/ui/src/main/utils/gtag/Analytics.ts:9,50-57,70-72`——这两项是 GA4 Measurement Protocol 的「推荐参数」，只有带 `session_id` 与 `engagement_time_msec` 的事件才会被计入活跃用户与会话时长。
 - **`gtag/GtagPlugin.ts`** —— tapable 插件，把自动开聊核心的钩子桥接为埋点事件：`newChatStartup → new_chat_startup`、`jobMarkedAsNotSuit → job_marked_as_not_suit`、`noPositionFoundForCurrentJob`、`noPositionFoundAfterTraverseAllJob`、`encounterEmptyRecommendJobList → encounter_empty_rec_job_list`、`sageTimeEnter/Exit` `packages/ui/src/main/utils/gtag/GtagPlugin.ts:4-40`。它在自动开聊主流程 `new GtagPlugin().apply(hooks)` 启用 `packages/ui/src/main/flow/GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN/index.ts:44`（业务归 [5](#sec-5)）。
 
 `MEASUREMENT_ID` / `API_SECRET` 在源码里是占位符 `<measurement_id>` / `<api_secret>` `packages/ui/src/main/utils/gtag/Analytics.ts:7-8`，**构建期**由 `electron.vite.config.ts` 的 `unplugin-replace` 用环境变量 `VITE_APP_GTAG_MEASUREMENT_ID` / `VITE_APP_GTAG_API_SECRET` 替换 `packages/ui/electron.vite.config.ts:18-32`。
@@ -5617,6 +5691,8 @@ graph TB
 
 `MainLayout/ReadNoReplyReminder.vue` 结构与自动开聊页同源：`formContent.autoReminder` 承载开场白/跟进话术来源、跟进间隔与时限、携带上下文条数、模型兜底策略等 `packages/ui/src/renderer/src/page/MainLayout/ReadNoReplyReminder.vue:377-426`。它复用自动开聊的“职位类型正则/屏蔽公司正则”做提醒前二次校验（经 `fetch-config-file-content` + `mittBus` 监听 `auto-start-chat-with-boss-config-saved` 保持同步）`packages/ui/src/renderer/src/page/MainLayout/ReadNoReplyReminder.vue:428-467`。“开始提醒”前 `checkIsCanRun()` 依次校验简历有效性、LLM 配置、提示词占位符，任一失败弹 `ElMessageBox` 引导修复 `packages/ui/src/renderer/src/page/MainLayout/ReadNoReplyReminder.vue:512-608`；通过后同样 `invoke('run-read-no-reply-auto-reminder')` + 内联 `RunningOverlay`（`worker-id="readNoReplyAutoReminderMain"`）`packages/ui/src/renderer/src/page/MainLayout/ReadNoReplyReminder.vue:612-697`。相关外部动作：编辑简历/提示词（`invoke('resume-edit')`、`send('no-reply-reminder-prompt-edit', { type })`）、模拟预览（`send('test-llm-config-effect', { autoReminderConfig })`）`packages/ui/src/renderer/src/page/MainLayout/ReadNoReplyReminder.vue:733-780`。复聊运行逻辑见 [#sec-6](#sec-6)。
 
+> **注 —— 三道硬闸之外还有一道可继续的「简历不足」软提醒，且整套校验仅在选用 LLM 时才跑**：`checkIsCanRun()` 的简历有效性 / LLM 配置 / 提示词占位符三项任一不过即 `return false` 阻断启动并弹框引导修复 `packages/ui/src/renderer/src/page/MainLayout/ReadNoReplyReminder.vue:512-608`。三项通过后，`handleSubmit` 再调 `resume-content-enough-detect`：若简历各段长度相加 < 800 字，弹出的是一个**可继续**的确认框（选「继续运行」仍会启动）`ReadNoReplyReminder.vue:655-671`——软提醒而非硬闸。此外上述全部校验（含软提醒）只在 `rechatContentSource` 或 `openContentSource` 为 `GEMINI_WITH_CHAT_CONTEXT`（任一路径选用 LLM）时执行；纯表情模式直接跳过、无需简历与模型 `ReadNoReplyReminder.vue:646-651`。
+
 > **注 —— 注释掉的开场白兜底选项**：`openLlmFallbackOptions` 与相关枚举导入被整段注释保留 `packages/ui/src/renderer/src/page/MainLayout/ReadNoReplyReminder.vue:760-770`，属未启用的死代码。
 
 #### 运行数据展示页（表格族，主窗口内）
@@ -5636,7 +5712,9 @@ graph TB
 #### 独立配置窗口
 
 - **`LlmConfig`**：管理“服务商-模型”列表与权重，顶部下拉给出各服务商获取 API Secret 的外链，并声明“暂不支持推理模型” `packages/ui/src/renderer/src/page/LlmConfig/index.vue:8-69`；`invoke('save-llm-config', ...)`、`invoke('fetch-config-file-content')`、`send('close-llm-config')`，还会随内容增删 `send('update-window-size', {...})` 自适应窗口高度 `packages/ui/src/renderer/src/page/LlmConfig/index.vue:327-528`。LLM 请求本身见 [#sec-9](#sec-9)。
-- **`ResumeEditor`**：编辑作为提示词一部分的简历（姓名/工作年限/期望职位/期望薪资/个人优势/工作经历等）`packages/ui/src/renderer/src/page/ResumeEditor/index.vue:16-63`；`invoke('save-resume-content', ...)`、`invoke('fetch-resume-content')`、`send('close-resume-editor')` `packages/ui/src/renderer/src/page/ResumeEditor/index.vue:406-437`。
+- **`ResumeEditor`**：编辑作为提示词一部分的简历（姓名/工作年限/期望职位/期望薪资/个人优势/工作经历等）`packages/ui/src/renderer/src/page/ResumeEditor/index.vue:16-63`；`invoke('save-resume-content', ...)`、`invoke('fetch-resume-content')`、`send('close-resume-editor')` `packages/ui/src/renderer/src/page/ResumeEditor/index.vue:406-437`。保存并非无条件落盘：`handleSubmit` 先 `validate()`，再调 `resumeContentEnoughDetect()`——把简历经 `formatResumeJsonToMarkdown` 拼成 Markdown 后判断长度是否 `> 800`，不足则弹 `ElMessageBox.confirm`「简历内容可能不够充足…」，用户选「不，我再改改」即中止保存，确认后才 `invoke('save-resume-content')` `packages/ui/src/renderer/src/page/ResumeEditor/index.vue:409-433`。
+
+> **注 —— 「充足度」与「有效性」是两个不同的简历校验**：`common/utils/resume.ts` 同时导出 `resumeContentEnoughDetect`（Markdown 长度 `> 800`，ResumeEditor 保存时的软提醒）`packages/ui/src/common/utils/resume.ts:89-91` 与 `checkIsResumeContentValid`（要求「至少 1 段项目名 + 至少 1 段工作公司名」非空）`packages/ui/src/common/utils/resume.ts:81-87`；后者才是已读不回页 `checkIsCanRun()` 里「校验简历有效性」所用，二者勿混。
 - **`CommonJobConditionConfig`**：把期望公司、屏蔽公司正则、城市/薪资/职位详情等抽成“公共条件”，供两大配置页勾选“使用公共条件”复用；复用 `common.ts` 的模板与校验，保存 `send('common-job-condition-config-done')`、读取 `invoke('fetch-config-file-content')` `packages/ui/src/renderer/src/page/CommonJobConditionConfig/index.vue:712-715`。主进程随后广播 `common-job-condition-config-updated`，两大配置页监听刷新（见 `GeekAutoStartChatWithBoss/index.vue:2392-2403`）。
 - **`ReadNoReplyReminderLlmMock`**：以聊天气泡形式预览大模型生成效果，`invoke('get-llm-config-for-test')` 取配置、`invoke('request-llm-for-test', {...})` 逐条请求，并标注每条消息实际使用的模型与 API 地址 `packages/ui/src/renderer/src/page/ReadNoReplyReminderLlmMock/index.vue:44-70,214,249,284`。
 
@@ -5659,6 +5737,8 @@ graph TB
 - **`CityChooser`**：城市选择弹窗，`slot` 暴露 `showDialog/clearValue`，支持单选（`el-radio`）/多选（`el-checkbox`）两种模式；城市数据取自 `@geekgeekrun/geek-auto-start-chat-with-boss/cityGroup.mjs`，按拼音首字母分组到 `热门城市` 与 `ABCDE…WXYZ` 标签页 `packages/ui/src/renderer/src/page/MainLayout/GeekAutoStartChatWithBoss/components/CityChooser.vue:167-243`。
 - **`RunningOverlay`**：内联“运行步骤”浮层（`el-dialog` 绝对定位覆盖当前页）。它从 `common/prerequisite-step-by-step-check` 取步骤清单，监听主进程 `worker-to-gui-message`（按 `runRecordId` 过滤）实时更新每步 `todo/pending/fulfilled/rejected` 状态，并监听 `worker-exited` 依退出码切换“正常/异常退出”文案；`show/hide` 经 `defineExpose` 供父页调用，任务快照则来自 `useTaskManagerStore().runningTasks` `packages/ui/src/renderer/src/features/RunningOverlay/index.vue:57-213`。
 - **`TaskManager/List.vue` + `Item.vue`**：读取 `useTaskManagerStore().runningTasks` 渲染每个 worker 的截图、workerId、状态、重启次数、运行时长、命令行与 PID，`Item` 提供 `invoke('stop-task', workerId)` 结束按钮 `packages/ui/src/renderer/src/features/TaskManager/List.vue:1-18`、`packages/ui/src/renderer/src/features/TaskManager/Item.vue:1-60`。
+
+> **注 —— worker 截图通道当前无数据**：`Item.vue` 用 `<img :src="task.screenshot">` 展示实时画面、以 `task.screenshotAt` 显示截图时刻 `packages/ui/src/renderer/src/features/TaskManager/Item.vue:8,14`，但产出这些字段的周期截图插件 `PeriodPushCurrentPageScreenshotPlugin` 在自动开聊主流程里被注释、从未 `apply`（见 [12.5](#sec-12-5) 的死代码注），故 `task.screenshot` / `task.screenshotAt` 恒为空——上文列出的「截图」字段目前不产生画面。
 - **`JobInfoSnapshot`**：只读展示单条职位快照（公司/职位/分类/时间/经验/薪资/描述/BOSS），按 `scene` 决定“开聊时间”还是“标记时间” `packages/ui/src/renderer/src/features/JobInfoSnapshot/index.vue:1-50`。
 - **`JobInfoHistoryList`**：职位变更对比表。把历史快照按时间列铺开，允许选定某列作 diff 基准，逐字段用 `TextDiff` 高亮差异，变化行淡黄色底 `packages/ui/src/renderer/src/features/JobInfoHistoryList/index.vue:64-129`。
 - **`FlyingCompanyLogoList`**：运行状态页背景的公司 logo“飞入”动画。用 `import.meta.glob('./resources/*.jpg')` 载图，借 `onanimationiteration` 回收/复用 `<img>` 队列并随机变换位置/缩放，营造循环飞入效果 `packages/ui/src/renderer/src/features/FlyingCompanyLogoList/index.vue:20-65`。
@@ -5823,7 +5903,7 @@ graph TB
 
 - **Node.js 20.16.0**：由 Volta 锁定 `package.json:29-31`。
 - **pnpm 8.x**：`engines` 限制 `>=8.15.9 <9.0.0`，CI 也固定装 `pnpm@8.15.9` `package.json:32-34`、`.github/workflows/release-ui.yml:24-26`。**必须用 pnpm**（workspace 与 lockfile 依赖它），不要用 npm/yarn 安装依赖。
-- **`.npmrc`：`node-linker=hoisted`** `.npmrc:1` —— 覆盖 pnpm 默认的隔离式（symlink）`node_modules` 布局，改为扁平提升式；这对 Puppeteer / Electron / better-sqlite3 等对 `node_modules` 物理布局敏感的原生依赖能否被正确解析至关重要。
+- **`.npmrc`：`node-linker=hoisted`** `.npmrc:1` —— 覆盖 pnpm 默认的隔离式（symlink）`node_modules` 布局，改为扁平提升式；这对 Puppeteer / Electron / better-sqlite3 等对 `node_modules` 物理布局敏感的原生依赖能否被正确解析至关重要。此外 `packages/ui/.npmrc` 另配了两条 npmmirror 镜像 `electron_mirror` 与 `electron_builder_binaries_mirror` `packages/ui/.npmrc:1-2`，令国内网络下 `pnpm install` 与打包能拉到 Electron 运行时及 electron-builder 所需二进制（该文件第 3 行也重复了一份 `node-linker=hoisted` `packages/ui/.npmrc:3`）。
 - **依赖补丁**：根 `package.json` 通过 `pnpm.patchedDependencies` 给 `find-chrome-bin@2.0.4` 与 `puppeteer-extra-plugin-anonymize-ua@2.4.6` 打补丁，文件在 `patches/` `package.json:35-40`（细节见 [7 浏览器自动化与反检测](#sec-7)）。
 
 安装：在仓库根执行 `pnpm install`。注意两处 `postinstall` 副作用：`sqlite-plugin` 安装后会自动 `npm run build || exit 0`（即尝试 `tsc` 编译，失败也不阻断）`packages/sqlite-plugin/package.json:22`；`ui` 安装后会 `electron-builder install-app-deps`（为 Electron 重建原生模块，如 `better-sqlite3`）`packages/ui/package.json:18`。
@@ -5849,6 +5929,8 @@ graph TB
 | 打 Windows 安装包 | `pnpm --filter geekgeekrun-ui build:win` | `build && electron-builder --win` `packages/ui/package.json:20` |
 
 > **注 —— UI 的 `dev`/`build`/`start` 都强制先编译 sqlite-plugin**：三个脚本均以 `node scripts/run-build-sqlite-plugin.mjs && ...` 开头 `packages/ui/package.json:10-12`。该脚本 `chdir` 到 `packages/sqlite-plugin` 并 `spawnSync('pnpm run build', { shell: true })` `packages/ui/scripts/steps/build-sqlite-plugin.mjs:9-16`。因此改动 `sqlite-plugin/src/*.ts` 后无需手动编译，跑一次 UI 命令即可；但纯 CLI 形态（`pnpm start`）**不会**自动编译它，需先手动 build（否则 `dist/` 过期）。
+
+仓库还自带 VSCode 调试配置 `packages/ui/.vscode/launch.json`：**Debug Main Process**（`type: node`，`runtimeExecutable` 指向 `electron-vite`、`runtimeArgs: ["--sourcemap"]`，并注入 `env.REMOTE_DEBUGGING_PORT=9222`）`packages/ui/.vscode/launch.json:4-17`、**Debug Renderer Process**（`type: chrome`、`request: attach`，attach 到端口 `9222`、`webRoot` 为 `src/renderer`）`packages/ui/.vscode/launch.json:18-28`，以及复合项 **Debug All** 同时启动前两者 `packages/ui/.vscode/launch.json:30-38`。机制上即主进程以 `REMOTE_DEBUGGING_PORT=9222` 暴露 CDP 端口、渲染进程 Chrome 调试器再 attach 同一端口，一键同时断点主进程与渲染进程。
 
 **Sources:** `package.json:8-10`, `packages/ui/package.json:9-25`, `packages/sqlite-plugin/package.json:19-23`, `packages/ui/scripts/run-build-sqlite-plugin.mjs:1-2`, `packages/ui/scripts/steps/build-sqlite-plugin.mjs:1-26`
 
@@ -5886,6 +5968,10 @@ graph TB
 | `win32` | `win` | `nsis`（`.exe` 安装包） |
 
 构建目标最终拼成 `<target>:<process.arch>` 传给 `builder.build()` `make-dist-for-current-platform.mjs:24-26`、`vars/os.mjs:4-13`。对应的 `package.json` 脚本有 `build:win` / `build:mac` / `build:linux`（直接调 `electron-builder --<平台>`）与 `build:make-dist-for-current-platform`（走上述脚本）`packages/ui/package.json:19-23`。
+
+`electron-builder.yml` 的关键配置：`appId: com.geekgeekrun.ui`、`productName: GeekGeekRun` `packages/ui/electron-builder.yml:1-2`；`files` 用一串 `!` 规则排除源码、`electron.vite.config.*`、`tsconfig.*`、`scripts/`、`*.ts/map/scss` 与 `dev-app-update.yml` 等以压小产物 `packages/ui/electron-builder.yml:6-17`；`asarUnpack: resources/**` 把图标等资源解包到 asar 之外 `packages/ui/electron-builder.yml:18-19`；Windows 侧 `executableName: geekgeekrun` 且 NSIS 始终建桌面快捷方式 `packages/ui/electron-builder.yml:20-26`，macOS 侧注入相机/麦克风/文档/下载目录用途说明并 `notarize: false` `packages/ui/electron-builder.yml:27-34`，Linux 分类 `Utility` `packages/ui/electron-builder.yml:37-40`；下载源 `electronDownload.mirror` 同样指向 npmmirror `packages/ui/electron-builder.yml:45-46`。
+
+> **注 —— `npmRebuild: false` 与占位自更新地址**：`npmRebuild: false` 关闭了 electron-builder 打包期的原生模块自动重建 `packages/ui/electron-builder.yml:41`——原生模块（如 `better-sqlite3`）改由安装期 `postinstall` 的 `electron-builder install-app-deps` 按 Electron ABI 重建（见 [14.1](#sec-14-1)）。此外 `publish` 声明为 `provider: generic`、`url: https://example.com/auto-updates`（占位地址）`packages/ui/electron-builder.yml:42-44`，仓库里的 `dev-app-update.yml` 也只是脚手架残留（已被 `files` 排除）——即打包产物内嵌了 generic 自更新配置、但从未接真实服务端；应用真正的「检查更新」是自研的 GitHub Releases API 查询器（见 [12.3](#sec-12-3)），既不下载也不安装。
 
 **Sources:** `packages/ui/scripts/make-dist-for-current-platform.mjs:1-29`, `packages/ui/scripts/vars/os.mjs:1-13`, `packages/ui/package.json:19-23`
 
@@ -5931,6 +6017,8 @@ flowchart TD
 三个构建 job 均设 `PUPPETEER_SKIP_DOWNLOAD=true`（不在 CI 下载 Chrome，运行时再由应用按需下载，见 [7](#sec-7)），并从 GitHub Secrets 注入 `VITE_APP_GTAG_*` 埋点密钥 `.github/workflows/release-ui.yml:11-14`、`67-70`、`100-103`。构建统一走 `pnpm run build:make-dist-for-current-platform` `.github/workflows/release-ui.yml:46-49`。
 
 > **注 —— Windows 上给 pnpm 打补丁**：CI 有一步 `Patch pnpm`，把全局 `pnpm.cjs` 的 shebang 从 `#!/usr/bin/env node` 改成 `#!node`，以规避 pnpm 在 Windows 的一个已知问题（附注了 issue 链接）`.github/workflows/release-ui.yml:28-39`。
+
+> **注 —— 发布说明是静态占位、产物按模式合并下载**：`release` job 先用 `actions/download-artifact` 以 `pattern: binary-geekgeekrun-ui-*` + `merge-multiple: true` 把三平台产物合并进一个目录（各构建 job 的 artifact 名形如 `binary-geekgeekrun-ui-<平台>-<arch>-<sha>`）`.github/workflows/release-ui.yml:142-147`；再用 `ncipollo/release-action@v1` 建 release，除 `prerelease: true` 外还设 `allowUpdates: true`（允许覆盖同名 tag 已存在的 release），且 `body: TODO New Release.` 是**写死的占位文案**——流水线不生成任何发布说明 `.github/workflows/release-ui.yml:152-161`。
 
 **Sources:** `.github/workflows/release-ui.yml:1-161`
 
