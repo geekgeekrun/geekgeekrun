@@ -78,16 +78,28 @@ export default defineConfig({
         'packages/geek-auto-start-chat-with-boss/index.mjs',
         'packages/ui/src/main/flow/GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN/**',
         'packages/ui/src/main/flow/READ_NO_REPLY_AUTO_REMINDER_MAIN/**',
+        // —— main/flow 其余流程为 Electron 窗口/浏览器/守护编排（登录页启动、
+        //    BOSS 站点注入、依赖下载窗口、设置窗口、守护拉起），无独立纯逻辑，
+        //    由 Playwright E2E 覆盖（e2e-testing 能力）——
+        'packages/ui/src/main/flow/**',
         // —— 纯类型，无可执行逻辑 ——
         '**/*.d.ts',
         '**/types.ts',
         // —— Electron 主入口 / 纯窗口与引导装配：无有效纯逻辑，交 E2E 覆盖 ——
         'packages/ui/src/main/index.ts',
+        'packages/ui/src/main/features/first-launch-notice-window.ts', // 纯开窗+IPC 装配
+        'packages/ui/src/main/features/open-browser-download-window.ts', // 纯开窗+IPC 装配
+        'packages/ui/src/main/features/login-with-cookie-assistant.ts', // 纯开窗+IPC 装配
         'packages/ui/src/main/window/**', // BrowserWindow 工厂，纯 Electron API 装配
         'packages/ui/src/main/utils/gtag/**', // GA4 埋点装配（网络/electron 环境）
         'packages/ui/src/main/utils/worker.ts', // Electron worker 引导
         'packages/ui/src/preload/**', // contextBridge 桥接装配
         'packages/ui/src/renderer/src/main.ts', // Vue 应用引导挂载
+        'packages/ui/src/renderer/src/App.vue', // 根壳组件
+        // —— renderer 整窗页面视图（设置/LLM 配置/公司名单/简历/登录助手/
+        //    自动开聊与已读不回页面等）：属 e2e-testing 规范的 Playwright 覆盖目标，
+        //    交 E2E；可复用逻辑已下沉到 features/store/utils/common 并单测 ——
+        'packages/ui/src/renderer/src/page/**',
         // —— 构建/配置/脚本，非运行时源码 ——
         '**/*.config.{ts,js,mjs,cjs}',
         'packages/ui/scripts/**',

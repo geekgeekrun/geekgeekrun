@@ -1,0 +1,115 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+
+// —— daemon 连接替身：sendToDaemon 按 payload.type 返回不同结果 ——
+const sendToDaemon = vi.hoisted(() => vi.fn())
+const daemonOn = vi.hoisted(() => vi.fn())
+vi.mock('../flow/OPEN_SETTING_WINDOW/connect-to-daemon', () => ({
+  sendToDaemon,
+  daemonEE: { on: daemonOn }
+}))
+
+const saveAndGetCurrentRunRecord = vi.hoisted(() => vi.fn())
+vi.mock('../flow/OPEN_SETTING_WINDOW/utils/db', () => ({ saveAndGetCurrentRunRecord }))
+
+import { runCommon } from './run-common'
+import { AUTO_CHAT_ERROR_EXIT_CODE } from '../../common/enums/auto-start-chat'
+
+const origArgv = process.argv
+const origNodeEnv = process.env.NODE_ENV
+
+beforeEach(() => {
+  sendToDaemon.mockReset()
+  daemonOn.mockReset()
+  saveAndGetCurrentRunRecord.mockReset()
+  process.argv = ['/usr/bin/node', '/app/entry.mjs']
+})
+
+afterEach(() => {
+  process.argv = origArgv
+  process.env.NODE_ENV = origNodeEnv
+})
+
+describe('runCommon —— 任务已在运行', () => {
+  it('命中同 workerId 的运行中任务时，解析 run-record-id 并短路返回', async () => {
+    sendToDaemon.mockImplementation(async (payload: { type: string }) => {
+      if (payload.type === 'get-status') {
+        return { workers: [{ workerId: 'auto-chat', args: ['--run-record-id=42'] }] }
+      }
+      return undefined
+    })
+
+    const res = await runCommon({ mode: 'auto-chat' })
+
+    expect(res).toEqual({ runRecordId: 42, isAlreadyRunning: true })
+    // 不应再保存新记录或启动 worker
+    expect(saveAndGetCurrentRunRecord).not.toHaveBeenCalled()
+    const startWorkerCall = sendToDaemon.mock.calls.find(
+      ([p]) => (p as { type: string }).type === 'start-worker'
+    )
+    expect(startWorkerCall).toBeUndefined()
+  })
+})
+
+describe('runCommon —— 新任务编排', () => {
+  beforeEach(() => {
+    sendToDaemon.mockImplementation(async (payload: { type: string }) => {
+      if (payload.type === 'get-status') return { workers: [] }
+      return undefined
+    })
+    saveAndGetCurrentRunRecord.mockResolvedValue({ data: { id: 7 } })
+  })
+
+  it('注入不可自动重启退出码，并启动 worker（生产模式 args）', async () => {
+    process.env.NODE_ENV = 'production'
+    const res = await runCommon({ mode: 'auto-chat' })
+
+    expect(res).toEqual({ runRecordId: 7 })
+
+    const startWorkerCall = sendToDaemon.mock.calls.find(
+      ([p]) => (p as { type: string }).type === 'start-worker'
+    )!
+    const payload = startWorkerCall[0] as {
+      workerId: string
+      command: string
+      args: string[]
+      env: Record<string, string>
+    }
+    expect(payload.workerId).toBe('auto-chat')
+    expect(payload.command).toBe('/usr/bin/node')
+    // 生产模式不带入口脚本路径
+    expect(payload.args).toEqual(['--mode=auto-chat', '--run-record-id=7'])
+    expect(payload.env.GEEKGEEKRUND_NO_AUTO_RESTART_EXIT_CODE).toBe(
+      [
+        AUTO_CHAT_ERROR_EXIT_CODE.PUPPETEER_IS_NOT_EXECUTABLE,
+        AUTO_CHAT_ERROR_EXIT_CODE.LOGIN_STATUS_INVALID,
+        AUTO_CHAT_ERROR_EXIT_CODE.LLM_UNAVAILABLE
+      ].join(',')
+    )
+    // 注册 worker-exited 监听
+    expect(daemonOn).toHaveBeenCalledWith('message', expect.any(Function))
+  })
+
+  it('开发模式：args 前置入口脚本路径 process.argv[1]', async () => {
+    process.env.NODE_ENV = 'development'
+    await runCommon({ mode: 'auto-chat' })
+    const startWorkerCall = sendToDaemon.mock.calls.find(
+      ([p]) => (p as { type: string }).type === 'start-worker'
+    )!
+    const payload = startWorkerCall[0] as { args: string[] }
+    expect(payload.args).toEqual(['/app/entry.mjs', '--mode=auto-chat', '--run-record-id=7'])
+  })
+
+  it('无 run record 时 run-record-id 兜底为 0', async () => {
+    process.env.NODE_ENV = 'production'
+    saveAndGetCurrentRunRecord.mockResolvedValue({ data: null })
+    const res = await runCommon({ mode: 'auto-chat' })
+    expect(res).toEqual({ runRecordId: undefined })
+    const startWorkerCall = sendToDaemon.mock.calls.find(
+      ([p]) => (p as { type: string }).type === 'start-worker'
+    )!
+    expect((startWorkerCall[0] as { args: string[] }).args).toEqual([
+      '--mode=auto-chat',
+      '--run-record-id=0'
+    ])
+  })
+})

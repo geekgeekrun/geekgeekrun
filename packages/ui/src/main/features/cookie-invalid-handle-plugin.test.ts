@@ -1,0 +1,156 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+
+const sendToDaemon = vi.hoisted(() => vi.fn())
+vi.mock('../flow/OPEN_SETTING_WINDOW/connect-to-daemon', () => ({ sendToDaemon }))
+
+const loginWithCookieAssistant = vi.hoisted(() => vi.fn())
+vi.mock('./login-with-cookie-assistant', () => ({ loginWithCookieAssistant }))
+
+const checkCookieListFormat = vi.hoisted(() => vi.fn())
+vi.mock('../../common/utils/cookie', () => ({ checkCookieListFormat }))
+
+vi.mock('@geekgeekrun/utils/sleep.mjs', () => ({ sleep: vi.fn(() => Promise.resolve()) }))
+
+const readStorageFile = vi.hoisted(() => vi.fn())
+const writeStorageFile = vi.hoisted(() => vi.fn())
+vi.mock('@geekgeekrun/geek-auto-start-chat-with-boss/runtime-file-utils.mjs', () => ({
+  readStorageFile,
+  writeStorageFile
+}))
+
+const dockShow = vi.hoisted(() => vi.fn(() => Promise.resolve()))
+const dockHide = vi.hoisted(() => vi.fn(() => Promise.resolve()))
+vi.mock('electron', () => ({ app: { dock: { show: dockShow, hide: dockHide } } }))
+
+import { CookieInvalidHandlePlugin } from './cookie-invalid-handle-plugin'
+
+// 采集插件注册到 tapable 风格 hooks 的回调
+function collectTaps() {
+  const taps: Record<string, (arg?: unknown) => Promise<unknown>> = {}
+  const hooks = {
+    cookieWillSet: { tapPromise: (_: string, fn: never) => (taps.cookieWillSet = fn) },
+    userInfoResponse: { tapPromise: (_: string, fn: never) => (taps.userInfoResponse = fn) }
+  }
+  new CookieInvalidHandlePlugin().apply(hooks as never)
+  return taps
+}
+
+beforeEach(() => {
+  sendToDaemon.mockReset()
+  loginWithCookieAssistant.mockReset()
+  checkCookieListFormat.mockReset()
+  readStorageFile.mockReset()
+  writeStorageFile.mockReset().mockResolvedValue(undefined)
+  dockShow.mockClear()
+  dockHide.mockClear()
+})
+
+describe('cookieWillSet hook', () => {
+  it('cookie 有效时直接上报 basic-cookie-check fulfilled', async () => {
+    checkCookieListFormat.mockReturnValue(true)
+    const { cookieWillSet } = collectTaps()
+    await cookieWillSet({ cookies: [{ name: 'x' }], browser: null })
+
+    expect(loginWithCookieAssistant).not.toHaveBeenCalled()
+    expect(sendToDaemon).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          step: { id: 'basic-cookie-check', status: 'fulfilled' }
+        })
+      })
+    )
+  })
+
+  it('cookie 无效 → 关闭浏览器、登录、以新 cookie 原地替换后上报 fulfilled', async () => {
+    // 首次校验入参 cookies 为 false，登录后校验 newCookies 为 true
+    checkCookieListFormat.mockReturnValueOnce(false).mockReturnValueOnce(true)
+    const newCookies = [{ name: 'fresh' }]
+    readStorageFile.mockReturnValue(newCookies)
+    const close = vi.fn(() => Promise.resolve())
+    const cookies: unknown[] = [{ name: 'stale' }]
+
+    const { cookieWillSet } = collectTaps()
+    await cookieWillSet({ cookies, browser: { close } })
+
+    expect(close).toHaveBeenCalledTimes(1)
+    expect(dockShow).toHaveBeenCalled()
+    expect(loginWithCookieAssistant).toHaveBeenCalled()
+    expect(dockHide).toHaveBeenCalled()
+    // 原地替换：同一数组引用，内容变为 newCookies
+    expect(cookies).toEqual(newCookies)
+    expect(sendToDaemon).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          step: { id: 'basic-cookie-check', status: 'fulfilled' }
+        })
+      })
+    )
+  })
+
+  it('用户取消登录 → 上报 rejected 并抛 LOGIN_STATUS_INVALID', async () => {
+    checkCookieListFormat.mockReturnValue(false)
+    loginWithCookieAssistant.mockRejectedValue(new Error('USER_CANCELLED_LOGIN'))
+
+    const { cookieWillSet } = collectTaps()
+    await expect(cookieWillSet({ cookies: [], browser: null })).rejects.toThrow(
+      'LOGIN_STATUS_INVALID'
+    )
+    expect(sendToDaemon).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          step: { id: 'basic-cookie-check', status: 'rejected' }
+        })
+      })
+    )
+  })
+})
+
+describe('userInfoResponse hook', () => {
+  it('code === 0 → 上报 login-status-check fulfilled 且不关闭浏览器', async () => {
+    const close = vi.fn(() => Promise.resolve())
+    const { userInfoResponse } = collectTaps()
+    await expect(
+      userInfoResponse({ userInfoResponse: { code: 0 }, browser: { close } })
+    ).resolves.toBeUndefined()
+
+    expect(close).not.toHaveBeenCalled()
+    expect(sendToDaemon).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          step: { id: 'login-status-check', status: 'fulfilled' }
+        })
+      })
+    )
+  })
+
+  it('code !== 0 且登录成功 → 清空 cookie、重登，最后以 THROW_FOR_RETRY 拒绝重试', async () => {
+    loginWithCookieAssistant.mockResolvedValue(true)
+    const close = vi.fn(() => Promise.resolve())
+    const { userInfoResponse } = collectTaps()
+
+    await expect(
+      userInfoResponse({ userInfoResponse: { code: 1 }, browser: { close } })
+    ).rejects.toThrow('THROW_FOR_RETRY')
+
+    expect(close).toHaveBeenCalled()
+    expect(writeStorageFile).toHaveBeenCalledWith('boss-cookies.json', [])
+    expect(loginWithCookieAssistant).toHaveBeenCalled()
+  })
+
+  it('code !== 0 且用户取消登录 → 上报 rejected 并抛 LOGIN_STATUS_INVALID', async () => {
+    loginWithCookieAssistant.mockRejectedValue(new Error('USER_CANCELLED_LOGIN'))
+    const { userInfoResponse } = collectTaps()
+
+    await expect(
+      userInfoResponse({ userInfoResponse: { code: 1 }, browser: null })
+    ).rejects.toThrow('LOGIN_STATUS_INVALID')
+
+    expect(sendToDaemon).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          step: { id: 'login-status-check', status: 'rejected' }
+        })
+      })
+    )
+  })
+})
