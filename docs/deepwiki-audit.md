@@ -2,8 +2,8 @@
 
 > 审计对象：[`docs/geekgeekrun-deepwiki.md`](./geekgeekrun-deepwiki.md)（DeepWiki 全站快照）
 > 对照代码基线：`c4ebdb0`（复核时代码未变，`c4ebdb0..HEAD` 仅改 `docs/`、`openspec/`、`.claude/`，无源码改动）
-> 审计时间：2026-07-17（初版）；2026-07-17 复核补充第「三」节；2026-07-17 三次复核补充第「四」节（多代理交叉核对）；2026-07-18 四次复核补充第「五」节（四代理分区独立核对，含对前文两处自身错误的更正）；2026-07-18 五次收敛复核补充第「六」节（最少着墨章节 + 未覆盖模块扫描，两代理均判「趋于收敛」）；2026-07-18 六次收敛复核补充第「七」节（四代理分区：leaf 包 / UI 渲染层 / sqlite·构建·CI / §1·§11·图表；含对 F1 一处自身措辞的更正，四代理均判「已收敛」）；2026-07-18 七次长尾深挖补充第「八」节（四代理：行锚完整性扫描 / 未覆盖源文件 / 高风险三章逐行 / 数据层字段级；确认行锚越 EOF 为系统性，新增 2 中等项）；2026-07-18 八次长尾深挖补充第「九」节（preload/构建配置自审 + 三代理：全 117 张 mermaid 图语义扫描 / 配置·提示词模板值 / 退出码全枚举·README 引用；新增 6 中等图表与退出码表错，配置模板确认全准）
-> 复核基线核验：`c4ebdb0..HEAD` 至今仅新增 `.gitignore`+`CLAUDE.md`（非源码），**源码零改动**，故前六节所有针对 `c4ebdb0` 的结论对当前 HEAD 仍成立。
+> 审计时间：2026-07-17（初版）；2026-07-17 复核补充第「三」节；2026-07-17 三次复核补充第「四」节（多代理交叉核对）；2026-07-18 四次复核补充第「五」节（四代理分区独立核对，含对前文两处自身错误的更正）；2026-07-18 五次收敛复核补充第「六」节（最少着墨章节 + 未覆盖模块扫描，两代理均判「趋于收敛」）；2026-07-18 六次收敛复核补充第「七」节（四代理分区：leaf 包 / UI 渲染层 / sqlite·构建·CI / §1·§11·图表；含对 F1 一处自身措辞的更正，四代理均判「已收敛」）；2026-07-18 七次长尾深挖补充第「八」节（四代理：行锚完整性扫描 / 未覆盖源文件 / 高风险三章逐行 / 数据层字段级；确认行锚越 EOF 为系统性，新增 2 中等项）；2026-07-18 八次长尾深挖补充第「九」节（preload/构建配置自审 + 三代理：全 117 张 mermaid 图语义扫描 / 配置·提示词模板值 / 退出码全枚举·README 引用；新增 6 中等图表与退出码表错，配置模板确认全准）；2026-07-18 九次四代理分区复核补充第「十」节（含对前文自身三处 over-report 的更正 K-fix1/2/3——deepwiki 实已记录该逻辑——及 7 条全新长尾 K1–K7；四代理均判「已收敛」）；2026-07-18 十次两代理复核补充第「十一」节（§4.2 逐行 + 完整性批判；两代理独立互证同一新中等冲突 K10，另更正自身 over-report K-fix4，长尾 K11-K14；判定「可停止迭代」）
+> 复核基线核验：`c4ebdb0..HEAD` 至今仅改 `docs/`、`openspec/`、`.claude/`、`.gitignore`、`CLAUDE.md`（均非源码），**源码零改动**（第 10 轮再次核验），故各节所有针对 `c4ebdb0` 的结论对当前 HEAD 仍成立。
 > 方法：按 11 章子系统拆分，逐节将文档论断与源码逐项核对，证据同时给出「文档行号」与「代码 file:line」。
 
 ## 总体结论
@@ -63,7 +63,7 @@
 
 ### LLM 提醒管线（最大遗漏）
 - 真正的编排文件 `packages/ui/src/main/flow/READ_NO_REPLY_AUTO_REMINDER_MAIN/boss-operation.ts` 未被 §4.2 覆盖：**加权随机选 provider**（`pickLlmConfigFromList:30-58`，serveWeight 池、clamp 1-100、单项自动启用）+ **多模型故障转移**（`blockModelSet` 重试，失败抛 `CANNOT_FIND_A_USABLE_MODEL` → 退出码 `LLM_UNAVAILABLE`，`index.ts:800-809`）。
-- 提示词占位符 `__REPLACE_REAL_RESUME_HERE__`（`RESUME_PLACEHOLDER`，`boss-operation.ts:62-106`）未点名；实际 `defaultPromptMap` 有**两个模板**——`auto-reminder-resume-system-message-template.md`（rechat）与 `auto-reminder-open-message-template.md`（open），文档只提 rechat。缺占位符抛 `RESUME_PLACEHOLDER_NOT_EXIST`。
+- 提示词占位符 `__REPLACE_REAL_RESUME_HERE__`（`RESUME_PLACEHOLDER`，`boss-operation.ts:62-106`）未点名〔第十一节 K-fix4 更正：「未点名」不成立——deepwiki 行 433 已逐字点名该占位符；本条仍成立的部分是「只记 rechat/resume 模板、未提第二个 open 模板、未提 `RESUME_PLACEHOLDER_NOT_EXIST` 抛错」〕；实际 `defaultPromptMap` 有**两个模板**——`auto-reminder-resume-system-message-template.md`（rechat）与 `auto-reminder-open-message-template.md`（open），文档只提 rechat。缺占位符抛 `RESUME_PLACEHOLDER_NOT_EXIST`。
 - **开场白分支**（`openContentSource`/`constantOpenContent`，`index.ts:92-107,633-648`，枚举 `OPEN_CONTENT_SOURCE`）整条路径缺失；§4.2「Content Source Selection」图只画了 rechat 分支。
 - 第 5 个 LLM 预设 `free.v36.cm`（GPT-4o mini，`gpt-4o-mini`，`https://free.v36.cm/v1`，`LlmConfig/index.vue:421-430`）未列。
 - `boss.json:27` 遗留字段 `autoReminder.geminiApiKey` 未文档化（worker 不读取）。
@@ -144,7 +144,7 @@
 ### C. 新增遗漏（代码有实质逻辑、两份文档 + 前三节均无）
 
 **CLI 自动开聊核心（`packages/geek-auto-start-chat-with-boss`）**
-- 首次运行的**配置迁移**：`common-job-condition-config.json` 不存在时，把旧 `boss.json` 同名字段 + `target-company-list.json` 全量播种进 common 配置，并应用 `expectJobRegExpStr→三正则` 回退，最后给旧 `boss.json` 补写空 `fieldsForUseCommonConfig:{}`（`runtime-file-utils.mjs:45-120`）。前文只讲了运行期回退，未提这个启动迁移。
+- 首次运行的**配置迁移**：`common-job-condition-config.json` 不存在时，把旧 `boss.json` 同名字段 + `target-company-list.json` 全量播种进 common 配置，并应用 `expectJobRegExpStr→三正则` 回退，最后给旧 `boss.json` 补写空 `fieldsForUseCommonConfig:{}`（`runtime-file-utils.mjs:45-120`）。前文只讲了运行期回退，未提这个启动迁移。〔第十节 K-fix1 更正〕本条对 deepwiki 的「未提」不成立：deepwiki §7 行 6109 已描述该启动迁移（「if the common config is missing, it attempts to extract these fields from an existing boss.json or target-company-list.json」，引 `:45-113`）；真正 deepwiki 仍未覆盖的只剩两处子细节——`expectJobRegExpStr→三正则` 回退（`:82-96`）与向旧 `boss.json` 补写空 `fieldsForUseCommonConfig:{}`（`:114-119`）。作为「前文（本审计各轮）未提启动迁移」的自省仍成立。
 - **配置/存储文件自愈**：JSON 解析失败即 `unlinkSync` 删损坏文件、用默认内容重建（config 无默认则返回 null）（`runtime-file-utils.mjs:160-176,224-233`）——静默破坏性副作用。
 - **not-suit 弹窗有序理由回退链**：每种 `MarkAsNotSuitReason` 在「不感兴趣」对话框有降级候选链（`index.mjs:353-414`）；提交后从 `negativefeedback/save.json` 的 POST body 解析**真正被点中的** `code` 回填 `extInfo` 落库（`:420-440`）；理由列表（`negativefeedback/reasons.json`）缓存到存储文件 `job-not-suit-reason-code-to-text-cache.json`（`:341-345`）。
 - **开聊多轮确认与限额判定**：`剩\d+次沟通机会`+`blockLevel===0`→点 `sure-btn` 递归重试（`index.mjs:1585-1598`）；含`猎头`→点「继续」递归重试（`:1599-1611`）；每日限额触发条件为 `bizCode===1 && blockLevel===0 && (content==='今日沟通人数已达上限，请明天再试' || /明天再来/.test(content))`（`:1612-1623`）；其余未知返回抛 `STARTUP_CHAT_ERROR_WITH_UNKNOWN_ERROR`（`:1624-1628,1661-1663`）。
@@ -152,7 +152,7 @@
 - **jobSource 归一化**：按 type 去重、跳过 `enabled=false`、`search` 展开 children 为 `{type:'search',keyword}` 并按 `type__keyword` 去重、全空兜底 `{type:'expect'}`（`index.mjs:236-279`）。
 - **combineWithZero 的 `0=不限` 语义**：某维度出现 `0` 即剔除 0 不参与组合；city/salary 限 0-1 个、industry 0-3 个、exp/degree/scale 不限（`combineCalculator.mjs:40-71`）；静态组合按排序键 JSON 去重、`calculateTotalCombinations` 不含空条件时 `-1`（`:121-124,137-177`）。
 - **活跃度边界**：`markAsNotActiveSelectedTimeRange` 非法/越界→默认 7，为 `0` 时**强制** `jobNotActiveStrategy=NO_OP`（`index.mjs:192-207`）；空 `activeTimeDesc` 视为「半年前活跃」，命中条件 `0<indexOfActiveText<=阈值`（`:1420-1432`）。
-- **工作经验归一化**：`应届生`/`在校生`→合并为单 token `在校/应届`（`index.mjs:172-180`）。
+- **工作经验归一化**：`应届生`/`在校生`→合并为单 token `在校/应届`（`index.mjs:172-180`）。〔第十节 K-fix2 更正〕此项**不是** deepwiki 遗漏：deepwiki §3.2 Stage 3 行 3385 已明确「"应届生" and "在校生" are treated as "在校/应届"」。应从「遗漏（两份文档均无）」降级为「已由 deepwiki 记录」。
 - **Cookie/登录态副作用**：`getUserInfo.json` code≠0 时发 `LOGIN_STATUS_INVALID`、清空 `boss-cookies.json` 写 `[]`、再抛错（`index.mjs:704-708`）；注入前带 `sameSite` 的 cookie 一律改 `'unspecified'`（`:1717-1722`）；运行期周期性回写 cookie+localStorage（`storeStorage`，登录后/换源后/开聊成功后多处调用，`:1757-1771`）。前文 §5 只讲初始采集。
 - **页面守卫**：推荐页 URL 落 `/web/common/403.html`|`error.html` 抛 `ACCESS_IS_DENIED`（→退出码 84 的实际触发点，`index.mjs:688-693`）；每轮开头关闭「设置密保」弹窗 `.dialog-wrap.dialog-account-safe`（`:802-820`）。
 - **城市匹配细节**：先在热门城市 `ul.city-list-hot` 按 `textContent===cityName` 找，未果再用 `flattedCityList` 的 `firstChar` 点首字母字母表再找（`index.mjs:551-573,43-52`）。
@@ -199,7 +199,7 @@
 ### B. 新增遗漏（代码有实质逻辑，deepwiki + 前四节均无）
 
 **CLI 自动开聊核心**
-- **E5 🟠 中** `expect` 源运行期扇出为「每个期望岗位标签一个源」：第四节行 151 只覆盖 jobSource 的**配置级归一化**（产出单个 `{type:'expect'}`）；`index.mjs:738-767`（`toRecommendPage`）对 `expect` 源 `waitForSelector` 后遍历页面上所有期望岗位标签，用 `:nth-child(n)` 为**每个标签**各生成一个含独立 `getIsCurrentActiveSource/setToActiveSource` 的 computedSource——单个归一化源在运行期被展开成 N 个可轮换源。
+- **E5 🟠 中** `expect` 源运行期扇出为「每个期望岗位标签一个源」：第四节行 151 只覆盖 jobSource 的**配置级归一化**（产出单个 `{type:'expect'}`）；`index.mjs:738-767`（`toRecommendPage`）对 `expect` 源 `waitForSelector` 后遍历页面上所有期望岗位标签，用 `:nth-child(n)` 为**每个标签**各生成一个含独立 `getIsCurrentActiveSource/setToActiveSource` 的 computedSource——单个归一化源在运行期被展开成 N 个可轮换源。〔第十节 K-fix3 更正〕E5 原文「deepwiki + 前四节均无」中的「deepwiki 均无」**不成立**：deepwiki §3.1「Expect Source」行 2966-2978 已描述该运行期扇出（「Multiple expect jobs = multiple sources / creates a separate source for each」，含 `:nth-child(${index + 1})` 语法）。E5 的准确定位应为「**前四节**（本审计）未展开此运行期扇出」，而非 deepwiki 遗漏。
 
 **Electron 提醒 worker**
 - **E6 🟠 中** 提醒 worker（`READ_NO_REPLY_AUTO_REMINDER_MAIN/index.ts`）的 `mainLoop` 有一整套**自有的登录态/风控页面守卫**（§4.2 只画候选筛选与内容源，第四节 C 只记 `checkJobIsClosed` 与时间窗）：`:370-405` 落 `web/user/*` 清空 `boss-cookies.json` 拉起登录助手并抛 `THROW_FOR_RETRY`；`:406-423` 落 `403.html`/`error.html` 抛 `ACCESS_IS_DENIED`；`:424-458` 落 `verify-slider` 验证码页 `waitForResponse(zpAntispam/v2/geetest/validate)` 通过后抛 `CAPTCHA_PASSED_AND_NEED_RESTART`；`:472-486` 每轮关「设置密保」弹窗 `.dialog-wrap.dialog-account-safe`；候选谓词还有 `:515` 「开场问题，期待你的回答」独立分支。
@@ -348,6 +348,73 @@
 ### 收敛判断
 
 **长尾进一步收窄。** 本轮把「配置/提示词模板值」「退出码空间」两面确认为准确且完整（模板面零新增），117 张 mermaid 图约 90% 准确；新增以**局部被捏造的图边/标签**（J1-J4）和**两张退出码表的漏列**（J5/J6）为主，无新系统性问题、无主干推翻。至此三轮（七/八/九）的新增已稳定收敛为「图表局部错 + 表格漏列 + 边角遗漏」三类长尾。建议：若后续要以代码为准重画图，优先修正 J1-J4 这批被捏造的关键边；退出码表按 J5/J6 补全 83/85/86。
+
+---
+
+## 十、第九次收敛复核补充（2026-07-18，四代理分区独立核对 + 对前文自身三处 over-report 的更正）
+
+> 说明：本轮按四分区各派独立代理逐文件重核（CLI 核心 / Electron UI·IPC·pm / 数据层字段级·worker_threads·§8 / leaf 包·构建·CI·渲染层）。**先决核验**：`c4ebdb0..HEAD` 至今仅改 `docs/`、`openspec/`、`.claude/`、`.gitignore`、`CLAUDE.md`，**源码零改动**——故前九节所有针对 `c4ebdb0` 的结论对当前 HEAD 全部仍成立。结论：**前九节主干与结论无一被推翻**；四代理各自范围内均独立判「已收敛」。本轮实质产出有二：(A) 对前文自身**三处 over-report** 的更正（deepwiki 实际已记录该逻辑，见上 K-fix1/K-fix2/K-fix3，已就地改原文）；(B) 若干**全新长尾**冲突/遗漏（下 K1–K7）。下列均已主审亲验：deepwiki 2966-2978 / 3385 / 6109 三处 over-report、DB-query IPC 表漏 2 handler、`pageGotten` tap 写 HIRING、`GEEKGEEKRUND_NO_AUTO_RESTART_EXIT_CODE` 集合成员、`isAlreadyRunning` 幂等守卫、dingtalk `dayjs` 未声明依赖、提醒 worker bootstrap 启动参数。
+
+### 前文自身更正（本轮发现，已就地修改原文）
+
+- **K-fix1**（更正第三节 C「配置迁移」bullet）：原「前文…未提这个启动迁移」隐含 deepwiki 亦无——**不成立**。deepwiki §7 行 6109 已描述该启动迁移（引 `runtime-file-utils.mjs:45-113`）。仅剩 `expectJobRegExpStr→三正则`（`:82-96`）与补写空 `fieldsForUseCommonConfig:{}`（`:114-119`）两处子细节 deepwiki 未覆盖。
+- **K-fix2**（更正第四节 C「工作经验归一化」bullet）：`应届生/在校生→在校/应届` **不是** deepwiki 遗漏——deepwiki §3.2 行 3385 已明确记录。应整条降级。
+- **K-fix3**（更正第五节 B「E5」）：E5 原文「deepwiki + 前四节均无」中的「deepwiki 均无」**不成立**——deepwiki §3.1 行 2966-2978 已描述 `expect` 源运行期扇出（含 `:nth-child` 语法）。E5 准确定位应为「本审计前四节未展开」，非 deepwiki 遗漏。
+
+> 教训：前文数轮把「本审计前几节未记」与「deepwiki 未记」混写为「两份文档 + 前 N 节均无」，导致三处把 deepwiki 实际已有的描述误列为 deepwiki 遗漏。本轮已逐条以 deepwiki 行号纠正；后续新增遗漏项须分别标注「deepwiki 侧」与「本审计侧」的覆盖状态。
+
+### A. 新增矛盾（deepwiki 错，前九节亦漏）
+
+| # | 严重度 | 问题 | 文档 | 代码实际 |
+|---|--------|------|------|----------|
+| K1 | 🟠 中 | **§2.2「Database Query IPC Handlers」表漏 2 个真实 handler + Sources 锚错**（区别于第五节 E1 的「Complete IPC Handler Registry」表，此为另一张 DB 专用小表）| 行 1504-1511，仅列 `get-auto-start-chat-record`/`get-job-library`/`get-boss-library`/`get-company-library` 四项，Sources 引 `ipc/index.ts:499-518` | 实际另有 `get-mark-as-not-suit-record`（`ipc/index.ts:306`）与 `get-job-history-by-encrypt-id`（`:413`）两个 DB-query handler 未列；且真实注册区间为 `:302-320` 与 `:413`，引用的 `:499-518` 实为 LLM-config-test 区（E1 已记）。E1 的漏列清单不含此二者，故为全新 |
+| K2 | 🟡 低 | **§2.2 该表把查询实体标为基表，实际查的是视图实体** | 行 1506-1509 标 `ChatStartupLog`/`JobInfo`/`BossInfo`/`CompanyInfo` | worker 实际 `getRepository(V*).findAndCount` 查 5 个**视图**实体 `VChatStartupLog`/`VMarkAsNotSuitLog`/`VJobLibrary`/`VBossLibrary`/`VCompanyLibrary`（`OPEN_SETTING_WINDOW/utils/db/worker/index.ts:47,72,96,119,142`）。图表列域表非查询视图，属简化误差 |
+| K3 | 🟡 低 | **§7 配置数据流 mermaid 把保存边误标 `fs.writeFileSync`** | 行 6062 边 `FileUtils -->|fs.writeFileSync| StorageDir` | `writeStorageFile` 恒用异步 `fsPromise.writeFile`（`runtime-file-utils.mjs:238-251`），`writeConfigFile` 默认亦异步；同步 `writeFileSync` 只用于 init 期的 `ensureStorageFileExist/ensureConfigFileExist`（`:29-44`）。IPC 保存路径无同步写。mermaid 标签 nit |
+| K4 | 🟡 低 | **§10 依赖表把 laodeng「Primary Dependencies」标为 `puppeteer-extra`** | 行 8342 | 插件运行期基类实 `require("puppeteer-extra-plugin")`（`laodeng/index.js:3`），二者 `package.json:11-12` 均声明；至多为「primary」归属不准，属表格简化容差内（低置信）|
+
+### B. 新增遗漏（代码有实质逻辑，deepwiki + 前九节均无）
+
+- **K5 🟠 中** **`GEEKGEEKRUND_NO_AUTO_RESTART_EXIT_CODE` 集合成员与「重启不对称」从未枚举**：`run-common.ts:38-42` 该集合恰为 `{85 PUPPETEER_IS_NOT_EXECUTABLE, 82 LOGIN_STATUS_INVALID, 86 LLM_UNAVAILABLE}`；daemon 再并入 `{0}` 且仅当 `!set.has(code)` 才重启（`pm/daemon.js:249-253,287,304`）。**行为后果**：worker 退出码 **83（ERR_INTERNET_DISCONNECTED）与 84（ACCESS_IS_DENIED）会每 2000ms 自动重启**，而 82/85/86 放弃——此不对称两文档均无。第一节行 46 只记「env var 在此被 set、退出码 0 恒不重启」，未列集合成员与重启不对称。deepwiki 行 1915 仅泛述机制。
+- **K6 🟠 中** **每模式单 worker 幂等守卫**（`run-common.ts:25-34`）：spawn 前先 `get-status` 问 daemon，若已有同 `workerId`(==mode) worker 在跑，则**跳过 spawn**、用 minimist 从其现有 `args` 解析出 `run-record-id`、返回 `{isAlreadyRunning:true}`；daemon 侧 `workers.has(workerId)` 再独立复守（`pm/daemon.js:193-196`）。全文 grep `isAlreadyRunning` 零命中；「已在运行→复用现有 run-record、不重复 spawn」路径两文档 + 前九节均无。
+- **K7 🟠 中** **`pageGotten` tap 是第 3 处 `JobHireStatus.HIRING` 写入方**：`sqlite-plugin/src/index.ts:107-111` 拦截 `job/detail.json`（code===0）时除 `saveJobInfoFromRecommendPage` 外，另写 `saveJobHireStatusRecord({hireStatus: JobHireStatus.HIRING})`。§2.6/§2.3 只把该 tap 描述为「保存岗位详情」，漏此 HIRING 写；第五节 E-fix1 的 HIRING 写入方清单（`LAUNCH_BOSS_SITE`、`READ_NO_REPLY`）与第六节 F1（`jobDetailIsGetFromRecommendList` tap，`:221-227`）均未含此 `pageGotten`（`:107`）处。
+
+### C. 边角/低置信（列以备查，不单独立severity条）
+
+- **K8 🟡 低** 公共 IPC handler `update-window-size`/`get-os-platform`（`initPublicIpc.ts:15-31,77-79`）deepwiki 全文零命中（性质并入 E1「registry 不完整」的既有结论，仅补两个具体漏项）。
+- **K9 🟡 低** 提醒 worker 浏览器启动参数（`READ_NO_REPLY_AUTO_REMINDER_MAIN/bootstrap.ts:14-22`）：`headless:false`/`ignoreHTTPSErrors:true`/视口 `1440×800`/`devtools:(dev)`——与 O1 记的 CLI 路径 `1440×760` 为**不同文件不同高度**，且多一个 `devtools`-in-dev 项。近似 O1，故并入不另立。
+
+> **附带真实 bug（非文档问题，供修复参考，同前文附带 bug 类）**：`dingtalk-plugin` **运行期用 `dayjs` 却未声明依赖**——`index.mjs:2,17,27` `import dayjs`，但 `dingtalk-plugin/package.json:12` `dependencies:{}` 为空，仅因根 `node-linker=hoisted` 从根依赖（`package.json:16`）提升 `dayjs` 才能解析；严格/隔离 linker 下会断裂。deepwiki 依赖表 dingtalk 行 8344 标「(none)」与 manifest 一致但与代码不符——属代码缺陷，非文档冲突。
+
+### 收敛判断
+
+**本审计确认已收敛（第 10 轮）。** 四代理分区独立核对后，前九节主干结论无一被推翻；本轮实质产出为对前文自身三处 over-report 的更正（K-fix1/2/3，deepwiki 实已记录）＋ 7 条全新长尾（仅 K1/K5/K6/K7 为中等，且均为「专用小表漏列 / 退出码集合与重启不对称 / 单 worker 幂等守卫 / 第 3 处 HIRING 写入方」这类边界行为，无新系统性问题）。**冲突面持续稳定**，剩余为可选低优先填充。既有核心结论不变：以代码为准重梳 §2.2 IPC / §3.2 过滤 / §4.2 LLM 高风险章节。
+
+---
+
+## 十一、第十次收敛复核补充（2026-07-18，两代理：§4.2 LLM 高风险章逐行 + 完整性批判扫描）
+
+> 说明：本轮两代理分别做：(1) deepwiki §4/§4.1/§4.2/§4.3/§2.4 **逐行**对照代码（提醒管线，声明的最高风险章）；(2) **完整性批判**——普查从未被 deepwiki 提及且前十轮未记的源文件，＋抽验前轮未单独核过的 12 张图/表。结论：**前十节主干无一被推翻**，两代理均判「已收敛」。**两代理独立命中同一条新中等冲突**（提醒 worker 恢复路径被张冠李戴给 `CookieInvalidHandlePlugin` ＋引错 worker 文件），互证为真。§4.4 配置默认表、5 个预设、`llm.json` schema、`RequestSceneEnum`、gpt 请求参数、`messageForSaveFilter`、抽验 10/12 张图均确认准确。下列已主审亲验：deepwiki 433 点名占位符、提醒 worker 零 `CookieInvalidHandlePlugin` 引用、`number.mjs` null→±∞ 语义。
+
+### 前文自身更正（本轮发现，已就地修改原文）
+
+- **K-fix4**（更正第一节遗漏「LLM 提醒管线」行 66）：原「占位符 `__REPLACE_REAL_RESUME_HERE__` … 未点名」中「未点名」**不成立**——deepwiki 行 433 已逐字点名（「injecting the resume into a prompt template using the `__REPLACE_REAL_RESUME_HERE__` placeholder」）。该条其余论断（deepwiki 只记 rechat/resume 模板、漏第二个 open 模板、漏 `RESUME_PLACEHOLDER_NOT_EXIST` 抛错）仍成立。
+
+### A. 新增矛盾（deepwiki 错，前十节亦漏）
+
+| # | 严重度 | 问题 | 文档 | 代码实际 |
+|---|--------|------|------|----------|
+| K10 | 🟠 中 | **提醒 worker 的恢复/校验/退出码被张冠李戴给 `CookieInvalidHandlePlugin` ＋引错 worker 文件**（区别于 E6：E6 只把提醒 worker 的内联守卫记为**遗漏**；此为 deepwiki **正面误述**——把它不用的插件/别的 worker 的文件当成它的恢复路径。**两代理独立命中**）| §4「Error Handling and Recovery」行 4611-4617（称 `CookieInvalidHandlePlugin` 拦 `cookieWillSet/userInfoResponse` 触发 `loginWithCookieAssistant`，Sources 引 `GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN/index.ts:30-37,129-168`）；§4.1 复述（行 4787/4811-4813/4817-4820/4822-4831 引 `GEEK_..._MAIN/index.ts:52-102,134-155`）；且把 `cookie-invalid-handle-plugin.ts` 列为 §4/§4.1 的「Relevant source file」（行 4407/4633）| 提醒 worker `READ_NO_REPLY_AUTO_REMINDER_MAIN/index.ts` **从不 import/apply `CookieInvalidHandlePlugin`**（该目录 grep 零命中；其 `bootstrap.ts` 仅 `initPuppeteer()+launch()` 无插件/hooks）；它直接 import `loginWithCookieAssistant`（`index.ts:40`）并在**自有 mainLoop 内联**处理登录失效（`:304-341,370-405`）＋自有浏览器检查（`:721,728`）＋自有退出码映射（`:781-808`，其集合含 `ACCESS_IS_DENIED=84`(`:788`) 与 `LLM_UNAVAILABLE=86`(`:808`)——后者所引的 auto-chat worker 根本不发）|
+| K11 | 🟡 低 | **§4.3 `throttleIntervalMinutes` 约束锚指向错误函数**（系统性行锚问题新实例，类比 F2/G5/I3）| 行 5555「min 3，`ReadNoReplyReminder.vue:479-486` 上 blur 强制」| `:479-486` 实为纯数字表单校验器；真正 min-3-on-blur 是 `handleThrottleIntervalMinutesBlur`（`ReadNoReplyReminder.vue:699`，模板 `:min="3"`/`@blur` 在 `:260/:263`）。逻辑存在，锚错位 |
+
+### B. 新增遗漏（代码有实质逻辑，deepwiki + 前十节均无）
+
+- **K12 🟡 低** **`packages/utils/number.mjs` 的 `hasIntersection` 及其 `null→±∞` 归一化语义** deepwiki 全文零命名（按文件/函数名）：`number.mjs:6-7` 把开区间边界 `null/undefined` 归一为 `-Infinity/+Infinity`，故半开的期望薪资区间恒与岗位区间相交——薪资匹配（`index.mjs:42,995,1007`）的载重逻辑。C6 只在描述薪资公式时顺带提 `hasIntersection`，未记该函数/文件本身及其 ±∞ 语义。
+- **K13 🟡 低** **渲染层跨组件事件总线 `mittBus`**（`renderer/src/utils/mitt.ts:1-3`）deepwiki + 前十轮零命中：`auto-start-chat-with-boss-config-saved` 事件由 `GeekAutoStartChatWithBoss/index.vue:2138,2197` 发出、由 `ReadNoReplyReminder.vue:440-442` 消费以在自动开聊配置保存后重新拉取配置——整条跨页配置同步机制无描述。
+- **K14 🟡 低（琐碎）** `common/utils/performance.ts` 的 `measureExecutionTime`（计时包装器，包裹全部 6 个 DB-worker 查询 `OPEN_SETTING_WINDOW/utils/db/worker/index.ts:48,73,97,120,143,157`）、`utils/legacy-path.mjs` 的 `get__filename/get__dirname`（ESM `__dirname` 垫片，CLI 消费）——两文档均零命中，属微型 helper，列以备查。
+
+### 收敛判断
+
+**本审计确认已收敛（第 11 轮）。** 两代理独立逐行/普查后，前十节主干无一被推翻；本轮实质产出为 1 条新中等冲突（K10，且两代理互证）＋ 1 条自身 over-report 更正（K-fix4）＋若干低severity/微型遗漏（K11-K14）。K10 与 E6 互补：**E6 记「§4.2 漏描提醒 worker 守卫」，K10 记「§4/§4.1 正面把它误述为 `CookieInvalidHandlePlugin` ＋引错 worker 文件」**——同一主题的遗漏面与误述面至此均已覆盖。完整性批判确认「载重逻辑的文档覆盖已实质完整」（仅 4 个从未提及文件，最重者 `number.mjs` 亦仅中低价值），图表 ~90% 准确的结论再获 10/12 抽验支持。**冲突面已充分稳定；连续多轮新增均为长尾细化＋对本审计自身早期把"本审计未记"误写成"deepwiki 未记"的更正，无新系统性问题、无主干推翻——可停止迭代。** 既有核心结论不变：以代码为准重梳 §2.2 IPC / §3.2 过滤 / §4.2 LLM 高风险章节。
 
 ---
 
