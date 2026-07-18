@@ -115,7 +115,7 @@ graph TB
     end
 
     subgraph ["Daemon Supervisor"]
-        DaemonProcess["Daemon TCP Server<br/>packages/run-core-of-geek-auto-start-chat-with-boss/daemon-main.mjs"]
+        DaemonProcess["Daemon TCP Server<br/>packages/pm/daemon.js"]
         WorkerRegistry["Worker Registry<br/>workers Map"]
     end
 
@@ -504,7 +504,7 @@ The system maintains comprehensive data libraries and tracks execution status vi
 
 The `RunningOverlay` component provides step-by-step progress tracking during automation execution. It uses statuses like `todo`, `pending`, `fulfilled`, and `rejected`.
 
-**Sources:** `README.md:157-159`, `packages/ui/src/renderer/src/features/RunningOverlay/index.vue:1-234`
+**Sources:** `packages/ui/src/renderer/src/features/RunningOverlay/index.vue:1-234`
 
 ---
 
@@ -565,7 +565,7 @@ The following files were used as context for generating this wiki page:
 
 
 
-This document specifies system requirements and installation procedures for GeekGeekRun. The application is distributed as platform-specific Electron binaries built via GitHub Actions CI/CD pipeline. First-time launch triggers `checkAndDownloadDependenciesForInit` to download the Puppeteer Chromium browser.
+This document specifies system requirements and installation procedures for GeekGeekRun. The application is distributed as platform-specific Electron binaries built via GitHub Actions CI/CD pipeline. First-time launch triggers `downloadDependenciesForInit` to download the Puppeteer Chromium browser.
 
 For feature descriptions, see page `1.1`.
 
@@ -578,7 +578,7 @@ Platform support is defined by the GitHub Actions build matrix and `electron-bui
 | Operating System | Minimum Version | Architecture | Build Target |
 |------------------|----------------|--------------|--------------|
 | Windows          | Windows 10 1507 | x86_64 | NSIS installer (`.exe`) `packages/ui/electron-builder.yml:22-26` |
-| Linux (Debian)   | Ubuntu 20.04 | x86_64 | DEB/RPM packages `packages/ui/electron-builder.yml:37-40` |
+| Linux (Debian)   | Ubuntu 20.04 | x86_64 | DEB package `packages/ui/scripts/vars/os.mjs:9-13` |
 | macOS (Intel)    | Sonoma 14.0 | x86_64 | DMG image `packages/ui/electron-builder.yml:35-36` |
 | macOS (ARM)      | Sonoma 14.0 | Apple Silicon | DMG image `packages/ui/electron-builder.yml:35-36` |
 
@@ -594,7 +594,7 @@ Sources: `packages/ui/electron-builder.yml:20-40`, `packages/ui/package.json:19-
 | Component | Minimum | Recommended | Purpose |
 |-----------|---------|-------------|---------|
 | CPU       | 2 GHz dual-core | 2.6 GHz quad-core | Electron runtime + Puppeteer browser automation |
-| Memory    | 4 GB RAM | 8 GB RAM | Electron processes + headless Chromium |
+| Memory    | 4 GB RAM | 8 GB RAM | Electron processes + non-headless Chromium |
 | Disk Space| 500 MB | 1 GB | App bundle + Chromium download (~120-300 MB) |
 | Internet  | Broadband | High-speed | `checkAndDownloadPuppeteerExecutable` CDN transfer |
 
@@ -604,9 +604,9 @@ The project uses a monorepo structure managed by `pnpm` `package.json:33-35`.
 
 | Dependency | Purpose | Distribution | Initialization |
 |------------|---------|--------------|----------------|
-| Node.js | Runtime | Bundled in Electron | Version 20.16.0 `package.json:30` |
+| Node.js | Runtime | Volta-pinned dev toolchain (Electron 39.2.7 bundles Node 22.x) | Volta toolchain `20.16.0` `package.json:30` |
 | pnpm | Package Manager | Development only | Version >=8.15.9 `package.json:33` |
-| Chromium | Browser Automation | Downloaded on first launch | `checkAndDownloadDependenciesForInit()` `packages/ui/src/main/flow/CHECK_AND_DOWNLOAD_DEPENDENCIES/index.ts:12-106` |
+| Chromium | Browser Automation | Downloaded on first launch | `downloadDependenciesForInit()` `packages/ui/src/main/flow/DOWNLOAD_DEPENDENCIES/index.ts:12-106` |
 | SQLite | Data Persistence | Bundled | `@geekgeekrun/sqlite-plugin` `packages/ui/package.json:32` |
 | Vue.js 3 | UI Framework | Compiled | Renderer process bootstrap `packages/ui/package.json:86` |
 
@@ -615,9 +615,9 @@ The project uses a monorepo structure managed by `pnpm` `package.json:33-35`.
 ```mermaid
 graph TB
     AppStart["app.on('ready')"] --> CheckLock["app.requestSingleInstanceLock()"]
-    CheckLock --> SpawnChild["spawn child process<br/>--mode CHECK_AND_DOWNLOAD_DEPENDENCIES"]
+    CheckLock --> SpawnChild["spawn child process<br/>--mode downloadDependenciesForInit"]
 
-    SpawnChild --> ChildProcess["checkAndDownloadDependenciesForInit()"]
+    SpawnChild --> ChildProcess["downloadDependenciesForInit()"]
 
     subgraph "Child Process (fd:3 pipe)"
         ChildProcess --> HideDock["app.dock?.hide()"]
@@ -625,10 +625,10 @@ graph TB
         CreatePipe --> SendNeedResetup["pipeWriteRegardlessError(pipe,<br/>{type: 'NEED_RESETUP_DEPENDENCIES'})"]
         SendNeedResetup --> CallCheck["checkAndDownloadPuppeteerExecutable({<br/>downloadProgressCallback})"]
 
-        CallCheck --> ProgressLoop["downloadProgressCallback<br/>throttled 2500ms"]
+        CallCheck --> ProgressLoop["downloadProgressCallback<br/>throttled 500ms"]
         ProgressLoop --> SendProgress["pipeWriteRegardlessError(pipe,<br/>{type: 'PUPPETEER_DOWNLOAD_PROGRESS',<br/>totalBytes, downloadedBytes})"]
 
-        SendProgress --> CheckTimeout{"Progress timeout<br/>5 seconds?"}
+        SendProgress --> CheckTimeout{"Progress timeout<br/>10 seconds?"}
         CheckTimeout -->|Yes| RejectTimeout["promiseWithResolver.reject(<br/>'PROGRESS_NOT_CHANGED_TOO_LONG')"]
         CheckTimeout -->|No| CheckComplete{"Download<br/>complete?"}
 
@@ -646,7 +646,7 @@ graph TB
     ExitEighty --> ParentShowError["Parent shows error dialog"]
 ```
 
-Sources: `packages/ui/src/main/flow/CHECK_AND_DOWNLOAD_DEPENDENCIES/index.ts:1-106`, `packages/ui/src/main/flow/utils/pipe.ts:1-21`
+Sources: `packages/ui/src/main/flow/DOWNLOAD_DEPENDENCIES/index.ts:1-106`, `packages/ui/src/main/flow/utils/pipe.ts:1-21`
 
 ### Installation Process
 
@@ -683,7 +683,7 @@ graph TB
     MacComplete --> FirstRun
     LinuxComplete --> FirstRun
 
-    FirstRun --> DepCheck["spawn(--mode CHECK_AND_DOWNLOAD_DEPENDENCIES)"]
+    FirstRun --> DepCheck["spawn(--mode downloadDependenciesForInit)"]
     DepCheck --> PuppeteerDL["checkAndDownloadPuppeteerExecutable()"]
 ```
 
@@ -722,26 +722,26 @@ Because the binary is unsigned, macOS Gatekeeper will block it.
 
 #### Puppeteer Chromium Download Process
 
-On first launch, the application spawns a child process with `--mode CHECK_AND_DOWNLOAD_DEPENDENCIES` `packages/ui/src/main/flow/CHECK_AND_DOWNLOAD_DEPENDENCIES/index.ts:12-106`. Communication occurs via file descriptor 3 (fd:3) using JSONStream protocol `packages/ui/src/main/flow/utils/pipe.ts:1-21`.
+On first launch, the application spawns a child process with `--mode downloadDependenciesForInit` `packages/ui/src/main/flow/DOWNLOAD_DEPENDENCIES/index.ts:12-106`. Communication occurs via file descriptor 3 (fd:3) using JSONStream protocol `packages/ui/src/main/flow/utils/pipe.ts:1-21`.
 
 **IPC Communication via fd:3 Pipe**
 
 ```mermaid
 sequenceDiagram
     participant MainProc as "Main Process"
-    participant ChildProc as "Child Process<br/>checkAndDownloadDependenciesForInit()"
+    participant ChildProc as "Child Process<br/>downloadDependenciesForInit()"
     participant Pipe as "fs.WriteStream (fd:3)"
     participant Func as "checkAndDownloadPuppeteerExecutable()"
     participant CDN as "Chromium CDN"
 
-    MainProc->>ChildProc: "spawn(['--mode', 'CHECK_AND_DOWNLOAD_DEPENDENCIES'], {stdio: [..., 'pipe']})"
+    MainProc->>ChildProc: "spawn(['--mode', 'downloadDependenciesForInit'], {stdio: [..., 'pipe']})"
     ChildProc->>Pipe: "fs.createWriteStream(null, {fd: 3})"
     ChildProc->>Pipe: "pipeWriteRegardlessError(pipe, {type: 'NEED_RESETUP_DEPENDENCIES'})"
 
     ChildProc->>Func: "checkAndDownloadPuppeteerExecutable()"
     Func->>CDN: "HTTP GET Chromium binary"
 
-    loop "Progress Updates (throttled 2500ms)"
+    loop "Progress Updates (throttled 500ms)"
         CDN-->>Func: "Chunk received"
         Func->>Pipe: "pipeWriteRegardlessError(pipe, {type: 'PUPPETEER_DOWNLOAD_PROGRESS', ...})"
         Pipe-->>MainProc: "Update progress dialog UI"
@@ -757,25 +757,25 @@ sequenceDiagram
     end
 ```
 
-Sources: `packages/ui/src/main/flow/CHECK_AND_DOWNLOAD_DEPENDENCIES/index.ts:1-106`, `packages/ui/src/main/flow/utils/pipe.ts:1-21`
+Sources: `packages/ui/src/main/flow/DOWNLOAD_DEPENDENCIES/index.ts:1-106`, `packages/ui/src/main/flow/utils/pipe.ts:1-21`
 
 #### Code Components
 
 | Function/Constant | Purpose | File Location |
 |-------------------|---------|---------------|
-| `checkAndDownloadDependenciesForInit()` | Entry point for dependency download flow | `packages/ui/src/main/flow/CHECK_AND_DOWNLOAD_DEPENDENCIES/index.ts:12-106` |
+| `downloadDependenciesForInit()` | Entry point for dependency download flow | `packages/ui/src/main/flow/DOWNLOAD_DEPENDENCIES/index.ts:12-106` |
 | `pipeWriteRegardlessError()` | Writes to fd:3 with error suppression | `packages/ui/src/main/flow/utils/pipe.ts:5-21` |
-| `DOWNLOAD_ERROR_EXIT_CODE.DOWNLOAD_ERROR` | Exit code constant (value: `80`) | `packages/ui/src/main/flow/CHECK_AND_DOWNLOAD_DEPENDENCIES/index.ts:8-10` |
+| `DOWNLOAD_ERROR_EXIT_CODE.DOWNLOAD_ERROR` | Exit code constant (value: `80`) | `packages/ui/src/main/flow/DOWNLOAD_DEPENDENCIES/index.ts:8-10` |
 
 **Key Implementation Details**:
 
-1. **Progress Throttling**: `throttleProgressTimer` limits pipe writes to one per 2500ms to prevent main process UI thread flooding `packages/ui/src/main/flow/CHECK_AND_DOWNLOAD_DEPENDENCIES/index.ts:44-76`.
-2. **Timeout Mechanism**: `timeoutTimer` is set to 5000ms. It triggers a rejection if no progress is received for 5 seconds `packages/ui/src/main/flow/CHECK_AND_DOWNLOAD_DEPENDENCIES/index.ts:30-52`.
-3. **Exit Codes**: Successful completion exits with `0`, while failures exit with `80` `packages/ui/src/main/flow/CHECK_AND_DOWNLOAD_DEPENDENCIES/index.ts:89-105`.
+1. **Progress Throttling**: `throttleProgressTimer` limits pipe writes to one per 500ms to prevent main process UI thread flooding `packages/ui/src/main/flow/DOWNLOAD_DEPENDENCIES/index.ts:44-76`.
+2. **Timeout Mechanism**: `timeoutTimer` is set to 10000ms (`10 * 1000`). It triggers a rejection (`PROGRESS_NOT_CHANGED_TOO_LONG`) if no progress is received for 10 seconds `packages/ui/src/main/flow/DOWNLOAD_DEPENDENCIES/index.ts:30-52`.
+3. **Exit Codes**: Successful completion exits with `0`, while failures exit with `80` `packages/ui/src/main/flow/DOWNLOAD_DEPENDENCIES/index.ts:89-105`.
 
 ### Configuration and Data Files
 
-The application stores configuration and persistent data in the user data directory (e.g., `%APPDATA%\GeekGeekRun` on Windows).
+The application stores configuration and persistent data under `~/.geekgeekrun/` (`os.homedir()`), with config files in `~/.geekgeekrun/config/` and storage files in `~/.geekgeekrun/storage/` `packages/geek-auto-start-chat-with-boss/runtime-file-utils.mjs:24`.
 
 | File | Purpose |
 |------|---------|
@@ -783,7 +783,7 @@ The application stores configuration and persistent data in the user data direct
 | `boss.json` | Automation settings (filtering, sage mode, etc.) |
 | `llm.json` | LLM API keys and model configurations |
 | `resumes.json` | Resume content for follow-up messages |
-| `database.sqlite` | SQLite database for job/boss records |
+| `storage/public.db` | SQLite database for job/boss records `runtime-file-utils.mjs:253-254` |
 
 Sources: `packages/ui/package.json:32`, `packages/ui/src/common/build-info.json:1-7`
 
@@ -798,7 +798,7 @@ If the Chromium download fails, the parent process will show an error dialog.
 - **Symptom**: `"GeekGeekRun" is damaged and can't be opened.`
 - **Action**: Run `xattr -cr /Applications/GeekGeekRun.app` to clear the quarantine flag.
 
-Sources: `packages/ui/src/main/flow/CHECK_AND_DOWNLOAD_DEPENDENCIES/index.ts:8-106`
+Sources: `packages/ui/src/main/flow/DOWNLOAD_DEPENDENCIES/index.ts:8-106`
 
 ---
 
@@ -844,7 +844,7 @@ graph TB
     end
 
     subgraph "Process Management"
-        PM["@geekgeekrun/pm<br/>Daemon & Worker management"]
+        PM["@geekgeekrun/pm<br/>packages/pm/daemon.js<br/>TCP/socket Daemon & Worker management"]
         Daemon["launchDaemon<br/>packages/ui/src/main/flow/LAUNCH_DAEMON"]
     end
 
@@ -854,13 +854,13 @@ graph TB
     end
 
     subgraph "Browser Layer"
-        Puppeteer["puppeteer@24.19.0<br/>Headless Chrome"]
+        Puppeteer["puppeteer@24.19.0<br/>Chrome (headful, headless:false)"]
         Stealth["puppeteer-extra-plugin-stealth<br/>Anti-detection"]
         LoginHelper["@geekgeekrun/launch-bosszhipin-login-page-with-preload-extension"]
     end
 
     subgraph "Data Storage"
-        DatabaseFile["database.sqlite<br/>better-sqlite3"]
+        DatabaseFile["storage/public.db<br/>better-sqlite3"]
         CookieStorage["boss-cookies.json"]
     end
 
@@ -869,7 +869,7 @@ graph TB
 
     MainProcess -->|"mode: launchDaemon"| Daemon
     Daemon --> PM
-    PM -->|"spawn"| RunCore
+    PM -->|"spawn (legacy CLI path)"| RunCore
     RunCore --> GeekAutoStart
 
     GeekAutoStart --> SqlitePlugin
@@ -1228,7 +1228,7 @@ The following files were used as context for generating this wiki page:
 
 ### Purpose and Scope
 
-This document describes the Inter-Process Communication (IPC) system in geekgeekrun, which enables data exchange between the Electron main process, renderer process, and child worker processes. The system uses multiple communication channels: Electron's native IPC for main-renderer communication, JSONStream over file descriptors for parent-child process messaging, and process lifecycle events for coordination.
+This document describes the Inter-Process Communication (IPC) system in geekgeekrun, which enables data exchange between the Electron main process, renderer process, and child worker processes. The system uses multiple communication channels: Electron's native IPC for main-renderer communication, a TCP / named-pipe socket carrying newline-delimited JSON (JSONL, framed with `split2`) between the daemon and its worker processes, and process lifecycle events for coordination.
 
 For information about the overall Electron application structure, see [Electron Application Structure](#2.1). For details on process management and error handling, see [Process Management and Daemon System](#2.4). For database operations exposed through IPC, see [Database Architecture](#2.3).
 
@@ -1243,50 +1243,41 @@ The geekgeekrun application employs three distinct IPC mechanisms operating simu
 ```mermaid
 graph TB
     subgraph MainProcess["Main Process (Electron)"]
-        InitIpc["initIpc()<br/>packages/ui/src/main/flow/<br/>OPEN_SETTING_WINDOW/ipc/index.ts"]
-        IPCHandlers["IPC Handlers:<br/>fetch-config-file-content<br/>save-config-file-from-ui<br/>run-geek-auto-start-chat-with-boss"]
-        SpawnLogic["runCommon()<br/>packages/ui/src/main/features/run-common.ts"]
-        JSONParser["JSONStream.parse()<br/>on stdio[3]"]
+        InitIpc["initIpc()<br/>OPEN_SETTING_WINDOW/ipc/index.ts"]
+        SpawnLogic["runCommon()<br/>features/run-common.ts"]
+        DaemonClient["connect-to-daemon.ts<br/>net.Socket + split2"]
     end
 
     subgraph RendererProcess["Renderer Process (Vue.js)"]
         VueComponent["index.vue<br/>GeekAutoStartChatWithBoss"]
         IPCInvoke["window.electron.ipcRenderer.invoke()"]
-        IPCSend["window.electron.ipcRenderer.send()"]
     end
 
-    subgraph DaemonProcess["Daemon Process<br/>--mode=launchDaemon"]
-        LaunchDaemon["launchDaemon()<br/>LAUNCH_DAEMON/index.ts"]
-        SubProcessSpawn["childProcess.spawn()<br/>--mode=geekAutoStartWithBossMain"]
-        ExitHandler["subProcessOfCore.once('exit')"]
+    subgraph DaemonProcess["Daemon Process<br/>packages/pm/daemon.js"]
+        DaemonServer["net.createServer()<br/>TCP / named-pipe socket"]
+        WorkerSpawn["spawn(command, args)<br/>stdio:['ignore','pipe','pipe']"]
     end
 
     subgraph WorkerProcess["Worker Process<br/>--mode=geekAutoStartWithBossMain"]
         RunAutoChat["waitForProcessHandShakeAndRunAutoChat()<br/>GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN/index.ts"]
-        PipeWrite["pipeWriteRegardlessError()<br/>packages/ui/src/main/flow/utils/pipe.ts"]
+        WorkerClient["connectToDaemon()<br/>net.Socket + split2"]
     end
 
     VueComponent -->|"invoke('run-geek-auto-start-chat-with-boss')"| IPCInvoke
     IPCInvoke --> InitIpc
-    InitIpc --> IPCHandlers
-    IPCHandlers -->|"runCommon({mode: '...'})"| SpawnLogic
-
-    SpawnLogic --> LaunchDaemon
-    LaunchDaemon --> SubProcessSpawn
-    SubProcessSpawn --> RunAutoChat
-
-    RunAutoChat --> PipeWrite
-    PipeWrite -->|"JSON messages on fd:3"| JSONParser
-    JSONParser -->|"data events"| IPCHandlers
-
-    IPCHandlers -->|"mainWindow.webContents.send()"| VueComponent
-
-    RunAutoChat -->|"process.exit(exitCode)"| ExitHandler
-
-    SpawnLogic --> WorkerProcess
+    InitIpc -->|"runCommon({mode})"| SpawnLogic
+    SpawnLogic -->|"'start-worker' (JSONL over socket)"| DaemonClient
+    DaemonClient -->|"socket"| DaemonServer
+    DaemonServer --> WorkerSpawn
+    WorkerSpawn --> RunAutoChat
+    RunAutoChat --> WorkerClient
+    WorkerClient -->|"'worker-to-gui-message' (JSONL over socket)"| DaemonServer
+    DaemonServer -->|"broadcast to GUI clients"| DaemonClient
+    DaemonClient -->|"daemonEE 'message'"| InitIpc
+    InitIpc -->|"mainWindow.webContents.send()"| VueComponent
 ```
 
-**Sources:** `packages/ui/src/main/flow/OPEN_SETTING_WINDOW/ipc/index.ts:62-673`, `packages/ui/src/main/index.ts:67-91`, `packages/ui/src/main/flow/GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN/index.ts:31-36`
+**Sources:** `packages/pm/daemon.js:52-102,257`, `packages/ui/src/main/flow/OPEN_SETTING_WINDOW/connect-to-daemon.ts:21-131`, `packages/ui/src/main/features/run-common.ts:6-59`, `packages/ui/src/main/flow/GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN/index.ts:82,171-199`
 
 ---
 
@@ -1300,16 +1291,14 @@ The main process registers IPC handlers in the `initIpc()` function `packages/ui
 
 | Handler Name | Type | Implementation Line | Purpose |
 |-------------|------|-------------------|---------|
-| `fetch-config-file-content` | handle | `:220-234` | Load config via `readConfigFile()` |
+| `fetch-config-file-content` | handle | `initPublicIpc.ts:116-129` | Load all config files via `readConfigFile()` |
 | `save-config-file-from-ui` | handle | `:63-188` | Update boss.json, dingtalk.json via `writeConfigFile()` |
-| `read-storage-file` | handle | `:236-239` | Read storage file via `readStorageFile()` |
-| `write-storage-file` | handle | `:241-245` | Write storage file via `writeStorageFile()` |
-| `prepare-run-geek-auto-start-chat-with-boss` | handle | `:249-256` | Check `getAnyAvailablePuppeteerExecutable()` |
-| `run-geek-auto-start-chat-with-boss` | handle | `:259-314` | Spawn daemon and worker for auto-chat |
-| `run-read-no-reply-auto-reminder` | handle | `:316-372` | Spawn reminder worker process |
-| `check-dependencies` | handle | `:374-381` | Check `puppeteerExecutableAvailable` |
-| `setup-dependencies` | handle | `:384-430` | Spawn `--mode=downloadDependenciesForInit` |
-| `stop-geek-auto-start-chat-with-boss` | handle | `:432-442` | Kill `subProcessOfPuppeteer` |
+| `read-storage-file` | handle | `initPublicIpc.ts:68-71` | Read storage file via `readStorageFile()` |
+| `write-storage-file` | handle | `initPublicIpc.ts:73-76` | Write storage file via `writeStorageFile()` |
+| `run-geek-auto-start-chat-with-boss` | handle | `:190-202` | Start auto-chat worker via `runCommon()` |
+| `run-read-no-reply-auto-reminder` | handle | `:204-216` | Start reminder worker via `runCommon()` |
+| `setup-dependencies` | handle | `browserDownloadProgressWindow.ts:59` | Spawn `--mode=downloadDependenciesForInit` |
+| `stop-geek-auto-start-chat-with-boss` | handle | `:218-243` | Send `{type:'stop-worker'}` to daemon (`daemon.js:366-402` kills the worker) |
 | `check-boss-zhipin-cookie-file` | handle | `:494-497` | Validate via `checkCookieListFormat()` |
 | `get-auto-start-chat-record` | handle | `:499-502` | Query `ChatStartupLog` via `getAutoStartChatRecord()` |
 | `get-mark-as-not-suit-record` | handle | `:504-506` | Query `MarkAsNotSuitLog` via `getMarkAsNotSuitRecord()` |
@@ -1395,45 +1384,35 @@ graph TD
 
 ---
 
-### Parent-Child Process Communication via JSONStream
+### Daemon-Worker Communication via Socket (JSONL)
 
-#### Stdio Configuration
+#### Worker Stdio Configuration
 
-Child processes are spawned with a specific stdio configuration enabling bidirectional communication:
+Worker processes are **not** given an fd:3 pipe or an `ipc` channel. The daemon spawns each worker with only stdout/stderr piped (for log capture); all structured messaging travels over the daemon's TCP / named-pipe socket instead:
 
 ```javascript
-stdio: ['inherit', 'inherit', 'inherit', 'pipe', 'ipc']
+// packages/pm/daemon.js:257
+spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'], env: {...} })
 ```
 
-- **fd:3**: Writable pipe for JSONStream messages.
-- **fd:4**: IPC channel for process coordination.
+The only place a `pipe` file descriptor is used in `ipc/index.ts` is the `open-site-with-boss-cookie` handler, which spawns the manual-browse subprocess (`--mode=launchBossSite`) with a 4-element form — an fd:3 pipe, **no** `ipc` / fd:4:
 
-**Sources:** `packages/ui/src/main/flow/OPEN_SETTING_WINDOW/ipc/index.ts:264-265`
-
-#### JSONStream Protocol
-
-Child processes communicate with parents by writing JSON-serialized messages to file descriptor 3.
-
-**pipeWriteRegardlessError() Implementation Pattern**
-
-The utility function `packages/ui/src/main/flow/utils/pipe.ts:5-21` wraps `WriteStream.write()` with error suppression to prevent crashes from `EPIPE` errors when a parent process terminates unexpectedly.
-
-```typescript
-export const pipeWriteRegardlessError = async (
-  pipe: fs.WriteStream | null,
-  chunk: unknown,
-  option?
-) => {
-  // Implementation ensures error events are handled to prevent process crash
-  return pipe?.write(chunk, option, (error) => {
-    if (error) {
-      console.log('pipe.write Error', error)
-    }
-  })
-}
+```javascript
+// packages/ui/src/main/flow/OPEN_SETTING_WINDOW/ipc/index.ts:369
+stdio: ['inherit', 'inherit', 'inherit', 'pipe']
 ```
 
-**Sources:** `packages/ui/src/main/flow/utils/pipe.ts:5-21`, `packages/ui/src/main/flow/OPEN_SETTING_WINDOW/ipc/index.ts:24-25`
+- **fd:3**: a writable pipe used only by the `launchBossSite` subprocess (and by the legacy standalone CLI daemon `packages/run-core-of-geek-auto-start-chat-with-boss/daemon-main.mjs:24`) for `JSONStream` messages — daemon workers do not use it.
+
+**Sources:** `packages/pm/daemon.js:257`, `packages/ui/src/main/flow/OPEN_SETTING_WINDOW/ipc/index.ts:362-411`
+
+#### Socket / JSONL Protocol
+
+Workers connect back to the daemon with `connectToDaemon()` (a `net.Socket`), then exchange newline-delimited JSON (JSONL). Both ends frame the stream with `split2` so partial TCP reads are reassembled into whole lines before `JSON.parse()`. After connecting, the worker `ping`s the daemon and then pushes `worker-to-gui-message` payloads (e.g. prerequisite-step updates) over the same socket; the daemon broadcasts them to registered GUI clients, and the main process re-emits them on `daemonEE`.
+
+The historical `pipeWriteRegardlessError()` fd:3 helper is **not** on the worker path — its import is commented out in the worker (`GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN/index.ts:8`). It survives only for the fd:3 `launchBossSite` subprocess pipe.
+
+**Sources:** `packages/ui/src/main/flow/OPEN_SETTING_WINDOW/connect-to-daemon.ts:21-131`, `packages/ui/src/main/flow/GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN/index.ts:8,82,171-199`, `packages/pm/daemon.js:52-102`
 
 #### Worker-to-GUI Message Forwarding
 
@@ -1501,14 +1480,16 @@ ipcMain.handle('llm-config', async () => {
 
 The system exposes database operations through IPC handlers that accept pagination parameters and return results.
 
-| Handler | Entity | Implementation |
-|---------|--------|----------------|
-| `get-auto-start-chat-record` | `ChatStartupLog` | `getAutoStartChatRecord(payload)` |
-| `get-job-library` | `JobInfo` | `getJobLibrary(payload)` |
-| `get-boss-library` | `BossInfo` | `getBossLibrary(payload)` |
-| `get-company-library` | `CompanyInfo` | `getCompanyLibrary(payload)` |
+| Handler | View / Entity | Implementation |
+|---------|---------------|----------------|
+| `get-auto-start-chat-record` | `VChatStartupLog` | `getAutoStartChatRecord(payload)` |
+| `get-mark-as-not-suit-record` | `VMarkAsNotSuitLog` | `getMarkAsNotSuitRecord(payload)` |
+| `get-job-library` | `VJobLibrary` | `getJobLibrary(payload)` |
+| `get-boss-library` | `VBossLibrary` | `getBossLibrary(payload)` |
+| `get-company-library` | `VCompanyLibrary` | `getCompanyLibrary(payload)` |
+| `get-job-history-by-encrypt-id` | `JobInfoChangeLog` | `getJobHistoryByEncryptId(encryptJobId)` |
 
-**Sources:** `packages/ui/src/main/flow/OPEN_SETTING_WINDOW/ipc/index.ts:499-518`, `packages/ui/src/main/flow/OPEN_SETTING_WINDOW/ipc/index.ts:15-22`
+**Sources:** `packages/ui/src/main/flow/OPEN_SETTING_WINDOW/ipc/index.ts:302-320,413`, `packages/ui/src/main/flow/OPEN_SETTING_WINDOW/utils/db/worker/index.ts:47,72,96,119,142,155`
 
 ---
 
@@ -1599,15 +1580,11 @@ erDiagram
     "BossInfo" ||--o{ "BossInfoChangeLog" : "encryptBossId"
     "BossInfo" ||--o{ "BossActiveStatusRecord" : "encryptBossId"
     "BossInfo" }o--|| "CompanyInfo" : "encryptCompanyId"
-    "BossInfo" ||--o{ "ChatMessageRecord" : "encryptFromUserId/encryptToUserId"
 
     "CompanyInfo" ||--o{ "CompanyInfoChangeLog" : "encryptCompanyId"
 
     "AutoStartChatRunRecord" ||--o{ "ChatStartupLog" : "autoStartupChatRecordId"
     "AutoStartChatRunRecord" ||--o{ "MarkAsNotSuitLog" : "autoStartupChatRecordId"
-
-    "ChatStartupLog" ||--o{ "ChatMessageRecord" : "conversation"
-    "ChatMessageRecord" }o--|| "LlmModelUsageRecord" : "llm_usage_tracking"
 ```
 
 **Sources:** `packages/sqlite-plugin/src/index.ts:52-72`, `packages/sqlite-plugin/src/migrations/1000000000000-Init.ts:4-16`
@@ -1698,7 +1675,7 @@ Each entity type has a dedicated comparison function that determines whether an 
 |---------------------|----------------|------------------|
 | `getBossInfoIfIsEqual` | `__ggr_encryptBrandId`, `brandName`, `title`, `name` | `packages/sqlite-plugin/src/handlers.ts:16-30` |
 | `getCompanyInfoIfIsEqual` | `brandName`, `stage`, `scale`, `industry`, `introduce`, `labels` | Array sorting for labels `packages/sqlite-plugin/src/handlers.ts:32-52` |
-| `getJobInfoIfIsEqual` | `jobName`, `positionName`, `salaryDesc`, `address`, `postDescription`, `showSkills` | Text normalization `packages/sqlite-plugin/src/handlers.ts:63-101` |
+| `getJobInfoIfIsEqual` | `encryptUserId`, `invalidStatus`, `jobName`, `positionName`, `locationName`, `experienceName`, `degreeName`, `salaryDesc`, `payTypeDesc`, `address`, `jobStatusDesc`, `postDescription`, `showSkills` | Text normalization `packages/sqlite-plugin/src/handlers.ts:63-101` |
 
 The `cleanMultiLineTextForCompare` function normalizes job descriptions by removing consecutive blank lines and collapsing whitespace before comparison.
 
@@ -1877,7 +1854,7 @@ The daemon uses `split2` to handle stream fragmentation, ensuring complete JSON 
 | `stop-worker` | UI / GUI | Kills the specified worker process `packages/pm/daemon.js:222-223` |
 | `check-should-exit` | Worker | Returns `true` if the worker has been marked for stopping `packages/pm/daemon.js:131-138` |
 | `worker-to-gui-message` | Worker | Forwards status updates (e.g., prerequisite checks) to all registered GUI clients `packages/pm/daemon.js:145-170` |
-| `worker-screenshot` | Worker | Caches the latest base64 screenshot for status monitoring `packages/pm/daemon.js:172-181` |
+| `worker-screenshot` | Worker | *(Disabled)* Would cache the latest base64 screenshot, but `PeriodPushCurrentPageScreenshotPlugin` is commented out in both workers, so no worker ever emits `worker-screenshot` and this cache is dead code `packages/pm/daemon.js:172-181` |
 
 Sources: `packages/pm/daemon.js:51-102`, `packages/pm/daemon.js:105-245`, `packages/ui/src/main/flow/OPEN_SETTING_WINDOW/connect-to-daemon.ts:21-40`
 
@@ -1912,7 +1889,7 @@ However, specific fatal errors will trigger a clean exit with a defined code:
 - `LOGIN_STATUS_INVALID` (82): Triggers login assistant `packages/ui/src/main/flow/GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN/index.ts:140`.
 - `PUPPETEER_IS_NOT_EXECUTABLE` (85): Triggers browser assistant `packages/ui/src/main/flow/GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN/index.ts:152`.
 
-The daemon monitors the exit code. If the code is not in the `GEEKGEEKRUND_NO_AUTO_RESTART_EXIT_CODE` list, it will automatically restart the worker `packages/ui/src/main/features/run-common.ts:36-43`.
+The daemon monitors the exit code. `run-common.ts:38-42` only *sets* the `GEEKGEEKRUND_NO_AUTO_RESTART_EXIT_CODE` env var (to `PUPPETEER_IS_NOT_EXECUTABLE`, `LOGIN_STATUS_INVALID`, `LLM_UNAVAILABLE`); the actual restart decision lives in the daemon (`packages/pm/daemon.js:287-338`), which also always adds exit code `0` to the no-restart set (`packages/pm/daemon.js:249`). If the exit code is not in that set, the daemon restarts the worker after 2000ms.
 
 Sources: `packages/ui/src/main/flow/GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN/index.ts:129-168`, `packages/ui/src/main/utils/worker.ts:3-13`
 
@@ -1927,8 +1904,8 @@ Workers report their progress through "prerequisite steps". This allows the UI t
 ```mermaid
 graph LR
     subgraph "Worker (AutoChat)"
-        Step1["check-browser"]
-        Step2["check-cookie"]
+        Step1["puppeteer-executable-check"]
+        Step2["basic-cookie-check"]
     end
 
     subgraph "Daemon"
@@ -1950,7 +1927,7 @@ Sources: `packages/pm/daemon.js:145-161`, `packages/ui/src/main/flow/GEEK_AUTO_S
 
 The system ensures no orphaned processes are left behind:
 1. **Parent Exit Listener**: Workers call `attachListenerForKillSelfOnParentExited()` which monitors the parent process and kills the worker if the parent terminates `packages/ui/src/main/flow/GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN/index.ts:201`.
-2. **SIGTERM Handling**: Both the Daemon and Workers catch `SIGTERM` to perform graceful shutdowns `packages/pm/daemon.js:25`, `packages/ui/src/main/flow/GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN/index.ts:25-28`.
+2. **SIGTERM Handling**: Both the Daemon and Workers catch `SIGTERM` to perform graceful shutdowns `packages/pm/daemon.js:487-496` (SIGINT at `packages/pm/daemon.js:498-507`), `packages/ui/src/main/flow/GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN/index.ts:25-28`.
 3. **Socket Closure**: When a UI window closes, it calls `closeDaemonClient()` to drop the connection. The daemon then cleans up the associated `userProcessClients` set `packages/ui/src/main/flow/OPEN_SETTING_WINDOW/connect-to-daemon.ts:143-145`, `packages/pm/daemon.js:86-101`.
 
 Sources: `packages/pm/daemon.js:86-101`, `packages/ui/src/main/flow/OPEN_SETTING_WINDOW/index.ts:89-90`, `packages/ui/src/main/flow/GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN/index.ts:98-101`
@@ -1990,12 +1967,12 @@ The following files were used as context for generating this wiki page:
 This document describes the browser detection, configuration, and dependency management system in GeekGeekRun. The system handles:
 
 - **Browser Detection**: Automatic discovery of compatible Chromium-based browsers on the user's system.
-- **Chrome for Testing Downloads**: Automated download of Google Chrome for Testing (build `132.0.6834.159`) when no suitable browser is found.
+- **Chrome for Testing Downloads**: Automated download of Google Chrome for Testing (build `139.0.7258.154`) when no suitable browser is found.
 - **Browser Assistant UI**: Interactive configuration interface for manual browser selection and troubleshooting.
 - **EditThisCookie Extension**: Integration of a pre-bundled browser extension for cookie management and session persistence.
 - **Runtime Dependency Setup**: Initialization flow ensuring all dependencies are available before automation tasks begin.
 
-Sources: `packages/ui/src/common/constant.ts:24`, `packages/ui/src/renderer/src/page/BrowserAssistant/index.vue:1-173`
+Sources: `packages/ui/src/common/constant.ts:2`, `packages/ui/src/renderer/src/page/BrowserAssistant/index.vue:1-173`
 
 ---
 
@@ -2018,9 +1995,9 @@ Sources: `packages/ui/src/main/flow/DOWNLOAD_DEPENDENCIES/utils/puppeteer-execut
 
 #### Expected Chrome Version
 
-The application targets Chrome for Testing build **`132.0.6834.159`**, defined in `packages/ui/src/common/constant.ts:24` as `EXPECT_CHROMIUM_BUILD_ID`. This specific version ensures compatibility with Puppeteer scripts and internal extension loading logic.
+The application targets Chrome for Testing build **`139.0.7258.154`**, defined in `packages/ui/src/common/constant.ts:2` as `EXPECT_CHROMIUM_BUILD_ID`. This specific version ensures compatibility with Puppeteer scripts and internal extension loading logic.
 
-Sources: `packages/ui/src/common/constant.ts:24`, `packages/ui/src/renderer/src/page/BrowserAssistant/index.vue:42`
+Sources: `packages/ui/src/common/constant.ts:2`, `packages/ui/src/renderer/src/page/BrowserAssistant/index.vue:42`
 
 ---
 
@@ -2061,7 +2038,7 @@ flowchart TD
 
 **Browser Auto-Detection Flow**
 
-The system validates executables by checking file existence and Chromium version compatibility (targeting build `132.0.6834.159`). If no cached or system browser is found, it calls `removeLastUsedAndAvailableBrowserPath` to clean up invalid records.
+The system validates executables by checking file existence and Chromium version compatibility (targeting build `139.0.7258.154`). If no cached or system browser is found, it calls `removeLastUsedAndAvailableBrowserPath` to clean up invalid records.
 
 Sources: `packages/ui/src/main/flow/DOWNLOAD_DEPENDENCIES/utils/puppeteer-executable/index.ts:98-131`, `packages/ui/src/main/flow/DOWNLOAD_DEPENDENCIES/utils/browser-history.ts:14-18`
 
@@ -2071,14 +2048,14 @@ The Browser Assistant UI documents confirmed compatible browsers based on the `E
 
 | Platform | Browser | Version/Build | Status |
 |----------|---------|---------------|--------|
-| **macOS** | Chrome for Testing | 132.0.6834.159 | ✅ Recommended |
+| **macOS** | Chrome for Testing | 139.0.7258.154 | ✅ Recommended |
 | macOS | Google Chrome | 144.0.7559.133 | ✅ Supported |
 | macOS | Microsoft Edge | 144.0.3719.115 | ✅ Supported |
-| **Windows** | Chrome for Testing | 132.0.6834.159 | ✅ Recommended |
+| **Windows** | Chrome for Testing | 139.0.7258.154 | ✅ Recommended |
 | Windows | Google Chrome | 144.0.7559.133 | ✅ Supported |
 | Windows | Microsoft Edge | 144.0.3719.93 | ✅ Supported |
 | Windows | 360 安全浏览器 | 16.1.2552.64 | ⚠️ Potential Issues |
-| **Linux** | Chrome for Testing | 132.0.6834.159 | ✅ Supported |
+| **Linux** | Chrome for Testing | 139.0.7258.154 | ✅ Supported |
 
 **Explicitly Unsupported Browsers** (`packages/ui/src/renderer/src/page/BrowserAssistant/index.vue:122-133`):
 - QQ 浏览器 (Chromium 116)
@@ -2105,7 +2082,7 @@ sequenceDiagram
 
     UI->>Main: ipcRenderer.invoke('setup-dependencies')
     Main->>DL: Start Download Process
-    DL->>CDN: Request build 132.0.6834.159
+    DL->>CDN: Request build 139.0.7258.154
 
     loop Download Progress
         DL->>Main: downloadProgressCallback(downloaded, total)
@@ -2262,7 +2239,7 @@ graph TB
     subgraph "Plugin Implementations"
         SqlitePlugin["SqlitePlugin [packages/sqlite-plugin]"]
         DingtalkPlugin["DingtalkPlugin [packages/dingtalk-plugin]"]
-        GtagPlugin["GtagPlugin [packages/ui]"]
+        GtagPlugin["GtagPlugin [packages/ui]<br/>(UI worker only: GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN/index.ts:44,<br/>NOT applied by CLI main.mjs)"]
     end
 
     subgraph "Hook Listeners Registered"
@@ -2279,7 +2256,6 @@ graph TB
 
     ApplyPlugins --> SqlitePlugin
     ApplyPlugins --> DingtalkPlugin
-    ApplyPlugins --> GtagPlugin
 
     SqlitePlugin --> UserInfoHook
     SqlitePlugin --> MainFlowHook
@@ -2327,7 +2303,7 @@ Handles database persistence operations using TypeORM. It captures data from net
 - **Network Interception**: Taps `pageGotten` to listen for `https://www.zhipin.com/wapi/zpgeek/job/detail.json` and save job details `packages/sqlite-plugin/src/index.ts:98-116`.
 - **User Sync**: Taps `userInfoResponse` to persist `UserInfo` entity `packages/sqlite-plugin/src/index.ts:117-136`.
 - **Strategy Loading**: Taps `mainFlowWillLaunch` to query historical data (last 7-30 days) and populate `blockJobNotSuit` and `blockBossNotNewChat` sets to prevent redundant operations `packages/sqlite-plugin/src/index.ts:137-193`.
-- **Event Logging**: Taps `newChatStartup` to record `ChatStartupLog` `packages/sqlite-plugin/src/index.ts:200-207`.
+- **Event Logging**: Taps `newChatStartup` to record `ChatStartupLog` `packages/sqlite-plugin/src/index.ts:230-237`.
 
 **Sources:** `packages/sqlite-plugin/src/index.ts:86-221`, `packages/sqlite-plugin/src/handlers.ts:103-214`
 
@@ -2345,6 +2321,8 @@ Sends notifications to a DingTalk group via webhook when significant events occu
 #### GtagPlugin
 
 Integrates Google Analytics for telemetry. It maps system events to `gtag` events for tracking.
+
+> Note: `GtagPlugin` is registered **only** in the UI worker entry point (`packages/ui/src/main/flow/GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN/index.ts:44`), not in the CLI `main.mjs`. Accordingly, the `jobMarkedAsNotSuit` hook it taps below belongs to that worker's hook set (`GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN/index.ts:114`) and is absent from the CLI `main.mjs:48-64` lifecycle table above.
 
 | Hook Tapped | Gtag Event Name | Data Tracked |
 |-------------|-----------------|--------------|
@@ -2374,14 +2352,14 @@ sequenceDiagram
     Plugin->>Handler: saveChatStartupRecord(ds, data)
     activate Handler
     Handler->>DB: INSERT INTO chat_startup_log
-    DB-->>Handler: mid
+    DB-->>Handler: saved (void return)
     deactivate Handler
     Handler-->>Plugin: success
     Plugin-->>Hook: resolve
     Hook-->>Worker: continue loop
 ```
 
-**Sources:** `packages/run-core-of-geek-auto-start-chat-with-boss/main.mjs:57`, `packages/sqlite-plugin/src/index.ts:200-207`, `packages/sqlite-plugin/src/handlers.ts:222-243`
+**Sources:** `packages/run-core-of-geek-auto-start-chat-with-boss/main.mjs:57`, `packages/sqlite-plugin/src/index.ts:230-237`, `packages/sqlite-plugin/src/handlers.ts:222-243`
 
 ---
 
@@ -2396,7 +2374,7 @@ The `@geekgeekrun/puppeteer-extra-plugin-laodeng` is a custom `PuppeteerExtraPlu
 - **Class**: `Plugin` extends `PuppeteerExtraPlugin` `packages/laodeng/index.js:134`
 - **Method**: `onPageCreated(p)` calls `handle(p)` `packages/laodeng/index.js:150-152`
 - **Injection**: Uses `p.evaluateOnNewDocument(stealthScript)` to ensure scripts run before page content `packages/laodeng/index.js:131`
-- **Masking**: It hijacks `Function.prototype.toString` to return `[native code]` for shimmed functions `packages/laodeng/index.js:30-39`.
+- **Masking**: It hijacks `Function.prototype.toString` so that shimmed/wrapped functions return the real source of the original function they wrap, registered in a WeakMap (`nativeSourceMap`), rather than exposing the wrapper's body `packages/laodeng/index.js:30-39,74`.
 
 **Sources:** `packages/laodeng/index.js:1-158`
 
@@ -2733,13 +2711,13 @@ The Auto-Chat System automates job application conversations on the Boss Zhipin 
 
 **System Architecture:**
 
-The system operates as a dedicated worker process managed by the daemon supervisor. The core automation logic resides in `packages/geek-auto-start-chat-with-boss/index.mjs`, which implements the `mainLoop()` function `packages/geek-auto-start-chat-with-boss/index.mjs:1307-1445` that orchestrates job discovery, filtering, and chat initiation. The worker maintains three in-memory blocking sets (`blockBossNotNewChat`, `blockBossNotActive`, `blockJobNotSuit`) `packages/geek-auto-start-chat-with-boss/index.mjs:273-275` to prevent duplicate operations and integrates with the plugin system via `Tapable` hooks for data persistence, notifications, and analytics.
+The system operates as a dedicated worker process managed by the daemon supervisor. The core automation logic resides in `packages/geek-auto-start-chat-with-boss/index.mjs`, which implements the `mainLoop()` function `packages/geek-auto-start-chat-with-boss/index.mjs:1697-1742` that orchestrates job discovery, filtering, and chat initiation. The worker maintains three in-memory blocking sets (`blockBossNotNewChat`, `blockBossNotActive`, `blockJobNotSuit`) `packages/geek-auto-start-chat-with-boss/index.mjs:313-315` to prevent duplicate operations and integrates with the plugin system via `Tapable` hooks for data persistence, notifications, and analytics.
 
 **Execution Flow:**
 
 ```mermaid
 graph TB
-    mainLoop["mainLoop()<br/>index.mjs:1307-1445"]
+    mainLoop["mainLoop()<br/>index.mjs:1697-1742"]
     toRecommendPage["toRecommendPage(hooks)<br/>index.mjs:634-758"]
     initPuppeteer["initPuppeteer()<br/>index.mjs:91-114"]
     launchBrowser["puppeteer.launch()<br/>with StealthPlugin,<br/>LaodengPlugin,<br/>AnonymizeUaPlugin"]
@@ -2767,22 +2745,22 @@ graph TB
 
     subgraph "Matching Pipeline"
         testIfJobTitleOrDescriptionSuit["testIfJobTitleOrDescriptionSuit()<br/>index.mjs:412-443"]
-        checkBossActive["Check bossInfo.lastActiveStatus"]
+        checkBossActive["Check targetJobData.bossInfo.activeTimeDesc"]
         checkCompanyWhitelist["Check expectCompanySet"]
         checkCitySalaryExp["Check city/salary/experience"]
     end
 
     subgraph "Action Execution"
-        startChatBtn["page.$('.start-chat-btn').click()"]
-        markJobAsNotSuitInRecommendPage["markJobAsNotSuitInRecommendPage()<br/>index.mjs:277-410"]
+        startChatBtn["page.$('.job-detail-box .op-btn.op-btn-chat').click()"]
+        markJobAsNotSuitInRecommendPage["markJobAsNotSuitInRecommendPage()<br/>index.mjs:317-450"]
         hooksNewChatStartup["hooks.newChatStartup.promise()"]
         hooksJobMarkedAsNotSuit["hooks.jobMarkedAsNotSuit.promise()"]
     end
 
-    mainLoop --> toRecommendPage
-    toRecommendPage --> initPuppeteer
+    mainLoop --> initPuppeteer
     initPuppeteer --> launchBrowser
-    launchBrowser --> normalizedJobSource
+    launchBrowser --> toRecommendPage
+    toRecommendPage --> normalizedJobSource
     normalizedJobSource --> computedSourceList
     computedSourceList --> setToActiveSource
     setToActiveSource --> combineFiltersWithConstraintsGenerator
@@ -2846,7 +2824,7 @@ Jobs that pass all filters trigger the "开聊" (Start Chat) sequence. Jobs that
 
 For details, see [Chat Initiation and Marking Strategies](#3.3).
 
-**Sources:** `packages/geek-auto-start-chat-with-boss/index.mjs:277-410`, `packages/geek-auto-start-chat-with-boss/index.mjs:1290-1365`, `packages/sqlite-plugin/src/enums.ts:1-16`
+**Sources:** `packages/geek-auto-start-chat-with-boss/index.mjs:317-450`, `packages/geek-auto-start-chat-with-boss/index.mjs:1290-1365`, `packages/sqlite-plugin/src/enums.ts:1-16`
 
 ### 3.4 Worker Process and Error Recovery
 
@@ -2991,7 +2969,7 @@ The search source performs keyword-based job searches. Multiple search keywords 
 **Implementation details:**
 Search sources are configured with a `keyword` field. When switching to a search source, the system focuses the search input box, clears any existing value, and types the keyword with a random delay.
 
-**Sources:** `packages/geek-auto-start-chat-with-boss/index.mjs:728-757`, `packages/geek-auto-start-chat-with-boss/constant.mjs:35-38`
+**Sources:** `packages/geek-auto-start-chat-with-boss/index.mjs:728-757`, `packages/geek-auto-start-chat-with-boss/constant.mjs:7`
 
 ---
 
@@ -3242,74 +3220,45 @@ The matching pipeline operates in multiple stages with increasing specificity. E
 graph TD
     Start["Job Entry<br/>from List Page"]
 
-    subgraph "Stage 1: Quick Checks"
+    subgraph "Stage 1: List-Level Pre-Checks (before detail)"
         BlockCheck["Check blockJobNotSuit / blockBossNotActive / blockBossNotNewChat"]
         SalaryValid["Valid Salary Format?<br/>(not 兼职/日结/实习)"]
+        WhitelistGate{"Passes company whitelist?<br/>(if targetCompanyList set)"}
     end
 
-    subgraph "Stage 2: Company Filter"
-        CompanyCheck{"Company Whitelist<br/>Enabled?"}
-        CompanyMatch{"Company Name<br/>Matches?"}
+    DetailFetch["Fetch Job Detail Page"]
+
+    subgraph "Stage 2: Collect ALL Failure Reasons (after detail)"
+        Collect["Populate notSuitReasonIdToStrategyMap<br/>in order: companyName → active → city →<br/>workExp → jobDetail(regex) → salary"]
     end
 
-    subgraph "Stage 3: List-Level Filters"
-        CityCheck{"City Filter<br/>Configured?"}
-        CityMatch{"City<br/>Matches?"}
-        SalaryCheck{"Salary Filter<br/>Configured?"}
-        SalaryMatch{"Salary Range<br/>Matches?"}
-        WorkExpCheck{"Work Exp Filter<br/>Configured?"}
-        WorkExpMatch{"Work Experience<br/>Matches?"}
+    subgraph "Stage 3: Execute by Strategy Priority"
+        AnyReason{"Any reason collected?"}
+        FindBoss{"Contains a<br/>MARK_AS_NOT_SUIT_ON_BOSS?"}
+        FindLocal{"Contains a<br/>MARK_AS_NOT_SUIT_ON_LOCAL?"}
+        DoBoss["markJobAsNotSuitInRecommendPage()"]
+        DoLocal["hooks.jobMarkedAsNotSuit.promise()"]
+        DoNoOp["blockJobNotSuit.add() (NO_OP)"]
     end
 
-    subgraph "Stage 4: Detail Content"
-        DetailFetch["Fetch Job Detail Page"]
-        RegexCheck{"Regex Filter<br/>Configured?"}
-        RegexMatch{"Job Name/Type/Desc<br/>Match Regex?"}
-    end
-
-    subgraph "Stage 5: Boss Activity"
-        ActivityCheck{"Activity Filter<br/>Enabled?"}
-        ActivityMatch{"Boss Active<br/>Status?"}
-    end
-
+    Skip["Skip Job silently<br/>(continue; may add to blockJobNotSuit)"]
     ChatStartup["Start Chat"]
-    MarkNotSuit["Apply Not-Suit Strategy"]
 
     Start --> BlockCheck
     BlockCheck --> SalaryValid
-    SalaryValid -->|Valid| CompanyCheck
-    SalaryValid -->|Invalid| MarkNotSuit
+    SalaryValid -->|"Invalid → blockJobNotSuit"| Skip
+    SalaryValid -->|Valid| WhitelistGate
+    WhitelistGate -->|"No (whitelist miss)"| Skip
+    WhitelistGate -->|Yes| DetailFetch
 
-    CompanyCheck -->|Yes| CompanyMatch
-    CompanyCheck -->|No| CityCheck
-    CompanyMatch -->|Yes| CityCheck
-    CompanyMatch -->|No| MarkNotSuit
-
-    CityCheck -->|Yes| CityMatch
-    CityCheck -->|No| SalaryCheck
-    CityMatch -->|Yes| SalaryCheck
-    CityMatch -->|No| MarkNotSuit
-
-    SalaryCheck -->|Yes| SalaryMatch
-    SalaryCheck -->|No| WorkExpCheck
-    SalaryMatch -->|Yes| WorkExpCheck
-    SalaryMatch -->|No| MarkNotSuit
-
-    WorkExpCheck -->|Yes| WorkExpMatch
-    WorkExpCheck -->|No| DetailFetch
-    WorkExpMatch -->|Yes| DetailFetch
-    WorkExpMatch -->|No| MarkNotSuit
-
-    DetailFetch --> RegexCheck
-    RegexCheck -->|Yes| RegexMatch
-    RegexCheck -->|No| ActivityCheck
-    RegexMatch -->|Yes| ActivityCheck
-    RegexMatch -->|No| MarkNotSuit
-
-    ActivityCheck -->|Yes| ActivityMatch
-    ActivityCheck -->|No| ChatStartup
-    ActivityMatch -->|Yes| ChatStartup
-    ActivityMatch -->|No| MarkNotSuit
+    DetailFetch --> Collect
+    Collect --> AnyReason
+    AnyReason -->|No| ChatStartup
+    AnyReason -->|Yes| FindBoss
+    FindBoss -->|Yes| DoBoss
+    FindBoss -->|No| FindLocal
+    FindLocal -->|Yes| DoLocal
+    FindLocal -->|No| DoNoOp
 ```
 
 **Sources:** `packages/geek-auto-start-chat-with-boss/index.mjs:805-908`
@@ -3358,10 +3307,10 @@ graph LR
     C --> MatchBL
     CC --> WL
     CC --> BL
-    MatchBL -->|"Yes"| Skip["Skip Job"]
+    MatchBL -->|"Yes"| Collect["Collect companyName reason<br/>(blockCompanyNameRegMatchStrategy)<br/>→ strategy execution"]
     MatchBL -->|"No"| MatchWL
-    MatchWL -->|"Yes"| Pass["Pass to Stage 3"]
-    MatchWL -->|"No (if WL exists)"| Skip
+    MatchWL -->|"Yes"| Pass["Proceed to remaining checks"]
+    MatchWL -->|"No (whitelist miss)"| Skip["Skip Job (continue)"]
 ```
 
 **Sources:**
@@ -3379,7 +3328,7 @@ Evaluates `cityName` against `expectCityList`. If it fails, the system applies `
 #### Salary Filter
 The `parseSalary` utility extracts `low`, `high`, and `month` count. The filter supports two modes:
 1.  **MONTH_SALARY**: Direct comparison of monthly range.
-2.  **ANNUAL_PACKAGE**: Calculated as `(high * month / 10)`.
+2.  **ANNUAL_PACKAGE**: **Both** the `low` and `high` bounds are multiplied by `month / 10` (where `month` = `salaryData.month || 12`, i.e. defaulting to 12 when the "X薪" count is absent), then the resulting range is intersected with the expected range via `hasIntersection`.
 
 #### Work Experience Filter
 Matches `jobExperience` against `expectWorkExpList`. The system normalizes graduate statuses: "应届生" and "在校生" are treated as "在校/应届".
@@ -3422,7 +3371,7 @@ graph TD
 
 ### Stage 5: Boss Activity Check
 
-The final gate checks the recruiter's activity status.
+This check evaluates the recruiter's activity status. It is **not** a short-circuit final gate — the result is collected as the `active` reason alongside the other reasons, then handled together during strategy execution.
 -   **Time Range**: Users select a threshold (e.g., "Active within 3 days").
 -   **Strategy**: If the boss is inactive, the system can skip or mark the job as unsuitable based on `jobNotActiveStrategy`.
 
@@ -4317,11 +4266,13 @@ graph LR
 
 The template system provides pre-configured regex patterns for roles like "Java", "Frontend", "Testing", etc. For example, the "Java" template includes patterns for JVM, SQL, Redis, and Docker.
 
-| Field | Config Key | Match Logic Options |
-|-------|------------|---------------------|
-| Job Name | `expectJobNameRegExpStr` | `SOME` (Any regex matches) |
-| Job Type | `expectJobTypeRegExpStr` | `EVERY` (All regexes must match) |
-| Job Description | `expectJobDescRegExpStr` | - |
+| Field | Config Key | Regex Applied To |
+|-------|------------|------------------|
+| Job Name | `expectJobNameRegExpStr` | `jobName` |
+| Job Type | `expectJobTypeRegExpStr` | `positionName` |
+| Job Description | `expectJobDescRegExpStr` | `postDescription` |
+
+A **single global** `jobDetailRegExpMatchLogic` applies uniformly to all three fields (there is no per-field logic): `EVERY` = every provided regex must match its respective field; `SOME` = at least one provided regex matches. See `testIfJobTitleOrDescriptionSuit()` in `packages/geek-auto-start-chat-with-boss/index.mjs:452-482`.
 
 **Sources:** `packages/ui/src/renderer/src/page/MainLayout/GeekAutoStartChatWithBoss/expectJobFilterTemplateList.ts:1-231`, `packages/ui/src/renderer/src/page/MainLayout/GeekAutoStartChatWithBoss/index.vue:863-1048`
 
@@ -4344,14 +4295,14 @@ graph TD
     subgraph "Main Process Persistence"
         BossJson["boss.json"]
         DingtalkJson["dingtalk.json"]
-        CommonConfig["common-job-condition-config.json"]
+        TargetCompanyList["target-company-list.json"]
     end
 
     UI_Submit --> IPC_Save
     IPC_Save --> RuntimeUtils
     RuntimeUtils --> BossJson
     RuntimeUtils --> DingtalkJson
-    RuntimeUtils --> CommonConfig
+    RuntimeUtils --> TargetCompanyList
 ```
 
 #### IPC Handler Mapping
@@ -4404,8 +4355,6 @@ The configuration interface includes extensive Google Analytics tracking through
 
 The following files were used as context for generating this wiki page:
 
-- [packages/ui/src/main/features/cookie-invalid-handle-plugin.ts](packages/ui/src/main/features/cookie-invalid-handle-plugin.ts)
-- [packages/ui/src/main/flow/GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN/index.ts](packages/ui/src/main/flow/GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN/index.ts)
 - [packages/ui/src/main/flow/READ_NO_REPLY_AUTO_REMINDER_MAIN/index.ts](packages/ui/src/main/flow/READ_NO_REPLY_AUTO_REMINDER_MAIN/index.ts)
 - [packages/ui/src/renderer/src/page/MainLayout/ReadNoReplyReminder.vue](packages/ui/src/renderer/src/page/MainLayout/ReadNoReplyReminder.vue)
 
@@ -4488,7 +4437,7 @@ graph TB
     BrowserPage["Chat Page<br/>www.zhipin.com/web/geek/chat"]
 
     subgraph "Chat Data Extraction"
-        ChatList["Chat List from Page<br/>.__vue__.list$"]
+        ChatList["Chat List from Page<br/>.main-wrap .chat-user .__vue__.list"]
         BossInfoExtraction["Boss Info<br/>.chat-conversation .chat-record"]
         MessageExtraction["Message Records<br/>.message-content .chat-record"]
     end
@@ -4524,7 +4473,7 @@ The message filtering and storage logic is implemented in the main worker proces
 
 The reminder system applies cascading filters to identify eligible chats:
 
-1. **Read Status**: Recruiter has read the message (`MsgStatus.READ`). `packages/ui/src/main/flow/READ_NO_REPLY_AUTO_REMINDER_MAIN/types.ts:1-10`
+1. **Read Status**: Recruiter has read the message (`MsgStatus.HAS_READ = 2`). `packages/ui/src/main/flow/READ_NO_REPLY_AUTO_REMINDER_MAIN/types.ts:5-10`
 2. **Reply Status**: Recruiter has not sent a reply.
 3. **Time Window**: Controlled by `throttleIntervalMinutes` (default 10) and `rechatLimitDay` (default 21). `packages/ui/src/main/flow/READ_NO_REPLY_AUTO_REMINDER_MAIN/index.ts:51-53`
 4. **Job Type Regex**: Optional check against `expectJobTypeRegExpStr`. `packages/ui/src/main/flow/READ_NO_REPLY_AUTO_REMINDER_MAIN/index.ts:65-70`
@@ -4606,15 +4555,14 @@ For details, see [Reminder Configuration Interface](#4.4).
 
 ### Error Handling and Recovery
 
-The reminder worker implements recovery mechanisms, particularly for authentication issues:
+The reminder worker implements recovery mechanisms, particularly for authentication issues. It does **not** use `CookieInvalidHandlePlugin` (that plugin belongs to the auto-chat worker); instead it imports `loginWithCookieAssistant` directly and handles recovery inline in its own `mainLoop`:
 
-- **Cookie Management**: The `CookieInvalidHandlePlugin` intercepts `cookieWillSet` and `userInfoResponse` hooks. If login status is invalid, it triggers `loginWithCookieAssistant` to prompt the user for a new session. `packages/ui/src/main/features/cookie-invalid-handle-plugin.ts:14-133`
-- **Main Loop Recovery**: The worker process uses a `while(true)` loop with `mainLoop` calls. If an error occurs (e.g., internet disconnected), it waits for `rerunInterval` (default 5000ms) before restarting. `packages/ui/src/main/flow/GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN/index.ts:129-168`
+- **Cookie / Login Management**: When the stored cookies fail `checkCookieListFormat`, or the chat page redirects to `https://www.zhipin.com/web/user/*`, the worker clears `boss-cookies.json`, invokes `loginWithCookieAssistant` to prompt the user for a new session, and throws `LOGIN_STATUS_INVALID` / `THROW_FOR_RETRY`. `packages/ui/src/main/flow/READ_NO_REPLY_AUTO_REMINDER_MAIN/index.ts:304-341,370-405`
+- **Main Loop Recovery**: The worker process uses a `while(true)` loop with `mainLoop` calls. If an error occurs (e.g., internet disconnected), it waits for `rerunInterval` (default 5000ms, overridable via `MAIN_BOSSGEEKGO_RERUN_INTERVAL`) before restarting. `packages/ui/src/main/flow/READ_NO_REPLY_AUTO_REMINDER_MAIN/index.ts:763-816`
 
 **Sources:**
-- `packages/ui/src/main/features/cookie-invalid-handle-plugin.ts:12-135`
-- `packages/ui/src/main/flow/GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN/index.ts:30-37`
-- `packages/ui/src/main/flow/GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN/index.ts:129-168`
+- `packages/ui/src/main/flow/READ_NO_REPLY_AUTO_REMINDER_MAIN/index.ts:304-341,370-405`
+- `packages/ui/src/main/flow/READ_NO_REPLY_AUTO_REMINDER_MAIN/index.ts:683-690,763-816`
 
 ---
 
@@ -4630,8 +4578,6 @@ The following files were used as context for generating this wiki page:
 - [packages/sqlite-plugin/src/entity/JobHireStatusRecord.ts](packages/sqlite-plugin/src/entity/JobHireStatusRecord.ts)
 - [packages/sqlite-plugin/src/migrations/1766466476822-AddJobHireStatusTable.ts](packages/sqlite-plugin/src/migrations/1766466476822-AddJobHireStatusTable.ts)
 - [packages/ui/src/common/utils/chat-list.ts](packages/ui/src/common/utils/chat-list.ts)
-- [packages/ui/src/main/features/cookie-invalid-handle-plugin.ts](packages/ui/src/main/features/cookie-invalid-handle-plugin.ts)
-- [packages/ui/src/main/flow/GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN/index.ts](packages/ui/src/main/flow/GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN/index.ts)
 - [packages/ui/src/main/flow/READ_NO_REPLY_AUTO_REMINDER_MAIN/index.ts](packages/ui/src/main/flow/READ_NO_REPLY_AUTO_REMINDER_MAIN/index.ts)
 
 </details>
@@ -4666,7 +4612,7 @@ graph TB
     subgraph "Chat Traversal Process"
         Start["Start Reminder Worker"]
         Launch["launchBoss()"]
-        GetList["Extract Chat List<br/>.__vue__.$store.state.chatList"]
+        GetList["Extract Chat List<br/>.main-wrap .chat-user .__vue__.list"]
         Loop["Loop Chat Items"]
         Filter["Filter: Read but No Reply?"]
         CheckJob["Validate Job Status"]
@@ -4783,53 +4729,52 @@ The worker uses `getJobHireStatusRecord` and `saveJobHireStatusRecord` handlers 
 
 The monitoring worker follows a strict validation sequence before execution:
 
-1. **Browser Check**: Ensures a compatible browser is available via `getLastUsedAndAvailableBrowser`.
-2. **Cookie Check**: Validates login status using `CookieInvalidHandlePlugin`.
+1. **Browser Check**: Ensures a compatible browser is available via `getLastUsedAndAvailableBrowser` (auto-invoking `configWithBrowserAssistant({autoFind:true})` if none is found).
+2. **Cookie Check**: Validates login status inline by reading `boss-cookies.json` and running `checkCookieListFormat`; if invalid it launches `loginWithCookieAssistant` directly.
 3. **Daemon Handshake**: Communicates status back to the GUI process via `sendToDaemon`.
 
 ```mermaid
 graph LR
     subgraph "Validation Chain"
         Browser["Browser Check<br/>getLastUsedAndAvailableBrowser"]
-        Cookie["Cookie Check<br/>CookieInvalidHandlePlugin"]
-        Login["Login Status<br/>userInfoResponse Hook"]
-        Main["Main Loop<br/>mainLoop(hooks)"]
+        Cookie["Cookie Check<br/>checkCookieListFormat"]
+        Login["Login Status<br/>redirect to web/user/* check"]
+        Main["Main Loop<br/>mainLoop()"]
     end
 
     subgraph "Code Entities"
-        Plugin["CookieInvalidHandlePlugin.ts"]
-        Flow["GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN/index.ts"]
+        Flow["READ_NO_REPLY_AUTO_REMINDER_MAIN/index.ts"]
     end
 
     Browser --> Cookie
     Cookie --> Login
     Login --> Main
-    Cookie -.-> Plugin
+    Cookie -.-> Flow
     Main -.-> Flow
 ```
 
 **Sources:**
-- `packages/ui/src/main/flow/GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN/index.ts:52-102`
-- `packages/ui/src/main/features/cookie-invalid-handle-plugin.ts:12-135`
+- `packages/ui/src/main/flow/READ_NO_REPLY_AUTO_REMINDER_MAIN/index.ts:304-341,370-405,721-728`
 
 ### Error Handling
 
 #### Login Invalidation
-If the system detects an invalid login status (code != 0), the `CookieInvalidHandlePlugin` triggers a login assistant window and updates the stored cookies.
+If the chat page redirects to `web/user/*` or the stored cookies fail validation, the worker clears `boss-cookies.json` and inline-invokes `loginWithCookieAssistant` to open a login assistant window and refresh the stored cookies.
 
-`packages/ui/src/main/features/cookie-invalid-handle-plugin.ts:77-133`
+`packages/ui/src/main/flow/READ_NO_REPLY_AUTO_REMINDER_MAIN/index.ts:304-341,370-405`
 
 #### Exit Codes
-The system uses specific exit codes to signal failures to the daemon process:
-- `PUPPETEER_IS_NOT_EXECUTABLE`: No browser found.
-- `LOGIN_STATUS_INVALID`: Authentication failed.
-- `ERR_INTERNET_DISCONNECTED`: Network issues.
+The worker maps thrown errors to specific exit codes in its own inline error handler to signal failures to the daemon process:
+- `PUPPETEER_IS_NOT_EXECUTABLE` (85): No browser found.
+- `LOGIN_STATUS_INVALID` (82): Authentication failed.
+- `ERR_INTERNET_DISCONNECTED` (83): Network issues.
+- `ACCESS_IS_DENIED` (84): Recommendation/chat page redirected to a 403 or error page.
+- `LLM_UNAVAILABLE` (86): No usable LLM model could be found.
 
-`packages/ui/src/main/flow/GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN/index.ts:134-155`
+`packages/ui/src/main/flow/READ_NO_REPLY_AUTO_REMINDER_MAIN/index.ts:781-808`
 
 **Sources:**
-- `packages/ui/src/main/flow/GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN/index.ts:129-168`
-- `packages/ui/src/main/features/cookie-invalid-handle-plugin.ts:12-135`
+- `packages/ui/src/main/flow/READ_NO_REPLY_AUTO_REMINDER_MAIN/index.ts:763-816`
 
 ---
 
@@ -4935,13 +4880,13 @@ To generate relevant messages, the system builds a prompt context using resume d
 graph TD
     subgraph "Natural Language Space"
         UserResume["User Resume<br/>(Name, Experience, Projects)"]
-        ChatLogs["Chat History<br/>(Last N Messages)"]
+        ChatLogs["Own Sent Messages<br/>(Last N self-sent, anti-duplication)"]
         JobDesc["Job Description"]
     end
 
     subgraph "Code Entity Space"
         ResumeEntity["ResumeEditor/index.vue<br/>formContent"]
-        ChatRecord["ChatMessageRecord<br/>(SQLite Entity)"]
+        ChatRecord["Live Page DOM<br/>.message-content .chat-record .__vue__.list$"]
         LlmMock["ReadNoReplyReminderLlmMock<br/>messageList"]
     end
 
@@ -4961,11 +4906,12 @@ The `ResumeEditor` component manages the data that forms the "System Prompt" or 
 **Sources:** `packages/ui/src/renderer/src/page/ResumeEditor/index.vue:31-51`
 
 #### Chat History Retrieval
-The system maintains a window of recent messages to provide conversation continuity.
-- In the Mock Chat interface, `recentMessageQuantityForLlm` (default: 8) determines how many previous messages are included in the next generation request `packages/ui/src/renderer/src/page/ReadNoReplyReminderLlmMock/index.vue:196-199`.
-- Messages include both text and images (though images are currently used for UI display in the mock) `packages/ui/src/renderer/src/page/ReadNoReplyReminderLlmMock/index.vue:183-192`.
+Rather than supplying bidirectional conversation history for continuity, the worker collects only the job-seeker's **own previously sent messages** and uses them as anti-duplication negative examples (so the LLM avoids repeating itself).
+- The messages are read from the **live page DOM** (`.message-content .chat-record` → `.__vue__.list$`), not from the `ChatMessageRecord` SQLite entity `packages/ui/src/main/flow/READ_NO_REPLY_AUTO_REMINDER_MAIN/index.ts:604-609`.
+- The list is filtered to `it.bizType !== 101 && it.isSelf` (boss replies are excluded) and sliced to the last `recentMessageQuantityForLlm` (default 8) items `packages/ui/src/main/flow/READ_NO_REPLY_AUTO_REMINDER_MAIN/index.ts:629-631`.
+- Each such message is pushed as an `assistant` turn, each followed by a fixed `user` prompt instructing the model not to produce content similar to these prior replies `packages/ui/src/main/flow/READ_NO_REPLY_AUTO_REMINDER_MAIN/boss-operation.ts:162-175`.
 
-**Sources:** `packages/ui/src/renderer/src/page/ReadNoReplyReminderLlmMock/index.vue:23-45`
+**Sources:** `packages/ui/src/main/flow/READ_NO_REPLY_AUTO_REMINDER_MAIN/index.ts:604-631`, `packages/ui/src/main/flow/READ_NO_REPLY_AUTO_REMINDER_MAIN/boss-operation.ts:162-175`
 
 ---
 
@@ -5037,7 +4983,7 @@ graph LR
     subgraph "Main Process"
         LogUtil["llm-request-log.ts<br/>recordGptCompletionRequest"]
         Sqlite["sqlite-plugin<br/>saveGptCompletionRequestRecord"]
-        DB[("geek_geek_run.db<br/>LlmModelUsageRecord")]
+        DB[("~/.geekgeekrun/storage/public.db<br/>LlmModelUsageRecord")]
     end
 
     MockUI -->|IPC| LogUtil
@@ -5116,30 +5062,30 @@ The `geekWorkExpList` `packages/ui/src/common/utils/resume.ts:6-13` and `geekPro
 
 #### File Persistence
 
-Resume data is persisted to a JSON file managed by the main process. Storage operations utilize utility functions like `readStorageFile` and `writeStorageFile` `packages/ui/src/main/utils/initPublicIpc.ts:68-76`.
+Resume data is persisted to a JSON file managed by the main process. The renderer uses the dedicated `save-resume-content` / `fetch-resume-content` IPC channels, whose handlers call `writeConfigFile` / `readConfigFile` to persist `resumes.json` into the **config** folder (not the storage folder). `packages/ui/src/main/flow/OPEN_SETTING_WINDOW/ipc/index.ts:447,457,465-466`
 
 #### IPC Communication Pattern
 
 ```mermaid
 sequenceDiagram
     participant Renderer as "Resume Editor<br/>(ResumeEditor/index.vue)"
-    participant Main as "Main Process<br/>(initPublicIpc.ts)"
+    participant Main as "Main Process<br/>(ipc/index.ts)"
     participant Utils as "runtime-file-utils.mjs"
 
     Note over Renderer,Utils: Load Resume
-    Renderer->>Main: invoke('read-storage-file', { fileName: 'resumes.json' })
-    Main->>Utils: readStorageFile('resumes.json')
+    Renderer->>Main: invoke('fetch-resume-content')
+    Main->>Utils: readConfigFile('resumes.json')
     Utils-->>Main: JSON Content
     Main-->>Renderer: ResumeContent object
 
     Note over Renderer,Utils: Save Resume
-    Renderer->>Main: invoke('write-storage-file', { fileName: 'resumes.json', data: JSON })
-    Main->>Utils: writeStorageFile('resumes.json', data)
+    Renderer->>Main: invoke('save-resume-content', resumeContent)
+    Main->>Utils: writeConfigFile('resumes.json', data)
     Utils-->>Main: Success
     Main-->>Renderer: Confirmation
 ```
 
-**Sources:** `packages/ui/src/main/utils/initPublicIpc.ts:68-76`, `packages/ui/src/renderer/src/page/ResumeEditor/index.vue:435-462`
+**Sources:** `packages/ui/src/main/flow/OPEN_SETTING_WINDOW/ipc/index.ts:447,465-466`, `packages/ui/src/renderer/src/page/ResumeEditor/index.vue:431,437`
 
 ---
 
@@ -5212,7 +5158,7 @@ graph LR
         ResumeJSON["ResumeContent Interface<br/>(resume.ts)"]
         MarkdownFunc["formatResumeJsonToMarkdown()<br/>(resume.ts)"]
         LlmPage["LlmConfig View<br/>(LlmConfig/index.vue)"]
-        StorageHandler["read-storage-file Handler<br/>(initPublicIpc.ts)"]
+        StorageHandler["fetch-resume-content Handler<br/>(ipc/index.ts)"]
     end
 
     UserResume --> ResumeJSON
@@ -5222,7 +5168,7 @@ graph LR
     StorageHandler --> ResumeJSON
 ```
 
-**Sources:** `packages/ui/src/renderer/src/page/LlmConfig/index.vue:1-195`, `packages/ui/src/common/utils/resume.ts:25-79`, `packages/ui/src/main/utils/initPublicIpc.ts:68-76`
+**Sources:** `packages/ui/src/renderer/src/page/LlmConfig/index.vue:1-195`, `packages/ui/src/common/utils/resume.ts:25-79`, `packages/ui/src/main/flow/OPEN_SETTING_WINDOW/ipc/index.ts:465-466`
 
 ---
 
@@ -5552,11 +5498,11 @@ The component uses Element Plus form validation with custom validators at `packa
 | `rechatLimitDay` | Numeric format check | Contains non-numeric characters or NaN |
 
 Additional constraints:
-- `throttleIntervalMinutes`: Minimum value of 3, enforced on blur at `packages/ui/src/renderer/src/page/MainLayout/ReadNoReplyReminder.vue:479-486`.
+- `throttleIntervalMinutes`: Minimum value of 3, enforced on blur by `handleThrottleIntervalMinutesBlur` at `packages/ui/src/renderer/src/page/MainLayout/ReadNoReplyReminder.vue:698` (template `:min="3"` / `@blur` at `:260`/`:263`). `:479-486` is only the numeric-format validator.
 
 **Sources:**
 - `packages/ui/src/renderer/src/page/MainLayout/ReadNoReplyReminder.vue:309-328`
-- `packages/ui/src/renderer/src/page/MainLayout/ReadNoReplyReminder.vue:479-486`
+- `packages/ui/src/renderer/src/page/MainLayout/ReadNoReplyReminder.vue:698`
 
 ---
 
@@ -5846,7 +5792,7 @@ The initialization process uses dynamic imports to support both development and 
 | `puppeteer-extra` | `puppeteer-extra` | Plugin system foundation `packages/geek-auto-start-chat-with-boss/index.mjs:95` |
 | `StealthPlugin` | `puppeteer-extra-plugin-stealth` | Hides automation indicators `packages/geek-auto-start-chat-with-boss/index.mjs:96` |
 | `LaodengPlugin` | `@geekgeekrun/puppeteer-extra-plugin-laodeng` | Platform-specific evasion `packages/geek-auto-start-chat-with-boss/index.mjs:97` |
-| `AnonymizeUaPlugin` | `puppeteer-extra-plugin-anonymize-ua` | User agent randomization `packages/geek-auto-start-chat-with-boss/index.mjs:98` |
+| `AnonymizeUaPlugin` | `puppeteer-extra-plugin-anonymize-ua` | Strips the `HeadlessChrome/` token from the user agent `packages/geek-auto-start-chat-with-boss/index.mjs:98` |
 
 **Sources:** `packages/geek-auto-start-chat-with-boss/index.mjs:90-114`
 
@@ -5862,7 +5808,7 @@ The stealth plugin applies multiple evasion techniques to hide automation indica
 
 #### AnonymizeUaPlugin Configuration
 
-This plugin randomizes the user agent string. Configuration disables Windows emulation to maintain consistency with the actual OS.
+This plugin strips the `HeadlessChrome/` token from the user agent string (replacing it with `Chrome/`, `patches/puppeteer-extra-plugin-anonymize-ua@2.4.6.patch:17-25`). Configuration disables Windows emulation to maintain consistency with the actual OS.
 
 ```javascript
 puppeteer.use(AnonymizeUaPlugin({ makeWindows: false }))
@@ -6058,8 +6004,8 @@ graph TB
     WinHandler -->|"writeConfigFile()"| FileUtils
     IPCHandler -->|"writeStorageFile()"| FileUtils
 
-    FileUtils -->|fs.writeFileSync| ConfigDir
-    FileUtils -->|fs.writeFileSync| StorageDir
+    FileUtils -->|fsPromise.writeFile| ConfigDir
+    FileUtils -->|fsPromise.writeFile| StorageDir
 
     IPCHandler -->|"fetch-config-file-content"| FileUtils
     FileUtils -->|fs.readFileSync| ConfigDir
@@ -6244,12 +6190,10 @@ erDiagram
     BossInfo ||--o{ BossInfoChangeLog : "tracks_changes"
     BossInfo ||--o{ BossActiveStatusRecord : "encryptBossId"
     BossInfo }o--|| CompanyInfo : "encryptCompanyId"
-    BossInfo ||--o{ ChatMessageRecord : "sent_or_received"
 
     CompanyInfo ||--o{ CompanyInfoChangeLog : "tracks_changes"
 
     ChatStartupLog }o--|| AutoStartChatRunRecord : "autoStartupChatRecordId"
-    ChatMessageRecord }o--o| LlmModelUsageRecord : "llm_tracking"
 
     MarkAsNotSuitLog }o--|| AutoStartChatRunRecord : "autoStartupChatRecordId"
 
@@ -6323,18 +6267,17 @@ erDiagram
     }
 
     JobHireStatusRecord {
-        int id PK
-        string encryptJobId FK
+        string encryptJobId PK
         enum hireStatus
         date lastSeenDate
     }
 
     LlmModelUsageRecord {
         int id PK
-        string modelName
+        string model
         int promptTokens
         int completionTokens
-        datetime createdAt
+        datetime requestStartTime
     }
 ```
 
@@ -7521,7 +7464,7 @@ graph LR
 
     subgraph "Sidebar Parts"
         BP["BossPart.vue (逛BOSS)"]
-        GCP["GlobalConfigPart.vue (全局设置)"]
+        GCP["GlabalConfigPart.vue (全局设置)"]
         RDP["RunDataRecordPart.vue (运行数据)"]
     end
 
@@ -7745,8 +7688,8 @@ graph LR
     end
 
     subgraph "Storage Logic"
-        WriteFile["write-storage-file IPC"]
-        LlmJson["llm.json"]
+        WriteFile["save-llm-config IPC"]
+        LlmJson["llm.json (config folder)"]
     end
 
     Form --> Presets
@@ -7979,7 +7922,7 @@ Both components utilize `FlyingCompanyLogoList` to provide visual feedback that 
 
 These pages manage the worker lifecycle via IPC:
 - **Startup**: On mount, they invoke the corresponding run command (e.g., `run-geek-auto-start-chat-with-boss`) `packages/ui/src/renderer/src/page/GeekAutoStartChatWithBoss/RunningStatus.vue:49-51`.
-- **Stopping**: The "停止开聊" button invokes a stop command and sets a local `isStopping` state `packages/ui/src/renderer/src/page/GeekAutoStartChatWithBoss/RunningStatus.vue:26-35`.
+- **Stopping**: The "停止开聊" button handler only invokes the stop command; the local `isStopping` state is set separately when the `geek-auto-start-chat-with-boss-stopping` IPC event is received `packages/ui/src/renderer/src/page/GeekAutoStartChatWithBoss/RunningStatus.vue:26-36`.
 - **Exit**: They listen for `...-stopped` events to navigate the user back to the configuration interface `packages/ui/src/renderer/src/page/GeekAutoStartChatWithBoss/RunningStatus.vue:38-42`.
 
 **Sources:** `packages/ui/src/renderer/src/page/GeekAutoStartChatWithBoss/RunningStatus.vue:23-63`, `packages/ui/src/renderer/src/page/GeekAutoStartChatWithBoss/RunningStatusForReadNoReplyReminder.vue:21-62`
@@ -8008,7 +7951,7 @@ The `TaskManager` provides a low-level view of all active worker processes.
 #### Task Information Display
 
 The `TaskManagerItem` component `packages/ui/src/renderer/src/features/TaskManager/Item.vue` displays detailed metrics for each worker:
-- **Visuals**: Real-time screenshot of the worker's browser window `packages/ui/src/renderer/src/features/TaskManager/Item.vue:8`.
+- **Visuals**: An `<img>` bound to `task.screenshot`; the periodic screenshot plugin is currently disabled (commented out in both worker entry points), so `task.screenshot` is never populated `packages/ui/src/renderer/src/features/TaskManager/Item.vue:8`.
 - **Metrics**: `workerId`, `status`, `restartCount`, `uptime`, `pid`, and the full execution `command` `packages/ui/src/renderer/src/features/TaskManager/Item.vue:18-41`.
 - **Control**: An "结束任务" button that invokes `stop-task` with the specific `workerId` `packages/ui/src/renderer/src/features/TaskManager/Item.vue:57-59`.
 
@@ -8116,7 +8059,7 @@ graph TB
     subgraph "Database Space (Persistence)"
         TypeORM["TypeORM Repository"]
         View_Entity["VJobLibrary<br/>VMarkAsNotSuitLog"]
-        SQLite[("database.sqlite")]
+        SQLite[("storage/public.db")]
     end
 
     UI_Comp -->|"invoke(channel, PageReq)"| IPC_Bridge
@@ -8375,7 +8318,7 @@ pnpm run dev
 ```
 
 This command executes two steps:
-1. **Pre-build step**: `run-build-sqlite-plugin.mjs` compiles the `better-sqlite3` native module for your platform `packages/ui/package.json:11`.
+1. **Pre-build step**: `run-build-sqlite-plugin.mjs` compiles the `@geekgeekrun/sqlite-plugin` TypeScript sources via `tsc` (`pnpm run build`) `packages/ui/package.json:11`.
 2. **Development server**: `electron-vite dev` starts with hot module replacement enabled `packages/ui/package.json:11`.
 
 Sources: `packages/ui/package.json:9-24`
@@ -8391,11 +8334,11 @@ The build process uses a multi-stage pipeline:
 ```mermaid
 graph LR
     Source["TypeScript Sources<br/>src/main, src/renderer, src/preload"]
-    SQLite["Native Module Build<br/>run-build-sqlite-plugin.mjs<br/>better-sqlite3"]
+    SQLite["SQLite Plugin TS Build<br/>run-build-sqlite-plugin.mjs<br/>@geekgeekrun/sqlite-plugin (tsc)"]
     EVite["electron-vite<br/>Vite-based bundler"]
     Bundles["JavaScript Bundles<br/>out/main, out/renderer, out/preload"]
     EBuilder["electron-builder<br/>Platform packager"]
-    Artifacts["Distribution Artifacts<br/>exe/dmg/deb/rpm"]
+    Artifacts["Distribution Artifacts<br/>exe/dmg/deb"]
 
     Source --> SQLite
     SQLite --> EVite
@@ -8409,7 +8352,7 @@ graph LR
 The project uses `electron-vite` (Vite-based build tool for Electron) configured to handle the multi-process architecture `packages/ui/package.json:69`:
 
 - **Main Process**: Bundles Node.js code with access to Electron APIs and file system.
-- **Renderer Process**: Bundles Vue.js application with Vite plugins (auto-import, components, UnoCSS).
+- **Renderer Process**: Bundles Vue.js application with Vite plugins (Vue, UnoCSS).
 - **Preload Scripts**: Bundles context bridge with limited Node.js APIs exposed to renderer.
 
 #### Platform-Specific Build Script
@@ -8471,13 +8414,13 @@ The release process uses an interactive CLI tool `release-new-version.mjs` `pack
 ```mermaid
 graph TB
     DevStart["Developer executes<br/>pnpm run release"]
-    Select["Select release type<br/>(patch, minor, major)"]
+    Select["Select release type<br/>(prerelease/prepatch/patch/preminor/minor/premajor/major;<br/>default prerelease)"]
 
     UpdatePkg["Update package.json version"]
     UpdateBuild["Update build-info.json<br/>version, buildVersion++, buildTime"]
 
     CreateTag["Create Git tag<br/>ui-v{version}"]
-    PushTag["Git push --follow-tags"]
+    PushTag["git push origin ui-v{version}"]
 
     DevStart --> Select
     Select --> UpdatePkg
@@ -8613,7 +8556,6 @@ graph TB
     ui --> pm
     ui --> sqlite
     ui --> launch
-    pm --> autochat
     reminder --> autochat
     autochat --> laodeng
     reminder --> dingtalk
@@ -8648,7 +8590,7 @@ The project uses `better-sqlite3@12.6.2`, a native Node.js addon `pnpm-lock.yaml
 
 #### Build Script
 
-The `ui` package includes a pre-build script that handles native module compilation for the `@geekgeekrun/sqlite-plugin` workspace:
+The `ui` package includes a pre-build script that compiles the `@geekgeekrun/sqlite-plugin` TypeScript sources (runs `pnpm run build` = `tsc`):
 
 ```bash
 node scripts/run-build-sqlite-plugin.mjs
@@ -8863,7 +8805,6 @@ graph TB
     Core --> Utils
     Login --> Core
     Login --> Utils
-    PM --> UI
 ```
 
 **Sources:** `pnpm-workspace.yaml:1-3`, `pnpm-lock.yaml:15-213`, `package.json:1-41`
@@ -8991,7 +8932,6 @@ graph LR
     UI --> Utils
 
     Core --> Utils
-    Sqlite --> Utils
 ```
 
 **Sources:** `pnpm-lock.yaml:15-213`, `package.json:13-25`
@@ -9039,7 +8979,7 @@ classDiagram
     CoreAutomation "1" --* "N" SqlitePlugin : taps into
 
     note for DingtalkPlugin "hooks.newChatStartup.tap('DingtalkPlugin', ...)"
-    note for SqlitePlugin "hooks.saveJob.tapPromise('SqlitePlugin', ...)"
+    note for SqlitePlugin "hooks.newChatStartup.tapPromise('SqlitePlugin', ...)"
 ```
 
 **Implementation Details:**
@@ -9400,7 +9340,9 @@ The system monitors critical exit codes from the core automation processes. Thes
 |-----------|----------|---------|
 | 81 | `COOKIE_INVALID` | Stored cookies are missing or malformed `packages/run-core-of-geek-auto-start-chat-with-boss/enums.mjs:4` |
 | 82 | `LOGIN_STATUS_INVALID` | Session expired on platform `packages/run-core-of-geek-auto-start-chat-with-boss/enums.mjs:5` |
+| 83 | `ERR_INTERNET_DISCONNECTED` | Network connection lost during automation `packages/run-core-of-geek-auto-start-chat-with-boss/enums.mjs:6` |
 | 84 | `ACCESS_IS_DENIED` | Platform blocked the request `packages/run-core-of-geek-auto-start-chat-with-boss/enums.mjs:7` |
+| 85 | `PUPPETEER_IS_NOT_EXECUTABLE` | Bundled Chrome binary cannot be launched `packages/run-core-of-geek-auto-start-chat-with-boss/enums.mjs:8` |
 
 **Sources:** `packages/run-core-of-geek-auto-start-chat-with-boss/enums.mjs:1-17`, `packages/run-core-of-geek-auto-start-chat-with-boss/daemon-main.mjs:32-48`
 

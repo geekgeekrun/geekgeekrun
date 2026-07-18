@@ -6,56 +6,15 @@
 > 复核基线核验：`c4ebdb0..HEAD` 至今仅改 `docs/`、`openspec/`、`.claude/`、`.gitignore`、`CLAUDE.md`（均非源码），**源码零改动**（第 10 轮再次核验），故各节所有针对 `c4ebdb0` 的结论对当前 HEAD 仍成立。
 > 方法：按 11 章子系统拆分，逐节将文档论断与源码逐项核对，证据同时给出「文档行号」与「代码 file:line」。
 
-## 总体结论
+> **⚠️ 2026-07-18 折叠说明（本文件性质已变更）**：应要求，**所有「矛盾」类勘误（原 §一 全部 + 各轮 A/新增矛盾 小节，含 H1/H2、C1-C6、D1-D2、E1-E4、F2-F4、G1-G6、I1-I4、J1-J13、K1-K4、K10-K11 及 §一各中/低条、§C 补强、去重说明所涉图表落点）已按代码为准就地修正进 [`geekgeekrun-deepwiki.md`](./geekgeekrun-deepwiki.md)，并已从本文件删除。** 折叠时每条均已重新对代码 file:line 复核（跳过了若干经查证 deepwiki 本已正确的 over-report，如 K4 laodeng primary dep）。
+> 本文件现**只保留三类未折叠内容**：① **遗漏类**（代码有、文档无——按用户要求本轮未补写进 deepwiki，仍作为待办清单保留）；② **代码侧真实 bug**（非文档问题，无处可折叠，供修复参考）；③ **前文自身更正/over-report 记录**（K-fix1-4 等，历史留痕）与**已核对准确部分**附录。
+> 因 §一及各 A 小节已删除，下文遗漏条目中形如「区别于第一节行 40」「承接 H1」的交叉引用可能指向已删除内容，仅作历史脉络理解，不影响遗漏本身的有效性。
 
-文档**整体可信度较高**——实体 / 枚举 / 列名 / 版本号 / 配置文件清单等绝大多数具体事实与代码一致。但存在四类系统性问题：
+## 总体结论（折叠后）
 
-1. **有两个子系统整章描述的是遗留/改名前的代码路径**——§2.2 IPC / worker 通信，以及 §2.5「浏览器与依赖下载」的 Code Components（`CHECK_AND_DOWNLOAD_DEPENDENCIES`，见第三节 C1）。
-2. **行号系统性漂移**——文档引用的 `index.mjs`、`ipc/index.ts` 行号普遍对不上当前代码，表明 DeepWiki 基于**比 `c4ebdb0` 更早的提交**生成。
-3. **文档内部自相矛盾**——ER 图 vs 表格、§3.2 vs §3.3。
-4. **多处有意义的遗漏**，尤其是 LLM 提醒管线、配置回退机制、CI/构建。
+文档**整体可信度较高**——实体 / 枚举 / 列名 / 版本号 / 配置文件清单等绝大多数具体事实与代码一致。原审计发现的四类系统性问题中，**前三类（遗留/改名前代码路径、行号系统性漂移、文档内部自相矛盾）属「矛盾」类，已折叠修正进 deepwiki**；仅**第四类「有意义的遗漏」**（尤其 LLM 提醒管线、配置回退机制、CI/构建）按要求保留在下文，未写入 deepwiki。
 
-> **用途提示**：本快照适合当**背景参考**，不宜当权威规范直接喂给 OpenSpec。做 `openspec/specs/` 基线时，下列高风险章节（§2.2 IPC、§3.2 过滤流水线、§4.2 LLM 管线）应以代码为准重新梳理。
-
----
-
-## 一、矛盾（文档与代码打架）
-
-### 🔴 高
-
-| # | 问题 | 文档 | 代码实际 |
-|---|------|------|----------|
-| H1 | **Worker 通信机制描述错误**（§2.2）。文档称 worker 用 `stdio:['inherit'×3,'pipe','ipc']` + fd:3 上的 JSONStream 通信 | 行 1396-1434；mermaid 1262-1284 | Electron worker 由 `packages/pm/daemon.js:257` 以 `stdio:['ignore','pipe','pipe']` 拉起，经 **TCP/命名管道 socket + split2（JSONL）** 通信（`packages/ui/src/main/flow/OPEN_SETTING_WINDOW/connect-to-daemon.ts:21-131`，worker 调用 `GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN/index.ts:82,178,186`）。文档描述的 fd:3/JSONStream 是**遗留独立 daemon** `packages/run-core-of-geek-auto-start-chat-with-boss/daemon-main.mjs:24`，不在 UI worker 流程内。该 worker 文件中 `pipeWriteRegardlessError` 已被注释（`index.ts:8`） |
-| H2 | **Chrome 版本号错误**（§2.5，全节反复出现） | 行 1991/2019/2062/2106，值 `132.0.6834.159`，引用 `constant.ts:24` | `packages/ui/src/common/constant.ts:2` 实为 `EXPECT_CHROMIUM_BUILD_ID = '139.0.7258.154'`；值（139.x 非 132.x）与行号（`:2` 非 `:24`）均错，并污染整张「Supported Browsers」推荐表 |
-
-### 🟠 中（会误导的事实性错误）
-
-- **GtagPlugin 注册位置**。文档说在 CLI `main.mjs:38-41` 注册（行 2256-2294）；实际 `main.mjs:38-41` 只注册 `DingtalkPlugin` + `SqlitePlugin`，`GtagPlugin.apply` 仅在 UI 进程 `packages/ui/src/main/flow/GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN/index.ts:44`。文档把**两个不同入口的插件 / hook 集混为一谈**（另见遗漏项）。
-- **`jobMarkedAsNotSuit` hook 归属**。GtagPlugin 事件表（行 2350）依赖它，但生命周期表（行 2302-2313，引用 `main.mjs:48-64`）里没有——它只存在于 UI 变体 `GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN/index.ts:114`。两张表描述了两套未言明的 hook 集。
-- **开聊按钮选择器**。文档 `.start-chat-btn`（行 2774）；实际 `packages/geek-auto-start-chat-with-boss/index.mjs:1524` 为 `.job-detail-box .op-btn.op-btn-chat`（按钮文案匹配「立即沟通」，`index.mjs:1490-1491,1521`），仓库中不存在 `.start-chat-btn`。
-- **Boss 活跃度字段**。文档 `bossInfo.lastActiveStatus`（行 2768）；实际 `index.mjs:1420-1428` 用 `targetJobData.bossInfo.activeTimeDesc`（经 `constant.mjs:1-3` 的 `activeDescList` 映射）。
-- **过滤流水线短路 vs 收集**。§3.2（行 3239-3311、3421-3425）把「Boss 活跃度」画成短路级联的**最终关卡**；实际 `index.mjs:1410-1475` 先把所有失败原因收进 `notSuitReasonIdToStrategyMap`（顺序：companyName→active→city→workExp→jobDetail→salary），再按策略优先级执行（`MARK_AS_NOT_SUIT_ON_BOSS` → `_ON_LOCAL` → `NO_OP`）。§3.3「Mark Decision Tree」（行 3645-3684）反而画对了 → **文档内部矛盾**。
-- **每字段正则逻辑**。文档（行 4318-4323）称 Job Name=SOME、Job Type=EVERY 每字段独立；实际 `index.mjs:452-482`（`testIfJobTitleOrDescriptionSuit`）是**全局单一** `jobDetailRegExpMatchLogic`（EVERY/SOME 两值之一）统一应用于 jobName/positionName/postDescription。
-- **无效薪资处理**。文档（行 3279）`Invalid → MarkNotSuit`；实际 `index.mjs:952-957` 把无法解析薪资（兼职/日结/实习）的岗位无条件加入 `blockJobNotSuit`（静默跳过），不做 not-suit 标记。
-- **简历持久化路径**。文档说走 storage 文件夹（`read/write-storage-file`，行 5117-5137，引用 `initPublicIpc.ts:68-76`）；实际 `ResumeEditor/index.vue:431,437` 调专用通道 `save/fetch-resume-content`，处理器（`ipc/index.ts:447,465-468,484,488`）用 `writeConfigFile/readConfigFile` 写入 **config 文件夹**；worker 亦经 `readConfigFile`（`boss-operation.ts:148`）读取。
-- **数据库 ER 图 vs 实体**（§8）。`JobHireStatusRecord` 图标 `int id PK`（行 6324），实体主键实为 `@PrimaryColumn() encryptJobId`（`JobHireStatusRecord.ts:7-8`）；`LlmModelUsageRecord` 图标 `modelName`/`createdAt`（行 6332/6335），实为 `model`（`:14`）/`requestStartTime`（`:47`）/`requestEndTime`（`:52`）。图与文档自身表格（行 6846/6875/6879）也不一致。此外两张 ER 图断言 `ChatMessageRecord`↔`LlmModelUsageRecord` 关系（行 1608/6250）及 `ChatStartupLog`→`ChatMessageRecord` FK（行 1607），代码中并无对应外键。
-- **打包目标**。文档 §1.2 称 DEB/RPM（行 579）；实际 `packages/ui/scripts/vars/os.mjs:9-13` 仅 `linux:['deb']`（`darwin:['dmg']`、`win32:['nsis']`）。文档 §10.3（行 9198）自己又写「deb for Linux」→ 内部矛盾。`electron-builder.yml:37-40` 也不含 target 声明。
-- **发布脚本推送方式**。文档 `git push --follow-tags`（行 8482）；实际 `packages/ui/scripts/steps/release-version.mjs:10` 为 `git push origin ${tagName}`。
-- **stop 处理器**。文档说 kill `subProcessOfPuppeteer`（行 1310，`ipc/index.ts:432-442`）；实际 `ipc/index.ts:218-243` 发 socket `{type:'stop-worker'}` 给 daemon，由 `daemon.js:366-402` 杀 worker，路径中无 `subProcessOfPuppeteer`。
-- **公共 IPC 处理器位置**。文档把 `fetch-config-file-content`/`read-storage-file`/`write-storage-file` 放在 `ipc/index.ts`（行 1301-1304）；实际注册在 `packages/ui/src/main/utils/initPublicIpc.ts`（`:116-129`/`:68-71`/`:73-76`）。IPC 注册表行号整体相对当前代码偏移，疑似描述旧版。
-- **自动重启决策位置**。文档归于 `run-common.ts:36-43`（行 1913）；实际该处只设置 `GEEKGEEKRUND_NO_AUTO_RESTART_EXIT_CODE` 环境变量，真正的重启机制在 `daemon.js:287-338`，且退出码 0 恒被加入不重启集合（`daemon.js:249`）。
-
-### 🟡 低（命名 / 局部 / 行号）
-
-- 枚举名 `MsgStatus.READ`（行 4525）实为 `HAS_READ = 2`（`types.ts:5-10`，用于 `index.ts:511,617`）。
-- 聊天列表属性：文档 `.__vue__.list$`（行 4491）、`.__vue__.$store.state.chatList`（行 4667）；实际 `index.ts:496-499` 读 `.main-wrap .chat-user` 的 `.__vue__.list`（`list$` 仅用于消息记录 `index.ts:607`）。
-- AnonymizeUa 说「随机化 UA」（行 5847/5862）；实际 patch 是剥离 `HeadlessChrome/` 标记（`patches/puppeteer-extra-plugin-anonymize-ua@2.4.6.patch:17-25`）。
-- laodeng `Function.prototype.toString` 说返回 `[native code]`（行 2397）；实际返回 WeakMap 中注册的原函数真实源码（`packages/laodeng/index.js:30-39,74`）。
-- release 类型只列 patch/minor/major（行 8472）；实际 7 种，默认 `prerelease`（`release-new-version.mjs:5-13`）。
-- 依赖图箭头 `PM --> UI`（行 8864）方向反了；实际 ui→pm（`packages/ui/package.json:30`）。
-- Node「20.16.0 打包进 Electron」（行 605）；20.16.0 是 Volta 工具链版本，Electron 39.2.7 自带 Node 22.x。
-- daemon SIGTERM 处理器引用 `daemon.js:25`（行 1951）；实际 `daemon.js:487-496`（SIGINT `:498-507`）。
-- 贯穿 §3 的 `index.mjs` 行号漂移（当前文件 1773 行）：`mainLoop` 文档 1307-1445 → 实际 1697-1742；`markJobAsNotSuitInRecommendPage` 文档 277-410 → 实际 317-450；blocking sets 文档 273-275 → 实际 313-315 等。
+> **用途提示**：折叠后 deepwiki 的**事实性冲突面**已大幅收敛，但**遗漏面仍在**（见下文 §二及各轮 B 小节）。做 `openspec/specs/` 基线时，高风险章节（§2.2 IPC、§3.2 过滤流水线、§4.2 LLM 管线）仍建议以代码为准复核——尤其这些章节的**遗漏逻辑**尚未补入。
 
 ---
 
@@ -100,17 +59,6 @@
 
 > 说明：初版审计对 §2.2 IPC、§3.2 过滤、§4.2 LLM 已充分覆盖，但**漏审了 deepwiki §1.4 / §2.5「浏览器与依赖下载」整块**。以下均已在当前代码逐条复核（部分为作者亲验）。
 
-### 新增矛盾
-
-| # | 问题 | 文档 | 代码实际 |
-|---|------|------|----------|
-| C1 🔴 | **下载依赖流程整块名称错误**（§2.5「Code Components」）。文档反复用 `CHECK_AND_DOWNLOAD_DEPENDENCIES` 流程 / `checkAndDownloadDependenciesForInit()` 函数 / `--mode CHECK_AND_DOWNLOAD_DEPENDENCIES` | 行 609/618/649/686/725/737/760/766/768/772-774/801，路径 `flow/CHECK_AND_DOWNLOAD_DEPENDENCIES/index.ts` | 目录为 `packages/ui/src/main/flow/DOWNLOAD_DEPENDENCIES/`，函数 `downloadDependenciesForInit()`（`DOWNLOAD_DEPENDENCIES/index.ts:12`），mode 为 `downloadDependenciesForInit`（`main/index.ts:38-41`，`browserDownloadProgressWindow.ts:66-67` 以 `--mode=downloadDependenciesForInit` 拉起）。全仓库 grep 无 `CHECK_AND_DOWNLOAD_DEPENDENCIES` —— §2.5 整节引的是不存在的文件（性质同 H1 遗留章节） |
-| C2 🟠 | **下载超时值错误且自相矛盾** | 行 773「5000ms / 5 秒无进度即 reject」 | `DOWNLOAD_DEPENDENCIES/index.ts:50-53` 为 `10*1000`（10 秒，reject `PROGRESS_NOT_CHANGED_TOO_LONG`）；deepwiki 行 2129 自己又写「10 seconds」→ 内部矛盾 |
-| C3 🟠 | **进度节流间隔错误** | 行 772「throttleProgressTimer 限制 2500ms 一次」 | `DOWNLOAD_DEPENDENCIES/index.ts:74-76` 为 `500`（500ms） |
-| C4 🟠 | **运行时数据目录位置错误** | 行 778「`%APPDATA%\GeekGeekRun`（Electron userData）」 | `runtime-file-utils.mjs:24` 为 `path.join(os.homedir(), '.geekgeekrun')`（config/storage 均在 `~/.geekgeekrun/` 下）；`main/constant.ts:4`、`browser-history.ts:13`、`overrideConsole.ts:11` 同根 |
-| C5 🟠 | **运行库文件名错误** | 行 786「`database.sqlite`」 | 运行库为 `~/.geekgeekrun/storage/public.db`（`runtime-file-utils.mjs:253-254` `getPublicDbFilePath()`，`run-core-of-geek-auto-start-chat-with-boss/main.mjs:40` 消费）；`database.sqlite` 仅出现在 `.gitignore`（开发/typeorm 临时库） |
-| C6 🟡 | **年包薪资公式不完整** | 行 3382「ANNUAL_PACKAGE = `high*month/10`」 | `index.mjs:997-1007` 对 **low 与 high 都** 乘 `salaryDataMonth/10`（`salaryDataMonth = salaryData.month || 12`，缺「X薪」时默认 12），再 `hasIntersection` 取交集；文档丢了 low 边界与 `||12` 默认 |
-
 ### 新增遗漏
 
 - **O1** 浏览器启动参数：`mainLoop` 以 `headless:false` / `ignoreHTTPSErrors:true` / 固定视口 `{width:1440, height:900-140=760}` 启动（`index.mjs:1702-1709`），文档未覆盖。
@@ -130,14 +78,6 @@
 
 - **H1 措辞**：`daemon-main.mjs:24` 处只有 `fd:3` pipe + IPC channel（`stdio:['inherit','inherit','inherit','pipe','ipc']`），**JSONStream 不在该文件**（JSONStream 实际用于 `LAUNCH_BOSS_SITE/index.ts`、`OPEN_SETTING_WINDOW/ipc/index.ts`）。宜表述为「fd:3 pipe + IPC channel 的遗留独立 daemon」。核心结论成立。
 - **C4/C5 包路径**：`runtime-file-utils.mjs` 的实际包路径是 `packages/geek-auto-start-chat-with-boss/runtime-file-utils.mjs`（`@geekgeekrun/geek-auto-start-chat-with-boss/...`），非前文写的 `packages/utils/`。内容结论准确。
-
-### B. 新增矛盾（deepwiki 错，前三节亦漏）
-
-| # | 问题 | 文档 | 代码实际 |
-|---|------|------|----------|
-| D1 🔴 | **实时截图特性已被禁用，deepwiki 仍当在用特性描述** | 行 1880（`worker-screenshot` 缓存）/ 行 8011「Real-time screenshot of the worker's browser window」 | `PeriodPushCurrentPageScreenshotPlugin` 在两个 worker 入口均被注释：`GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN/index.ts:17,45`、`READ_NO_REPLY_AUTO_REMINDER_MAIN/index.ts:36,137`。worker 从不发 `worker-screenshot`，`get-status` 中 `screenshot` 恒为 null；渲染层 `TaskManager/Item.vue:8` 仍无条件 `<img :src="task.screenshot">`（坏图/死特性），`pm/daemon.js:172-183` 的截图缓存亦成死代码 |
-| D2 🟠 | **CI 上传 `*.rpm` 与实际产物矛盾** | —（deepwiki §1.2 行 579 称 DEB/RPM，本审计一已记该错） | `release-ui.yml:129-130` linux 同时 glob `*.deb` 与 `*.rpm`，但 `scripts/vars/os.mjs:9-13` 仅构建 `deb`、`electron-builder.yml` 无 rpm target ⇒ `*.rpm` 永不匹配（死路径）。与前文 deepwiki「DEB/RPM」错误同源，发生在 CI 侧 |
-| D3 🟠 | **仅 `electron-updater` 自更新未接线**（措辞见第「五」节更正 E-fix2：原文「自动更新未启用」不准确） | 前文仅指出占位 URL | `electron-updater ^6.1.7`（`package.json:36`）确无任何 import/调用，其占位 URL（`electron-builder.yml:42-44`）、`dev-app-update.yml` 均为死配置。**但**另有一条自定义「检查更新+横幅通知+手动下载外链」管线是完整接线可用的：`features/updater.ts:54-103`（拉 GitHub Releases API、`semver.gt`、剥 `ui-v` 前缀、按平台选 asset）→ IPC `check-update`（`ipc/index.ts:542-543`）→ 渲染层 `store/index.ts` 轮询 → `MainLayout/index.vue` 横幅 |
 
 > 附带一处真实 bug（非文档问题，供修复参考）：`overrideConsole.ts:60` 的 `console.error` 覆写把行首标签写成 `[warn]`（复制自 warn 分支），导致 `error.log` 每行都被标为 warn。
 
@@ -187,15 +127,6 @@
 - **E-fix1**（更正第四节 C 行 171）：原「`JobHireStatus` 枚举 `CLOSED=2`/`DELETED=3` 目前无写入方（仅 `HIRING` 被写入）」**为误**，且与第四节行 163（`checkJobIsClosed` 写 `DELETED/CLOSED/HIRING`）自相矛盾。实际 `CLOSED`/`DELETED` 有 4 处 live 写入：`LAUNCH_BOSS_SITE/index.ts:81,92`、`READ_NO_REPLY_AUTO_REMINDER_MAIN/index.ts:256,267`（均在 live 的 `checkJobIsClosed` 内）。deepwiki 此处（行 6399/7257 归属 `LAUNCH_BOSS_SITE/index.ts:53-108`）反而正确。
 - **E-fix2**（更正第四节 B 行 D3）：原「自动更新未启用/功能从未接线」措辞不准。准确说法：仅 `electron-updater` 的自安装未接线；自定义的「检查更新+横幅+手动下载」管线（`features/updater.ts` + IPC `check-update` + `store/index.ts` 轮询 + `MainLayout/index.vue` 横幅）**完整可用**，deepwiki（行 2687-2707/1329/7583-7586）对此描述正确。
 
-### A. 新增矛盾（deepwiki 错，前四节亦漏）
-
-| # | 问题 | 文档 | 代码实际 |
-|---|------|------|----------|
-| E1 🟠 中高 | **IPC handler 注册表既列幽灵、又大面积漏真**（§2.2「Complete IPC Handler Registry」）。比第一节行 44「行号整体偏移」更严重 | 行 1301-1332 | 幽灵 handler（源码零命中）：`prepare-run-geek-auto-start-chat-with-boss`（行 1307）、`check-dependencies`（行 1310）——已亲验 `ipc/**` 源码无此二者。误归属：`setup-dependencies` 实注册于 `window/browserDownloadProgressWindow.ts:59`（非 `ipc/index.ts`）。**漏列**的真实 handler（均在 `OPEN_SETTING_WINDOW/ipc/index.ts`）：`stop-read-no-reply-auto-reminder:245`、`get-task-manager-list:272`、`stop-task:285`、`test-llm-config-effect:509`、`close-llm-config:437`、`no-reply-reminder-prompt-edit:469`、`close-resume-editor:479`、`login-with-cookie-assistant:546`、`config-with-browser-assistant:555`、`pre-enter-setting-ui:565`、`common-job-condition-config:600`、`check-update:542`、`close-read-no-reply-reminder-llm-mock-window:538` 等约 12 个 |
-| E2 🟡 低 | **ER 图第 3 条伪造外键**（扩充第一节行 40 已列的两条）| 行 1602 / 6247，标注 `BossInfo ||--o{ ChatMessageRecord`（`encryptFromUserId/encryptToUserId`）| `entity/ChatMessageRecord.ts:9-13` 仅有两个字符串列，无 `@ManyToOne`、无指向 `BossInfo` 的外键 |
-| E3 🟡 低 | **deepwiki 内部对 laodeng `toString` 先错后对**（扩充第一节行 52）| 行 2399「returns `[native code]`」（错）vs 行 5878「WeakMap 关联原函数源码」（对）| `laodeng/index.js:30-39,74` 返回 WeakMap 登记的原函数真实源码；行 5878 正确、行 2399 与之矛盾 |
-| E4 🟡 低 | **§3.2 流水线 mermaid 另一处误标节点**（并入第一节行 36 对该图的整体否定）| 行 3286「CompanyMatch --> No --> MarkNotSuit」| 白名单未命中的岗位在 `getTempTargetJobIndexToCheckDetail`（`index.mjs:1018-1024`）根本不会被选中，`index.mjs:1476-1489` 对其执行 `continue`（静默跳过），**不**触发 not-suit；真正触发 companyName 标记的是黑名单 `blockCompanyNameRegExp`（`index.mjs:1410-1413`）|
-
 ### B. 新增遗漏（代码有实质逻辑，deepwiki + 前四节均无）
 
 **CLI 自动开聊核心**
@@ -222,14 +153,6 @@
 
 > 说明：本轮两代理分别针对「前五轮着墨最少的 deepwiki 章节」（§1/§6/§9/§10/§11）与「完全未覆盖的源码模块」做收敛核对。**两代理均独立判定「趋于收敛」**：前五节主干结论无一被推翻或需再更正，本轮新增全部集中在 mermaid/依赖图长尾冲突、`LAUNCH_BOSS_SITE` 手动浏览录制管线、以及若干边角模块。逐条已在真实代码 file:line 证实（下列 F1/F3/L1 及 CLI 崩溃 bug 已由主审亲验）。
 
-### A. 新增矛盾（长尾，deepwiki 错）
-
-| # | 类型 | 严重度 | deepwiki 位置 | 代码 file:line | 说明 |
-|---|------|--------|--------------|----------------|------|
-| F2 | 冲突（行号张冠李戴）| 🟡 低 | §2.6 行 2330「Taps `newChatStartup` … `index.ts:200-207`」| `sqlite-plugin/src/index.ts:230-237` 才是 `newChatStartup` tap；`:200-207` 实为另一 hook 体内的 `chattedBossIds` 循环 | 非单纯行号漂移，指向了别的 hook 逻辑 |
-| F3 | 冲突（伪造 hook 名）| 🟡 低 | §10.2 插件类图 note 行 9042「`hooks.saveJob.tapPromise('SqlitePlugin', …)`」| 全仓 grep `saveJob` **零命中**（已亲验）| SqlitePlugin 从不 tap `saveJob` |
-| F4 | 冲突（伪造依赖边 + 内部矛盾）| 🟡 低-中 | §10.2 Workspace Dependency Graph 行 8994「`Sqlite --> Utils`」| `sqlite-plugin/package.json:6-12` 依赖中**无 `@geekgeekrun/utils`** | 伪造边；且与同章行 8850-8866 那张不含此边的图自相矛盾 |
-
 ### B. 新增遗漏（代码有实质逻辑，deepwiki + 前五节均无）
 
 - **F1 🟠 中** SqlitePlugin 还 tap 了 `jobDetailIsGetFromRecommendList`（**两次**，`sqlite-plugin/src/index.ts:216,221`——分别落库岗位信息与 `JobHireStatus.HIRING`）与 `jobMarkedAsNotSuit`（`:239`）。其中 `jobDetailIsGetFromRecommendList` 在前五轮审计中零出现，是全新遗漏；§2.6 SqlitePlugin「Key Responsibilities」（行 2327-2330，仅列 pageGotten/userInfoResponse/mainFlowWillLaunch/newChatStartup 四 tap）与生命周期 hook 表（行 2304-2316）均漏。〔第七节 G-fix 更正〕原文「**在 deepwiki 中零出现**」措辞有误：该 hook 名实出现在 deepwiki 数据流图行 7233（`JobDetailHook` 节点，另 4763-4778 亦提及），只是被 §2.6 的 SqlitePlugin taps 清单遗漏——结论（§2.6 漏描此 tap）成立，「全文零出现」不成立。
@@ -253,17 +176,6 @@
 
 > 说明：本轮按四分区各派独立代理逐文件重核（scope 分别为：utils·dingtalk·laodeng·登录页·pm｜UI 渲染层 §9｜sqlite·构建·CI·patches §8/§10｜§1 版本·§11 术语·全文 mermaid/依赖图）。结论：**前六节主干结论无一被推翻**，四代理各自范围内均独立判「已收敛」。§1 版本号、§11 术语表、§8 物理 ER、§10 依赖表经逐条打开代码核对**大面积准确**。本轮唯一自身更正为 F1 一处措辞（已就地改，见上 G-fix）；新增 2 条中等冲突、其余全为低severity 长尾。下列已由主审亲验：headful 误标、`save-llm-config` 文件夹冲突、native-module 误述、gtag 表缺 4 tap、`geek_geek_run.db`、过 EOF 行锚、`setDomainLocalStorage` 拦截桩、GtagPlugin 7 tap。
 
-### A. 新增矛盾（deepwiki 错，前六节亦漏）
-
-| # | 问题 | 文档 | 代码实际 |
-|---|------|------|----------|
-| G1 🟠 中 | **`run-build-sqlite-plugin.mjs` 被误述为「编译 better-sqlite3 原生模块」**，且 deepwiki 内部自相矛盾 | 行 8378「Pre-build step: `run-build-sqlite-plugin.mjs` compiles the `better-sqlite3` native module」/ 图节点 8394「Native Module Build…better-sqlite3」/ 行 8651 | 该脚本仅 chdir 进 `packages/sqlite-plugin` 跑 `pnpm run build`＝`rimraf dist && tsc --outDir dist`（`sqlite-plugin/package.json:21`，纯 TS→JS），从不碰 `.node` 二进制。真正的 native rebuild 是 `postinstall: electron-builder install-app-deps`（`ui/package.json:18`），**deepwiki 自己在行 8637 又写对了**→内部矛盾。（承接第四节行 174 已就 audit 自身修正此事实，但从未记 deepwiki 亦犯同错的行号）|
-| G2 🟠 中 | **LlmConfig 保存路径：§9.2 图误标 `write-storage-file`→storage，实为 `save-llm-config`→config 文件夹**，且与 §2.2 自相矛盾 | 行 7746-7756（§9.2 mermaid）`handleSubmit() --> write-storage-file IPC --> llm.json`；§9.2 窗管图 7655-7675 把 `llm.json` 归入「Configuration **Storage**」子图 | `LlmConfig/index.vue:353` invoke `save-llm-config`（非 `write-storage-file`）、`:358-359` 经 `fetch-config-file-content` 读 `config['llm.json']`；handler `ipc/index.ts:430` 用 `writeConfigFile('llm.json')` 写 **config** 文件夹。**deepwiki §2.2 行 1469-1488 反而写对了**（列出 `save-llm-config` handler 及其 body）→ 图与叙述内部矛盾。区别于第一节行 39 的简历路径条目（那是 ResumeEditor/`save-resume-content`）|
-| G3 🟡 低 | **第三个伪造运行库文件名 `geek_geek_run.db`**（扩充 C5）| 行 5040（LLM 数据流图）`DB[("geek_geek_run.db")]` | 运行库实为 `~/.geekgeekrun/storage/public.db`（`runtime-file-utils.mjs:253-254`）。C5 只记了 `database.sqlite`（行 786/863/8119），`geek_geek_run.db`（行 5040）是**第三个**独立伪造名，前文未录 |
-| G4 🟡 低-中 | **浏览器实为有头（headful），deepwiki 主动标注「headless」**（区别于 O1 的「未文档化」——此为**主动误标**）| 行 597 图节点「puppeteer@24.19.0<br/>**Headless Chrome**」、行 857 §1.2 硬件表「Electron processes + **headless** Chromium」| `index.mjs:1703` 明确 `headless: false`。O1 把启动参数记为**遗漏**，此处 deepwiki 正面把它说成 headless 是**事实性冲突** |
-| G5 🟡 低 | **多处 `package.json` 源码行锚超出文件末尾（EOF）**（区别于第一节行 57 的 .mjs/.ts 行号漂移，此为指向文件末尾之后的伪锚）| 行 243 TypeORM 引 `sqlite-plugin/package.json:137-139`（该文件仅 24 行，`typeorm` 实在 `:11`）；行 155 引 `pm/package.json:1-107`、行 168 引 `pm/package.json:95-107`（该文件仅 25 行）| 三处行锚均越过 EOF，为凭空生成 |
-| G6 🟡 低 | **§9.3 误述 `isStopping` 由按钮设置** | 行 7982「The '停止开聊' button invokes a stop command **and sets a local `isStopping` state**」| `RunningStatus.vue:26-29` 按钮 handler 只 invoke `stop-geek-auto-start-chat-with-boss`；`isStopping=true` 仅由 IPC 事件 `geek-auto-start-chat-with-boss-stopping` handler（`:32-36`）设置。因果误述 |
-
 ### B. 新增遗漏（代码有实质逻辑，deepwiki + 前六节均无）
 
 - **G7 🟠 中** **GtagPlugin 事件表只列 7 个 tap 中的 3 个**：§2.6 表（行 2349-2353）仅 `newChatStartup`/`jobMarkedAsNotSuit`/`sageTimeEnter`（均准确），漏 `GtagPlugin.ts`（实路径 `packages/ui/src/main/utils/gtag/GtagPlugin.ts:25-37`）的另 4 tap：`noPositionFoundForCurrentJob`→`no_position_found_for_current_job`、`noPositionFoundAfterTraverseAllJob`→`no_position_found_after_traverse_all_job`、`encounterEmptyRecommendJobList`→`encounter_empty_rec_job_list`、`sageTimeExit`→`sage_time_exit`（仅末者在 §10.4 时序图另有出现）。
@@ -276,10 +188,6 @@
 - **G14 🟡 低** DingtalkPlugin 队列/定时器状态为**模块级单例**（非每实例）：`dingtalk-plugin/index.mjs:4-5` `sendQueueTimer`/`collectedMessageList` 为跨全部实例共享的模块级变量，`apply()`（`:54-55`）每次 destroy+重建定时器。E9 记了 SIGINT/重注册角度，未记此共享模块态特性。
 - **G15 🟡 低** §11 缩写表（行 9565）把 LLM 释义为「generating reminder messages (**Gemini/GPT**)」，但 Gemini 非已配置 provider（仅遗留、worker 不读的 `autoReminder.geminiApiKey`，见第一节遗漏项）；实配预设为 DeepSeek/GPT-4o-mini/Qwen 等。
 
-### C. 补强（根因同 H1，但出现在前文未点名的 §1/§2 图中）
-
-- §1「Process Architecture Diagram」（行 118）把 TCP daemon 标为 `daemon-main.mjs`；§2「System Overview」画 `PM --spawn--> RunCore --> GeekAutoStart`——二者均把遗留 CLI daemon/run-core（fd:3+IPC）与 UI worker 路径（真正的 TCP/socket daemon 是 `packages/pm/daemon.js`）混为一谈，与 H1 同源，仅因这两张具体图前文未引而补记。
-
 ### 收敛判断
 
 **本审计确认已收敛。** 第 7 轮四代理分区独立核对后，前六节主干结论无一被推翻；唯一自身更正为 F1 一处措辞（G-fix，已就地改）。新增 15 条中，仅 G1/G2 为中等冲突（且二者 deepwiki 均**自相矛盾**——正确说法在文档他处已存在），其余 13 条为低severity 长尾（过 EOF 伪行锚、headful 误标、小助手/宿主进程细节的遗漏、图表局部）。§1 版本、§11 术语、§8 物理 ER、§10 依赖表大面积准确。**冲突面已稳定，可停止迭代**；剩余长尾可按需增补，不影响「以代码为准重梳 §2.2 IPC / §3.2 过滤 / §4.2 LLM 高风险章节」的既有结论。
@@ -289,15 +197,6 @@
 ## 八、第七次长尾深挖复核补充（2026-07-18，四代理：行锚完整性 / 未覆盖源文件 / 高风险三章逐行 / 数据层字段级）
 
 > 说明：应「继续追长尾」要求，本轮四代理分别做：(1) 全文 `file:line` 行锚完整性扫描（越 EOF / 张冠李戴类）；(2) 未被两文档提及的源文件普查（遗漏类）；(3) §2.2 IPC / §3.2 过滤 / §4.2 LLM 三高风险章逐行重读；(4) sqlite handlers/entity/view/enum 字段级核对。结论：**前七节主干与结论无一被推翻**；§3.2、数据层字段、enum 全量经逐条核对**高度准确**。本轮 2 条中等（I1 LLM 上下文语义、I5 worker_threads DB 读取层），其余长尾；并把 G5 的行锚问题**确证为系统性**。下列均已主审亲验（LLM `isSelf`+DOM 来源、fd:4 伪造、5 个短包 package.json 越 EOF、worker_threads DB 层、字段缺列）。
-
-### A. 新增矛盾（deepwiki 错，前七节亦漏）
-
-| # | 问题 | 文档 | 代码实际 |
-|---|------|------|----------|
-| I1 🟠 中 | **LLM 上下文实为「求职者自己发过的消息」，非双向聊天记录，且取自实时 DOM 而非 `ChatMessageRecord` 库** | 行 4938/4944/4949-4951/4964-4966 称上下文为「Chat History (Last N Messages)」「conversation continuity」，来源标为 `ChatMessageRecord` SQLite 实体，且「Messages include both text and images」| `READ_NO_REPLY_AUTO_REMINDER_MAIN/index.ts:629-631` `messageList = historyMessageList.filter(it=>it.bizType!==101 && **it.isSelf**).slice(-recentMessageQuantityForLlm)`——**仅求职者自己发出的消息**，boss 回复被排除；来源是实时页面 DOM `.message-content .chat-record` 的 `.__vue__.list$`（`index.ts:604-609`），非 DB 实体。这些消息被作为 `assistant` 轮＋固定反重复 `user` 提示推入（`boss-operation.ts:162-175`），实为「勿与这些雷同」的负例，而非会话上下文。区别于 O3（8-20 clamp）与第四节行 164（时间窗/节流）|
-| I2 🟡 低 | **§2.2「Stdio Configuration」伪造 fd:4 IPC channel** | 行 1404-1411 称子进程以 `stdio:['inherit','inherit','inherit','pipe','ipc']` 拉起、「**fd:4: IPC channel for process coordination**」，引 `ipc/index.ts:264-265` | 该文件唯一 spawn（`open-site-with-boss-cookie`）为 `stdio:['inherit','inherit','inherit','pipe']`（**4 元素、无 `'ipc'`/fd:4**，`ipc/index.ts:369`）。fd:3 pipe+JSONStream 半截属实（同 M2），fd:4 IPC 为凭空虚构。区别于 H1（pm-daemon worker 用 `['ignore','pipe','pipe']`）与 E1（handler 表）|
-| I3 🟡 低 | **短子包 `package.json` 的 `Sources` 行锚系统性越过 EOF**（把 G5 从个例升为系统性规律）| 行 189 `pm/package.json:97-102` / 行 195 `:95-107`（文件 25 行）；行 211 `geek-auto-start-chat-with-boss/package.json:59-64`（15 行）；行 222 `run-core-.../package.json:108-122`（20 行）；行 284 `launch-bosszhipin-.../package.json:80-94`（17 行）；行 2994 `constant.mjs:35-38`（6 行）| 五个短子包 manifest ＋ 6 行的 `constant.mjs` 被引的**每一个** `:NN-MM` 多行范围都超出真实行数。抽验 40 文件：`.mjs/.ts/.vue` 源锚均落在 EOF 内（属第一节行 58 的「漂移」另一类），唯**短 `package.json`/常量文件的 `Sources` 页脚**被 DeepWiki 凭空编造合理外观的多行范围——低severity 但完全系统性 |
-| I4 🟡 低 | **§2.3 变更检测表把 `getJobInfoIfIsEqual` 少列为 6 字段**，且与 §8.3 自相矛盾 | 行 1701 称其只比较 `jobName/positionName/salaryDesc/address/postDescription/showSkills`（6 个）| `handlers.ts:73-99` 实比较 13 字段（`encryptUserId/invalidStatus/jobName/positionName/locationName/experienceName/degreeName/salaryDesc/payTypeDesc/address/jobStatusDesc` ＋ `postDescription` 清洗 ＋ `showSkills` 排序）；**§8.3 副本行 7057 反而完整正确**→内部不一致 |
 
 ### B. 新增遗漏（代码有实质逻辑，deepwiki + 前七节均无）
 
@@ -318,32 +217,9 @@
 
 > 说明：本轮主审直接核 preload + 构建工具链配置（前八轮从未审），另三代理分别做：(1) 全文 **117 张 mermaid 图**逐一语义核对（节点/边/标签 vs 代码）；(2) 配置模板与提示词模板的**字面默认值**核对；(3) **退出码全枚举** + README 引用准确性。结论：**配置/提示词模板值全部准确**（该面已收敛，无新增）；退出码空间完整枚举（无 87+）；**117 图中约 105 张准确**，新增集中在少数被凭空捏造的边/标签，以及两张退出码表的漏列。前八节主干无一被推翻。下列已主审亲验：`pm-->autochat` 伪边、`save-config-file-from-ui` 输出集、调用顺序倒置、§10 退出码表漏 83/85、README:157-159 错配、渲染层 vite 插件误列。
 
-### A. 新增矛盾（deepwiki 错，前八节亦漏）
-
-| # | 严重度 | 问题 | 文档 | 代码实际 |
-|---|--------|------|------|----------|
-| J1 | 🟠 中 | **§10.1 依赖图伪造边 `pm --> autochat`** | 行 8616 | `pm/package.json:21-24` 依赖仅 `JSONStream`+`split2`，从不 import 自动开聊包；pm 是通用 daemon/worker 管理器。图标注 sourced to package.json，伪边尤其突出（承接 §四/§六 dep 图 F4/`PM-->UI` 系列，为**又一条**伪依赖边）|
-| J2 | 🟠 中 | **保存配置数据流图的输出集错误**：`save-config-file-from-ui` 的产物画错 | 行 4347（节点 `boss.json`/`dingtalk.json`/**`common-job-condition-config.json`**）| 该 handler 实写 `dingtalk.json`(`ipc/index.ts:73`)、`boss.json`(`:179`)、`target-company-list.json`(`:183`)——**不写** `common-job-condition-config.json`（后者经独立窗口路径 `commonJobConditionConfigWindow.ts:48`）。图凭空加了 CommonConfig、又漏了 target-company-list |
-| J3 | 🟠 中 | **auto-chat 调用图顺序倒置** | 行 2740 边链 `toRecommendPage --> initPuppeteer --> launchBrowser` | `index.mjs:1697-1734`：`mainLoop` 先 `initPuppeteer()`→`puppeteer.launch()`，**之后**才 `toRecommendPage(hooks)`。真实序为 mainLoop→initPuppeteer→launch→toRecommendPage |
-| J4 | 🟠 中 | **`main.mjs` 启动子图伪造 `ApplyPlugins --> GtagPlugin` 边** | 行 2254（subgraph "Application Startup [main.mjs]"）| CLI `main.mjs:38-41` initPlugins 只 apply `DingtalkPlugin`+`SqlitePlugin`；`GtagPlugin` 仅 UI worker（`GEEK_..._MAIN/index.ts:44`）。承接第一节🟠「GtagPlugin 属 UI 变体」，此为该错的**图形化实例** |
-| J5 | 🟠 中 | **§10 退出码表漏列 83 与 85** | 行 9399-9403 仅列 `81 COOKIE_INVALID`/`82 LOGIN_STATUS_INVALID`/`84 ACCESS_IS_DENIED`，Sources 却引 `enums.mjs:1-17` | `run-core-.../enums.mjs:6,8` 明有 `ERR_INTERNET_DISCONNECTED=83`、`PUPPETEER_IS_NOT_EXECUTABLE=85`。此表独立于 §3 表（后者 3738-3745 列全 0/81-85），前八节未记 |
-| J6 | 🟡 低 | **全文从不记录退出码 86（LLM_UNAVAILABLE）** | §3 退出码表 3738-3745 只到 85，Sources 引 `auto-start-chat.ts:1-9`（含定义 86 的第 8 行）；全文 grep `LLM_UNAVAILABLE`/`code 86`/`CANNOT_FIND_A_USABLE_MODEL` 零命中 | `auto-start-chat.ts:8` `LLM_UNAVAILABLE=86`，live 退出点 `READ_NO_REPLY..._MAIN/index.ts:808`。前文仅把 86 作为「LLM 管线遗漏」记，未点明它在退出码表中的缺位＋Sources 区间含该行 |
-| J7 | 🟡 低 | **渲染层 Vite 插件误列 `auto-import, components`** | 行 8412「Renderer Process: …Vite plugins (auto-import, components, UnoCSS)」| `electron.vite.config.ts:35-41` rendererPlugins 只注册 `vue()`+`UnoCSS()`；`unplugin-auto-import`/`unplugin-vue-components` 虽装在 `package.json:82,84` 却**未接入配置**（装而未用）。与 deepwiki 自己的 §10 表行 1193（只列 vue()/UnoCSS()/alias）矛盾 |
-| J8 | 🟡 低 | **RunningOverlay 的 README 引用张冠李戴** | 行 505-507 称「Running Status Overlay…todo/pending/fulfilled/rejected」引 `README.md:157-159` | `README.md:157-159` 实为「下载 Debugtron 调试本程序、查看日志」，与 RunningOverlay 毫无关系；该断言仅由同引的 `RunningOverlay/index.vue:1-234` 支撑，README 锚为错配 |
-| J9 | 🟡 低 | **窗口/流程图节点路径 `LAUNCH_DAEMON/index.ts` 不存在** | 行 1243 | 实为单文件 `flow/LAUNCH_DAEMON.ts`（无目录）；`launchDaemon()` 本体在 `OPEN_SETTING_WINDOW/launch-daemon.ts:24`。§2.1 行 910 引对了→内部矛盾 |
-| J10 | 🟡 低 | **prerequisite-check 状态图步骤 id 伪造** | 行 1927 节点 `check-browser`/`check-cookie` | 实际 id 为 `puppeteer-executable-check`/`basic-cookie-check`/`login-status-check`/`worker-launch`（`GEEK_..._MAIN/index.ts:71-93`；第四节 C 曾列这些真 id，此为图侧的错标）|
-| J11 | 🟡 低 | **sqlite 保存时序图伪造返回值 `mid`** | 行 2363 `DB-->>Handler: mid` | `saveChatStartupRecord` 存 `ChatStartupLog` 且返回 void；`mid` 是 `ChatMessageRecord` 字段，与此流程无关（`handlers.ts:245-268`）|
-| J12 | 🟡 低 | **聊天抽取图节点选择器 `.__vue__.list$` 用错流程** | 行 4491 | 本提醒流程中 `saveCurrentChatRecord` 读 `.message-content .chat-record`→`.__vue__.records$`、`.chat-conversation .chat-record`→`.__vue__.boss`；聊天列表遍历用 `.main-wrap .chat-user`→`.__vue__.list`（`READ_NO_REPLY..._MAIN/index.ts:139-169,493-498,607`）。承接第一节行 50 的 list$/list 混淆，此为图侧又一实例 |
-| J13 | 🟡 低 | **§9.1 MainLayout 图节点 `GlobalConfigPart.vue` 拼写与真实文件不符** | 行 7524 | 真实文件是拼写错误的 `GlabalConfigPart.vue`；改「正」后的 `Global` 拼写匹配不到任何文件（doc 自身源清单 7453 用的是错拼）→内部不一致 |
-
 ### B. 新增遗漏
 
 - **J14 🟡 低** preload 实际只暴露 `@electron-toolkit/preload` 的完整 `electronAPI`（挂 `window.electron`）＋一个**空** `api = {}`（挂 `window.api`）（`preload/index.ts:5,12-13`）；deepwiki 多处（行 180/1014/8413）称其暴露「limited APIs / limited Node.js APIs」措辞偏松——实为整套 electronAPI 且自定义 api 为空，renderer 全部 IPC 走 `window.electron.ipcRenderer`。
-
-### 去重说明（同根不同图）
-
-- 行 5123/6035/5204/4347 是 resume/llm 保存·加载数据流的**另外 4 张 mermaid 图**，均携带已记录的「`read/write-storage-file` vs 实为 config 文件夹的 `save-llm-config`/`save-resume-content`」错（第一节行 39/40、G2、第八节 I4 已就 prose 记录）——此处仅补记这些错误在图中的额外落点，不另立新条。
-- 行 3344/3361（§3.2 Stage-2 公司子图 `MatchBL-->|Yes| Skip`）同第一节行 36「短路 vs 收集全部理由」根因，仅为子图落点。
 
 ### 收敛判断
 
@@ -362,15 +238,6 @@
 - **K-fix3**（更正第五节 B「E5」）：E5 原文「deepwiki + 前四节均无」中的「deepwiki 均无」**不成立**——deepwiki §3.1 行 2966-2978 已描述 `expect` 源运行期扇出（含 `:nth-child` 语法）。E5 准确定位应为「本审计前四节未展开」，非 deepwiki 遗漏。
 
 > 教训：前文数轮把「本审计前几节未记」与「deepwiki 未记」混写为「两份文档 + 前 N 节均无」，导致三处把 deepwiki 实际已有的描述误列为 deepwiki 遗漏。本轮已逐条以 deepwiki 行号纠正；后续新增遗漏项须分别标注「deepwiki 侧」与「本审计侧」的覆盖状态。
-
-### A. 新增矛盾（deepwiki 错，前九节亦漏）
-
-| # | 严重度 | 问题 | 文档 | 代码实际 |
-|---|--------|------|------|----------|
-| K1 | 🟠 中 | **§2.2「Database Query IPC Handlers」表漏 2 个真实 handler + Sources 锚错**（区别于第五节 E1 的「Complete IPC Handler Registry」表，此为另一张 DB 专用小表）| 行 1504-1511，仅列 `get-auto-start-chat-record`/`get-job-library`/`get-boss-library`/`get-company-library` 四项，Sources 引 `ipc/index.ts:499-518` | 实际另有 `get-mark-as-not-suit-record`（`ipc/index.ts:306`）与 `get-job-history-by-encrypt-id`（`:413`）两个 DB-query handler 未列；且真实注册区间为 `:302-320` 与 `:413`，引用的 `:499-518` 实为 LLM-config-test 区（E1 已记）。E1 的漏列清单不含此二者，故为全新 |
-| K2 | 🟡 低 | **§2.2 该表把查询实体标为基表，实际查的是视图实体** | 行 1506-1509 标 `ChatStartupLog`/`JobInfo`/`BossInfo`/`CompanyInfo` | worker 实际 `getRepository(V*).findAndCount` 查 5 个**视图**实体 `VChatStartupLog`/`VMarkAsNotSuitLog`/`VJobLibrary`/`VBossLibrary`/`VCompanyLibrary`（`OPEN_SETTING_WINDOW/utils/db/worker/index.ts:47,72,96,119,142`）。图表列域表非查询视图，属简化误差 |
-| K3 | 🟡 低 | **§7 配置数据流 mermaid 把保存边误标 `fs.writeFileSync`** | 行 6062 边 `FileUtils -->|fs.writeFileSync| StorageDir` | `writeStorageFile` 恒用异步 `fsPromise.writeFile`（`runtime-file-utils.mjs:238-251`），`writeConfigFile` 默认亦异步；同步 `writeFileSync` 只用于 init 期的 `ensureStorageFileExist/ensureConfigFileExist`（`:29-44`）。IPC 保存路径无同步写。mermaid 标签 nit |
-| K4 | 🟡 低 | **§10 依赖表把 laodeng「Primary Dependencies」标为 `puppeteer-extra`** | 行 8342 | 插件运行期基类实 `require("puppeteer-extra-plugin")`（`laodeng/index.js:3`），二者 `package.json:11-12` 均声明；至多为「primary」归属不准，属表格简化容差内（低置信）|
 
 ### B. 新增遗漏（代码有实质逻辑，deepwiki + 前九节均无）
 
@@ -398,13 +265,6 @@
 ### 前文自身更正（本轮发现，已就地修改原文）
 
 - **K-fix4**（更正第一节遗漏「LLM 提醒管线」行 66）：原「占位符 `__REPLACE_REAL_RESUME_HERE__` … 未点名」中「未点名」**不成立**——deepwiki 行 433 已逐字点名（「injecting the resume into a prompt template using the `__REPLACE_REAL_RESUME_HERE__` placeholder」）。该条其余论断（deepwiki 只记 rechat/resume 模板、漏第二个 open 模板、漏 `RESUME_PLACEHOLDER_NOT_EXIST` 抛错）仍成立。
-
-### A. 新增矛盾（deepwiki 错，前十节亦漏）
-
-| # | 严重度 | 问题 | 文档 | 代码实际 |
-|---|--------|------|------|----------|
-| K10 | 🟠 中 | **提醒 worker 的恢复/校验/退出码被张冠李戴给 `CookieInvalidHandlePlugin` ＋引错 worker 文件**（区别于 E6：E6 只把提醒 worker 的内联守卫记为**遗漏**；此为 deepwiki **正面误述**——把它不用的插件/别的 worker 的文件当成它的恢复路径。**两代理独立命中**）| §4「Error Handling and Recovery」行 4611-4617（称 `CookieInvalidHandlePlugin` 拦 `cookieWillSet/userInfoResponse` 触发 `loginWithCookieAssistant`，Sources 引 `GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN/index.ts:30-37,129-168`）；§4.1 复述（行 4787/4811-4813/4817-4820/4822-4831 引 `GEEK_..._MAIN/index.ts:52-102,134-155`）；且把 `cookie-invalid-handle-plugin.ts` 列为 §4/§4.1 的「Relevant source file」（行 4407/4633）| 提醒 worker `READ_NO_REPLY_AUTO_REMINDER_MAIN/index.ts` **从不 import/apply `CookieInvalidHandlePlugin`**（该目录 grep 零命中；其 `bootstrap.ts` 仅 `initPuppeteer()+launch()` 无插件/hooks）；它直接 import `loginWithCookieAssistant`（`index.ts:40`）并在**自有 mainLoop 内联**处理登录失效（`:304-341,370-405`）＋自有浏览器检查（`:721,728`）＋自有退出码映射（`:781-808`，其集合含 `ACCESS_IS_DENIED=84`(`:788`) 与 `LLM_UNAVAILABLE=86`(`:808`)——后者所引的 auto-chat worker 根本不发）|
-| K11 | 🟡 低 | **§4.3 `throttleIntervalMinutes` 约束锚指向错误函数**（系统性行锚问题新实例，类比 F2/G5/I3）| 行 5555「min 3，`ReadNoReplyReminder.vue:479-486` 上 blur 强制」| `:479-486` 实为纯数字表单校验器；真正 min-3-on-blur 是 `handleThrottleIntervalMinutesBlur`（`ReadNoReplyReminder.vue:699`，模板 `:min="3"`/`@blur` 在 `:260/:263`）。逻辑存在，锚错位 |
 
 ### B. 新增遗漏（代码有实质逻辑，deepwiki + 前十节均无）
 
