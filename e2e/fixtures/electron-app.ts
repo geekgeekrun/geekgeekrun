@@ -78,25 +78,22 @@ function resolveLaunchTarget(): LaunchTarget {
 }
 
 /**
- * 创建隔离的临时 HOME 目录，并预置首启同意标志文件，避免应用因“首次启动必读”
+ * 创建隔离的临时运行时目录，并预置首启同意标志文件，避免应用因“首次启动必读”
  * 未批准而 app.exit(0)。标志路径见
  * packages/ui/src/main/features/first-launch-notice-window.ts：
- *   <home>/.geekgeekrun/storage/ui-first-launch-notice-flag
+ *   <GEEKGEEKRUN_HOME>/storage/ui-first-launch-notice-flag
  */
-export function createIsolatedHome(): string {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ggr-e2e-home-'))
-  const storageDir = path.join(home, '.geekgeekrun', 'storage')
+export function createIsolatedRuntimeDir(): string {
+  const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ggr-e2e-runtime-'))
+  const storageDir = path.join(runtimeDir, 'storage')
   fs.mkdirSync(storageDir, { recursive: true })
   fs.writeFileSync(path.join(storageDir, 'ui-first-launch-notice-flag'), 'e2e')
-  // Windows 上一并隔离 AppData，避免污染真实用户目录
-  fs.mkdirSync(path.join(home, 'AppData', 'Roaming'), { recursive: true })
-  fs.mkdirSync(path.join(home, 'AppData', 'Local'), { recursive: true })
-  return home
+  return runtimeDir
 }
 
-export async function launchApp(home: string): Promise<ElectronApplication> {
+export async function launchApp(runtimeDir: string): Promise<ElectronApplication> {
   const target = resolveLaunchTarget()
-  const userDataDir = path.join(home, 'electron-user-data')
+  const userDataDir = path.join(runtimeDir, 'electron-user-data')
   fs.mkdirSync(userDataDir, { recursive: true })
 
   return electron.launch({
@@ -107,11 +104,9 @@ export async function launchApp(home: string): Promise<ElectronApplication> {
     timeout: 45_000,
     env: {
       ...process.env,
-      // 运行时目录隔离：首启标志与 ~/.geekgeekrun 配置均基于 os.homedir()
-      USERPROFILE: home,
-      HOME: home,
-      APPDATA: path.join(home, 'AppData', 'Roaming'),
-      LOCALAPPDATA: path.join(home, 'AppData', 'Local'),
+      // 运行时目录隔离：直接指定应用运行时根目录，无需劫持 HOME/USERPROFILE。
+      // 该变量在主进程入口被归一化为绝对路径并写回 env，故守护/worker/登录子进程继承同一目录。
+      GEEKGEEKRUN_HOME: runtimeDir,
       GEEKGEEKRUN_ENABLE_LOG_TO_FILE: ''
     }
   })
@@ -145,8 +140,8 @@ async function closeApp(app: ElectronApplication): Promise<void> {
 }
 
 type Fixtures = {
-  /** 隔离的临时 HOME 目录（自动创建 + 清理） */
-  home: string
+  /** 隔离的临时运行时目录（经 GEEKGEEKRUN_HOME 指定，自动创建 + 清理） */
+  runtimeDir: string
   /** 已启动的 Electron 应用实例（自动关闭） */
   electronApp: ElectronApplication
   /** 主窗口（firstWindow），已等待 DOM 加载 */
@@ -154,17 +149,17 @@ type Fixtures = {
 }
 
 export const test = base.extend<Fixtures>({
-  home: async ({}, use) => {
-    const home = createIsolatedHome()
-    await use(home)
+  runtimeDir: async ({}, use) => {
+    const runtimeDir = createIsolatedRuntimeDir()
+    await use(runtimeDir)
     try {
-      fs.rmSync(home, { recursive: true, force: true })
+      fs.rmSync(runtimeDir, { recursive: true, force: true })
     } catch {
       // Windows 上后台守护进程/sqlite 可能短暂占用文件，清理失败可忽略
     }
   },
-  electronApp: async ({ home }, use) => {
-    const app = await launchApp(home)
+  electronApp: async ({ runtimeDir }, use) => {
+    const app = await launchApp(runtimeDir)
     await use(app)
     await closeApp(app)
   },
