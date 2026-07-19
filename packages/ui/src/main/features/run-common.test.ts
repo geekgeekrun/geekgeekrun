@@ -11,6 +11,11 @@ vi.mock('../flow/OPEN_SETTING_WINDOW/connect-to-daemon', () => ({
 const saveAndGetCurrentRunRecord = vi.hoisted(() => vi.fn())
 vi.mock('../flow/OPEN_SETTING_WINDOW/utils/db', () => ({ saveAndGetCurrentRunRecord }))
 
+// relaunch-args 内部依赖 electron（node 测试环境没有），且是 dev/prod 入口参数的唯一来源，
+// 直接替身：默认返回空数组（生产模式），dev 用例里再覆盖为绝对入口路径。
+const getReLaunchEntryArgs = vi.hoisted(() => vi.fn<[], string[]>(() => []))
+vi.mock('../utils/relaunch-args', () => ({ getReLaunchEntryArgs }))
+
 import { runCommon } from './run-common'
 import { AUTO_CHAT_ERROR_EXIT_CODE } from '../../common/enums/auto-start-chat'
 
@@ -21,6 +26,8 @@ beforeEach(() => {
   sendToDaemon.mockReset()
   daemonOn.mockReset()
   saveAndGetCurrentRunRecord.mockReset()
+  getReLaunchEntryArgs.mockReset()
+  getReLaunchEntryArgs.mockReturnValue([])
   process.argv = ['/usr/bin/node', '/app/entry.mjs']
 })
 
@@ -89,14 +96,16 @@ describe('runCommon —— 新任务编排', () => {
     expect(daemonOn).toHaveBeenCalledWith('message', expect.any(Function))
   })
 
-  it('开发模式：args 前置入口脚本路径 process.argv[1]', async () => {
+  it('开发模式：args 前置由 getReLaunchEntryArgs 给出的绝对入口路径', async () => {
     process.env.NODE_ENV = 'development'
+    // 开发模式下 getReLaunchEntryArgs 返回 app.getAppPath()（绝对应用根目录）
+    getReLaunchEntryArgs.mockReturnValue(['/abs/app/root'])
     await runCommon({ mode: 'auto-chat' })
     const startWorkerCall = sendToDaemon.mock.calls.find(
       ([p]) => (p as { type: string }).type === 'start-worker'
     )!
     const payload = startWorkerCall[0] as { args: string[] }
-    expect(payload.args).toEqual(['/app/entry.mjs', '--mode=auto-chat', '--run-record-id=7'])
+    expect(payload.args).toEqual(['/abs/app/root', '--mode=auto-chat', '--run-record-id=7'])
   })
 
   it('无 run record 时 run-record-id 兜底为 0', async () => {

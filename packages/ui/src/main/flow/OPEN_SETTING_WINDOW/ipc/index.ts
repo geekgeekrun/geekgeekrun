@@ -1,4 +1,5 @@
 import { ipcMain, shell, app, dialog, BrowserWindow } from 'electron'
+import { getReLaunchEntryArgs } from '../../../utils/relaunch-args'
 import path from 'path'
 import * as childProcess from 'node:child_process'
 import {
@@ -361,9 +362,7 @@ export default function initIpc() {
       }
       subProcessOfOpenBossSite = childProcess.spawn(
         process.argv[0],
-        process.env.NODE_ENV === 'development'
-          ? [process.argv[1], `--mode=launchBossSite`]
-          : [`--mode=launchBossSite`],
+        [...getReLaunchEntryArgs(), `--mode=launchBossSite`],
         {
           env: subProcessEnv,
           stdio: ['inherit', 'inherit', 'inherit', 'pipe']

@@ -1,5 +1,6 @@
 import { ChildProcess } from 'child_process'
 import { BrowserWindow, ipcMain } from 'electron'
+import { getReLaunchEntryArgs } from '../utils/relaunch-args'
 import path from 'path'
 import * as childProcess from 'node:child_process'
 import * as JSONStream from 'JSONStream'
@@ -62,9 +63,7 @@ export function createBrowserDownloadProgressWindow(
     }
     subProcessOfCheckAndDownloadDependencies = childProcess.spawn(
       process.argv[0],
-      process.env.NODE_ENV === 'development'
-        ? [process.argv[1], `--mode=downloadDependenciesForInit`]
-        : [`--mode=downloadDependenciesForInit`],
+      [...getReLaunchEntryArgs(), `--mode=downloadDependenciesForInit`],
       {
         stdio: [null, null, null, 'pipe', 'ipc']
       }
