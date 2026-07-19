@@ -27,6 +27,7 @@ export default defineConfig({
           include: [
             'packages/utils/**/*.{test,spec}.{ts,mjs,js}',
             'packages/sqlite-plugin/**/*.{test,spec}.{ts,mjs,js}',
+            'packages/pm/**/*.{test,spec}.{ts,mjs,js}',
             'packages/dingtalk-plugin/**/*.{test,spec}.{ts,mjs,js}',
             'packages/laodeng/**/*.{test,spec}.{ts,mjs,js}',
             'packages/geek-auto-start-chat-with-boss/**/*.{test,spec}.{ts,mjs,js}',
