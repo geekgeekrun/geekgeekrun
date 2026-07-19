@@ -95,6 +95,39 @@ export function createIsolatedRuntimeDir(): string {
   return runtimeDir
 }
 
+/**
+ * 在应用的所有窗口里，按内容谓词找到目标窗口（首启协议、简历编辑器、通用职位条件、
+ * cookie 助手等都是独立 BrowserWindow）。找到后等待其 DOM 加载完成再返回。
+ */
+export async function findWindow(
+  app: ElectronApplication,
+  predicate: (w: Page) => Promise<boolean>,
+  { timeout = 30_000, message = '等待目标窗口出现' }: { timeout?: number; message?: string } = {}
+): Promise<Page> {
+  let found: Page | undefined
+  const { expect } = await import('@playwright/test')
+  await expect
+    .poll(
+      async () => {
+        for (const w of app.windows()) {
+          try {
+            if (await predicate(w)) {
+              found = w
+              return true
+            }
+          } catch {
+            // 窗口可能正在导航
+          }
+        }
+        return false
+      },
+      { timeout, intervals: [400], message }
+    )
+    .toBe(true)
+  await found!.waitForLoadState('domcontentloaded')
+  return found!
+}
+
 export async function launchApp(
   runtimeDir: string,
   extraEnv: Record<string, string> = {}
