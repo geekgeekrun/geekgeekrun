@@ -91,6 +91,11 @@ Puppeteer 深度耦合于本项目：`initPuppeteer`（`geek-auto-start-chat-wit
 
 **含义**：多浏览器可行，但**并非靠同一套 stealth 直接覆盖**——Firefox 需要一套**自研 evasion**（webdriver 已补；全量迁移时还需评估 WebGL/UA/navigator 指纹等其余 Chromium-only evasion 的 Firefox 等价实现）。工作量与维护面因此高于“playwright-extra 复用 stealth 即可”的乐观假设。
 
+**cookie 格式兼容（5.3 关键发现，已修复）：**
+- Playwright `context.cookies()` 输出 `name/value/domain/path/expires/httpOnly/secure/sameSite`，**缺 `session`**；而应用 `checkCookieListFormat` 要求 `name/value/domain/path/secure/session/httpOnly` 全含。用户把原始采集 cookie 粘进登录助手即报「Cookie 格式无效 - 部分字段缺失」。
+- 修复：`utils/playwright/cookie.mjs` 的 `toAppCookie` 由 `expires === -1` 推导 `session` 并补齐（其余字段保留；puppeteer `setCookie` 回注忽略多余字段，无副作用），采集处统一经 `toAppCookieList`。单测直接对拍**真实 `checkCookieListFormat` + 用户实采样本**：修复前 falsy、修复后通过。
+- 迁移含义：cookie/localStorage 形态差异是真实迁移成本项，需逐字段对齐（本试点已覆盖 `session`；全量迁移时还应核对 `size`/`sameSite` 取值/`hostOnly` 等在各消费路径的需要）。
+
 **尚未完成（需人工/真实环境，无法自动化，且与「测试不触达真实 BOSS」隔离铁律相容——属产品级人工验收）：**
 - 5.1/5.2：真实 zhipin 登录采集（人工扫码 + 真实网络）在 Chromium/Firefox 各跑一次。
 - 5.3：核对采集到的 cookie/localStorage 能被现有读取逻辑消费。

@@ -24,9 +24,9 @@
 
 ## 5. 验证（多浏览器 + 反检测）
 
-- [ ] 5.1 Chromium：完成一次**真实 zhipin 登录采集**（需人工扫码 + 真实网络，无法自动化）。反检测自检部分已自动化通过（本地 data: 页：webdriver 未暴露、laodeng toString 无泄漏）
-- [ ] 5.2 Firefox：完成一次真实登录采集（同上，需人工）。反检测自检部分已通过；**已记录 stealth 覆盖差异**：`user-agent-override` evasion 在 Firefox 抛错（CDP 专属，非致命，见 design）
-- [ ] 5.3 核对两浏览器采集的凭据可被现有读取逻辑正常消费（依赖 5.1/5.2 的真实采集产物）
+- [x] 5.1 Chromium：完成一次**真实 zhipin 登录采集**（人工扫码，已验证通过）。反检测自检亦通过（webdriver 未暴露、laodeng toString 无泄漏）
+- [x] 5.2 Firefox：完成一次真实登录采集（人工，已验证通过）。反检测走原生引擎 + laodeng + 手写 webdriver evasion；已修复 stealth 误注入 Chromium 参数导致的多窗口、及 `user-agent-override` 报错（见 design）
+- [~] 5.3 核对采集凭据可被现有读取逻辑消费：**发现并修复格式不兼容**——Playwright `context.cookies()` 缺 `session` 字段，被 `checkCookieListFormat` 判「部分字段缺失」。已加 `utils/playwright/cookie.mjs`（`toAppCookie`：由 `expires===-1` 推导 `session`）并接入采集；单测对拍**真实校验器 + 用户实采样本**证明修复前不通过、修复后通过。待用户端到端再确认（重跑写盘/主流程消费）
 - [ ] 5.4 运行 `openspec validate pilot-playwright-migration --type change --strict` 通过
 - [x] 5.5 固定迁移前对照基准（见 `baseline.md`：单测 609、E2E 41 全绿 @ `69f10b8`）
 - [ ] 5.6 迁移后按 `baseline.md` 复跑单测 + E2E，对照仍全绿（红点须逐条归因）

@@ -11,6 +11,7 @@
 import { EventEmitter } from 'node:events'
 import { sleep } from '@geekgeekrun/utils/sleep.mjs'
 import { blockNavigation } from '@geekgeekrun/utils/playwright/block-navigation.mjs'
+import { toAppCookieList } from '@geekgeekrun/utils/playwright/cookie.mjs'
 import { writeStorageFile } from '@geekgeekrun/geek-auto-start-chat-with-boss/runtime-file-utils.mjs'
 import { initBrowser } from './init-browser.mjs'
 
@@ -92,10 +93,12 @@ export async function mainWithPlaywright({ browserType = 'chromium' } = {}) {
       // 采集：cookie 用 context.cookies()（不依赖扩展）；localStorage 用 page.evaluate。
       // 落盘格式对齐现有 storeStorage：boss-cookies.json 为 cookie 数组、
       // boss-local-storage.json 为扁平 {k:v}。
-      const [cookies, localStorage] = await Promise.all([
+      const [rawCookies, localStorage] = await Promise.all([
         context.cookies(),
         page.evaluate(() => JSON.stringify(window.localStorage)).then((res) => JSON.parse(res))
       ])
+      // 补齐 session 等字段，通过应用侧 checkCookieListFormat（Playwright 原始输出缺 session）
+      const cookies = toAppCookieList(rawCookies)
       loginEventBus.emit('cookie-collected', cookies)
       return Promise.all([
         writeStorageFile('boss-cookies.json', cookies),
