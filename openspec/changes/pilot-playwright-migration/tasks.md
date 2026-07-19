@@ -18,7 +18,7 @@
 
 ## 4. 试点接线：登录采集
 
-- [x] 4.1 用 Playwright 基座接入登录启动器：`mainWithPlaywright`（启动 → 导航 zhipin → 等待登录 → 采集，与 Puppeteer 版 `main` 并存）
+- [x] 4.1 用 Playwright 基座接入登录启动器：`login-playwright.mjs` 的 `mainWithPlaywright`（启动 → 导航 zhipin → 等待登录 → 采集，与 Puppeteer 版 `index.mjs`/`main` 并存）；另加 `run-login.mjs` 作为人工验收 CLI 入口（`node run-login.mjs [chromium|firefox]`）
 - [x] 4.2 凭据采集改用 `context.cookies()`（不依赖 EditThisCookie 扩展），localStorage 一并采集
 - [x] 4.3 采集结果按现有存储格式落盘（对齐 `boss-cookies.json` 数组 / `boss-local-storage.json` 扁平 kv；Playwright cookie 为现有消费方所需字段的兼容子集）
 

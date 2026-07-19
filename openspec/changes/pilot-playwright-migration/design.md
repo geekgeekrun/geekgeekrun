@@ -68,7 +68,9 @@ Puppeteer 深度耦合于本项目：`initPuppeteer`（`geek-auto-start-chat-wit
 ## 实现说明（apply 阶段）
 
 - **laodeng 变体形态**：任务原文为「改写为 playwright-extra 插件」。实际实现为 `packages/laodeng/playwright.mjs`，导出 `laodengStealthScript` 与 `applyLaodeng(context)`，经 `context.addInitScript` 注入（即设计 API 映射表里的 `evaluateOnNewDocument → addInitScript`）。未采用 class 插件形态，原因：`automation-extra-plugin`（playwright-extra 的自定义插件基类）不在依赖树中，引入它会增加风险；而 addInitScript 是官方等价路径，功能等价且已实测生效。原 CJS 插件 `index.js` 未改动。
-- **落点**：三个通用页面工具放在 `packages/utils/playwright/{block-navigation,local-storage,wait}.mjs`（无额外依赖，纯 page/context API）；Playwright 基座 `initBrowser` 与试点接线 `mainWithPlaywright` 放在试点包（自包含）。
+- **落点**：三个通用页面工具放在 `packages/utils/playwright/{block-navigation,local-storage,wait}.mjs`（无额外依赖，纯 page/context API）；Playwright 基座 `init-browser.mjs`、试点登录 `login-playwright.mjs`、人工验收入口 `run-login.mjs` 均在试点包。
+- **自包含解耦（重要）**：`login-playwright.mjs` 刻意不经由 `index.mjs`（其顶层 import geek-auto 的 `index.mjs`，会拖入 Puppeteer/sqlite 链），只依赖 `init-browser` + `utils/playwright` + geek-auto 的 `runtime-file-utils.mjs`（仅依赖 `@geekgeekrun/utils`，无 sqlite） + `@geekgeekrun/utils/sleep`，因此可 `node run-login.mjs` 独立跑通。
+- **发现的既有隐式依赖（不在本试点修复范围）**：`@geekgeekrun/geek-auto-start-chat-with-boss` 的 `index.mjs` import 了 `@geekgeekrun/sqlite-plugin/dist/...`，但其 `package.json` 未声明该依赖（靠宿主 app 的 node_modules 提供）。独立运行 geek-auto/index.mjs 会因此 `Cannot find package '@geekgeekrun/sqlite-plugin'`。建议全量迁移时在 geek-auto 补声明该依赖（已记入 KNOWN-ISSUES 备忘）。
 - **依赖**：试点包新增 `playwright` / `playwright-extra` / `puppeteer-extra-plugin-stealth` / `@geekgeekrun/puppeteer-extra-plugin-laodeng`；Puppeteer 侧及其它包一行未动。
 
 ## 验证进展与 go/no-go（初步，待真实登录补全）

@@ -25,8 +25,10 @@
 | KI-6 | 🟡 低 | 更新检查在 win32/linux 多同后缀资产时静默不更新 | OPEN | — |
 | KI-7 | 🟢 低 | `waitForPage` 命中后未 break，可能对更低索引页重复 resolve | OPEN | — |
 | KI-8 | 🟢 低 | `formatStaticCombineFilters(undefined)` 抛 `SyntaxError` | OPEN | — |
+| KI-9 | 🟡 中低 | geek-auto 隐式依赖 `@geekgeekrun/sqlite-plugin`（未声明） | OPEN | — |
 
 > KI-6 ~ KI-8 由 `add-testing-infrastructure` 变更编写单测时发现，并已用测试锁定现状（断言当前行为，未改产品源码）。KI-5 亦在该变更中被单测复现确认。
+> KI-9 由 `pilot-playwright-migration` 试点独立运行登录采集时发现。
 
 ---
 
@@ -96,6 +98,13 @@
 - **修复方向**：入参前置 `?? []` 或跳过深拷贝的空值分支。
 
 ---
+
+### KI-9 · geek-auto 隐式依赖 `@geekgeekrun/sqlite-plugin`（未声明） 🟡
+
+- **位置**：`packages/geek-auto-start-chat-with-boss/index.mjs`（import `@geekgeekrun/sqlite-plugin/dist/...`）与其 `package.json`（`dependencies` 未列 sqlite-plugin，仅 `@geekgeekrun/utils`）。
+- **问题**：该包 import 了 `@geekgeekrun/sqlite-plugin`，却未在 `package.json` 声明；现状靠宿主 app（`ui` / `run-core`，它们声明了 sqlite-plugin）的 node_modules 提供，属幽灵依赖。独立/新宿主下 import geek-auto 的 `index.mjs` 会 `Cannot find package '@geekgeekrun/sqlite-plugin'`。
+- **影响**：任何不经宿主 app 直接复用 geek-auto/index.mjs 的场景（如 Playwright 试点最初把登录流程放进会 import 它的 index.mjs）会解析失败；试点已通过把 Playwright 登录流程解耦到 `login-playwright.mjs`（只依赖 `runtime-file-utils.mjs`）规避。
+- **修复方向**：在 `geek-auto-start-chat-with-boss/package.json` 补 `@geekgeekrun/sqlite-plugin: workspace:*` 声明（全量迁移时一并处理）。
 
 ## 低优先级备查（边角项）
 
