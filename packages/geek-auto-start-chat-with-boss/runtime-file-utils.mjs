@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import fsPromise from 'node:fs/promises'
 import path from 'node:path'
-import os from 'node:os'
+import { getRuntimeFolderPath } from '@geekgeekrun/utils/runtime-dir.mjs'
 
 import defaultDingtalkConf from './default-config-file/dingtalk.json' assert {type: 'json'}
 import defaultBossConf from './default-config-file/boss.json' assert {type: 'json'}
@@ -21,7 +21,7 @@ const defaultConfigFileContentMap = {
   'llm.json': JSON.stringify(defaultLlmConf),
   'common-job-condition-config.json': JSON.stringify(defaultCommonJobConditionConfig)
 }
-const runtimeFolderPath = path.join(os.homedir(), '.geekgeekrun')
+const runtimeFolderPath = getRuntimeFolderPath()
 export const configFolderPath = path.join(
   runtimeFolderPath,
   'config'

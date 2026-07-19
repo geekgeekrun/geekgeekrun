@@ -1,5 +1,5 @@
 import path from 'node:path'
-import os from 'node:os'
+import { getRuntimeFolderPath } from '@geekgeekrun/utils/runtime-dir.mjs'
 import fs from 'node:fs'
 import dayjs from 'dayjs'
 
@@ -8,7 +8,7 @@ export default function overrideConsole() {
   const originConsoleWarn = console.warn.bind(console)
   const originConsoleError = console.error.bind(console)
 
-  const runtimeFolderPath = path.join(os.homedir(), '.geekgeekrun')
+  const runtimeFolderPath = getRuntimeFolderPath()
   const logDirPath = path.join(runtimeFolderPath, 'log')
   if (!fs.existsSync(logDirPath)) {
     fs.mkdirSync(logDirPath, { recursive: true })

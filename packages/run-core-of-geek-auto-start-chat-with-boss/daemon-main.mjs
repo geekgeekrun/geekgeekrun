@@ -2,7 +2,11 @@ import path from 'node:path'
 import * as url from 'url'
 import { sleep } from '@geekgeekrun/utils/sleep.mjs';
 import childProcess from 'node:child_process';
+import { normalizeRuntimeDirEnv } from '@geekgeekrun/utils/runtime-dir.mjs'
 import { AUTO_CHAT_ERROR_EXIT_CODE } from './enums.mjs'
+
+// 在 spawn 任何子进程之前归一化运行时目录，使子进程经 { ...process.env } 继承同一目录。
+normalizeRuntimeDirEnv()
 
 const rerunInterval = (() => {
   let v = Number(process.env.MAIN_BOSSGEEKGO_RERUN_INTERVAL)

@@ -1,5 +1,5 @@
 import fs from 'fs'
-import os from 'os'
+import { getRuntimeFolderPath } from '@geekgeekrun/utils/runtime-dir.mjs'
 import path from 'path'
 import buildInfo from '../../common/build-info.json'
 import { ensureStorageFileExist } from '@geekgeekrun/geek-auto-start-chat-with-boss/runtime-file-utils.mjs'
@@ -10,8 +10,8 @@ import {
 import { ipcMain } from 'electron'
 
 export const firstLaunchNoticeApproveFlagPath = path.join(
-  os.homedir(),
-  '.geekgeekrun/storage',
+  getRuntimeFolderPath(),
+  'storage',
   'ui-first-launch-notice-flag'
 )
 

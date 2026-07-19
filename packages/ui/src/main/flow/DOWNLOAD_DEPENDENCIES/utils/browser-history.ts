@@ -1,5 +1,5 @@
 import * as path from 'path'
-import * as os from 'os'
+import { getRuntimeFolderPath } from '@geekgeekrun/utils/runtime-dir.mjs'
 import * as fs from 'fs'
 import * as fsPromise from 'fs/promises'
 
@@ -10,7 +10,7 @@ export interface BrowserInfo {
 
 const CONFIG_VERSION = 2
 
-const runtimeFolderPath = path.join(os.homedir(), '.geekgeekrun')
+const runtimeFolderPath = getRuntimeFolderPath()
 export const lastUsedBrowserRecordFilePath = path.join(
   runtimeFolderPath,
   'storage',
