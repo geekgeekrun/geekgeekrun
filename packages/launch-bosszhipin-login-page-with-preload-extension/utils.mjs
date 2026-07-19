@@ -1,12 +1,12 @@
 import path from 'node:path';
 import fs from 'node:fs'
-import os from 'node:os'
+import { getRuntimeFolderPath } from '@geekgeekrun/utils/runtime-dir.mjs'
 import extractZip from 'extract-zip'
 import packageJson from './package.json' assert {type: 'json'}
 
 const isUiDev = process.env.NODE_ENV === 'development'
 
-export const runtimeFolderPath = path.join(os.homedir(), '.geekgeekrun')
+export const runtimeFolderPath = getRuntimeFolderPath()
 
 const extensionDir = path.join(
   runtimeFolderPath,

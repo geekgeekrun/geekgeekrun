@@ -1,3 +1,6 @@
+// 必须置于所有 import 之前：归一化运行时目录环境变量，早于任何会在加载期
+// 读取/建立运行时目录的模块。
+import './utils/bootstrap-runtime-dir'
 import overrideConsole from './utils/overrideConsole'
 import minimist from 'minimist'
 import { runCommon } from './features/run-common'
