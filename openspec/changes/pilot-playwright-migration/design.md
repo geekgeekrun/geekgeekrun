@@ -65,6 +65,25 @@ Puppeteer 深度耦合于本项目：`initPuppeteer`（`geek-auto-start-chat-wit
 - 回滚：删除新增文件、还原试点包接线即可（Puppeteer 未动）。
 - 决策门：据验证结果在 design 附「go/no-go」结论；go → 另提逐包迁移变更（含 DOWNLOAD_DEPENDENCIES/浏览器管理、开聊核心、UI 各 flow、移除 Puppeteer 与 patch）。
 
+## 实现说明（apply 阶段）
+
+- **laodeng 变体形态**：任务原文为「改写为 playwright-extra 插件」。实际实现为 `packages/laodeng/playwright.mjs`，导出 `laodengStealthScript` 与 `applyLaodeng(context)`，经 `context.addInitScript` 注入（即设计 API 映射表里的 `evaluateOnNewDocument → addInitScript`）。未采用 class 插件形态，原因：`automation-extra-plugin`（playwright-extra 的自定义插件基类）不在依赖树中，引入它会增加风险；而 addInitScript 是官方等价路径，功能等价且已实测生效。原 CJS 插件 `index.js` 未改动。
+- **落点**：三个通用页面工具放在 `packages/utils/playwright/{block-navigation,local-storage,wait}.mjs`（无额外依赖，纯 page/context API）；Playwright 基座 `initBrowser` 与试点接线 `mainWithPlaywright` 放在试点包（自包含）。
+- **依赖**：试点包新增 `playwright` / `playwright-extra` / `puppeteer-extra-plugin-stealth` / `@geekgeekrun/puppeteer-extra-plugin-laodeng`；Puppeteer 侧及其它包一行未动。
+
+## 验证进展与 go/no-go（初步，待真实登录补全）
+
+已自动化验证（本地、离线、不触达 BOSS）：
+- **反检测自检双浏览器通过**（`anti-detection-selfcheck.mjs`，data: 空白页）：Chromium、Firefox 均 `navigator.webdriver` 未暴露、laodeng 的 `console.log` 经 `toString()` 仍为 `[native code]`、`Function.prototype.toString` 自身伪装到位。
+- **playwright-extra 复用 puppeteer-extra-plugin-stealth 成立**：两浏览器均经 playwright-extra 装配 StealthPlugin 正常运行。
+- **三工具端口有单测**（17 例，mock page/context）；**基座与 laodeng 变体经真实浏览器启动验证**。
+- **Firefox stealth 覆盖差异（Open Question #1 的数据点）**：stealth 的 `user-agent-override` evasion 在 Firefox 抛 `Cannot read properties of undefined (reading 'userAgent')`（该 evasion 依赖 CDP，Firefox 不适用）；playwright-extra 捕获为非致命告警，页面仍正常、自检通过。说明部分 Chromium 专属 evasion 在 Firefox 静默降级——全量迁移时需评估是否以原生 `newContext({ userAgent })` 等手段补齐。
+
+**尚未完成（需人工/真实环境，无法自动化，且与「测试不触达真实 BOSS」隔离铁律相容——属产品级人工验收）：**
+- 5.1/5.2：真实 zhipin 登录采集（人工扫码 + 真实网络）在 Chromium/Firefox 各跑一次。
+- 5.3：核对采集到的 cookie/localStorage 能被现有读取逻辑消费。
+- 据此才能给出**最终 go/no-go**（反检测对抗真实 BOSS 是否有效、跨浏览器采集是否可用）。当前初步信号偏正面（基座/反检测装配可行），但决定性证据是真实登录。
+
 ## Open Questions
 
 - Firefox 下 stealth 插件覆盖度是否足够（部分 stealth evasions 为 Chromium 专属）？试点需实测。

@@ -77,6 +77,11 @@ export default defineConfig({
       exclude: [
         // —— 完全依赖 BOSS 直聘、无法脱站测试的主脚本（提案明确排除）——
         'packages/geek-auto-start-chat-with-boss/index.mjs',
+        // —— Playwright 迁移试点：BOSS 登录主脚本 / 浏览器基座 / 自检脚本（浏览器+BOSS 强耦合，
+        //    无法脱站单测；反检测由 anti-detection-selfcheck.mjs 本地自检、登录采集由人工验收）——
+        'packages/launch-bosszhipin-login-page-with-preload-extension/index.mjs',
+        'packages/launch-bosszhipin-login-page-with-preload-extension/init-browser.mjs',
+        'packages/launch-bosszhipin-login-page-with-preload-extension/anti-detection-selfcheck.mjs',
         'packages/ui/src/main/flow/GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN/**',
         'packages/ui/src/main/flow/READ_NO_REPLY_AUTO_REMINDER_MAIN/**',
         // —— main/flow 其余流程为 Electron 窗口/浏览器/守护编排（登录页启动、
