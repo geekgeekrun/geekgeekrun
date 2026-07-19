@@ -77,7 +77,10 @@ pnpm test:e2e            # Playwright E2E（需先 pnpm --filter geekgeekrun-ui 
 - **workspace 内部依赖**用 `workspace:*`，跨包引用走包名（如 `@geekgeekrun/utils/sleep.mjs`）
 - **只用 pnpm**，不要用 npm / yarn 装依赖（会破坏 workspace 与 lockfile）
 - `patches/` 下有对 `find-chrome-bin`、`puppeteer-extra-plugin-anonymize-ua` 的 pnpm patch，改依赖时留意
-- **原生模块 `better-sqlite3`**：被 Electron（应用/E2E，ABI 140）与 Node（`pnpm start` CLI / vitest，ABI 115）共用。根 `postinstall` 用 `npm rebuild better-sqlite3 --build-from-source` 从源码编译出 **N-API 通用二进制**（同时兼容两种运行时），需本机具备 node-gyp 构建工具链。若换成预编译产物或 `electron-builder install-app-deps`，可能得到只兼容单一运行时的二进制，导致「NODE_MODULE_VERSION 115 vs 140」启动崩溃。`build:unpack`/`build:win`（`npmRebuild: false`）会把 `node_modules` 里的该二进制打进 `app.asar`，故务必先让 postinstall 产出正确二进制。
+- **原生模块 `better-sqlite3`（ABI 切换）**：它**不是 N-API**，Electron 与 Node 需要各自 ABI 的二进制，同一份 `node_modules` 副本无法兼容两者：
+  - **Electron 侧**（`pnpm dev` / `build` / `build:unpack` / `build:win` / E2E 打包产物）需要 electron-vXXX。`pnpm dev` 等命令的前置步骤 `scripts/steps/build-sqlite-plugin.mjs` 会在最后执行 `npx electron-builder install-app-deps`，把 better-sqlite3 重建为 Electron ABI；`build:unpack`（`npmRebuild:false`）随后把它打进 `app.asar`。
+  - **Node 侧**（`pnpm start` CLI、`pnpm test:*` vitest）需要 node-vXXX。这些脚本会先跑 `rebuild:better-sqlite3:node`（`scripts/rebuild-better-sqlite3-node.mjs` → `prebuild-install --force`）切回 node ABI。
+  - 因此每个入口自愈到自己需要的 ABI；**不要**假设装一次就两边都能用。默认 `pnpm i` 装的是 node ABI 预编译；直接 `pnpm dev` 也没问题，因为其前置步骤会切到 Electron ABI。症状：ABI 不匹配时报「NODE_MODULE_VERSION 115 vs 140」。
 - 平台：主要在 **Windows** 上开发运行（`utils/windows-only/`）；shell 为 PowerShell
 - 分支：默认开发/PR 主分支是 **`feature/ui`**（`origin/HEAD` 指向它），当前工作分支可能是 `master`
 

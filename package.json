@@ -6,13 +6,13 @@
   "module": "./main/index.mjs",
   "type": "module",
   "scripts": {
-    "start": "node ./packages/run-core-of-geek-auto-start-chat-with-boss/daemon-main.mjs",
-    "test": "vitest run",
-    "test:unit": "vitest run",
-    "test:watch": "vitest",
-    "test:coverage": "vitest run --coverage",
-    "test:e2e": "playwright test",
-    "postinstall": "npm rebuild better-sqlite3 --build-from-source"
+    "start": "pnpm run rebuild:better-sqlite3:node && node ./packages/run-core-of-geek-auto-start-chat-with-boss/daemon-main.mjs",
+    "rebuild:better-sqlite3:node": "node scripts/rebuild-better-sqlite3-node.mjs",
+    "test": "pnpm run test:unit",
+    "test:unit": "pnpm run rebuild:better-sqlite3:node && vitest run",
+    "test:watch": "pnpm run rebuild:better-sqlite3:node && vitest",
+    "test:coverage": "pnpm run rebuild:better-sqlite3:node && vitest run --coverage",
+    "test:e2e": "playwright test"
   },
   "author": "geekgeekrun",
   "license": "ISC",
