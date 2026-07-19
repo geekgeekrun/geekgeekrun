@@ -91,7 +91,10 @@ export function createIsolatedRuntimeDir(): string {
   return runtimeDir
 }
 
-export async function launchApp(runtimeDir: string): Promise<ElectronApplication> {
+export async function launchApp(
+  runtimeDir: string,
+  extraEnv: Record<string, string> = {}
+): Promise<ElectronApplication> {
   const target = resolveLaunchTarget()
   const userDataDir = path.join(runtimeDir, 'electron-user-data')
   fs.mkdirSync(userDataDir, { recursive: true })
@@ -107,7 +110,9 @@ export async function launchApp(runtimeDir: string): Promise<ElectronApplication
       // 运行时目录隔离：直接指定应用运行时根目录，无需劫持 HOME/USERPROFILE。
       // 该变量在主进程入口被归一化为绝对路径并写回 env，故守护/worker/登录子进程继承同一目录。
       GEEKGEEKRUN_HOME: runtimeDir,
-      GEEKGEEKRUN_ENABLE_LOG_TO_FILE: ''
+      GEEKGEEKRUN_ENABLE_LOG_TO_FILE: '',
+      // 允许调用方注入额外 env（如 CHROMIUM_EXECUTABLE_PATH 驱动应用自身的浏览器自动检测）
+      ...extraEnv
     }
   })
 }
@@ -126,7 +131,7 @@ function killProcessTree(pid?: number): void {
   }
 }
 
-async function closeApp(app: ElectronApplication): Promise<void> {
+export async function closeApp(app: ElectronApplication): Promise<void> {
   const proc = app.process()
   const pid = proc?.pid
   // 先在主进程仍存活时结束整棵进程树：此时 detached 守护进程仍是主进程的子进程，
