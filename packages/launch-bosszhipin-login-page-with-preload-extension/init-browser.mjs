@@ -1,27 +1,47 @@
 // Playwright 浏览器基座（试点）——与 Puppeteer 侧的 initPuppeteer 并存，互不影响。
 //
-// 反检测装配：
-//   - playwright-extra 复用 puppeteer-extra-plugin-stealth（与 Puppeteer 侧同一插件）。
-//   - laodeng 以其 Playwright 变体（addInitScript）应用到 context。
-//   - anonymize-ua 无 playwright-extra 对应插件：改用 Playwright 原生 newContext({ userAgent })。
-//     语义对齐旧 `makeWindows:false`——默认不伪造平台，沿用浏览器原生（非 headless）UA；
-//     仅在需要时以显式 userAgent 覆盖，并剥离可能出现的 "Headless" 痕迹。
+// 反检测装配（按浏览器分流，见下方「Firefox 差异」）：
+//   - Chromium：playwright-extra 复用 puppeteer-extra-plugin-stealth（与 Puppeteer 侧同一插件）
+//     + laodeng（addInitScript）+ 可选原生 userAgent。
+//   - Firefox：**不走** playwright-extra + stealth。puppeteer-extra-plugin-stealth 以 Chromium
+//     为主：它注入的 Chromium 启动参数（如 --disable-blink-features=AutomationControlled）会被
+//     Firefox 当作 URL 打开（表现为多出一个 http://automationcontrolled 窗口），且其
+//     user-agent-override evasion（依赖 CDP）在 Firefox 抛错。故 Firefox 用原生
+//     playwright.firefox，反检测依赖 laodeng（addInitScript）+ 原生 context 选项。
+//     ——这是本试点的关键 go/no-go 结论之一：stealth 无法“开箱”跨到 Firefox。
 //
-// 支持 Chromium 与 Firefox（决策：先覆盖跨浏览器动机，WebKit 暂不纳入）。
+// anonymize-ua 无 playwright-extra 对应插件：统一改用原生 newContext({ userAgent })，
+// 语义对齐旧 makeWindows:false——默认不伪造平台、沿用原生（非 headless）UA，仅在需要时
+// 以显式 userAgent 覆盖并剥离 "Headless" 痕迹。
+import { firefox } from 'playwright'
 import playwrightExtra from 'playwright-extra'
 import StealthPlugin from 'puppeteer-extra-plugin-stealth'
 import { applyLaodeng } from '@geekgeekrun/puppeteer-extra-plugin-laodeng/playwright.mjs'
 
-const { chromium, firefox } = playwrightExtra
-const engines = { chromium, firefox }
+const { chromium: chromiumExtra } = playwrightExtra
 
-// 每个引擎只装配一次 stealth 插件（playwright-extra 的 use 是引擎级、全局副作用）。
-const stealthAppliedEngines = new Set()
+// Chromium 的 stealth 插件只装配一次（playwright-extra 的 use 是引擎级、全局副作用）。
+let chromiumStealthApplied = false
 
 /** 剥离 UA 中的 "Headless" 痕迹（保留其余平台/版本 token）。 */
 export function sanitizeUserAgent(ua) {
   if (typeof ua !== 'string') return ua
   return ua.replace(/HeadlessChrome/gi, 'Chrome').replace(/\bHeadless\b/gi, '').trim()
+}
+
+// navigator.webdriver 隐藏：Chromium 由 stealth 覆盖；Firefox 走原生引擎，需手写此 evasion
+// （Playwright 会把 navigator.webdriver 置 true）。返回 false 与真实浏览器一致。
+const hideWebdriverScript = () => {
+  const spoof = { get: () => false, configurable: true }
+  try {
+    Object.defineProperty(navigator, 'webdriver', spoof)
+  } catch (_) {}
+  try {
+    const proto = Object.getPrototypeOf(navigator)
+    if (proto && Object.getOwnPropertyDescriptor(proto, 'webdriver')) {
+      Object.defineProperty(proto, 'webdriver', spoof)
+    }
+  } catch (_) {}
 }
 
 /**
@@ -32,7 +52,7 @@ export function sanitizeUserAgent(ua) {
  * @param {string} [opts.userAgent] 显式 UA；缺省时不覆盖（用原生非 headless UA）。
  * @param {object} [opts.launchOptions] 透传给 engine.launch 的额外参数。
  * @param {object} [opts.contextOptions] 透传给 browser.newContext 的额外参数。
- * @returns {Promise<{engine, browser, context}>}
+ * @returns {Promise<{browser, context, browserType}>}
  */
 export async function initBrowser({
   browserType = 'chromium',
@@ -41,24 +61,32 @@ export async function initBrowser({
   launchOptions = {},
   contextOptions = {}
 } = {}) {
-  const engine = engines[browserType]
-  if (!engine) {
+  let browser
+  if (browserType === 'chromium') {
+    if (!chromiumStealthApplied) {
+      chromiumExtra.use(StealthPlugin())
+      chromiumStealthApplied = true
+    }
+    browser = await chromiumExtra.launch({ headless, ...launchOptions })
+  } else if (browserType === 'firefox') {
+    // 原生 firefox：不引入 stealth 的 Chromium 专属启动参数/evasion（见文件头说明）
+    browser = await firefox.launch({ headless, ...launchOptions })
+  } else {
     throw new Error(`initBrowser: unsupported browserType "${browserType}" (chromium | firefox)`)
   }
 
-  if (!stealthAppliedEngines.has(browserType)) {
-    engine.use(StealthPlugin())
-    stealthAppliedEngines.add(browserType)
-  }
-
-  const browser = await engine.launch({ headless, ...launchOptions })
   const context = await browser.newContext({
     ...(userAgent ? { userAgent: sanitizeUserAgent(userAgent) } : {}),
     ...contextOptions
   })
 
-  // laodeng：evaluateOnNewDocument → context.addInitScript（覆盖当前/未来页面）
+  // laodeng：evaluateOnNewDocument → context.addInitScript（覆盖当前/未来页面，两浏览器通用）
   await applyLaodeng(context)
 
-  return { engine, browser, context }
+  // Firefox 原生引擎缺少 stealth 的 webdriver 隐藏，手动补一枚 evasion（Chromium 已由 stealth 覆盖）
+  if (browserType === 'firefox') {
+    await context.addInitScript(hideWebdriverScript)
+  }
+
+  return { browser, context, browserType }
 }

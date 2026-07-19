@@ -77,9 +77,19 @@ Puppeteer 深度耦合于本项目：`initPuppeteer`（`geek-auto-start-chat-wit
 
 已自动化验证（本地、离线、不触达 BOSS）：
 - **反检测自检双浏览器通过**（`anti-detection-selfcheck.mjs`，data: 空白页）：Chromium、Firefox 均 `navigator.webdriver` 未暴露、laodeng 的 `console.log` 经 `toString()` 仍为 `[native code]`、`Function.prototype.toString` 自身伪装到位。
-- **playwright-extra 复用 puppeteer-extra-plugin-stealth 成立**：两浏览器均经 playwright-extra 装配 StealthPlugin 正常运行。
 - **三工具端口有单测**（17 例，mock page/context）；**基座与 laodeng 变体经真实浏览器启动验证**。
-- **Firefox stealth 覆盖差异（Open Question #1 的数据点）**：stealth 的 `user-agent-override` evasion 在 Firefox 抛 `Cannot read properties of undefined (reading 'userAgent')`（该 evasion 依赖 CDP，Firefox 不适用）；playwright-extra 捕获为非致命告警，页面仍正常、自检通过。说明部分 Chromium 专属 evasion 在 Firefox 静默降级——全量迁移时需评估是否以原生 `newContext({ userAgent })` 等手段补齐。
+
+**关键结论：puppeteer-extra-plugin-stealth 无法“开箱”跨到 Firefox（重要 go/no-go 输入）。**
+经真实 Firefox 登录跑测暴露两个问题：
+1. stealth 注入的 Chromium 专属**启动参数**（如 `--disable-blink-features=AutomationControlled`）被 Firefox 当作 URL 打开 → **多出一个 `http://automationcontrolled` 窗口**（预期只应 1 个窗口）。
+2. stealth 的 `user-agent-override` evasion 依赖 CDP，在 Firefox 抛 `Cannot read properties of undefined (reading 'userAgent')`。
+
+据此调整基座（`init-browser.mjs`）按浏览器分流：
+- **Chromium**：playwright-extra + StealthPlugin + laodeng（stealth 开箱可用，webdriver 由其隐藏）。
+- **Firefox**：**原生 `playwright.firefox`**（不引入 stealth 的 Chromium 参数/evasion）+ laodeng + **手写 `navigator.webdriver` evasion**（原生引擎会把它置 true，需补隐藏）+ 原生 UA。
+调整后：自检在 Chromium/Firefox 均 PASS，Firefox 不再多开窗口。
+
+**含义**：多浏览器可行，但**并非靠同一套 stealth 直接覆盖**——Firefox 需要一套**自研 evasion**（webdriver 已补；全量迁移时还需评估 WebGL/UA/navigator 指纹等其余 Chromium-only evasion 的 Firefox 等价实现）。工作量与维护面因此高于“playwright-extra 复用 stealth 即可”的乐观假设。
 
 **尚未完成（需人工/真实环境，无法自动化，且与「测试不触达真实 BOSS」隔离铁律相容——属产品级人工验收）：**
 - 5.1/5.2：真实 zhipin 登录采集（人工扫码 + 真实网络）在 Chromium/Firefox 各跑一次。
