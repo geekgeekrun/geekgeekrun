@@ -125,4 +125,25 @@ test.describe('已读不回提醒器配置页（非 BOSS）', () => {
     await expect(box).toBeVisible({ timeout: 10_000 })
     await expect(box.getByRole('button', { name: '好的，去编辑我的简历' })).toBeVisible()
   })
+
+  test('切到大模型后“还原默认提示词模板”写入 storage 模板文件', async () => {
+    await launch({ rechatContentSource: 1 })
+    const storageDir = path.join(runtimeDir, 'storage')
+    const openTpl = path.join(storageDir, 'auto-reminder-open-message-template.md')
+    const rechatTpl = path.join(storageDir, 'auto-reminder-resume-system-message-template.md')
+
+    // 跟进话术切到“由大语言模型…”→ 出现“还原默认‘跟进话术’提示词模板”
+    await page.locator('label.el-radio', { hasText: LLM_OPTION }).first().click()
+    await page.getByRole('button', { name: /还原默认.*跟进话术.*提示词模板/ }).click()
+    // rechat 模板落盘（overwrite-auto-remind-prompt-with-default 写入），且含简历占位符
+    await expect.poll(() => fs.existsSync(rechatTpl), { timeout: 10_000 }).toBe(true)
+    expect(fs.readFileSync(rechatTpl, 'utf-8')).toContain('__REPLACE_REAL_RESUME_HERE__')
+
+    // 开场白话术切到“由大语言模型生成的内容”→ 出现“还原默认‘开场白话术’提示词模板”
+    await page.locator('label.el-radio', { hasText: '由大语言模型生成的内容' }).first().click()
+    await page.getByRole('button', { name: /还原默认.*开场白话术.*提示词模板/ }).click()
+    // open 模板落盘
+    await expect.poll(() => fs.existsSync(openTpl), { timeout: 10_000 }).toBe(true)
+    expect(fs.readFileSync(openTpl, 'utf-8').length).toBeGreaterThan(20)
+  })
 })
