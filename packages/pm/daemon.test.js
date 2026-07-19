@@ -73,6 +73,25 @@ function request(message, timeout = 8000) {
   })
 }
 
+function waitForBroadcast(predicate, timeout = 8000) {
+  return new Promise((resolve, reject) => {
+    const existing = broadcasts.find(predicate)
+    if (existing) return resolve(existing)
+    const iv = setInterval(() => {
+      const m = broadcasts.find(predicate)
+      if (m) {
+        clearInterval(iv)
+        clearTimeout(to)
+        resolve(m)
+      }
+    }, 100)
+    const to = setTimeout(() => {
+      clearInterval(iv)
+      reject(new Error(`等待广播超时(${timeout}ms)`))
+    }, timeout)
+  })
+}
+
 beforeAll(async () => {
   daemon = spawn(process.execPath, [daemonPath], {
     // fd3 = ipcWritePipe（DAEMON_READY / DAEMON_FATAL）
@@ -175,4 +194,51 @@ describe('pm/daemon 集成', () => {
 
     await request({ type: 'stop-worker', workerId })
   }, 20000)
+
+  it('worker 崩溃（非零退出码）后自动重启，stop 后停止重启', async () => {
+    const workerId = 'it-crasher'
+    broadcasts.length = 0
+    // 运行 ~300ms 后以退出码 1 崩溃（非 0 且不在 no-restart 列表 → 触发自动重启）
+    const CRASH_ARGS = ['-e', 'setTimeout(() => process.exit(1), 300)']
+    await request({
+      type: 'start-worker',
+      workerId,
+      command: process.execPath,
+      args: CRASH_ARGS,
+      env: {}
+    })
+
+    // 第一次崩溃 → worker-exited{restarting:true}
+    const first = await waitForBroadcast(
+      (m) => m.type === 'worker-exited' && m.workerId === workerId && m.restarting === true,
+      10000
+    )
+    expect(first.restartCount).toBeGreaterThanOrEqual(1)
+
+    // 自动重启后再次崩溃 → restartCount 递增，证明确实重启了（重启延迟 2s + 运行 0.3s）
+    const second = await waitForBroadcast(
+      (m) =>
+        m.type === 'worker-exited' &&
+        m.workerId === workerId &&
+        m.restarting === true &&
+        m.restartCount > first.restartCount,
+      10000
+    )
+    expect(second.restartCount).toBeGreaterThan(first.restartCount)
+
+    // stop → 加入停止列表，取消后续重启
+    await request({ type: 'stop-worker', workerId })
+    const countAt = () =>
+      broadcasts.filter(
+        (m) => m.type === 'worker-exited' && m.workerId === workerId && m.restarting === true
+      ).length
+    await new Promise((r) => setTimeout(r, 3500)) // > 2s 重启延迟，让在途实例/待重启都结算
+    const afterStop = countAt()
+    await new Promise((r) => setTimeout(r, 2500))
+    // 不再产生新的“将重启”广播
+    expect(countAt()).toBe(afterStop)
+    // 也不再出现在状态列表
+    const st = await request({ type: 'get-status' })
+    expect(st.workers.find((w) => w.workerId === workerId)).toBeFalsy()
+  }, 30000)
 })
