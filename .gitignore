@@ -1,4 +1,6 @@
 node_modules
+# Windows 下 clean 脚本把 node_modules 移到这里再后台删除（见 scripts/clean-node-modules.mjs）
+.trash
 database.sqlite
 .env.local
 .claude/settings.local.json

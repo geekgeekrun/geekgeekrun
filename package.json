@@ -7,6 +7,8 @@
   "type": "module",
   "scripts": {
     "start": "pnpm run rebuild:better-sqlite3:node && node ./packages/run-core-of-geek-auto-start-chat-with-boss/daemon-main.mjs",
+    "clean": "node scripts/clean-node-modules.mjs",
+    "clean:trash": "node scripts/clean-node-modules.mjs --purge-trash",
     "rebuild:better-sqlite3:node": "node scripts/rebuild-better-sqlite3-node.mjs",
     "test": "pnpm run test:unit",
     "test:unit": "pnpm run rebuild:better-sqlite3:node && vitest run",
