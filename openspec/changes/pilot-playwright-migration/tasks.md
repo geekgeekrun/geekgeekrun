@@ -28,6 +28,8 @@
 - [ ] 5.2 Firefox：完成一次登录采集并做同样反检测自检，记录 stealth 覆盖差异
 - [ ] 5.3 核对两浏览器采集的凭据可被现有读取逻辑正常消费（格式一致）
 - [ ] 5.4 运行 `openspec validate pilot-playwright-migration --type change --strict` 通过
+- [x] 5.5 固定迁移前对照基准（见 `baseline.md`：单测 609、E2E 41 全绿 @ `69f10b8`）
+- [ ] 5.6 迁移后按 `baseline.md` 复跑单测 + E2E，对照仍全绿（红点须逐条归因）
 
 ## 6. 结论与收尾
 
