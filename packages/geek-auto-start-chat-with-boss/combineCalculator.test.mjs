@@ -98,6 +98,68 @@ describe('combineFiltersWithConstraintsGenerator', () => {
   })
 })
 
+// —— v0.14.0「自由组合条件遍历」XMind 用例（以当前代码为准）——
+// 说明：城市/薪资各取 0-1 个、公司行业取 0-3 个；空条件在最前、城市为最外层循环，
+// 因此城市按传入列表顺序枚举（旧 XMind 里“厦门先于北京”取决于当时城市列表的内部顺序，
+// 这里以传入顺序为准，仅校验组合数与当前遍历顺序结构）。
+describe('自由组合遍历 v0.14.0（XMind 用例）', () => {
+  it('用例1/2：城市×2 + 薪资×1 → 跳过空条件=5，含空条件=6', () => {
+    const filters = { ...emptyFilters, cityList: ['北京', '厦门'], salaryList: ['3k以下'] }
+    // 3(城市:空/北京/厦门) × 2(薪资:空/3k以下) = 6
+    expect(calculateTotalCombinations(filters, true)).toBe(6)
+    expect(calculateTotalCombinations(filters, false)).toBe(5)
+  })
+
+  it('用例3：城市×2 + 薪资×2（含空条件）→ 9', () => {
+    const filters = {
+      ...emptyFilters,
+      cityList: ['伊犁哈萨克自治州', '厦门'],
+      salaryList: ['3k以下', '3-5k']
+    }
+    // 3 × 3 = 9
+    expect(calculateTotalCombinations(filters, true)).toBe(9)
+  })
+
+  it('用例4：城市×2 + 公司行业×2（含空条件）→ 12（行业上限 3 → 2 项得 4 种）', () => {
+    const filters = {
+      ...emptyFilters,
+      cityList: ['伊犁哈萨克自治州', '厦门'],
+      industryList: ['社交网络与媒体', '人工智能']
+    }
+    // 城市 3 × 行业 4(空/社交/AI/社交+AI) = 12
+    expect(calculateTotalCombinations(filters, true)).toBe(12)
+  })
+
+  it('遍历顺序：空条件最前、城市为最外层且按列表顺序、内层维度先变', () => {
+    const filters = { ...emptyFilters, cityList: ['北京', '厦门'], salaryList: ['3k以下'] }
+    const seq = [...combineFiltersWithConstraintsGenerator(filters)].map((c) => ({
+      city: c.cityList,
+      salary: c.salaryList
+    }))
+    expect(seq).toEqual([
+      { city: [], salary: [] }, // 空条件
+      { city: [], salary: ['3k以下'] }, // 仅薪资
+      { city: ['北京'], salary: [] },
+      { city: ['北京'], salary: ['3k以下'] },
+      { city: ['厦门'], salary: [] },
+      { city: ['厦门'], salary: ['3k以下'] }
+    ])
+  })
+
+  it('遍历产出：首个恒为空条件、全部唯一、总数等于含空组合数', () => {
+    const filters = {
+      ...emptyFilters,
+      cityList: ['伊犁哈萨克自治州', '厦门'],
+      salaryList: ['3k以下', '3-5k']
+    }
+    const all = [...combineFiltersWithConstraintsGenerator(filters)]
+    expect(all[0]).toEqual(emptyFilters) // 空条件在最前
+    const keys = all.map((c) => JSON.stringify(c))
+    expect(new Set(keys).size).toBe(all.length) // 无重复
+    expect(all.length).toBe(calculateTotalCombinations(filters, true)) // 9
+  })
+})
+
 describe('checkAnyCombineBossRecommendFilterHasCondition', () => {
   it('空对象 / undefined / null 均返回 false', () => {
     expect(checkAnyCombineBossRecommendFilterHasCondition({})).toBe(false)
