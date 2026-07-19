@@ -230,4 +230,72 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     // 取消不 emit，表单项仍为未选择城市
     await expect(page.getByText('未选择城市').first()).toBeVisible()
   })
+
+  const BLOCK_COMPANY_PH = /不会被标记为不合适/
+
+  test('屏蔽公司正则 + 摸鱼模式开关：仅保存写盘并回显', async () => {
+    await launchWithBoss({ isSageTimeEnabled: true, fieldsForUseCommonConfig: {} })
+
+    // 填屏蔽公司正则（未启用“通用配置”时是本页自有的 textarea）
+    await page.getByPlaceholder(BLOCK_COMPANY_PH).fill('外包|派遣')
+    // 关闭“摸鱼模式”（isSageTimeEnabled → false），贤者时间输入随之禁用
+    await page.locator('label.el-checkbox', { hasText: '启用摸鱼模式' }).first().click()
+
+    await page.getByRole('button', { name: '仅保存配置' }).click()
+    await expect(page.locator('.el-message', { hasText: '配置保存成功' })).toBeVisible({
+      timeout: 10_000
+    })
+    const saved = readSavedBoss()
+    expect(saved.blockCompanyNameRegExpStr).toBe('外包|派遣')
+    expect(saved.isSageTimeEnabled).toBe(false)
+
+    // reload 后从盘回显
+    await page.reload()
+    await expect
+      .poll(
+        async () => {
+          await page.evaluate((h) => {
+            if (window.location.hash !== h) window.location.hash = h
+          }, CONFIG_HASH)
+          return page.getByPlaceholder(BLOCK_COMPANY_PH).count()
+        },
+        { timeout: 30_000, intervals: [400], message: '等待配置页回显' }
+      )
+      .toBeGreaterThan(0)
+    await expect(page.getByPlaceholder(BLOCK_COMPANY_PH)).toHaveValue('外包|派遣')
+    await expect(
+      page.locator('label.el-checkbox', { hasText: '启用摸鱼模式' }).locator('input')
+    ).not.toBeChecked()
+  })
+
+  test('遍历方式：自由组合 → 切换到固定组合 → 仅保存写盘并回显', async () => {
+    await launchWithBoss({ combineRecommendJobFilterType: 1 })
+
+    // 打开“筛选条件遍历方式”下拉并选择“使用固定组合条件进行遍历”
+    await page.locator('.el-select', { hasText: '使用自由组合条件进行遍历' }).first().click()
+    await page
+      .locator('.el-select-dropdown__item', { hasText: '使用固定组合条件进行遍历' })
+      .click()
+    await expect(page.getByText('使用固定组合条件进行遍历').first()).toBeVisible()
+
+    await page.getByRole('button', { name: '仅保存配置' }).click()
+    await expect(page.locator('.el-message', { hasText: '配置保存成功' })).toBeVisible({
+      timeout: 10_000
+    })
+    expect(readSavedBoss().combineRecommendJobFilterType).toBe(2)
+
+    // reload 回显：仍为固定组合
+    await page.reload()
+    await expect
+      .poll(
+        async () => {
+          await page.evaluate((h) => {
+            if (window.location.hash !== h) window.location.hash = h
+          }, CONFIG_HASH)
+          return page.getByText('使用固定组合条件进行遍历').count()
+        },
+        { timeout: 30_000, intervals: [400], message: '等待回显固定组合' }
+      )
+      .toBeGreaterThan(0)
+  })
 })
