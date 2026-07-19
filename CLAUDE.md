@@ -77,6 +77,7 @@ pnpm test:e2e            # Playwright E2E（需先 pnpm --filter geekgeekrun-ui 
 - **workspace 内部依赖**用 `workspace:*`，跨包引用走包名（如 `@geekgeekrun/utils/sleep.mjs`）
 - **只用 pnpm**，不要用 npm / yarn 装依赖（会破坏 workspace 与 lockfile）
 - `patches/` 下有对 `find-chrome-bin`、`puppeteer-extra-plugin-anonymize-ua` 的 pnpm patch，改依赖时留意
+- **原生模块 `better-sqlite3`**：被 Electron（应用/E2E，ABI 140）与 Node（`pnpm start` CLI / vitest，ABI 115）共用。根 `postinstall` 用 `npm rebuild better-sqlite3 --build-from-source` 从源码编译出 **N-API 通用二进制**（同时兼容两种运行时），需本机具备 node-gyp 构建工具链。若换成预编译产物或 `electron-builder install-app-deps`，可能得到只兼容单一运行时的二进制，导致「NODE_MODULE_VERSION 115 vs 140」启动崩溃。`build:unpack`/`build:win`（`npmRebuild: false`）会把 `node_modules` 里的该二进制打进 `app.asar`，故务必先让 postinstall 产出正确二进制。
 - 平台：主要在 **Windows** 上开发运行（`utils/windows-only/`）；shell 为 PowerShell
 - 分支：默认开发/PR 主分支是 **`feature/ui`**（`origin/HEAD` 指向它），当前工作分支可能是 `master`
 

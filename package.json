@@ -11,7 +11,8 @@
     "test:unit": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "postinstall": "npm rebuild better-sqlite3 --build-from-source"
   },
   "author": "geekgeekrun",
   "license": "ISC",
