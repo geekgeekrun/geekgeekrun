@@ -67,21 +67,27 @@ export async function mainWithPlaywright({ browserType = 'chromium' } = {}) {
     )
   ]
 
-  Promise.all([Promise.race(loginSuccessPromiseList), page.waitForNavigation({ timeout: 0 })])
+  // 登录成功后走 Playwright 惯用、容忍重定向链的等待（不用已废弃的 waitForNavigation——
+  // 它在跳转被后续重定向 supersede 时会抛 NS_BINDING_ABORTED）。
+  const onZhipinHome = (u) => {
+    const s = u.toString()
+    return s.startsWith('https://www.zhipin.com') && !s.includes('/web/common/security-check')
+  }
+
+  Promise.race(loginSuccessPromiseList)
     .then(async () => {
+      // 登录后页面会自行跳转；等其稳定
+      await page.waitForLoadState('load').catch(() => {})
       await sleep(2000)
+      // 回到主站（点首页 logo；无则直接 goto），并等 URL 落到 zhipin 主站、离开 security-check
       const headerLogoAnchorHandler = await page.$('.header-home-logo')
-      return Promise.all([
-        headerLogoAnchorHandler
-          ? headerLogoAnchorHandler.click()
-          : page.goto('https://www.zhipin.com/'),
-        page.waitForNavigation({ timeout: 0 })
-      ])
-    })
-    .then(async () => {
-      if (page.url().startsWith('https://www.zhipin.com/web/common/security-check.html')) {
-        await page.waitForNavigation({ timeout: 0 })
+      if (headerLogoAnchorHandler) {
+        await headerLogoAnchorHandler.click().catch(() => {})
+      } else {
+        await page.goto('https://www.zhipin.com/').catch(() => {})
       }
+      await page.waitForURL(onZhipinHome, { timeout: 0 }).catch(() => {})
+      await page.waitForLoadState('load').catch(() => {})
       await sleep(2000)
       // 采集：cookie 用 context.cookies()（不依赖扩展）；localStorage 用 page.evaluate。
       // 落盘格式对齐现有 storeStorage：boss-cookies.json 为 cookie 数组、
@@ -97,6 +103,12 @@ export async function mainWithPlaywright({ browserType = 'chromium' } = {}) {
       ])
     })
     .catch((err) => {
-      console.log(err)
+      let currentUrl = '?'
+      try {
+        currentUrl = page.url()
+      } catch {
+        // page 可能已关闭
+      }
+      console.log('登录采集流程出错：', err, '\n当前页面 URL：', currentUrl)
     })
 }
