@@ -194,6 +194,29 @@ function handleMessage(socket, message) {
         console.log(`工具进程 ${workerId} 已在运行`);
         return;
       }
+      // 竞态防护：worker 尚未注册就被请求停止（用户点“运行”后立即点“停止”，
+      // stop-worker 先于 start-worker 到达）。此时 stopWorker 已把 workerId 记入
+      // stoppedWorkers 却没有可杀的进程，若照常启动会让“先到的停止”落空。
+      // 因此取消本次启动、清理停止标记，并补发 worker-exited，
+      // 以解除主进程 stop 处理器对 worker-exited 的等待（否则停止 IPC 会一直挂起）。
+      if (stoppedWorkers.has(workerId)) {
+        stoppedWorkers.delete(workerId);
+        console.log(`工具进程 ${workerId} 在启动前已被请求停止，取消启动`);
+        broadcastToGUI({
+          type: 'worker-exited',
+          workerId,
+          code: 0,
+          signal: null,
+          restarting: false,
+          restartCount: 0
+        });
+        sendResponse(socket, _callbackUuid, {
+          success: true,
+          message: `工具进程 ${workerId} 在启动前已被停止，未启动`,
+          workerId
+        });
+        return;
+      }
       startWorker({
         workerId,
         command,

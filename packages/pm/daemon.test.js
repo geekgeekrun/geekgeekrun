@@ -195,6 +195,38 @@ describe('pm/daemon 集成', () => {
     await request({ type: 'stop-worker', workerId })
   }, 20000)
 
+  it('先 stop 再 start（竞态）：启动被取消且补发 worker-exited', async () => {
+    // 复现“点运行后立即点停止”：stop-worker 先于 start-worker 到达。
+    // stopWorker 会把 workerId 记入停止列表；随后到达的 start-worker 必须尊重它，
+    // 取消启动，并补发 worker-exited（否则主进程 stop 处理器会一直等 worker-exited 而挂起）。
+    const workerId = 'it-stop-before-start'
+    broadcasts.length = 0
+
+    // 停止一个尚未注册的 worker（此刻没有进程可杀）
+    await request({ type: 'stop-worker', workerId })
+
+    // 随后到达的 start-worker 应被取消
+    const startRes = await request({
+      type: 'start-worker',
+      workerId,
+      command: process.execPath,
+      args: DUMMY_ARGS,
+      env: {}
+    })
+    expect(startRes.success).toBe(true)
+
+    // 补发 worker-exited（restarting:false），用于解除停止方的等待
+    const exited = await waitForBroadcast(
+      (m) => m.type === 'worker-exited' && m.workerId === workerId && m.restarting === false,
+      5000
+    )
+    expect(exited.workerId).toBe(workerId)
+
+    // 未真正拉起：状态列表里不存在该 worker
+    const st = await request({ type: 'get-status' })
+    expect(st.workers.find((w) => w.workerId === workerId)).toBeFalsy()
+  }, 20000)
+
   it('worker 崩溃（非零退出码）后自动重启，stop 后停止重启', async () => {
     const workerId = 'it-crasher'
     broadcasts.length = 0
