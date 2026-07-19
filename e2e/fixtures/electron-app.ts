@@ -88,6 +88,10 @@ export function createIsolatedRuntimeDir(): string {
   const storageDir = path.join(runtimeDir, 'storage')
   fs.mkdirSync(storageDir, { recursive: true })
   fs.writeFileSync(path.join(storageDir, 'ui-first-launch-notice-flag'), 'e2e')
+  // 预建 config/（等价 ensureRuntimeFolderPathExist）：runtime-file-utils 在模块加载期
+  // 会尝试写 config/common-job-condition-config.json，若该目录不存在会 ENOENT ——
+  // 主进程只是未处理拒绝告警，但被 spawn 的 worker 会因此启动失败，卡在“启动子进程”。
+  fs.mkdirSync(path.join(runtimeDir, 'config'), { recursive: true })
   return runtimeDir
 }
 

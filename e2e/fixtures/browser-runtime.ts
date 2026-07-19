@@ -81,24 +81,27 @@ export function seedBossCookies(runtimeDir: string, cookies: unknown): void {
 }
 
 /**
- * 统计与 executablePath 同名（basename）的正在运行进程数。
- * 用于断言“浏览器进程起来/退出”。不支持的平台返回 -1（调用方应跳过该断言）。
+ * 统计**完整可执行路径**等于 executablePath 的正在运行进程数。
+ * 按完整路径匹配（而非 basename），避免与用户系统里的 chrome.exe 混淆 ——
+ * 只统计我们喂给应用的那个 Chromium 派生出的进程（Chrome 会派生多个子进程，
+ * 运行中通常 >1，退出后为 0）。用于断言“浏览器进程起来/退出”。
+ * 不支持的平台或出错返回 -1（调用方应跳过该断言）。
  */
 export function countProcessesByExe(executablePath: string): number {
-  const image = path.basename(executablePath)
   try {
     if (process.platform === 'win32') {
-      const r = spawnSync(
-        'tasklist',
-        ['/fi', `imagename eq ${image}`, '/nh', '/fo', 'csv'],
-        { encoding: 'utf-8' }
-      )
-      const out = r.stdout || ''
-      return out
-        .split('\n')
-        .filter((l) => l.toLowerCase().includes(image.toLowerCase())).length
+      const image = path.basename(executablePath).replace(/'/g, "''")
+      const full = executablePath.replace(/'/g, "''")
+      const ps =
+        `@(Get-CimInstance Win32_Process -Filter "Name='${image}'" | ` +
+        `Where-Object { $_.ExecutablePath -ieq '${full}' }).Count`
+      const r = spawnSync('powershell', ['-NoProfile', '-Command', ps], {
+        encoding: 'utf-8'
+      })
+      const n = Number((r.stdout || '').trim())
+      return Number.isFinite(n) ? n : -1
     }
-    const r = spawnSync('pgrep', ['-fc', image], { encoding: 'utf-8' })
+    const r = spawnSync('pgrep', ['-fc', executablePath], { encoding: 'utf-8' })
     const n = Number((r.stdout || '').trim())
     return Number.isFinite(n) ? n : -1
   } catch {
