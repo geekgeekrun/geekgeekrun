@@ -117,6 +117,34 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await expect(page.getByText('使用固定组合条件进行遍历').first()).toBeVisible()
   })
 
+  test('表单校验不通过时拦截提交：非法正则 → 提示且不调用保存', async () => {
+    // 种子一个语法非法的职位名称正则（未闭合括号）
+    await launchWithBoss({ expectJobNameRegExpStr: '(' })
+
+    // 计数 save-config-file-from-ui 是否被调用（校验失败应为 0）
+    await app.evaluate(({ ipcMain }) => {
+      globalThis.__saveCalls = 0
+      try {
+        ipcMain.removeHandler('save-config-file-from-ui')
+      } catch {
+        // ignore
+      }
+      ipcMain.handle('save-config-file-from-ui', async () => {
+        globalThis.__saveCalls = (globalThis.__saveCalls ?? 0) + 1
+      })
+    })
+
+    await page.getByRole('button', { name: '仅保存配置' }).click()
+    // 出现“表单校验失败”提示
+    await expect(
+      page.locator('.el-message', { hasText: '表单校验失败' })
+    ).toBeVisible({ timeout: 10_000 })
+    // 提交被拦截：保存 IPC 未被调用
+    expect(await app.evaluate(() => (globalThis as { __saveCalls?: number }).__saveCalls ?? 0)).toBe(
+      0
+    )
+  })
+
   test('城市选择器（自由组合，多选）：确定后回显并写入 boss.json', async () => {
     await launchWithBoss()
     // 初始未选择城市
