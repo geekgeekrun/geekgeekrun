@@ -1,5 +1,20 @@
 import { test, expect } from './fixtures/electron-app'
 import type { ElectronApplication, Page } from '@playwright/test'
+import fs from 'node:fs'
+import path from 'node:path'
+
+/** 形状合法的 cookie（含 checkCookieListFormat 所需的全部字段）。 */
+const VALID_COOKIES = [
+  {
+    name: 'testCookie',
+    value: 'abc123',
+    domain: '.zhipin.com',
+    path: '/',
+    secure: false,
+    session: false,
+    httpOnly: false
+  }
+]
 
 /**
  * 三个「异常/引导」场景页的 E2E（均为 coverage.exclude 里「交 E2E」的页面）：
@@ -121,5 +136,32 @@ test.describe('异常/引导场景页', () => {
       .toBeGreaterThan(0)
 
     expect(pageErrors, `渲染进程存在未捕获异常：\n${pageErrors.join('\n')}`).toEqual([])
+  })
+
+  test('Cookie 助手：粘贴合法 Cookie 并保存 → 写入 boss-cookies.json', async ({
+    electronApp,
+    mainWindow,
+    runtimeDir
+  }) => {
+    // onMounted 读取当前 cookie —— 打桩为空，避免默认模板预填干扰
+    await stubHandle(electronApp, 'read-storage-file', [])
+    await openRoute(mainWindow, '#/cookieAssistant', 'BOSS登录助手')
+
+    // 在输入框粘贴合法 cookie（JSON 数组文本）
+    await mainWindow.locator('.cookie-form textarea').first().fill(JSON.stringify(VALID_COOKIES))
+    await mainWindow.getByRole('button', { name: '确定' }).click()
+
+    // 保存成功提示（write-storage-file 写入 boss-cookies.json）
+    await expect(
+      mainWindow.locator('.el-message', { hasText: 'Cookie 保存成功' })
+    ).toBeVisible({ timeout: 10_000 })
+
+    // 落盘断言
+    const cookiePath = path.join(runtimeDir, 'storage', 'boss-cookies.json')
+    await expect.poll(() => fs.existsSync(cookiePath), { timeout: 10_000 }).toBe(true)
+    const saved = JSON.parse(fs.readFileSync(cookiePath, 'utf-8'))
+    expect(Array.isArray(saved)).toBe(true)
+    expect(saved[0].name).toBe('testCookie')
+    expect(saved[0].domain).toBe('.zhipin.com')
   })
 })
