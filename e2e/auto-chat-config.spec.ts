@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test'
 import type { ElectronApplication, Page } from '@playwright/test'
 import fs from 'node:fs'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { createIsolatedRuntimeDir, launchApp, closeApp } from './fixtures/electron-app'
 
 /**
@@ -169,6 +170,53 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     const saved = readSavedBoss()
     expect(saved.combineRecommendJobFilterType).toBe(1)
     expect(saved.anyCombineRecommendJobFilter.cityList).toContain('北京')
+  })
+
+  test('值链路一致：默认 / 输入 / 提交保存 / 回显 / 运行时读取 全部对应', async () => {
+    // (1) 默认值：默认 boss.json 的 cityList 为空 → 展示“未选择城市”
+    await launchWithBoss()
+    expect(readSavedBoss().anyCombineRecommendJobFilter.cityList).toEqual([])
+    await expect(page.getByText('未选择城市').first()).toBeVisible()
+
+    // (2) 用户输入值：城市选择器里勾选“北京”
+    await page.getByRole('button', { name: '选择', exact: true }).first().click()
+    const dialog = page.locator('.el-dialog', { hasText: '请选择城市' })
+    await dialog.locator('label.el-checkbox', { hasText: '北京' }).first().click()
+    await dialog.getByRole('button', { name: '确定' }).click()
+    await expect(dialog).toBeHidden()
+    await expect(page.getByText(/已选择\s*1\s*个城市/)).toBeVisible()
+
+    // (3)(4) 提交值 = 保存值：仅保存配置 → 写回 boss.json
+    await page.getByRole('button', { name: '仅保存配置' }).click()
+    await expect(page.locator('.el-message', { hasText: '配置保存成功' })).toBeVisible({
+      timeout: 10_000
+    })
+    expect(readSavedBoss().anyCombineRecommendJobFilter.cityList).toEqual(['北京'])
+
+    // (5) 回显值：reload 后重新从盘读取 → 仍“已选择 1 个城市”
+    await page.reload()
+    await expect
+      .poll(
+        async () => {
+          await page.evaluate((h) => {
+            if (window.location.hash !== h) window.location.hash = h
+          }, CONFIG_HASH)
+          return page.getByText(/已选择\s*1\s*个城市/).count()
+        },
+        { timeout: 30_000, intervals: [400], message: '等待回显已选城市' }
+      )
+      .toBeGreaterThan(0)
+
+    // (6) 运行时使用的值：用核心的 readConfigFile 读取（worker 运行时就是这样读 boss.json 的）
+    process.env.GEEKGEEKRUN_HOME = runtimeDir
+    const rfuUrl = pathToFileURL(
+      path.resolve(
+        process.cwd(),
+        'packages/geek-auto-start-chat-with-boss/runtime-file-utils.mjs'
+      )
+    ).href
+    const { readConfigFile } = await import(rfuUrl)
+    expect(readConfigFile('boss.json').anyCombineRecommendJobFilter.cityList).toEqual(['北京'])
   })
 
   test('城市选择器：点击取消不改变已选', async () => {
