@@ -1,0 +1,157 @@
+import { test, expect } from '@playwright/test'
+import type { ElectronApplication, Page } from '@playwright/test'
+import fs from 'node:fs'
+import path from 'node:path'
+import { createIsolatedRuntimeDir, launchApp, closeApp } from './fixtures/electron-app'
+
+/**
+ * 自动开聊配置页（GeekAutoStartChatWithBoss）E2E —— 纯本地，不触发 BOSS 站内交互。
+ * 覆盖 XMind「Boss炸弹」里非 BOSS 的场景：页面渲染、字段回显、仅保存配置写盘、
+ * v0.14.0 的城市选择器（自由组合多选 / 确定回显 / 取消不变 / 写入 boss.json）。
+ *
+ * 隔离：GEEKGEEKRUN_HOME 临时目录；测试前把 boss.json 种子写入 config/，页面挂载经
+ * fetch-config-file-content 回显；仅保存配置经 save-config-file-from-ui 写回，断言读盘内容。
+ */
+
+// 与 default-config-file/boss.json 对齐的最小基线（combineRecommendJobFilterType=1 自由组合）
+const DEFAULT_BOSS = {
+  combineRecommendJobFilterType: 1,
+  anyCombineRecommendJobFilter: {
+    cityList: [],
+    salaryList: [],
+    experienceList: [],
+    degreeList: [],
+    scaleList: [],
+    industryList: []
+  },
+  staticCombineRecommendJobFilterConditions: [],
+  isSkipEmptyConditionForCombineRecommendJobFilter: false,
+  expectJobRegExpStr: '',
+  expectJobNameRegExpStr: '',
+  expectJobTypeRegExpStr: '',
+  expectJobDescRegExpStr: '',
+  jobNotMatchStrategy: 1,
+  jobNotActiveStrategy: 1,
+  markAsNotActiveSelectedTimeRange: 7,
+  expectCityList: [],
+  expectCityNotMatchStrategy: 3,
+  strategyScopeOptionWhenMarkJobCityNotMatch: 2,
+  jobDetailRegExpMatchLogic: 1,
+  autoReminder: {
+    throttleIntervalMinutes: 10,
+    rechatLimitDay: 21,
+    geminiApiKey: '',
+    rechatContentSource: 1,
+    recentMessageQuantityForLlm: 8,
+    rechatLlmFallback: 1,
+    onlyRemindBossWithExpectJobType: true
+  },
+  jobSourceList: [{ type: 'expect', enabled: true }],
+  isSageTimeEnabled: true,
+  sageTimeOpTimes: 100,
+  sageTimePauseMinute: 15,
+  blockCompanyNameRegExpStr: '',
+  fieldsForUseCommonConfig: {}
+}
+
+const CONFIG_HASH = '#/main-layout/GeekAutoStartChatWithBoss'
+
+test.describe('自动开聊配置页（非 BOSS）', () => {
+  test.describe.configure({ mode: 'serial' })
+
+  let runtimeDir: string
+  let app: ElectronApplication
+  let page: Page
+
+  async function launchWithBoss(override: Record<string, unknown> = {}) {
+    runtimeDir = createIsolatedRuntimeDir()
+    fs.writeFileSync(
+      path.join(runtimeDir, 'config', 'boss.json'),
+      JSON.stringify({ ...DEFAULT_BOSS, ...override })
+    )
+    app = await launchApp(runtimeDir)
+    page = await app.firstWindow()
+    // 强制路由到配置页（对抗 BootstrapSplash 自动跳转），等“仅保存配置”出现即渲染完成
+    await expect
+      .poll(
+        async () => {
+          await page.evaluate((h) => {
+            if (window.location.hash !== h) window.location.hash = h
+          }, CONFIG_HASH)
+          return page.getByRole('button', { name: '仅保存配置' }).count()
+        },
+        { timeout: 30_000, intervals: [400], message: '等待配置页渲染' }
+      )
+      .toBeGreaterThan(0)
+  }
+
+  function readSavedBoss() {
+    return JSON.parse(fs.readFileSync(path.join(runtimeDir, 'config', 'boss.json'), 'utf-8'))
+  }
+
+  test.afterEach(async () => {
+    if (app) await closeApp(app)
+    try {
+      fs.rmSync(runtimeDir, { recursive: true, force: true })
+    } catch {
+      // 后台进程可能短暂占用
+    }
+  })
+
+  test('渲染 + 点击“仅保存配置”写回 boss.json', async () => {
+    await launchWithBoss()
+    await expect(page.getByRole('button', { name: '仅保存配置' })).toBeVisible()
+    await expect(page.getByRole('button', { name: /保存配置，并开始求职/ })).toBeVisible()
+    await expect(page.getByText('筛选条件遍历方式')).toBeVisible()
+
+    await page.getByRole('button', { name: '仅保存配置' }).click()
+    await expect(page.locator('.el-message', { hasText: '配置保存成功' })).toBeVisible({
+      timeout: 10_000
+    })
+    // boss.json 已写回，遍历方式仍为自由组合
+    expect(readSavedBoss().combineRecommendJobFilterType).toBe(1)
+  })
+
+  test('字段回显：固定组合遍历方式', async () => {
+    await launchWithBoss({ combineRecommendJobFilterType: 2 })
+    await expect(page.getByText('使用固定组合条件进行遍历').first()).toBeVisible()
+  })
+
+  test('城市选择器（自由组合，多选）：确定后回显并写入 boss.json', async () => {
+    await launchWithBoss()
+    // 初始未选择城市
+    await expect(page.getByText('未选择城市').first()).toBeVisible()
+
+    await page.getByRole('button', { name: '选择', exact: true }).first().click()
+    const dialog = page.locator('.el-dialog', { hasText: '请选择城市' })
+    await expect(dialog).toBeVisible()
+    // 热门城市里勾选“北京”（Element Plus 复选框原生 input 视觉隐藏，点 label 触发）
+    await dialog.locator('label.el-checkbox', { hasText: '北京' }).first().click()
+    await dialog.getByRole('button', { name: '确定' }).click()
+    await expect(dialog).toBeHidden()
+
+    // 表单项展示“已选择 1 个城市”
+    await expect(page.getByText(/已选择\s*1\s*个城市/)).toBeVisible()
+
+    // 仅保存 → boss.json.anyCombineRecommendJobFilter.cityList 含北京
+    await page.getByRole('button', { name: '仅保存配置' }).click()
+    await expect(page.locator('.el-message', { hasText: '配置保存成功' })).toBeVisible({
+      timeout: 10_000
+    })
+    const saved = readSavedBoss()
+    expect(saved.combineRecommendJobFilterType).toBe(1)
+    expect(saved.anyCombineRecommendJobFilter.cityList).toContain('北京')
+  })
+
+  test('城市选择器：点击取消不改变已选', async () => {
+    await launchWithBoss()
+    await page.getByRole('button', { name: '选择', exact: true }).first().click()
+    const dialog = page.locator('.el-dialog', { hasText: '请选择城市' })
+    await expect(dialog).toBeVisible()
+    await dialog.locator('label.el-checkbox', { hasText: '北京' }).first().click()
+    await dialog.getByRole('button', { name: '取消' }).click()
+    await expect(dialog).toBeHidden()
+    // 取消不 emit，表单项仍为未选择城市
+    await expect(page.getByText('未选择城市').first()).toBeVisible()
+  })
+})
