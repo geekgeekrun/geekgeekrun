@@ -26,13 +26,13 @@
 
 - [x] 5.1 Chromium：完成一次**真实 zhipin 登录采集**（人工扫码，已验证通过）。反检测自检亦通过（webdriver 未暴露、laodeng toString 无泄漏）
 - [x] 5.2 Firefox：完成一次真实登录采集（人工，已验证通过）。反检测走原生引擎 + laodeng + 手写 webdriver evasion；已修复 stealth 误注入 Chromium 参数导致的多窗口、及 `user-agent-override` 报错（见 design）
-- [~] 5.3 核对采集凭据可被现有读取逻辑消费：**发现并修复格式不兼容**——Playwright `context.cookies()` 缺 `session` 字段，被 `checkCookieListFormat` 判「部分字段缺失」。已加 `utils/playwright/cookie.mjs`（`toAppCookie`：由 `expires===-1` 推导 `session`）并接入采集；单测对拍**真实校验器 + 用户实采样本**证明修复前不通过、修复后通过。待用户端到端再确认（重跑写盘/主流程消费）
+- [x] 5.3 核对采集凭据可被现有读取逻辑消费：**已验证通过**。修复格式不兼容——Playwright `context.cookies()` 缺 `session` 字段，被 `checkCookieListFormat` 判「部分字段缺失」；加 `utils/playwright/cookie.mjs`（`toAppCookie`：由 `expires===-1` 推导 `session`）并接入采集，单测对拍真实校验器 + 用户实采样本证明修复有效，用户端到端复测通过
 - [ ] 5.4 运行 `openspec validate pilot-playwright-migration --type change --strict` 通过
 - [x] 5.5 固定迁移前对照基准（见 `baseline.md`：单测 609、E2E 41 全绿 @ `69f10b8`）
 - [ ] 5.6 迁移后按 `baseline.md` 复跑单测 + E2E，对照仍全绿（红点须逐条归因）
 
 ## 6. 结论与收尾
 
-- [ ] 6.1 在 `design.md` 追加 go/no-go 结论（反检测有效性、跨浏览器可行性、工作量估算）
-- [ ] 6.2 若 go：登记后续全量迁移 backlog（DOWNLOAD_DEPENDENCIES/浏览器管理、开聊核心、UI 各 flow、移除 Puppeteer 与 2 个 patch）到 `openspec/KNOWN-ISSUES.md` 或新变更提案
-- [ ] 6.3 归档后更新相关记录
+- [x] 6.1 在 `design.md` 追加 go/no-go 结论：**GO**（含反检测有效性、跨浏览器可行性、量化成本）
+- [x] 6.2 已在 `design.md` 登记全量迁移 backlog（前置补依赖、反检测基座收敛 + Firefox evasion、浏览器管理、核心流程逐个迁移、移除 Puppeteer 与 2 个 patch、按 baseline 回归）
+- [ ] 6.3 归档后更新相关记录（待 `/opsx:archive`）

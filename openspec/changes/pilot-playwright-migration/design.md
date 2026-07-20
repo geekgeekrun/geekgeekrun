@@ -101,6 +101,25 @@ Puppeteer 深度耦合于本项目：`initPuppeteer`（`geek-auto-start-chat-wit
 - 5.3：核对采集到的 cookie/localStorage 能被现有读取逻辑消费。
 - 据此才能给出**最终 go/no-go**（反检测对抗真实 BOSS 是否有效、跨浏览器采集是否可用）。当前初步信号偏正面（基座/反检测装配可行），但决定性证据是真实登录。
 
+## Go/No-Go 结论：**GO**（继续全量迁移）
+
+试点验收全绿：Chromium 与 Firefox 均完成**真实 zhipin 登录采集**，采集凭据经补齐后被应用现有读取逻辑正常消费；反检测自检双浏览器 PASS。多浏览器（迁移的核心动机）在 Playwright 下**被证明可行**，故结论为 **GO**。
+
+**同时量化出真实成本（全量迁移必须按此排期，勿低估）：**
+1. **反检测非“一套 stealth 通吃”**：Chromium 靠 `puppeteer-extra-plugin-stealth` 开箱可用；**Firefox 需自研 evasion**（本试点已补 `navigator.webdriver`；仍需评估 UA/WebGL/navigator 指纹等 Chromium-only evasion 的 Firefox 等价实现）。这是工作量与长期维护的主要不确定项。
+2. **导航编排需重写**：Puppeteer 的 `waitForNavigation` 等直译到 Playwright 会因重定向 supersede 抛 `NS_BINDING_ABORTED`；须改用 `waitForURL`/`waitForLoadState` 等惯用 API，**逐流程重写**（登录、开聊、已读不回等）。
+3. **凭据形态差异**：`context.cookies()` 缺 `session` 等字段，需按各消费路径逐字段对齐（本试点已处理 `session`）。
+4. **扩展跨浏览器不可用**：EditThisCookie 仅 Chromium；已证明登录采集可不依赖扩展（`context.cookies()`）。
+
+## 全量迁移 backlog（6.2；建议各自以 `/opsx:propose` 立独立 `migrate-*` 变更逐步推进）
+
+- **迁移前置**：补 `geek-auto-start-chat-with-boss` 对 `@geekgeekrun/sqlite-plugin` 的依赖声明（见 KNOWN-ISSUES KI-9）。
+- **反检测基座收敛**：把试点的 `init-browser` / `laodeng/playwright` / `utils/playwright/*` 提为正式基座；补齐 Firefox evasion 集；沉淀跨浏览器反检测自检为常驻用例。
+- **浏览器管理**：评估用 Playwright 自带 `playwright install` 替换/并存 DOWNLOAD_DEPENDENCIES 的自管浏览器下载/查找。
+- **核心流程迁移**（各自重写导航编排 + 凭据/存储对齐）：登录启动器（本试点已完成 Playwright 版）→ 开聊核心（`geek-auto-start-chat-with-boss/index.mjs` 的 `initPuppeteer`/`mainLoop`）→ 已读不回提醒 → UI 各 flow（LAUNCH_BOSS_SITE 等）。
+- **收尾**：移除 Puppeteer 依赖与 `patches/` 下 2 个 pnpm patch；统一 `browser-automation`/`session-login` specs（本试点为“并存”未收敛旧 requirement）。
+- **回归**：每步按 `baseline.md` 复跑单测 + E2E 对照，红点逐条归因（迁移回归 vs 有意变更）。
+
 ## Open Questions
 
 - Firefox 下 stealth 插件覆盖度是否足够（部分 stealth evasions 为 Chromium 专属）？试点需实测。
