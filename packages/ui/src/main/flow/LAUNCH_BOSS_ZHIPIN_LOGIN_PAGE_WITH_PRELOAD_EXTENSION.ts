@@ -1,6 +1,6 @@
 import { app, dialog } from 'electron'
 import {
-  main,
+  mainWithPlaywright,
   loginEventBus
 } from '@geekgeekrun/launch-bosszhipin-login-page-with-preload-extension'
 import { pipeWriteRegardlessError } from './utils/pipe'
@@ -23,28 +23,21 @@ export const launchBossZhipinLoginPageWithPreloadExtension = async () => {
       type: 'INITIALIZE_PUPPETEER'
     }) + '\r\n'
   )
-  let puppeteerExecutable = await getLastUsedAndAvailableBrowser()
-  if (!puppeteerExecutable) {
+  let browserExecutable = await getLastUsedAndAvailableBrowser()
+  if (!browserExecutable) {
     try {
       await configWithBrowserAssistant({ autoFind: true })
     } catch (error) {
       //
     }
-    puppeteerExecutable = await getLastUsedAndAvailableBrowser()
+    browserExecutable = await getLastUsedAndAvailableBrowser()
   }
-  if (!puppeteerExecutable) {
+  if (!browserExecutable) {
     await dialog.showMessageBox({
       type: `error`,
       message: `未找到可用的浏览器`,
       detail: `请重新运行本程序，按照提示安装、配置浏览器`
     })
-    app.exit(1)
-  }
-  const { initPuppeteer } = await import('@geekgeekrun/geek-auto-start-chat-with-boss/index.mjs')
-  try {
-    await initPuppeteer()
-  } catch (err) {
-    console.error(err)
     app.exit(1)
     return
   }
@@ -58,5 +51,7 @@ export const launchBossZhipinLoginPageWithPreloadExtension = async () => {
       }) + '\r\n'
     )
   })
-  main()
+  // 仅走 Playwright（Chromium），复用用户已装浏览器（executablePath），不再用 Puppeteer/initPuppeteer。
+  // Firefox 打包内支持留待「浏览器管理」变更。
+  mainWithPlaywright({ browserType: 'chromium', executablePath: browserExecutable })
 }

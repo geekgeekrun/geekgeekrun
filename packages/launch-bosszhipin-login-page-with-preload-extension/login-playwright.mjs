@@ -20,8 +20,8 @@ export const loginEventBus = new EventEmitter()
 // 与 Puppeteer 版 main 等价的登录采集全链路，走 Playwright 基座。
 // 决策 4：不加载 EditThisCookie 扩展，凭据改用 context.cookies() 自动采集，
 // 从而不依赖 Chrome 扩展、可跨 Chromium/Firefox。
-export async function mainWithPlaywright({ browserType = 'chromium' } = {}) {
-  const { browser, context } = await initBrowser({ browserType, headless: false })
+export async function mainWithPlaywright({ browserType = 'chromium', executablePath } = {}) {
+  const { browser, context } = await initBrowser({ browserType, executablePath, headless: false })
 
   // 关闭多余标签页（Playwright：context 'page' 事件；保留首个页面）
   const closeAttachedSet = new WeakSet()

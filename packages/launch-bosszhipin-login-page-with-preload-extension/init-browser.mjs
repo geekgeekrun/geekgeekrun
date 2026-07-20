@@ -49,6 +49,9 @@ const hideWebdriverScript = () => {
  * @param {object} [opts]
  * @param {'chromium'|'firefox'} [opts.browserType='chromium']
  * @param {boolean} [opts.headless=false]
+ * @param {string} [opts.executablePath] 指定浏览器可执行文件路径。用于**打包后复用用户已装
+ *   Chrome**（避免依赖 Playwright 自带浏览器下载）。仅 Chromium 生效——Firefox 需 Playwright
+ *   自带的 juggler 构建，无法用任意系统 Firefox（打包内 Firefox 支持留待「浏览器管理」变更）。
  * @param {string} [opts.userAgent] 显式 UA；缺省时不覆盖（用原生非 headless UA）。
  * @param {object} [opts.launchOptions] 透传给 engine.launch 的额外参数。
  * @param {object} [opts.contextOptions] 透传给 browser.newContext 的额外参数。
@@ -57,6 +60,7 @@ const hideWebdriverScript = () => {
 export async function initBrowser({
   browserType = 'chromium',
   headless = false,
+  executablePath,
   userAgent,
   launchOptions = {},
   contextOptions = {}
@@ -67,9 +71,14 @@ export async function initBrowser({
       chromiumExtra.use(StealthPlugin())
       chromiumStealthApplied = true
     }
-    browser = await chromiumExtra.launch({ headless, ...launchOptions })
+    browser = await chromiumExtra.launch({
+      headless,
+      ...(executablePath ? { executablePath } : {}),
+      ...launchOptions
+    })
   } else if (browserType === 'firefox') {
-    // 原生 firefox：不引入 stealth 的 Chromium 专属启动参数/evasion（见文件头说明）
+    // 原生 firefox：不引入 stealth 的 Chromium 专属启动参数/evasion（见文件头说明）。
+    // 注意：executablePath 对 Firefox 无效——Playwright Firefox 需其自带 juggler 构建。
     browser = await firefox.launch({ headless, ...launchOptions })
   } else {
     throw new Error(`initBrowser: unsupported browserType "${browserType}" (chromium | firefox)`)

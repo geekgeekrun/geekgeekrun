@@ -14,15 +14,17 @@
 
 ## 3. 登录启动器仅走 Playwright（移除 Puppeteer）
 
-- [ ] 3.1 登录采集仅走 Playwright 基座（`context.cookies()` + `toAppCookieList` 补 `session` + localStorage），落盘 `boss-cookies.json`/`boss-local-storage.json` 契约不变
-- [ ] 3.2 **移除该包内 Puppeteer 用法（无回退）**：`index.mjs` 删除 Puppeteer 版 `main`/`initPuppeteer` 引用；EditThisCookie 扩展落地不再为登录所需（确认无其它用途后清理 `extract-zip`/扩展代码与相关 dep）
-- [ ] 3.3 `run-login`/调用入口对齐（默认且仅 Playwright，`--engine` 仅在 chromium/firefox 间选择）；核对 UI/CLI 调用方改用 Playwright 入口不受影响
+> 浏览器供给决策：打包后**仅 Chromium**，经 `executablePath` 复用用户已装 Chrome（不依赖 Playwright 自带浏览器下载）；Firefox 打包内支持留待「浏览器管理」变更。
+
+- [x] 3.1 登录采集仅走 Playwright 基座（`context.cookies()` + `toAppCookieList` 补 `session` + localStorage），落盘 `boss-cookies.json`/`boss-local-storage.json` 契约不变
+- [x] 3.2 **移除该包内 Puppeteer 用法（无回退）**：`index.mjs` 删除 Puppeteer 版 `main`，改为 re-export `login-playwright` 的 `mainWithPlaywright`/`loginEventBus`；UI 调用方（`LAUNCH_BOSS_ZHIPIN_LOGIN_PAGE_WITH_PRELOAD_EXTENSION.ts`）去掉 `initPuppeteer`、改用 `mainWithPlaywright({ browserType:'chromium', executablePath })`。（`utils.mjs`/EditThisCookie/`extract-zip` **保留**——仍被未迁移的 `LAUNCH_BOSS_SITE` 使用，非该包登录所需）
+- [x] 3.3 `initBrowser` 支持 `executablePath`（仅 Chromium 生效）；`run-login` 默认 chromium、`--engine` 在 chromium/firefox 间选择；已核对无其它 `main`/`initPuppeteer` 调用方遗留
 
 ## 4. 验收与回归
 
-- [ ] 4.1 反检测自检在 Chromium/Firefox 均 PASS（自动化）
-- [ ] 4.2 Chromium：真实 zhipin 登录采集 + 凭据被应用消费（人工，沿用试点方式）
-- [ ] 4.3 Firefox：真实 zhipin 登录采集 + 凭据被应用消费（人工）
+- [x] 4.1 反检测自检在 Chromium/Firefox 均 PASS（自动化，`e2e/anti-detection.spec.ts`）
+- [ ] 4.2 Chromium：**打包产物**真实 zhipin 登录采集 + 凭据被应用消费（人工；重点验证 Playwright 在打包 Electron 子进程内经 `executablePath` 拉起用户 Chrome 可跑通）
+- [ ] 4.3 Firefox：打包内**暂不支持**（浏览器供给推迟到「浏览器管理」变更）；开发态 Firefox 登录已在试点验证。本项标记为**推迟**，不在本变更验收
 - [ ] 4.4 按 `pilot-playwright-migration/baseline.md` 复跑单测 + E2E，对照全绿（红点逐条归因）
 - [ ] 4.5 运行 `openspec validate migrate-login-launcher-to-playwright --type change --strict` 通过
 
