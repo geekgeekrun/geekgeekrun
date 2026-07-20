@@ -17,6 +17,9 @@ files:
   - '!node_modules/typeorm/browser/*'
 asarUnpack:
   - 'resources/**'
+  # playwright-core 在启动浏览器时读取自身运行期文件；从 asar 内运行可能失败，解包到真实磁盘。
+  - 'node_modules/playwright-core/**'
+  - 'node_modules/playwright/**'
 win:
   executableName: geekgeekrun
 nsis:

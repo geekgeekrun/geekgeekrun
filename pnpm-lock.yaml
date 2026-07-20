@@ -228,6 +228,12 @@ importers:
       pinia:
         specifier: ^3.0.2
         version: 3.0.2(typescript@5.3.3)(vue@3.4.15)
+      playwright:
+        specifier: ^1.61.1
+        version: 1.61.1
+      playwright-extra:
+        specifier: ^4.3.6
+        version: 4.3.6(playwright@1.61.1)
       puppeteer:
         specifier: 24.19.0
         version: 24.19.0(typescript@5.3.3)

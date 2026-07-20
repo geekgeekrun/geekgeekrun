@@ -61,7 +61,10 @@ export default defineConfig({
   main: {
     build: {
       rollupOptions: {
-        external: []
+        // Playwright 栈必须外部化（不可内联）：playwright-core 含 eval/运行期文件读取，
+        // 一旦被 rollup 内联进主进程 bundle，打包后无法拉起浏览器。外部化后从
+        // node_modules 加载（playwright-core 另在 electron-builder asarUnpack 解包）。
+        external: ['playwright', 'playwright-core', 'playwright-extra']
       },
       minify: process.env.NODE_ENV === 'development' ? undefined : 'terser',
       watch: process.env.NODE_ENV === 'development' ? {} : undefined
