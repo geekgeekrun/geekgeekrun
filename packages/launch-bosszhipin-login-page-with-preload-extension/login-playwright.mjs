@@ -1,4 +1,4 @@
-// Playwright 试点登录采集（自包含，可独立运行）。
+// Playwright 登录采集（自包含，可独立运行）——登录启动器的正式采集入口。
 //
 // 刻意与 Puppeteer 版 index.mjs 解耦：index.mjs 顶层 import 了 geek-auto 的 index.mjs
 // （其间接依赖 @geekgeekrun/sqlite-plugin —— 一个由宿主 app 提供的“隐式依赖”），

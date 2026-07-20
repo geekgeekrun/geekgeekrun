@@ -1,16 +1,16 @@
 ## 0. 硬前置
 
-- [ ] 0.1 先 `/opsx:archive pilot-playwright-migration`，使「Playwright 试点浏览器基座」requirement 进入 main specs（本变更 REMOVED 之的前提）
+- [x] 0.1 先 `/opsx:archive pilot-playwright-migration`，使「Playwright 试点浏览器基座」requirement 进入 main specs（本变更 REMOVED 之的前提）
 
 ## 1. 前置
 
-- [ ] 1.1 补 `packages/geek-auto-start-chat-with-boss/package.json` 对 `@geekgeekrun/sqlite-plugin` 的依赖声明（`workspace:*`），`pnpm install` 链接后确认其 `index.mjs`/`runtime-file-utils.mjs` 可独立解析（KI-9）
+- [x] 1.1 补 `packages/geek-auto-start-chat-with-boss/package.json` 对 `@geekgeekrun/sqlite-plugin` 的依赖声明（`workspace:*`），`pnpm install` 链接后确认其 `index.mjs`/`runtime-file-utils.mjs` 可独立解析（KI-9）
 
 ## 2. 反检测基座正式化
 
-- [ ] 2.1 稳定化 `utils/playwright/*`、`laodeng/playwright.mjs`、`launch-bosszhipin-.../init-browser.mjs` 的位置/命名/职责（去「试点」措辞、补 JSDoc/README），保持对外 API 稳定
-- [ ] 2.2 Firefox evasion **够用即止**：保留 `navigator.webdriver`，仅补登录采集实测所需；其余指纹面 evasion 留后续增量（不在本步追求完整）
-- [ ] 2.3 反检测自检转常驻用例：把 `anti-detection-selfcheck` 沉淀为可重复运行的跨浏览器（Chromium+Firefox）检查，纳入测试/脚本作为回归门
+- [x] 2.1 稳定化 `utils/playwright/*`、`laodeng/playwright.mjs`、`launch-bosszhipin-.../init-browser.mjs` 的位置/命名/职责（去「试点」措辞、补 JSDoc/README），保持对外 API 稳定
+- [x] 2.2 Firefox evasion **够用即止**：保留 `navigator.webdriver`，仅补登录采集实测所需；其余指纹面 evasion 留后续增量（不在本步追求完整）
+- [x] 2.3 反检测自检转常驻用例：把 `anti-detection-selfcheck` 沉淀为可重复运行的跨浏览器（Chromium+Firefox）检查，纳入测试/脚本作为回归门
 
 ## 3. 登录启动器仅走 Playwright（移除 Puppeteer）
 

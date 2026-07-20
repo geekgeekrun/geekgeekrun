@@ -1,4 +1,4 @@
-// Playwright 浏览器基座（试点）——与 Puppeteer 侧的 initPuppeteer 并存，互不影响。
+// Playwright 浏览器基座（登录路径正式引擎）——与 Puppeteer 侧的 initPuppeteer 并存，互不影响。
 //
 // 反检测装配（按浏览器分流，见下方「Firefox 差异」）：
 //   - Chromium：playwright-extra 复用 puppeteer-extra-plugin-stealth（与 Puppeteer 侧同一插件）
@@ -8,7 +8,7 @@
 //     Firefox 当作 URL 打开（表现为多出一个 http://automationcontrolled 窗口），且其
 //     user-agent-override evasion（依赖 CDP）在 Firefox 抛错。故 Firefox 用原生
 //     playwright.firefox，反检测依赖 laodeng（addInitScript）+ 原生 context 选项。
-//     ——这是本试点的关键 go/no-go 结论之一：stealth 无法“开箱”跨到 Firefox。
+//     ——关键结论（源自迁移试点）：stealth 无法“开箱”跨到 Firefox。
 //
 // anonymize-ua 无 playwright-extra 对应插件：统一改用原生 newContext({ userAgent })，
 // 语义对齐旧 makeWindows:false——默认不伪造平台、沿用原生（非 headless）UA，仅在需要时

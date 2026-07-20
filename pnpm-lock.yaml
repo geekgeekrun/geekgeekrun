@@ -42,7 +42,7 @@ importers:
         version: 2.4.6(patch_hash=5bafoxpvwneq2ywcyjznkii37m)(puppeteer-extra@3.3.6)
       puppeteer-extra-plugin-stealth:
         specifier: 2.11.2
-        version: 2.11.2(puppeteer-extra@3.3.6)
+        version: 2.11.2(playwright-extra@4.3.6)(puppeteer-extra@3.3.6)
       rimraf:
         specifier: ^3.0.2
         version: 3.0.2
@@ -73,6 +73,9 @@ importers:
 
   packages/geek-auto-start-chat-with-boss:
     dependencies:
+      '@geekgeekrun/sqlite-plugin':
+        specifier: workspace:*
+        version: link:../sqlite-plugin
       '@geekgeekrun/utils':
         specifier: workspace:*
         version: link:../utils
@@ -230,7 +233,7 @@ importers:
         version: 24.19.0(typescript@5.3.3)
       puppeteer-extra-plugin-stealth:
         specifier: 2.11.2
-        version: 2.11.2(puppeteer-extra@3.3.6)
+        version: 2.11.2(playwright-extra@4.3.6)(puppeteer-extra@3.3.6)
       uuid:
         specifier: ^11.1.0
         version: 11.1.0
@@ -6525,26 +6528,6 @@ packages:
     dependencies:
       debug: 4.4.3
       playwright-extra: 4.3.6(playwright@1.61.1)
-      puppeteer-extra: 3.3.6(puppeteer@24.19.0)
-      puppeteer-extra-plugin: 3.2.3(playwright-extra@4.3.6)(puppeteer-extra@3.3.6)
-      puppeteer-extra-plugin-user-preferences: 2.4.1(playwright-extra@4.3.6)(puppeteer-extra@3.3.6)
-    transitivePeerDependencies:
-      - supports-color
-    dev: false
-
-  /puppeteer-extra-plugin-stealth@2.11.2(puppeteer-extra@3.3.6):
-    resolution: {integrity: sha512-bUemM5XmTj9i2ZerBzsk2AN5is0wHMNE6K0hXBzBXOzP5m5G3Wl0RHhiqKeHToe/uIH8AoZiGhc1tCkLZQPKTQ==}
-    engines: {node: '>=8'}
-    peerDependencies:
-      playwright-extra: '*'
-      puppeteer-extra: '*'
-    peerDependenciesMeta:
-      playwright-extra:
-        optional: true
-      puppeteer-extra:
-        optional: true
-    dependencies:
-      debug: 4.3.4
       puppeteer-extra: 3.3.6(puppeteer@24.19.0)
       puppeteer-extra-plugin: 3.2.3(playwright-extra@4.3.6)(puppeteer-extra@3.3.6)
       puppeteer-extra-plugin-user-preferences: 2.4.1(playwright-extra@4.3.6)(puppeteer-extra@3.3.6)
