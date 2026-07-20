@@ -18,16 +18,18 @@
 
 ## Decisions
 
-**决策 1：与 pilot 规范的衔接采用「新增正式 requirement + 收尾再移除试点 requirement」。**
-- 本变更 spec 用 **ADDED**（不依赖 pilot 归档次序即可校验通过）。
-- pilot 的「Playwright 试点浏览器基座」requirement 在 pilot 归档后进入 main，与本变更「Playwright 浏览器基座（登录路径正式引擎）」暂时并存；由**收尾变更**统一移除试点 requirement、收敛 specs。
-- **建议实施次序**：先 `/opsx:archive pilot-playwright-migration`，再 apply 本变更；这样 main specs 已含试点基座，实现时直接演进。
+**决策 1：收尾并入本变更（移除 pilot 试点 requirement），并以「先归档 pilot」为硬前置。**
+- 本变更 spec 对 `browser-automation` 用 **REMOVED（试点 requirement）+ ADDED（正式 requirement）**，一步收敛，不留重复。
+- **硬前置**：必须先 `/opsx:archive pilot-playwright-migration`（其试点 requirement 进入 main specs 后，本变更方能 REMOVED 之）。这是 apply 前置，非可选。
 
-**决策 2：Firefox 走原生引擎 + 自研 evasion（承接试点结论）。**
-- stealth 为 Chromium 导向：注入的 Chromium 启动参数会被 Firefox 当 URL 打开（多窗口）、`user-agent-override` 依赖 CDP 报错。Firefox 故用 `playwright.firefox` + laodeng + 自研 evasion（试点已补 `navigator.webdriver`；本变更评估补齐 UA/navigator/WebGL 等检测面）。
+**决策 2：Firefox 走原生引擎 + 自研 evasion，且「够用即止」。**
+- stealth 为 Chromium 导向：注入的 Chromium 启动参数会被 Firefox 当 URL 打开（多窗口）、`user-agent-override` 依赖 CDP 报错。Firefox 故用 `playwright.firefox` + laodeng + 自研 evasion。
+- **范围收敛**：本变更只保障**登录采集所需**（`navigator.webdriver` 已有 + 真实登录验证通过即可）；UA/navigator/WebGL 等其余指纹面 evasion 按实际检测信号在后续变更增量补齐，不在本步追求完整。
 
-**决策 3：默认引擎切换保持可回退。**
-- 登录启动器默认 Playwright；保留 Puppeteer 路径为可选回退（或移除该包内 Puppeteer 用法，视回退是否仍需要而定，apply 时确认）。
+**决策 3：登录启动器仅走 Playwright，移除该包内 Puppeteer 用法（无回退）。**
+- `launch-bosszhipin-...` 的 `index.mjs` 移除 Puppeteer 版 `main`/`initPuppeteer` 引用，登录仅经 `login-playwright.mjs`；EditThisCookie 扩展落地不再为登录所需（可清理 `extract-zip`/扩展相关代码，apply 时确认无其它用途）。
+- 该包内为 **BREAKING**：不再提供 Puppeteer 登录路径。调用方（UI/CLI）改用 Playwright 入口；行为等价（同样落盘 `boss-cookies.json`/`boss-local-storage.json`）。
+- 注意：`session-login` 中 EditThisCookie/Puppeteer 时序等 requirement 仍适用于**未迁移的 UI 登录路径**（`LAUNCH_BOSS_SITE`），本变更不动。
 
 **决策 4：文件落点尽量沿用试点位置，减少改动面。**
 - `utils/playwright/*` 已是通用位置；`init-browser`/`login-playwright` 留在登录启动器包；仅做命名/职责稳定化与必要的正式化（去掉「试点」措辞、补文档与测试）。
@@ -40,15 +42,16 @@
 
 ## Migration Plan
 
+0. **硬前置**：`/opsx:archive pilot-playwright-migration`（试点 requirement 并入 main specs）。
 1. 前置：补 sqlite-plugin 依赖声明，确认登录启动器可独立解析运行。
-2. 基座正式化 + Firefox evasion 补齐 + 反检测自检转常驻用例（可自动化，先做）。
-3. 登录启动器默认切 Playwright；Puppeteer 路径按决策 3 处理。
+2. 基座正式化 + Firefox evasion（够用即止）+ 反检测自检转常驻用例（可自动化，先做）。
+3. 登录启动器仅切 Playwright，移除该包内 Puppeteer 用法（无回退）；调用方改用 Playwright 入口。
 4. 验收：反检测自检双浏览器 PASS（自动化）；真实 Chromium/Firefox 登录采集 + 凭据消费（人工，沿用试点方式）。
 5. 回归：按 `pilot-playwright-migration/baseline.md` 复跑单测 + E2E，红点逐条归因。
-6. 收尾（本变更或另起）：更新 `browser-automation`/`session-login` specs，移除 pilot 试点 requirement。
+6. 收尾（并入本变更）：`browser-automation` 移除 pilot 试点 requirement、收敛为正式（见 specs delta）。
 
 ## Open Questions
 
-- Firefox 需要哪些额外 evasion 才「够用」？以真实 BOSS 反馈为准增量补。
-- 是否保留 Puppeteer 登录路径作为回退，还是本步即移除该包内 Puppeteer 用法？apply 时依回退需求确认。
+- Firefox「够用」的最小 evasion 集以真实 BOSS 反馈为准；后续变更据检测信号增量补。
+- 该包 EditThisCookie 相关代码（`extract-zip`/扩展落地）除登录外是否另有用途？apply 时确认后清理。
 - 是否需要 WebKit？当前 Non-Goal。

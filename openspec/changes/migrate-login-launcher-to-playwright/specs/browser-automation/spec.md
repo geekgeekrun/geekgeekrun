@@ -26,3 +26,11 @@
 
 - **WHEN** 运行跨浏览器反检测自检
 - **THEN** Chromium 与 Firefox 均 PASS，作为迁移的可重复回归门
+
+## REMOVED Requirements
+
+### Requirement: Playwright 试点浏览器基座（playwright-extra + stealth）
+
+**Reason**: 试点（`pilot-playwright-migration`）结论为 GO，试点基座收敛为正式基座（见本变更新增的「Playwright 浏览器基座（登录路径正式引擎）」）。
+
+**Migration**: 由「Playwright 浏览器基座（登录路径正式引擎）」requirement 承接——按浏览器分流（Chromium=playwright-extra+stealth；Firefox=原生引擎+laodeng+自研 evasion）并要求常驻跨浏览器反检测自检。前置：本变更需在 `pilot-playwright-migration` 归档之后应用（届时试点 requirement 已并入 main specs 方可移除）。
