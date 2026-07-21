@@ -18,10 +18,28 @@ import { initBrowser } from './init-browser.mjs'
 export const loginEventBus = new EventEmitter()
 
 // 与 Puppeteer 版 main 等价的登录采集全链路，走 Playwright 基座。
-// 决策 4：不加载 EditThisCookie 扩展，凭据改用 context.cookies() 自动采集，
-// 从而不依赖 Chrome 扩展、可跨 Chromium/Firefox。
-export async function mainWithPlaywright({ browserType = 'chromium', executablePath } = {}) {
-  const { browser, context } = await initBrowser({ browserType, executablePath, headless: false })
+// 凭据用 context.cookies() 自动采集（不依赖扩展、可跨浏览器）；EditThisCookie 扩展作为
+// Chromium-only 便利项按需预加载（经 enableExtensions；沿用本包「预加载扩展」的既有 UX）。
+export async function mainWithPlaywright({
+  browserType = 'chromium',
+  executablePath,
+  enableExtensions = []
+} = {}) {
+  const { browser, context } = await initBrowser({
+    browserType,
+    executablePath,
+    enableExtensions,
+    headless: false
+  })
+
+  const closeContext = async () => {
+    try {
+      if (browser) await browser.close()
+      else await context.close()
+    } catch {
+      // ignore
+    }
+  }
 
   // 关闭多余标签页（Playwright：context 'page' 事件；保留首个页面）
   const closeAttachedSet = new WeakSet()
@@ -35,10 +53,11 @@ export async function mainWithPlaywright({ browserType = 'chromium', executableP
     }
   })
 
-  const page = await context.newPage()
+  // 持久化上下文（加载扩展时）会自带初始页面；否则新建一个
+  const page = context.pages()[0] ?? (await context.newPage())
 
   page.once('close', async () => {
-    await browser.close().catch(() => {})
+    await closeContext()
     try {
       const electron = await import('electron')
       electron.app?.quit?.()

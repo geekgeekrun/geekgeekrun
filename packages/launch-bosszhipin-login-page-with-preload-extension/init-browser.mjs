@@ -13,6 +13,9 @@
 // anonymize-ua 无 playwright-extra 对应插件：统一改用原生 newContext({ userAgent })，
 // 语义对齐旧 makeWindows:false——默认不伪造平台、沿用原生（非 headless）UA，仅在需要时
 // 以显式 userAgent 覆盖并剥离 "Headless" 痕迹。
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { firefox } from 'playwright'
 import playwrightExtra from 'playwright-extra'
 import StealthPlugin from 'puppeteer-extra-plugin-stealth'
@@ -53,19 +56,29 @@ const hideWebdriverScript = () => {
  *   Chrome**（避免依赖 Playwright 自带浏览器下载）。仅 Chromium 生效——Firefox 需 Playwright
  *   自带的 juggler 构建，无法用任意系统 Firefox（打包内 Firefox 支持留待「浏览器管理」变更）。
  * @param {string} [opts.userAgent] 显式 UA；缺省时不覆盖（用原生非 headless UA）。
+ * @param {string[]} [opts.enableExtensions] 需预加载的 Chrome 扩展目录（如 EditThisCookie）。
+ *   仅 Chromium 生效：Playwright 加载扩展只能经 `launchPersistentContext` + `--load-extension`，
+ *   且需非 headless。Firefox 不支持 Chrome 扩展（忽略）。
  * @param {object} [opts.launchOptions] 透传给 engine.launch 的额外参数。
  * @param {object} [opts.contextOptions] 透传给 browser.newContext 的额外参数。
- * @returns {Promise<{browser, context, browserType}>}
+ * @returns {Promise<{browser, context, browserType}>} 扩展模式下 browser 可能为 context.browser()（持久化上下文）。
  */
 export async function initBrowser({
   browserType = 'chromium',
   headless = false,
   executablePath,
   userAgent,
+  enableExtensions = [],
   launchOptions = {},
   contextOptions = {}
 } = {}) {
-  let browser
+  const uaOption = userAgent ? { userAgent: sanitizeUserAgent(userAgent) } : {}
+  const wantExtensions =
+    browserType === 'chromium' && Array.isArray(enableExtensions) && enableExtensions.length > 0
+
+  let browser = null
+  let context
+
   if (browserType === 'chromium') {
     if (!chromiumStealthApplied) {
       const stealth = StealthPlugin()
@@ -76,23 +89,40 @@ export async function initBrowser({
       chromiumExtra.use(stealth)
       chromiumStealthApplied = true
     }
-    browser = await chromiumExtra.launch({
-      headless,
-      ...(executablePath ? { executablePath } : {}),
-      ...launchOptions
-    })
+    if (wantExtensions) {
+      // 加载 Chrome 扩展（如 EditThisCookie）：Playwright 仅经持久化上下文 + --load-extension 支持，
+      // 且必须非 headless。用临时 user-data-dir 起一个持久化上下文。
+      const paths = enableExtensions.join(',')
+      const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ggr-pw-login-'))
+      context = await chromiumExtra.launchPersistentContext(userDataDir, {
+        headless: false,
+        ...(executablePath ? { executablePath } : {}),
+        ...uaOption,
+        ...launchOptions,
+        args: [
+          `--disable-extensions-except=${paths}`,
+          `--load-extension=${paths}`,
+          ...(launchOptions.args ?? [])
+        ],
+        ...contextOptions
+      })
+      browser = context.browser()
+    } else {
+      browser = await chromiumExtra.launch({
+        headless,
+        ...(executablePath ? { executablePath } : {}),
+        ...launchOptions
+      })
+      context = await browser.newContext({ ...uaOption, ...contextOptions })
+    }
   } else if (browserType === 'firefox') {
     // 原生 firefox：不引入 stealth 的 Chromium 专属启动参数/evasion（见文件头说明）。
     // 注意：executablePath 对 Firefox 无效——Playwright Firefox 需其自带 juggler 构建。
     browser = await firefox.launch({ headless, ...launchOptions })
+    context = await browser.newContext({ ...uaOption, ...contextOptions })
   } else {
     throw new Error(`initBrowser: unsupported browserType "${browserType}" (chromium | firefox)`)
   }
-
-  const context = await browser.newContext({
-    ...(userAgent ? { userAgent: sanitizeUserAgent(userAgent) } : {}),
-    ...contextOptions
-  })
 
   // laodeng：evaluateOnNewDocument → context.addInitScript（覆盖当前/未来页面，两浏览器通用）
   await applyLaodeng(context)
