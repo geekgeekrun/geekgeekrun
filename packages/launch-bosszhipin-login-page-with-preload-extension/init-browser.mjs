@@ -68,7 +68,12 @@ export async function initBrowser({
   let browser
   if (browserType === 'chromium') {
     if (!chromiumStealthApplied) {
-      chromiumExtra.use(StealthPlugin())
+      const stealth = StealthPlugin()
+      // 禁用 user-agent-override evasion：它依赖独立插件 puppeteer-extra-plugin-user-preferences，
+      // 打包后 playwright-extra 动态 require 该依赖会失败（"Plugin dependency not found" → 浏览器拉不起来）。
+      // 我们本就通过 newContext({ userAgent }) 设置 UA，故禁用它无功能损失。
+      stealth.enabledEvasions.delete('user-agent-override')
+      chromiumExtra.use(stealth)
       chromiumStealthApplied = true
     }
     browser = await chromiumExtra.launch({

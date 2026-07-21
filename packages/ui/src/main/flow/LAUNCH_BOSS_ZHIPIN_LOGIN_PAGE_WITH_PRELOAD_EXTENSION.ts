@@ -53,5 +53,6 @@ export const launchBossZhipinLoginPageWithPreloadExtension = async () => {
   })
   // 仅走 Playwright（Chromium），复用用户已装浏览器（executablePath），不再用 Puppeteer/initPuppeteer。
   // Firefox 打包内支持留待「浏览器管理」变更。
-  mainWithPlaywright({ browserType: 'chromium', executablePath: browserExecutable })
+  // 注意：getLastUsedAndAvailableBrowser() 返回 BrowserInfo 对象，需取其 executablePath 字符串。
+  mainWithPlaywright({ browserType: 'chromium', executablePath: browserExecutable.executablePath })
 }
