@@ -92,16 +92,31 @@ export async function initBrowser({
     if (wantExtensions) {
       // 加载 Chrome 扩展（如 EditThisCookie）：Playwright 仅经持久化上下文 + --load-extension 支持，
       // 且必须非 headless。用临时 user-data-dir 起一个持久化上下文。
+      //
+      // 关键修复：Playwright 默认会传递多个禁用扩展的参数（不仅是 --disable-extensions），
+      // 仅移除 --disable-extensions 不够。必须通过 ignoreDefaultArgs: true 完全接管参数，
+      // 手动提供 Chrome 运行所需的最小参数集 + 扩展加载参数。
       const paths = enableExtensions.join(',')
       const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ggr-pw-login-'))
       context = await chromiumExtra.launchPersistentContext(userDataDir, {
         headless: false,
         ...(executablePath ? { executablePath } : {}),
         ...uaOption,
+        ignoreDefaultArgs: true,
         ...launchOptions,
         args: [
+          '--user-data-dir=' + userDataDir,
+          '--no-first-run',
+          '--no-default-browser-check',
+          '--no-sandbox',
+          '--disable-setuid-sandbox',
+          '--disable-dev-shm-usage',
+          '--disable-blink-features=AutomationControlled',
           `--disable-extensions-except=${paths}`,
           `--load-extension=${paths}`,
+          '--flag-switches-begin',
+          '--flag-switches-end',
+          'about:blank',
           ...(launchOptions.args ?? [])
         ],
         ...contextOptions

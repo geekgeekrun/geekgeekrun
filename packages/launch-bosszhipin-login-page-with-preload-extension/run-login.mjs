@@ -9,6 +9,10 @@
 //   （默认 ~/.geekgeekrun，可用环境变量 GEEKGEEKRUN_HOME 指定隔离目录）下的
 //   storage/boss-cookies.json 与 storage/boss-local-storage.json。
 import { mainWithPlaywright, loginEventBus } from './login-playwright.mjs'
+import {
+  ensureEditThisCookie,
+  editThisCookieExtensionPath
+} from './utils.mjs'
 
 const raw = process.argv.slice(2)
 const engineArg =
@@ -25,8 +29,21 @@ loginEventBus.on('cookie-collected', (cookies) => {
   console.log(`[${browserType}] 已采集 ${Array.isArray(cookies) ? cookies.length : '?'} 条 cookie；已写入运行时目录。`)
 })
 
+// 与生产入口（LAUNCH_BOSS_ZHIPIN_LOGIN_PAGE_WITH_PRELOAD_EXTENSION）对齐：
+// Chromium 下预加载 EditThisCookie 扩展；失败不致命（自动采集不依赖扩展）。
+let enableExtensions = []
+if (browserType === 'chromium') {
+  try {
+    await ensureEditThisCookie()
+    enableExtensions = [editThisCookieExtensionPath]
+    console.log(`[${browserType}] 已预加载扩展: ${editThisCookieExtensionPath}`)
+  } catch (err) {
+    console.error(`[${browserType}] EditThisCookie 扩展准备失败，将不加载扩展继续`, err)
+  }
+}
+
 console.log(`[${browserType}] 启动登录窗口，请在打开的浏览器中扫码登录…（GEEKGEEKRUN_HOME=${process.env.GEEKGEEKRUN_HOME ?? '默认 ~/.geekgeekrun'}）`)
-mainWithPlaywright({ browserType }).catch((err) => {
+mainWithPlaywright({ browserType, enableExtensions }).catch((err) => {
   console.error('登录采集失败：', err)
   process.exit(1)
 })
