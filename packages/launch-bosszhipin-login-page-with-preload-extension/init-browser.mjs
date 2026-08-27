@@ -48,6 +48,44 @@ const hideWebdriverScript = () => {
 }
 
 /**
+ * 装载解包扩展（EditThisCookie 等）。
+ *
+ * **不要用 `--load-extension`**：Chrome 137 起品牌版 Google Chrome 已硬编码拒绝该开关
+ * （二进制里就写着 "--load-extension is not allowed in Google Chrome, ignoring."，
+ * 无 feature flag 可绕过；Chromium / Chrome for Testing / Edge 才仍然认）。Chrome 给出的
+ * 替代通道是浏览器级 CDP 命令 `Extensions.loadUnpacked` —— 本仓库 LAUNCH_BOSS_SITE 那条
+ * Puppeteer 路径之所以在品牌 Chrome 上能加载扩展，正是因为 puppeteer 的 `enableExtensions`
+ * 走的就是这个命令（见 puppeteer-core BrowserLauncher → browser.installExtension）。
+ *
+ * 前置条件（与 puppeteer 同款配方，实测缺一不可）：
+ *   - 必须经 `--remote-debugging-pipe` 连接（Playwright 默认如此；勿用 ignoreDefaultArgs: true
+ *     整包丢默认参数，那会连管道一起丢掉）；
+ *   - 启动参数里**不能**留 Playwright 默认的 `--disable-extensions`，否则 loadUnpacked 虽返回
+ *     扩展 id，但扩展不会真正启用（实测 Chrome 151：chrome://extensions-internals 里查不到）；
+ *   - 追加 `--enable-unsafe-extension-debugging`（puppeteer 同样追加）。
+ *
+ * @param {import('playwright').Browser | null} browser
+ * @param {string[]} extensionPaths
+ */
+async function loadUnpackedExtensions(browser, extensionPaths) {
+  if (!browser || !extensionPaths.length) {
+    return
+  }
+  let cdpSession = null
+  try {
+    cdpSession = await browser.newBrowserCDPSession()
+    for (const extensionPath of extensionPaths) {
+      await cdpSession.send('Extensions.loadUnpacked', { path: extensionPath })
+    }
+  } catch (err) {
+    // 扩展只是便利项（cookie 采集走 context.cookies()），装不上不致命，但要留下痕迹
+    console.error('[initBrowser] 扩展装载失败（Extensions.loadUnpacked）', err)
+  } finally {
+    await cdpSession?.detach().catch(() => {})
+  }
+}
+
+/**
  * 启动 Playwright 基座。
  * @param {object} [opts]
  * @param {'chromium'|'firefox'} [opts.browserType='chromium']
@@ -57,8 +95,8 @@ const hideWebdriverScript = () => {
  *   自带的 juggler 构建，无法用任意系统 Firefox（打包内 Firefox 支持留待「浏览器管理」变更）。
  * @param {string} [opts.userAgent] 显式 UA；缺省时不覆盖（用原生非 headless UA）。
  * @param {string[]} [opts.enableExtensions] 需预加载的 Chrome 扩展目录（如 EditThisCookie）。
- *   仅 Chromium 生效：Playwright 加载扩展只能经 `launchPersistentContext` + `--load-extension`，
- *   且需非 headless。Firefox 不支持 Chrome 扩展（忽略）。
+ *   仅 Chromium 生效：走持久化上下文 + CDP `Extensions.loadUnpacked`（见 loadUnpackedExtensions），
+ *   且需非 headless。装载失败只打日志、不抛错。Firefox 不支持 Chrome 扩展（忽略）。
  * @param {object} [opts.launchOptions] 透传给 engine.launch 的额外参数。
  * @param {object} [opts.contextOptions] 透传给 browser.newContext 的额外参数。
  * @returns {Promise<{browser, context, browserType}>} 扩展模式下 browser 可能为 context.browser()（持久化上下文）。
@@ -90,38 +128,26 @@ export async function initBrowser({
       chromiumStealthApplied = true
     }
     if (wantExtensions) {
-      // 加载 Chrome 扩展（如 EditThisCookie）：Playwright 仅经持久化上下文 + --load-extension 支持，
-      // 且必须非 headless。用临时 user-data-dir 起一个持久化上下文。
+      // 扩展只存在于**默认（持久化）上下文**里——browser.newContext() 是无痕上下文，扩展在那里
+      // 不可用。故用临时 user-data-dir 起一个持久化上下文，且必须非 headless。
       //
-      // 关键修复：Playwright 默认会传递多个禁用扩展的参数（不仅是 --disable-extensions），
-      // 仅移除 --disable-extensions 不够。必须通过 ignoreDefaultArgs: true 完全接管参数，
-      // 手动提供 Chrome 运行所需的最小参数集 + 扩展加载参数。
-      const paths = enableExtensions.join(',')
+      // 切勿改回 ignoreDefaultArgs: true —— Playwright 的默认参数里还有它与浏览器通信必需的
+      // --remote-debugging-pipe（见 chromium defaultArgs）。整体丢弃默认参数会让浏览器窗口能开、
+      // 但 Playwright 连不上，launch 卡满超时后把浏览器杀掉；且 ignoreAllDefaultArgs 会跳过
+      // 持久化上下文默认页面的加载（context.pages() 为空）。这里只精确忽略 --disable-extensions。
       const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ggr-pw-login-'))
       context = await chromiumExtra.launchPersistentContext(userDataDir, {
         headless: false,
         ...(executablePath ? { executablePath } : {}),
         ...uaOption,
-        ignoreDefaultArgs: true,
+        ignoreDefaultArgs: ['--disable-extensions'],
         ...launchOptions,
-        args: [
-          '--user-data-dir=' + userDataDir,
-          '--no-first-run',
-          '--no-default-browser-check',
-          '--no-sandbox',
-          '--disable-setuid-sandbox',
-          '--disable-dev-shm-usage',
-          '--disable-blink-features=AutomationControlled',
-          `--disable-extensions-except=${paths}`,
-          `--load-extension=${paths}`,
-          '--flag-switches-begin',
-          '--flag-switches-end',
-          'about:blank',
-          ...(launchOptions.args ?? [])
-        ],
+        args: ['--enable-unsafe-extension-debugging', ...(launchOptions.args ?? [])],
         ...contextOptions
       })
       browser = context.browser()
+      // 扩展经 CDP 装载（详见 loadUnpackedExtensions 的说明），不是 --load-extension
+      await loadUnpackedExtensions(browser, enableExtensions)
     } else {
       browser = await chromiumExtra.launch({
         headless,
