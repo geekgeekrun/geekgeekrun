@@ -4,23 +4,23 @@
 
 ## 1. 前置：cookie 反向转换（纯函数，零风险）
 
-- [ ] 1.1 在 `packages/utils/playwright/cookie.mjs` 新增 `toPlaywrightCookieList()`：剥离非 `Strict|Lax|None` 的 `sameSite`（含 `'unspecified'`）、`session`/`expires === -1` 时剥离 `expires`、缺 `domain`/`path` 时补 `url: 'https://www.zhipin.com/'`、丢弃 Playwright 不认的字段（`session`/`storeId` 等）
-- [ ] 1.2 补 `cookie.test.mjs` 用例：`sameSite` 各取值、会话 cookie、缺 `domain`/`path`、与 `toAppCookieList()` 往返一致性
+- [x] 1.1 在 `packages/utils/playwright/cookie.mjs` 新增 `toPlaywrightCookieList()`：剥离非 `Strict|Lax|None` 的 `sameSite`（含 `'unspecified'`）、`session`/`expires === -1` 时剥离 `expires`、缺 `domain`/`path` 时补 `url: 'https://www.zhipin.com/'`、丢弃 Playwright 不认的字段（`session`/`storeId` 等）
+- [x] 1.2 补 `cookie.test.mjs` 用例：`sameSite` 各取值、会话 cookie、缺 `domain`/`path`、与 `toAppCookieList()` 往返一致性
 
 ## 2. 引擎替换
 
-- [ ] 2.1 `LAUNCH_BOSS_SITE/index.ts` 改用 `initBrowser({ browserType:'chromium', executablePath, enableExtensions:[editThisCookieExtensionPath] })`，删除 `initPuppeteer()` 与 `puppeteer.launch({ pipe:true, enableExtensions })`
-- [ ] 2.2 浏览器供给：flow 内 `getLastUsedAndAvailableBrowser()` → 无则 `configWithBrowserAssistant({ autoFind:true })` → 仍无则弹错退出（与登录 flow 一致）
-- [ ] 2.3 cookie 注入：逐条 `page.setCookie` + `sameSite='unspecified'` → `context.addCookies(toPlaywrightCookieList(bossCookies))`
-- [ ] 2.4 localStorage 注入：`setDomainLocalStorage(browser, ...)`（puppeteer 版）→ `@geekgeekrun/utils/playwright/local-storage.mjs`（context 版）
-- [ ] 2.5 删除 `import { Target } from 'puppeteer'` 及该 flow 内其余 Puppeteer 类型/API 引用
+- [x] 2.1 `LAUNCH_BOSS_SITE/index.ts` 改用 `initBrowser({ browserType:'chromium', executablePath, enableExtensions:[editThisCookieExtensionPath] })`，删除 `initPuppeteer()` 与 `puppeteer.launch({ pipe:true, enableExtensions })`
+- [x] 2.2 浏览器供给：flow 内 `getLastUsedAndAvailableBrowser()` → 无则 `configWithBrowserAssistant({ autoFind:true })` → 仍无则弹错退出（与登录 flow 一致）
+- [x] 2.3 cookie 注入：逐条 `page.setCookie` + `sameSite='unspecified'` → `context.addCookies(toPlaywrightCookieList(bossCookies))`
+- [x] 2.4 localStorage 注入：`setDomainLocalStorage(browser, ...)`（puppeteer 版）→ `@geekgeekrun/utils/playwright/local-storage.mjs`（context 版）
+- [x] 2.5 删除 `import { Target } from 'puppeteer'` 及该 flow 内其余 Puppeteer 类型/API 引用
 
 ## 3. 页面与进程编排改写
 
-- [ ] 3.1 `browser.on('targetcreated')` → `context.on('page')`，并对启动时已存在的页面补挂监听（`attachRequestsListener` 改接收 `Page` 而非 `Target`）
-- [ ] 3.2 页面计数与收尾：`browser.on('targetdestroyed')` + `browser.process().kill()` → `page.on('close')` 自行计数 + `context.close()`；`SUB_PROCESS_OF_OPEN_BOSS_SITE_CAN_BE_KILLED` 与 `process.exit(0)` 时序不变
-- [ ] 3.3 `NEW_WINDOW` 消息：`browser.newPage()` → `context.newPage()`；`browser.pages()` → `context.pages()`
-- [ ] 3.4 `OPEN_SETTING_WINDOW/ipc/index.ts` spawn `--mode=launchBossSite` 处清理 `PUPPETEER_EXECUTABLE_PATH` 浏览器路径注入（不改 `find-chrome-bin` 自身的环境变量探测行为）
+- [x] 3.1 `browser.on('targetcreated')` → `context.on('page')`，并对启动时已存在的页面补挂监听（`attachRequestsListener` 改接收 `Page` 而非 `Target`）
+- [x] 3.2 页面计数与收尾：`browser.on('targetdestroyed')` + `browser.process().kill()` → `page.on('close')` 自行计数 + `context.close()`；`SUB_PROCESS_OF_OPEN_BOSS_SITE_CAN_BE_KILLED` 与 `process.exit(0)` 时序不变
+- [x] 3.3 `NEW_WINDOW` 消息：`browser.newPage()` → `context.newPage()`；`browser.pages()` → `context.pages()`
+- [x] 3.4 `OPEN_SETTING_WINDOW/ipc/index.ts` spawn `--mode=launchBossSite` 处清理 `PUPPETEER_EXECUTABLE_PATH` 浏览器路径注入（不改 `find-chrome-bin` 自身的环境变量探测行为）
 
 ## 4. 逐点实测 `page.evaluate`
 
