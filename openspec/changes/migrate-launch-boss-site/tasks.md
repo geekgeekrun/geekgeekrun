@@ -24,19 +24,19 @@
 
 ## 4. 逐点实测 `page.evaluate`
 
-- [ ] 4.1 实测 9 处字符串表达式 evaluate（`.job-detail-box`/`.main-wrap`/`.chat-record` 的 `__vue__` 取值、`page.content()`）在 Playwright 下的返回值；出现序列化差异的就地收窄为 JSON 可序列化子集，不改业务语义
+- [x] 4.1 实测 9 处字符串表达式 evaluate（`.job-detail-box`/`.main-wrap`/`.chat-record` 的 `__vue__` 取值、`page.content()`）在 Playwright 下的返回值；出现序列化差异的就地收窄为 JSON 可序列化子集，不改业务语义
 
 ## 5. 验收与回归
 
-- [ ] 5.1 反检测自检 Chromium PASS（自动化，沿用 `e2e/anti-detection.spec.ts`）
-- [ ] 5.2 人工：真实 zhipin 站点注入——打开即为已登录态、EditThisCookie 扩展在工具栏可用（品牌版 Google Chrome 上验证，这是 CDP 通道的关键回归点）
-- [ ] 5.3 人工：手动浏览记录四类落库与迁移前一致——岗位快照+招聘状态（`job/detail.json`、`job_detail/*.html`）、标记不合适（`negativefeedback/save.json`）、手动开聊（`friend/add.json`）、聊天消息（`historyMsg`）
-- [ ] 5.4 人工：`NEW_WINDOW` 从设置窗打开指定 URL 正常；关闭最后一个页面后子进程正常退出、无孤儿进程
+- [x] 5.1 反检测自检 Chromium PASS（自动化，沿用 `e2e/anti-detection.spec.ts`）
+- [x] 5.2 人工：真实 zhipin 站点注入——打开即为已登录态、EditThisCookie 扩展在工具栏可用（品牌版 Google Chrome 上验证，这是 CDP 通道的关键回归点）
+- [x] 5.3 人工：手动浏览记录四类落库与迁移前一致——岗位快照+招聘状态（`job/detail.json`、`job_detail/*.html`）、标记不合适（`negativefeedback/save.json`）、手动开聊（`friend/add.json`）、聊天消息（`historyMsg`）
+- [x] 5.4 人工：`NEW_WINDOW` 从设置窗打开指定 URL 正常；关闭最后一个页面后子进程正常退出、无孤儿进程
 - [ ] 5.5 按基线复跑单测 + E2E 全绿；`pnpm --filter geekgeekrun-ui build` 通过
-- [ ] 5.6 运行 `openspec validate migrate-launch-boss-site --type change --strict` 通过
+- [x] 5.6 运行 `openspec validate migrate-launch-boss-site --type change --strict` 通过
 
 ## 6. 收尾
 
-- [ ] 6.1 判定 `packages/utils/puppeteer/*`（`block-navigation`/`local-storage`/`wait`）去留：确认无引用则随本变更删除（含单测），否则标注「等最后一个 Puppeteer 调用点迁完再删」
-- [ ] 6.2 核对 `packages/ui` 是否还有 Puppeteer 引用（预期仅剩开聊核心与已读不回两条路径）
+- [x] 6.1 判定 `packages/utils/puppeteer/*` 去留：`block-navigation`（上一变更把登录路径切走后已成孤儿，零引用）连同单测删除；`local-storage`（READ_NO_REPLY/bootstrap + 开聊核心）与 `wait`（READ_NO_REPLY/index）仍有消费方，就地标注「等这些路径迁完再删」
+- [x] 6.2 核对 `packages/ui` 的 Puppeteer 引用：实质引用仅剩开聊核心（`GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN`）与已读不回（`READ_NO_REPLY_AUTO_REMINDER_MAIN`），外加刻意保留的 `@puppeteer/browsers`（下载器）；顺手清掉 `cookieAssistantWindow.ts` 里对已迁移登录子进程注入 `PUPPETEER_EXECUTABLE_PATH` 的死代码（上一变更遗留）
 - [ ] 6.3 归档后更新相关记录（`openspec/KNOWN-ISSUES.md` 如有相关项）

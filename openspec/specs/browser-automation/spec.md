@@ -97,29 +97,30 @@ TBD - created by archiving change baseline-project-state. Update Purpose after a
 - **WHEN** anonymize-ua 插件挂载时浏览器已存在页面（如初始页）
 - **THEN** 补丁新增的 `onBrowser` 遍历所有已存在页面逐一 `handler`，对其 `stripHeadless`（把 `HeadlessChrome/` 换为 `Chrome/`）后 `setUserAgent`；因 `makeWindows: false` 保留真实平台 token 以与其它指纹保持自洽
 
-### Requirement: Playwright 试点浏览器基座（playwright-extra + stealth）
+### Requirement: Playwright 浏览器基座（登录路径正式引擎）
 
-作为 Puppeteer 到 Playwright 迁移的可行性试点，系统 SHALL 提供一套基于 `playwright-extra` 的浏览器基座，与现有 Puppeteer 基座**并存**（不移除、不改写现有 Puppeteer 相关 requirement）。该基座 SHALL 复用现有反检测策略：以 `playwright-extra` 装配 `puppeteer-extra-plugin-stealth`，将自定义 `laodeng` 反检测逻辑改写为 `playwright-extra` 插件（页面级注入由 `evaluateOnNewDocument` 迁移为 `addInitScript`），并用 Playwright 原生 `userAgent`/context 选项替代 `anonymize-ua`。基座 SHALL 支持在 **Chromium 与 Firefox** 两种浏览器上启动。
+系统 SHALL 提供正式的 Playwright 浏览器基座，作为**登录路径的默认引擎**（收敛自 `pilot-playwright-migration` 的试点基座）。该基座 SHALL 与现有 Puppeteer 基座并存，不改写 Puppeteer 相关 requirement。
 
-#### Scenario: 多浏览器启动并通过反检测自检
+基座 SHALL 按浏览器分流装配反检测：
+- **Chromium** SHALL 经 `playwright-extra` 装配 `puppeteer-extra-plugin-stealth`，并叠加 laodeng（`addInitScript`）。
+- **Firefox** SHALL 使用**原生 `playwright.firefox` 引擎**（不引入 stealth 的 Chromium 专属启动参数与 evasion），叠加 laodeng（`addInitScript`）与一套**自研 evasion**（至少含 `navigator.webdriver` 隐藏）。
 
-- **WHEN** 试点以 Playwright 基座分别在 Chromium 与 Firefox 上启动并打开 zhipin
-- **THEN** 页面反检测自检通过（如 `navigator.webdriver` 未暴露、原生函数 `toString` 未泄漏自动化痕迹）
-- **AND** 两种浏览器均能完成导航而不被判定为自动化脚本
+基座 SHALL 复用统一的页面工具（导航拦截 / localStorage 注入 / 等待页面 / cookie 字段补齐），并 SHALL 提供**可重复运行的跨浏览器反检测自检**。
 
-#### Scenario: 试点登录采集不依赖浏览器扩展
+#### Scenario: Chromium 经 stealth 通过反检测自检
 
-- **WHEN** 试点流程在未加载 EditThisCookie 扩展的情况下完成登录
-- **THEN** 系统 SHALL 通过 Playwright 的 `context.cookies()` 自动采集登录凭据
-- **AND** cookie 与 localStorage 能按现有存储格式落盘（扩展仅作为 Chromium-only 便利项，非跨浏览器必需）
+- **WHEN** 以 Chromium 启动基座并打开页面
+- **THEN** `navigator.webdriver` 未暴露
+- **AND** 原生函数 `toString` 无自动化痕迹泄漏（laodeng 生效）
 
-#### Scenario: 页面工具迁移到 Playwright API
+#### Scenario: Firefox 经原生引擎 + 自研 evasion 通过反检测自检
 
-- **WHEN** 试点使用导航拦截 / localStorage 注入 / 等待页面等工具
-- **THEN** 这些工具以 Playwright API 实现（`page.route` 拦截、`route.fulfill` 伪造响应、基于 `context.pages()` 的页面等待），行为与 Puppeteer 版等价
+- **WHEN** 以 Firefox 启动基座并打开页面
+- **THEN** 不注入 Chromium 专属启动参数（不产生多余窗口）
+- **AND** `navigator.webdriver` 未暴露、laodeng 生效
 
-#### Scenario: 与 Puppeteer 基座并存
+#### Scenario: 反检测自检作为迁移回归门
 
-- **WHEN** 试点期间运行未迁移的其它流程（仍用 Puppeteer）
-- **THEN** Puppeteer 依赖与其行为保持不变，两套基座互不影响
+- **WHEN** 运行跨浏览器反检测自检
+- **THEN** Chromium 与 Firefox 均 PASS，作为迁移的可重复回归门
 

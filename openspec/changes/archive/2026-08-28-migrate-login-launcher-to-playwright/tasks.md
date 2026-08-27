@@ -23,7 +23,7 @@
 ## 4. 验收与回归
 
 - [x] 4.1 反检测自检在 Chromium/Firefox 均 PASS（自动化，`e2e/anti-detection.spec.ts`）
-- [ ] 4.2 Chromium：**打包产物**真实 zhipin 登录采集 + 凭据被应用消费（人工；重点验证 Playwright 在打包 Electron 子进程内经 `executablePath` 拉起用户 Chrome 可跑通）
+- [x] 4.2 Chromium：**打包产物**真实 zhipin 登录采集 + 凭据被应用消费（人工；重点验证 Playwright 在打包 Electron 子进程内经 `executablePath` 拉起用户 Chrome 可跑通）
 - [ ] 4.3 Firefox：打包内**暂不支持**（浏览器供给推迟到「浏览器管理」变更）；开发态 Firefox 登录已在试点验证。本项标记为**推迟**，不在本变更验收
 - [x] 4.4 按 `pilot-playwright-migration/baseline.md` 复跑单测 + E2E 对照全绿：单测 631、E2E 43（基线 41 + 新增 2 反检测），UI 打包构建通过（Playwright 已进主进程 bundle）
 - [x] 4.5 运行 `openspec validate migrate-login-launcher-to-playwright --type change --strict` 通过
