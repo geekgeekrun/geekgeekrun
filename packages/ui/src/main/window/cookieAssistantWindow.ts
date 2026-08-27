@@ -81,9 +81,12 @@ export function createCookieAssistantWindow(
       })
       return
     }
+    // 子进程（launchBossZhipinLoginPageWithPreloadExtension）已迁到 Playwright，它自己经
+    // getLastUsedAndAvailableBrowser() 取 executablePath —— Playwright 不读
+    // PUPPETEER_EXECUTABLE_PATH，故不再注入该环境变量。
+    // 上面的解析仍需保留：它负责在记录缺失时拉起浏览器助手并落盘，子进程据此读到路径。
     const subProcessEnv = {
-      ...process.env,
-      PUPPETEER_EXECUTABLE_PATH: puppeteerExecutable.executablePath
+      ...process.env
     }
     subProcessOfBossZhipinLoginPageWithPreloadExtension = childProcess.spawn(
       process.argv[0],

@@ -1,3 +1,6 @@
+// 去留：仍被未迁移的 Puppeteer 路径使用（READ_NO_REPLY_AUTO_REMINDER_MAIN/bootstrap.ts、
+// geek-auto-start-chat-with-boss/index.mjs）。等这两条路径迁到 Playwright 后，连同单测一并删除，
+// 改用 utils/playwright/local-storage.mjs（context 版）。
 export const setDomainLocalStorage = async (browser, url, kv) => {
   const page = await browser.newPage();
   await page.setRequestInterception(true);
