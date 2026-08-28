@@ -154,6 +154,23 @@ export async function launchApp(
   })
 }
 
+/** 自顶向下收集某进程的全部后代 pid（POSIX：靠 pgrep -P 逐层展开）。 */
+function collectDescendantPids(pid: number): number[] {
+  const descendants: number[] = []
+  const pending = [pid]
+  while (pending.length) {
+    const current = pending.pop()!
+    const result = spawnSync('pgrep', ['-P', String(current)], { encoding: 'utf8' })
+    const children = (result.stdout ?? '')
+      .split('\n')
+      .map((line) => Number(line.trim()))
+      .filter((childPid) => Number.isInteger(childPid) && childPid > 0)
+    descendants.push(...children)
+    pending.push(...children)
+  }
+  return descendants
+}
+
 function killProcessTree(pid?: number): void {
   if (!pid) return
   try {
@@ -161,10 +178,53 @@ function killProcessTree(pid?: number): void {
       // /T 连同子进程一起结束（含 renderer/gpu/utility 及守护进程），/F 强制
       spawnSync('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore' })
     } else {
+      // POSIX 没有 taskkill /T：只 kill 主进程的话，detached 起的守护进程会被 init
+      // 收养成孤儿（实测跑一轮 43 条用例漏 73 个 daemon、连带 200+ 个 helper 进程）。
+      // 也不能按进程组 kill——守护进程 detached 后自成一组，收不到信号。
+      // 故先把后代全枚举出来，**自底向上**逐个 SIGKILL，最后才杀主进程：
+      // 反过来先杀主进程会让后代提前被收养，pgrep -P 就再也串不起这棵树。
+      for (const descendantPid of collectDescendantPids(pid).reverse()) {
+        try {
+          process.kill(descendantPid, 'SIGKILL')
+        } catch {
+          // 可能已自行退出
+        }
+      }
       process.kill(pid, 'SIGKILL')
     }
   } catch {
     // ignore
+  }
+}
+
+/**
+ * 兜底清扫：按隔离运行时目录（GEEKGEEKRUN_HOME）杀掉本用例遗留的进程。
+ *
+ * 为什么需要：用例自身触发退出时（首启协议页点「退出程序」），主进程先于 closeApp 结束，
+ * detached 守护进程当场被 init 收养——此时既没有 pid 可用，也无法再靠 pgrep -P 串起进程树。
+ * 好在每个用例的 GEEKGEEKRUN_HOME 都是唯一的临时目录，可据此精确定位到本用例的残留进程，
+ * 不会误伤用户自己开着的应用实例。
+ *
+ * Windows 由 taskkill /T 覆盖，无需此路径。
+ */
+function killProcessesByRuntimeDir(runtimeDir: string): void {
+  if (process.platform === 'win32' || !runtimeDir) return
+  try {
+    // macOS/BSD 的 ps -E 会把环境变量附在命令行之后，故可直接匹配到 GEEKGEEKRUN_HOME
+    const result = spawnSync('ps', ['-E', '-o', 'pid=,command='], { encoding: 'utf8' })
+    const lines = (result.stdout ?? '').split('\n')
+    for (const line of lines) {
+      if (!line.includes(runtimeDir)) continue
+      const pid = Number(line.trim().split(/\s+/)[0])
+      if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) continue
+      try {
+        process.kill(pid, 'SIGKILL')
+      } catch {
+        // 可能已退出
+      }
+    }
+  } catch {
+    // ps 不可用（如部分 Linux 容器）时放弃兜底，不影响用例结果
   }
 }
 
@@ -212,6 +272,8 @@ export const test = base.extend<Fixtures>({
     const app = await launchApp(runtimeDir)
     await use(app)
     await closeApp(app)
+    // closeApp 之后再扫一遍：覆盖「应用自行退出、守护进程已孤儿化」这种拿不到 pid 的情况
+    killProcessesByRuntimeDir(runtimeDir)
   },
   mainWindow: async ({ electronApp }, use) => {
     const win = await electronApp.firstWindow()

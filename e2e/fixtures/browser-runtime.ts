@@ -101,9 +101,12 @@ export function countProcessesByExe(executablePath: string): number {
       const n = Number((r.stdout || '').trim())
       return Number.isFinite(n) ? n : -1
     }
-    const r = spawnSync('pgrep', ['-fc', executablePath], { encoding: 'utf-8' })
-    const n = Number((r.stdout || '').trim())
-    return Number.isFinite(n) ? n : -1
+    // 只用 -f（BSD/macOS 的 pgrep 没有 -c，那是 Linux procps 的扩展；带 -c 会打印
+    // usage 到 stderr、stdout 为空 → Number('') === 0 → 恒返回 0，进程明明在跑也数不到）。
+    // 自己数行数，两个平台都成立。无匹配时 pgrep 退出码为 1 且 stdout 为空 → 0。
+    const r = spawnSync('pgrep', ['-f', executablePath], { encoding: 'utf-8' })
+    if (r.error) return -1
+    return (r.stdout || '').split('\n').filter((line) => line.trim()).length
   } catch {
     return -1
   }
