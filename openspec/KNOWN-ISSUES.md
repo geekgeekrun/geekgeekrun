@@ -106,6 +106,16 @@
 - **影响**：任何不经宿主 app 直接复用 geek-auto/index.mjs 的场景（如 Playwright 试点最初把登录流程放进会 import 它的 index.mjs）会解析失败；试点已通过把 Playwright 登录流程解耦到 `login-playwright.mjs`（只依赖 `runtime-file-utils.mjs`）规避。
 - **修复方向**：在 `geek-auto-start-chat-with-boss/package.json` 补 `@geekgeekrun/sqlite-plugin: workspace:*` 声明（全量迁移时一并处理）。
 
+### KI-10 · find-chrome-bin 的版本正则认不出 Chrome for Testing（POSIX） 🟢
+
+- **位置**：`node_modules/find-chrome-bin/src/chrome/index.js` 的 `isSuitableVersion`（正则 `/(Google Chrome|Chromium) ([0-9]{3}).*/`），经 `packages/ui/src/main/flow/DOWNLOAD_DEPENDENCIES/utils/puppeteer-executable/index.ts` 的 `findAndLocateUserInstalledChromiumExecutableSync` 使用。
+- **问题**：macOS/Linux 下该函数执行 `chrome --version` 解析文本，而 Chrome for Testing 输出 `Google Chrome for Testing 149.0.7827.55` —— "Google Chrome" 后面不是三位数字，正则不匹配 → 判定「找不到合适版本」。Windows 不受影响：win32 分支读文件 VersionInfo，拼出的是 `Google Chrome 149.x`，"for Testing" 已被抹掉。
+- **影响**：**很小**。应用自管的 Chrome for Testing 走 `@puppeteer/browsers` 的 `computeExecutablePath()` 直取路径，不经此正则；只有用户手动把 `CHROMIUM_EXECUTABLE_PATH` / `PUPPETEER_EXECUTABLE_PATH` 指向 CfT 构建时才会在 macOS/Linux 上被误判为「未找到可用浏览器」。
+- **是否修复**：**暂不修**。该工具的职责是查找用户经官方渠道安装的 Chrome，CfT 不属于此列（用户不会手动安装它）。为它放宽正则等于扩大该工具的职责范围。
+- **相关**：`e2e/browser-assistant.spec.ts` 曾用 CfT 驱动该检测器，在 Windows 上靠 VersionInfo 巧合通过、在 macOS 上暴露失败；已改为用 `resolveDetectableChromePath()` 取本机官方安装的 Chrome（`migrate-launch-boss-site`）。
+
+---
+
 ## 低优先级备查（边角项）
 
 - **死代码 `getExecutableFileVersion`**：`packages/utils/windows-only/file.mjs:3-25`（`wmic ... get Version`），全仓无引用者；`windows-only/` 目录唯一文件。可考虑删除。

@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { chromium } from '@playwright/test'
+import { findChrome } from 'find-chrome-bin'
 
 /**
  * 用户提供的非登录 cookie（仅 lastCity）。它的字段形状满足
@@ -42,6 +43,48 @@ export function resolveTestChromiumPath(): string | null {
 }
 
 /**
+ * 解析一个**应用的浏览器自动检测本身会接受**的 Chrome 可执行文件路径。
+ *
+ * 与 resolveTestChromiumPath 的区别、以及为什么需要两个：
+ * - 只需要「一个能跑起来的 Chromium」（自动开聊等用例，靠种子化 last-used-browser-record
+ *   直接喂路径、绕过检测）→ 用 resolveTestChromiumPath，Playwright 自带的即可。
+ * - 要验证**检测器自己**（本文件所在的浏览器助手用例）→ 必须喂它职责范围内的东西：
+ *   用户经官方渠道安装的 Google Chrome。Chrome for Testing 不属于此列——用户不会手动装它，
+ *   应用自管的那份也不走 find-chrome-bin（走 @puppeteer/browsers 的 computeExecutablePath）。
+ *   实测喂 CfT 会被拒：其 `--version` 输出为 "Google Chrome for Testing 149.0.7827.55"，
+ *   而 find-chrome-bin 的正则要求 "Google Chrome" 后紧跟三位数字，中间的 "for Testing" 使其
+ *   不匹配 → isSuitableVersion 返回 false。该用例过去在 Windows 上能过纯属巧合：win32 分支读的是
+ *   文件 VersionInfo，拼出来是 "Google Chrome 149.x"，"for Testing" 被抹掉了。
+ *
+ * 这里直接复用应用同款判定（find-chrome-bin + 同一个最低版本门槛）来取路径，
+ * 因此用例聚焦于「检测到之后有没有正确落盘」这条端到端接线，而非版本字符串怎么解析。
+ * 本机没有合格 Chrome 时返回 null —— 调用方应据此 skip。
+ */
+export async function resolveDetectableChromePath(): Promise<string | null> {
+  // 与 findAndLocateUserInstalledChromiumExecutableSync 保持一致：主版本 + 1
+  const min = readExpectChromiumMajorVersion() + 1
+  const found = await findChrome({ min })
+  return found?.executablePath && fs.existsSync(found.executablePath) ? found.executablePath : null
+}
+
+/**
+ * 从源码读取 EXPECT_CHROMIUM_BUILD_ID 的主版本号。
+ *
+ * 为什么不 import：`packages/ui` 不是 `type: module`，Playwright 会按 CJS 加载那个 `.ts`
+ * 源文件并在 `export` 处语法报错；转成默认导入/动态导入也绕不开。读源码可保持单一来源，
+ * 解析不到时**直接抛错**——常量被改名时要立刻暴露，而不是让用例静默 skip。
+ */
+function readExpectChromiumMajorVersion(): number {
+  const constantPath = path.resolve(process.cwd(), 'packages/ui/src/common/constant.ts')
+  const source = fs.readFileSync(constantPath, 'utf-8')
+  const matched = source.match(/EXPECT_CHROMIUM_BUILD_ID\s*=\s*['"](\d+)\./)
+  if (!matched) {
+    throw new Error(`无法从 ${constantPath} 解析 EXPECT_CHROMIUM_BUILD_ID`)
+  }
+  return Number(matched[1])
+}
+
+/**
  * 写入 <runtimeDir>/storage/last-used-browser-record（三行：可执行路径 / 展示名 /
  * CONFIG_VERSION=2），格式见 packages/ui/src/main/flow/DOWNLOAD_DEPENDENCIES/utils/
  * browser-history.ts。用于让自动开聊直接拿到浏览器、跳过版本门槛与助手窗口，
@@ -54,10 +97,7 @@ export function seedLastUsedBrowserRecord(
 ): void {
   const dir = path.join(runtimeDir, 'storage')
   fs.mkdirSync(dir, { recursive: true })
-  fs.writeFileSync(
-    path.join(dir, 'last-used-browser-record'),
-    `${executablePath}\n${label}\n2`
-  )
+  fs.writeFileSync(path.join(dir, 'last-used-browser-record'), `${executablePath}\n${label}\n2`)
 }
 
 /** 读取并解析 last-used-browser-record；不存在返回 null。 */

@@ -20,6 +20,8 @@ import { defineConfig } from '@playwright/test'
  */
 export default defineConfig({
   testDir: './e2e',
+  // 兜底清掉本轮遗留的应用进程（守护进程 detached 起、可能晚于单用例清扫才出现）
+  globalTeardown: './e2e/fixtures/global-teardown.ts',
   // Electron 单实例 + 隔离 HOME，串行执行避免相互干扰
   fullyParallel: false,
   workers: 1,

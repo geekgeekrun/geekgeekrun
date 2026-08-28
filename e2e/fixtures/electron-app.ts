@@ -128,6 +128,12 @@ export async function findWindow(
   return found!
 }
 
+/**
+ * 记住每个应用实例对应的隔离运行时目录，供 closeApp 兜底清扫残留进程时使用。
+ * 用 WeakMap：实例被回收后自动移除，不会拖住引用。
+ */
+const runtimeDirByApp = new WeakMap<ElectronApplication, string>()
+
 export async function launchApp(
   runtimeDir: string,
   extraEnv: Record<string, string> = {}
@@ -136,7 +142,7 @@ export async function launchApp(
   const userDataDir = path.join(runtimeDir, 'electron-user-data')
   fs.mkdirSync(userDataDir, { recursive: true })
 
-  return electron.launch({
+  const app = await electron.launch({
     executablePath: target.executablePath,
     // --user-data-dir 隔离 Electron userData（含单实例锁），避免与真实/并发实例冲突
     args: [...target.baseArgs, `--user-data-dir=${userDataDir}`],
@@ -152,6 +158,8 @@ export async function launchApp(
       ...extraEnv
     }
   })
+  runtimeDirByApp.set(app, runtimeDir)
+  return app
 }
 
 /** 自顶向下收集某进程的全部后代 pid（POSIX：靠 pgrep -P 逐层展开）。 */
@@ -198,20 +206,25 @@ function killProcessTree(pid?: number): void {
 }
 
 /**
- * 兜底清扫：按隔离运行时目录（GEEKGEEKRUN_HOME）杀掉本用例遗留的进程。
+ * 兜底清扫：按隔离运行时目录（GEEKGEEKRUN_HOME）杀掉遗留进程。
  *
  * 为什么需要：用例自身触发退出时（首启协议页点「退出程序」），主进程先于 closeApp 结束，
  * detached 守护进程当场被 init 收养——此时既没有 pid 可用，也无法再靠 pgrep -P 串起进程树。
- * 好在每个用例的 GEEKGEEKRUN_HOME 都是唯一的临时目录，可据此精确定位到本用例的残留进程，
- * 不会误伤用户自己开着的应用实例。
+ * 好在每个用例的 GEEKGEEKRUN_HOME 都是唯一的临时目录（ggr-e2e-runtime-*），可据此精确定位，
+ * 不会误伤用户自己开着的应用实例（那用的是 ~/.geekgeekrun）。
  *
+ * 传入前缀 `ggr-e2e-runtime-` 即可清扫本轮所有用例的残留（供全局收尾用）。
  * Windows 由 taskkill /T 覆盖，无需此路径。
  */
-function killProcessesByRuntimeDir(runtimeDir: string): void {
+export function killProcessesByRuntimeDir(runtimeDir: string): void {
   if (process.platform === 'win32' || !runtimeDir) return
   try {
-    // macOS/BSD 的 ps -E 会把环境变量附在命令行之后，故可直接匹配到 GEEKGEEKRUN_HOME
-    const result = spawnSync('ps', ['-E', '-o', 'pid=,command='], { encoding: 'utf8' })
+    // macOS/BSD 的 ps -E 会把环境变量附在命令行之后，故可直接匹配到 GEEKGEEKRUN_HOME。
+    // -A 不能少：没有它 ps 只列当前终端的进程（实测输出仅 56 字节），整个清扫会静默变成空操作。
+    const result = spawnSync('ps', ['-E', '-A', '-o', 'pid=,command='], {
+      encoding: 'utf8',
+      maxBuffer: 64 * 1024 * 1024
+    })
     const lines = (result.stdout ?? '').split('\n')
     for (const line of lines) {
       if (!line.includes(runtimeDir)) continue
@@ -247,6 +260,15 @@ export async function closeApp(app: ElectronApplication): Promise<void> {
     app.close().catch(() => {}),
     new Promise<void>((resolve) => setTimeout(resolve, 5_000))
   ])
+  // 最后按隔离运行时目录再扫一遍。放在 closeApp 里（而非仅 fixture teardown）是因为
+  // 多数用例是自己 createIsolatedRuntimeDir + launchApp + closeApp、并不走 electronApp fixture。
+  // 扫两次：守护进程是 detached spawn 的，出现在进程表里有延迟，只扫一次会扑空。
+  const runtimeDir = runtimeDirByApp.get(app)
+  if (runtimeDir) {
+    killProcessesByRuntimeDir(runtimeDir)
+    await new Promise<void>((resolve) => setTimeout(resolve, 500))
+    killProcessesByRuntimeDir(runtimeDir)
+  }
 }
 
 type Fixtures = {
@@ -272,8 +294,6 @@ export const test = base.extend<Fixtures>({
     const app = await launchApp(runtimeDir)
     await use(app)
     await closeApp(app)
-    // closeApp 之后再扫一遍：覆盖「应用自行退出、守护进程已孤儿化」这种拿不到 pid 的情况
-    killProcessesByRuntimeDir(runtimeDir)
   },
   mainWindow: async ({ electronApp }, use) => {
     const win = await electronApp.firstWindow()

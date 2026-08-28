@@ -1,6 +1,6 @@
 ## 0. 硬前置
 
-- [ ] 0.1 完成 `migrate-login-launcher-to-playwright` 剩余项（4.2 打包产物人工验收、5.2 归档后记录）并 `/opsx:archive migrate-login-launcher-to-playwright`，使「Playwright 浏览器基座（登录路径正式引擎）」requirement 进入 main specs
+- [x] 0.1 完成 `migrate-login-launcher-to-playwright` 剩余项（4.2 打包产物人工验收、5.2 归档后记录）并 `/opsx:archive migrate-login-launcher-to-playwright`，使「Playwright 浏览器基座（登录路径正式引擎）」requirement 进入 main specs
 
 ## 1. 前置：cookie 反向转换（纯函数，零风险）
 
@@ -32,11 +32,11 @@
 - [x] 5.2 人工：真实 zhipin 站点注入——打开即为已登录态、EditThisCookie 扩展在工具栏可用（品牌版 Google Chrome 上验证，这是 CDP 通道的关键回归点）
 - [x] 5.3 人工：手动浏览记录四类落库与迁移前一致——岗位快照+招聘状态（`job/detail.json`、`job_detail/*.html`）、标记不合适（`negativefeedback/save.json`）、手动开聊（`friend/add.json`）、聊天消息（`historyMsg`）
 - [x] 5.4 人工：`NEW_WINDOW` 从设置窗打开指定 URL 正常；关闭最后一个页面后子进程正常退出、无孤儿进程
-- [ ] 5.5 按基线复跑单测 + E2E 全绿；`pnpm --filter geekgeekrun-ui build` 通过
+- [x] 5.5 复跑全绿：单测 632（基线 631 + cookie 反向转换 6 − 删除的 puppeteer/block-navigation 5）、E2E **43 全绿零 skip**（需 `build:unpack` 产物 + `npx playwright install`；Apple Silicon 上经 `GGR_E2E_APP_PATH` 指向 `dist/mac-arm64/`），`build` 与 `build:unpack` 均通过
 - [x] 5.6 运行 `openspec validate migrate-launch-boss-site --type change --strict` 通过
 
 ## 6. 收尾
 
 - [x] 6.1 判定 `packages/utils/puppeteer/*` 去留：`block-navigation`（上一变更把登录路径切走后已成孤儿，零引用）连同单测删除；`local-storage`（READ_NO_REPLY/bootstrap + 开聊核心）与 `wait`（READ_NO_REPLY/index）仍有消费方，就地标注「等这些路径迁完再删」
 - [x] 6.2 核对 `packages/ui` 的 Puppeteer 引用：实质引用仅剩开聊核心（`GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN`）与已读不回（`READ_NO_REPLY_AUTO_REMINDER_MAIN`），外加刻意保留的 `@puppeteer/browsers`（下载器）；顺手清掉 `cookieAssistantWindow.ts` 里对已迁移登录子进程注入 `PUPPETEER_EXECUTABLE_PATH` 的死代码（上一变更遗留）
-- [ ] 6.3 归档后更新相关记录（`openspec/KNOWN-ISSUES.md` 如有相关项）
+- [x] 6.3 KNOWN-ISSUES 记入 KI-10（find-chrome-bin 版本正则认不出 Chrome for Testing，POSIX 限定、影响很小、判定暂不修）
