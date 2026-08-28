@@ -169,7 +169,15 @@ function killProcessTree(pid?: number): void {
 }
 
 export async function closeApp(app: ElectronApplication): Promise<void> {
-  const proc = app.process()
+  // 用例自身触发退出（如首启协议页点「退出程序」）时应用可能已经走完退出流程，
+  // 此时 app.process() 会在已断开的实例上抛 TypeError（读 '_object'）——那属于
+  // 「已经关掉了」，不是失败，吞掉即可，后续 kill/close 也都是幂等的兜底。
+  let proc: ReturnType<ElectronApplication['process']> | undefined
+  try {
+    proc = app.process()
+  } catch {
+    proc = undefined
+  }
   const pid = proc?.pid
   // 先在主进程仍存活时结束整棵进程树：此时 detached 守护进程仍是主进程的子进程，
   // taskkill /T 可一并回收；否则 app.close() 会让主进程先退出、守护进程被孤儿化，
