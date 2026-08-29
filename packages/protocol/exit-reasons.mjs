@@ -12,10 +12,12 @@
 
 /**
  * @typedef {object} ExitReason
- * @property {string} code           字符串主键，如 'LOGIN_STATUS_INVALID'
- * @property {number} legacyExitCode 迁移期内对应的旧数字退出码
- * @property {boolean} restartable   该原因下是否应当重启
- * @property {string} message        面向用户的说明
+ * @property {string} code             字符串主键，如 'LOGIN_STATUS_INVALID'
+ * @property {number} [legacyExitCode] 迁移期内对应的旧数字退出码。**守护进程合成的
+ *                                     原因没有这一项**——它们不是任务产生的退出码，
+ *                                     给它们编号会诱导别人去 `process.exit(那个号)`。
+ * @property {boolean} restartable     该原因下是否应当重启
+ * @property {string} message          面向用户的说明
  */
 
 /** @type {Readonly<Record<string, ExitReason>>} */
@@ -61,13 +63,47 @@ export const EXIT_REASON = Object.freeze({
     legacyExitCode: 86,
     restartable: false,
     message: '没有可用的大语言模型'
+  }),
+
+  // —— 以下两条由**守护进程合成**，任务不会主动上报它们，因此没有 legacyExitCode ——
+
+  /**
+   * 任务没来得及上报就没了：崩溃、被强制终止、或上报本身失败。
+   *
+   * 判定为**可重启**：进程莫名其妙消失在绝大多数情况下是暂时故障，倾向恢复
+   * 比倾向终止更符合预期。
+   */
+  UNREPORTED_CRASH: Object.freeze({
+    code: 'UNREPORTED_CRASH',
+    restartable: true,
+    message: '任务异常退出且未能上报原因'
+  }),
+
+  /**
+   * 用户主动停止。
+   *
+   * 这条由守护进程**在下发停止时就写下**，不等任务上报——被强杀的任务根本没有
+   * 机会说话，若等它上报就会落进 UNREPORTED_CRASH（可重启），表现为「点了停止，
+   * 任务却自己又起来了」。
+   */
+  USER_STOPPED: Object.freeze({
+    code: 'USER_STOPPED',
+    restartable: false,
+    message: '用户主动停止'
   })
 })
 
 const REASON_LIST = Object.values(EXIT_REASON)
 
+/** 有旧数字退出码的那些原因（合成原因不在其中） */
+const REASON_LIST_WITH_LEGACY_CODE = REASON_LIST.filter(
+  (it) => typeof it.legacyExitCode === 'number'
+)
+
 /** 旧数字退出码 -> 原因 code 的反查表 */
-const CODE_BY_LEGACY_EXIT_CODE = new Map(REASON_LIST.map((it) => [it.legacyExitCode, it.code]))
+const CODE_BY_LEGACY_EXIT_CODE = new Map(
+  REASON_LIST_WITH_LEGACY_CODE.map((it) => [it.legacyExitCode, it.code])
+)
 
 /**
  * 这个数字退出码是不是注册表中已登记的、程序有意产生的退出？
@@ -127,9 +163,9 @@ export function fromLegacyExitCode(legacyExitCode) {
  * @returns {number[]}
  */
 export function getNoAutoRestartLegacyExitCodes() {
-  return REASON_LIST.filter((it) => !it.restartable && it.legacyExitCode !== 0).map(
-    (it) => it.legacyExitCode
-  )
+  return REASON_LIST_WITH_LEGACY_CODE.filter(
+    (it) => !it.restartable && it.legacyExitCode !== 0
+  ).map((it) => it.legacyExitCode)
 }
 
 /**
@@ -142,7 +178,8 @@ export function getNoAutoRestartLegacyExitCodes() {
 export function buildLegacyExitCodeEnum() {
   /** @type {Record<string, string | number>} */
   const result = {}
-  for (const reason of REASON_LIST) {
+  // 合成原因不进这个视图：它是旧枚举的等价物，而旧枚举里从来没有它们
+  for (const reason of REASON_LIST_WITH_LEGACY_CODE) {
     result[reason.code] = reason.legacyExitCode
     result[reason.legacyExitCode] = reason.code
   }

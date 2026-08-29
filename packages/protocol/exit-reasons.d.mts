@@ -1,8 +1,11 @@
 export interface ExitReason {
   /** 字符串主键，如 'LOGIN_STATUS_INVALID' */
   readonly code: string
-  /** 迁移期内对应的旧数字退出码 */
-  readonly legacyExitCode: number
+  /**
+   * 迁移期内对应的旧数字退出码。
+   * **守护进程合成的原因没有这一项**——它们不是任务产生的退出码。
+   */
+  readonly legacyExitCode?: number
   /** 该原因下是否应当重启 */
   readonly restartable: boolean
   /** 面向用户的说明 */

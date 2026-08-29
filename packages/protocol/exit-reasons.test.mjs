@@ -9,7 +9,8 @@ import {
   buildLegacyExitCodeEnum
 } from './exit-reasons.mjs'
 
-// 迁移前两份手写枚举的并集（CLI 侧 6 项 + UI 侧独有的 LLM_UNAVAILABLE）
+// 迁移前两份手写枚举的并集（CLI 侧 6 项 + UI 侧独有的 LLM_UNAVAILABLE）。
+// 这七条是**任务自己产生**的退出，因此都带旧数字码。
 const EXPECTED_LEGACY = {
   NORMAL: 0,
   COOKIE_INVALID: 81,
@@ -20,13 +21,25 @@ const EXPECTED_LEGACY = {
   LLM_UNAVAILABLE: 86
 }
 
+// 守护进程合成的原因：任务不会主动上报它们
+const SYNTHESIZED = ['UNREPORTED_CRASH', 'USER_STOPPED']
+
 describe('注册表取值', () => {
   it.each(Object.entries(EXPECTED_LEGACY))('%s 的 legacyExitCode === %i', (code, legacy) => {
     expect(EXIT_REASON[code].legacyExitCode).toBe(legacy)
   })
 
-  it('code 集合恰为迁移前两份枚举的并集', () => {
-    expect(Object.keys(EXIT_REASON).sort()).toEqual(Object.keys(EXPECTED_LEGACY).sort())
+  it('带旧数字码的 code 集合恰为迁移前两份枚举的并集', () => {
+    const withLegacy = Object.values(EXIT_REASON)
+      .filter((it) => typeof it.legacyExitCode === 'number')
+      .map((it) => it.code)
+    expect(withLegacy.sort()).toEqual(Object.keys(EXPECTED_LEGACY).sort())
+  })
+
+  it('注册表 = 任务产生的原因 + 守护进程合成的原因', () => {
+    expect(Object.keys(EXIT_REASON).sort()).toEqual(
+      [...Object.keys(EXPECTED_LEGACY), ...SYNTHESIZED].sort()
+    )
   })
 
   it('每条都自带 code / restartable / message', () => {
@@ -131,6 +144,36 @@ describe('派生视图与旧枚举等价', () => {
     const a = buildLegacyExitCodeEnum()
     a.NORMAL = 999
     expect(buildLegacyExitCodeEnum().NORMAL).toBe(0)
+  })
+})
+
+describe('守护进程合成的原因', () => {
+  it.each(SYNTHESIZED)('%s 没有 legacyExitCode——它不是任务产生的退出码', (code) => {
+    expect(EXIT_REASON[code].legacyExitCode).toBeUndefined()
+    expect(toLegacyExitCode(code)).toBeUndefined()
+  })
+
+  // 进程莫名其妙消失，绝大多数情况下是暂时故障：倾向恢复比倾向终止更符合预期
+  it('UNREPORTED_CRASH 可重启', () => {
+    expect(isRestartable('UNREPORTED_CRASH')).toBe(true)
+  })
+
+  // 这条是「点了停止、任务却自己又起来了」的防线
+  it('USER_STOPPED 不可重启', () => {
+    expect(isRestartable('USER_STOPPED')).toBe(false)
+  })
+
+  it('不进旧枚举的派生视图——旧枚举里从来没有它们', () => {
+    const derived = buildLegacyExitCodeEnum()
+    for (const code of SYNTHESIZED) {
+      expect(derived[code]).toBeUndefined()
+    }
+    // 视图仍是 7 名 + 7 码
+    expect(Object.keys(derived).length).toBe(Object.keys(EXPECTED_LEGACY).length * 2)
+  })
+
+  it('不进「不重启的旧数字码」集合', () => {
+    expect(getNoAutoRestartLegacyExitCodes().sort((a, b) => a - b)).toEqual([82, 85, 86])
   })
 })
 

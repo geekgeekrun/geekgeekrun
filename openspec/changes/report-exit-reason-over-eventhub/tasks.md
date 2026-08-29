@@ -1,13 +1,13 @@
 ## 0. 前置检查
 
-- [ ] 0.1 确认在途的 `migrate-read-no-reply-reminder` 是否已归档；**若已归档，本变更 `specs/read-no-reply-reminder/spec.md` 的两条 MODIFIED 必须以归档后的主 spec 正文为基线重取**，否则会把 Playwright 迁移的内容改回去（design 风险项）
-- [ ] 0.2 `grep -rn "process.exit(\|app.exit(" packages --exclude-dir=node_modules` 清点全部退出点，形成本变更的改造清单并逐条勾销
+- [x] 0.1 `migrate-read-no-reply-reminder` **仍未归档**，故本变更的 delta 以当前主 spec 为基线、无需重取。但两者改的是同一条 requirement——**后落地的那个必须 rebase**，已在此记录
+- [x] 0.2 清点完毕：范围内共 **24 处**退出点（已读不回 11、自动开聊 8、CLI `main.mjs` 5），其中**携带原因的 12 处**、通用的 `exit(0)/exit(1)` 12 处。范围外的启动器、构建脚本、守护自身与 `DOWNLOAD_DEPENDENCIES` 不动
 
 ## 1. 协议侧（纯新增，无消费方）
 
-- [ ] 1.1 `@geekgeekrun/protocol` 增加 `UNREPORTED_CRASH`（可重启）与 `USER_STOPPED`（不可重启）两条原因；两者**不配 `legacyExitCode`**（design D2）
-- [ ] 1.2 定义退出上报的载荷类型：`{ taskId, code, message?, detail?, at }`，`detail` 为**结构化对象**而非拼好的字符串（design D5）
-- [ ] 1.3 单测：两条合成原因的 `restartable` 取值；断言它们没有 `legacyExitCode`
+- [x] 1.1 注册表增加 `UNREPORTED_CRASH`（可重启）与 `USER_STOPPED`（不可重启），两者**不配 `legacyExitCode`**；派生视图与 no-restart 集合按「有旧码的那些」过滤，因此 CLI/UI 枚举仍是 7 名 7 码、既有测试一字未动
+- [x] 1.2 `types.d.mts` 增加 `ExitReportPayload` / `ExitReportAck` / `TaskExitedBroadcast`；`detail` 明确为**结构化对象**并写明理由（拼成字符串后界面只能原样显示，做不了分组与跳转）
+- [x] 1.3 单测：两条合成原因的 `restartable`、断言无 `legacyExitCode`、不进派生视图、不进 no-restart 集合；协议包 63 条全绿
 
 ## 2. 守护侧：上报端点与合成规则
 
