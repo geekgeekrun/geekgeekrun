@@ -236,7 +236,13 @@ worker 侧把「每秒轮询 ppid」换成**「WS 连接断开即自杀」**（�
 | P7 | `mcp-server-and-skill` |
 | P8 | `retire-legacy-jsonl-protocol` |
 
-P8 的 delta 是对着当前主 spec 写的，实施前必须以届时（P0–P7 归档后）的正文重取——该变更的 tasks 已把这条列为第 0 步。
+进度：**P0、P1 已实现并归档**；**P2 实现中**（51 项完成 43 项，Windows 专项整组待办——本机是 macOS 做不了，在 Windows 上跑通之前 P2 不具备合并条件）。
+
+归档时踩到的一条规律值得记下：**每归档一个阶段，后续阶段的 delta 就可能失效**。
+MODIFIED 会整块替换 requirement，主 spec 里新增的 scenario 会让还没落地的 delta
+「少了一条」而被校验器拒绝。P0 归档时波及 P2/P3/P8，P1 归档时波及 P2。这不是缺陷，
+是这套工具的正常工作方式——但意味着 delta 必须在**临实施前**重取，而不是提前写好
+就放着。P8 的 tasks 已把这条列为第 0 步。
 
 ### 与在途 Playwright 迁移的关系：建议先做 P0–P2
 

@@ -5,14 +5,41 @@ import './app-menu'
 import initIpc from './ipc'
 import gtag from '../../utils/gtag'
 import initPublicIpc from '../../utils/initPublicIpc'
+import { handleSecondInstanceArgv } from '../../features/second-instance'
 import { sendToDaemon, closeDaemonClient } from './connect-to-daemon'
 
 export function openSettingWindow() {
-  // TODO: singleton lock; how can we check if there is another process should run as singleton with arguments?
+  // 单例：拿不到锁说明已经有一个实例在跑。
+  //
+  // `requestSingleInstanceLock()` 本就会把**本进程的 argv** 送到首实例的
+  // `second-instance` 事件上——此前首实例根本没有监听，于是参数被静默丢弃，
+  // 「用某个 --mode 再次启动应用」这一操作无法生效。那正是 P5 让各助手独立成
+  // --mode 的前提，所以在这里补上监听。
   if (!app.requestSingleInstanceLock()) {
-    // TODO: log
+    console.log('[single-instance] 已有实例在运行，本次启动的参数已转交给它')
     app.exit(0)
+    return
   }
+
+  app.on('second-instance', (_event, argv) => {
+    handleSecondInstanceArgv(argv, {
+      focusExistingWindow: () => {
+        const [existing] = BrowserWindow.getAllWindows()
+        if (!existing) {
+          // 窗口都关了但进程还在（macOS 常态）：重新开一个
+          createMainWindow()
+          return
+        }
+        if (existing.isMinimized()) {
+          existing.restore()
+        }
+        existing.show()
+        existing.focus()
+      }
+      // openMode 由 P5 接上；在此之前带 mode 的第二实例一律退回聚焦，
+      // 而不是静默丢弃（「点了图标没反应」是最难排查的那类问题）
+    })
+  })
 
   const whenReadyPromise = app.whenReady()
 

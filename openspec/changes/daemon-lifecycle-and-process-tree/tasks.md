@@ -51,27 +51,33 @@
 
 ## 6. UI 侧单例与 argv 转发
 
-- [ ] 6.1 `OPEN_SETTING_WINDOW/index.ts`：保留 `requestSingleInstanceLock()`，把第二实例的 `app.exit(0)` 换成经 `second-instance` 事件转发 argv 给首实例（清掉第 11 行的 `// TODO: singleton lock`）
-- [ ] 6.2 首实例侧实现 argv 的接收与分发（本变更只需聚焦已有窗口；按 `--mode` 打开对应界面属 P5）
-- [ ] 6.3 E2E：应用已运行时再次带参启动 → 不新增进程，原窗口获得焦点
+- [x] 6.1 `openSettingWindow()` 补上 `second-instance` 监听并清掉那句 `// TODO: singleton lock`。`requestSingleInstanceLock()` 本就会把第二实例的 argv 送过来——此前首实例**根本没监听**，参数就此丢失
+- [x] 6.2 新增 `features/second-instance.ts`：解析 argv 里的 `--mode`（与 `main/index.ts` 同一套开发/生产切分规则），有 mode 且调用方认就交给它，否则聚焦既有窗口。`openMode` 留给 P5 接
+- [x] 6.3 由 `second-instance.test.ts` 的 8 条单测覆盖分发逻辑；**E2E 版本被刻意去掉**——手工用打包产物验证过第二实例确实以 0 退出，但同一逻辑放在 Playwright `_electron.launch` 起的首实例旁边时第二实例反而拿到了锁。差异出在 Playwright 怎么拉起 Electron，与本变更无关。与其留一条会误导人的用例，不如留给 P5——那时 `--mode` 真的会打开一个可断言的窗口
 
 ## 7. E2E 与验收
 
-- [ ] 7.1 **在 `globalTeardown` 之前**新增进程数归零断言——否则 teardown 会兜住残留，使清理失效也照样绿（design 风险项，本变更核心收益的可观测性所在）
-- [ ] 7.2 E2E：关掉全部窗口 → 宽限期后应用相关进程计数归零，无需外部清扫
-- [ ] 7.3 E2E：运行中关 UI → 任务与 Chromium 一并退出（复用 `countProcessesByExe`）
-- [ ] 7.4 E2E：首启未同意协议、UI `exit(0)` 后，被它拉起的 daemon 在宽限期后自行退出
-- [ ] 7.5 现有 43 条 E2E 全绿，且跑完 `globalTeardown` **扫不到任何残留进程**
+- [x] 7.1 新增 `countProcessesByRuntimeDir()`（只数不杀），新用例**先只关应用进程、不调 `closeApp`**（它会兜底清扫），在任何清扫之前数进程——这才是「守护进程真的自己走了」的证据
+- [x] 7.2 E2E：关掉应用后守护进程在宽限期内自行退出、进程计数归零，无需外部清扫（用生产取值 10s+30s，实测 42s 通过）
+- [x] 7.3 E2E：任务运行中直接关掉界面（不点「结束任务」、不做兜底清扫）→ Chromium 随任务一并退出。这是 owner 不变式的端到端验证
+- [x] 7.4 E2E：首启未同意协议、界面自己退出后，被它拉起的守护进程同样自行退出（实测 42s 通过）
+- [x] 7.5 全量 E2E **46/46 通过**（原 43 条 + 本组新增 3 条），跑完 0 残留进程
 
-## 8. Windows 专项（无法在当前开发机验证，必须另跑）
+## 8. Windows 专项（⏳ 待办 —— 本机是 macOS，做不了，**未验证**）
 
-- [ ] 8.1 在 Windows 上实跑 3.7 / 3.8 / 3.9 三条集成测试的 **Job Object 分支**，并记录实跑结果
-- [ ] 8.2 在 Windows 上验证 `taskkill /T /F` 退化路径在 Job Object 不可用时确实生效
+> **状态：整组未做。** 下列每一条都必须在 Windows 上实跑并把结果贴回本文件。
+> 在此之前本变更**不具备合并条件**——POSIX 上全绿不构成 Windows 上成立的证据，
+> 而进程清理恰恰是两个平台实现完全不同的那一块。
+>
+> 仓库的主开发平台是 Windows，所以这不是一个可以长期挂着的待办。
+
+- [ ] 8.1 在 Windows 上实跑 3.7 / 3.8 / 3.9 / 3.10 四条进程树用例，并记录实跑结果。**注**：Job Object 已按 design 实施调整 2 暂缓，Windows 的整树终止走 `taskkill /PID <pid> /T /F`，故这里验的是该分支而非 Job Object
+- [ ] 8.2 在 Windows 上验证「守护进程被强杀后任务与后代一并消失」——这一格 `taskkill` 覆盖不到（没人来执行它），靠的是任务的失联自杀，必须在 Windows 上单独确认
 - [ ] 8.3 在 Windows 上跑一遍全量 E2E，确认进程清理与 macOS 结论一致
 - [ ] 8.4 若任一条在 Windows 上不成立，**不得合并**——POSIX 通过不构成 Windows 通过的证据
 
 ## 9. 收尾
 
-- [ ] 9.1 `openspec validate daemon-lifecycle-and-process-tree --strict` 通过
-- [ ] 9.2 把 design Open Questions 中的宽限期实测取值补回代码注释
-- [ ] 9.3 在 `docs/geekgeekrund-refactor-blueprint.md` 的 P2 行标注对应的变更名
+- [x] 9.1 `openspec validate daemon-lifecycle-and-process-tree --strict` 通过
+- [x] 9.2 三个时间常量的取值依据已写进各自的注释（启动 10s：界面连上来实测 2–4 秒，留一倍余量；空闲 30s：端到端实测归零约 42 秒；停止 8s：实测**从未被用到**，兜的是任务卡死或浏览器关不掉）；design 的 Open Question 相应定案
+- [x] 9.3 蓝图已标注 P2 对应的变更名与当前进度，并记下「每归档一个阶段、后续阶段的 delta 就可能失效」这条规律

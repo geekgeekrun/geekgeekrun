@@ -285,6 +285,30 @@ function killProcessTree(pid?: number): void {
  * 传入前缀 `ggr-e2e-runtime-` 即可清扫本轮所有用例的残留（供全局收尾用）。
  * Windows 由 taskkill /T 覆盖，无需此路径。
  */
+/**
+ * 数一数还有几个进程挂在这个隔离运行时目录上（只数不杀）。
+ *
+ * 这是 P2 「进程树清理」的**可观测性**所在：`closeApp` 与 `globalTeardown` 都会
+ * 兜底清扫，兜底一开，清理失效也照样绿。要证明清理真的生效，就得在任何清扫
+ * 之前数一次。
+ */
+export function countProcessesByRuntimeDir(runtimeDir: string): number {
+  if (process.platform === 'win32' || !runtimeDir) return 0
+  try {
+    const result = spawnSync('ps', ['-E', '-A', '-o', 'pid=,command='], {
+      encoding: 'utf8',
+      maxBuffer: 64 * 1024 * 1024
+    })
+    return (result.stdout ?? '')
+      .split('\n')
+      .filter((line) => line.includes(runtimeDir))
+      .map((line) => Number(line.trim().split(/\s+/)[0]))
+      .filter((pid) => Number.isInteger(pid) && pid > 0 && pid !== process.pid).length
+  } catch {
+    return 0
+  }
+}
+
 export function killProcessesByRuntimeDir(runtimeDir: string): void {
   if (process.platform === 'win32' || !runtimeDir) return
   try {
