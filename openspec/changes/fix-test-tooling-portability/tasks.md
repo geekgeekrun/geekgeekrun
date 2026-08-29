@@ -14,6 +14,12 @@
 - [x] 2.4 验证：`pnpm test:unit` **完整命令跑通 83 文件 / 718 用例全绿**（此前 sqlite-plugin 的 4 个文件因 ABI 跑不了）；再次运行时前置步骤输出「已是 node ABI，跳过重建（未触网）」并立即返回
 - [x] 2.5 验证：ABI 不匹配时确实会重建——实测输出「ABI 不匹配（二进制 140，当前 Node 需要 115），开始重建…」后成功切回
 
+## 2b. 实施后发现的两处订正（第一版没做对）
+
+- [x] 2b.1 目标运行时改回 `process.execPath`（同一条命令链里的 node），并在它与 `package.json` 的 `volta.node` 不一致时打印提示。曾按「以 volta.node 为准」实现，实测让 `pnpm test:unit` 报 `137 vs 115`（design D5）
+- [x] 2b.2 探针失败即非零退出，**不照抄 `prebuild-install` 的退出码**——它下载失败时只 warn 并以 0 退出，照抄会让前置步骤「成功」而把不可用的二进制留给测试（design D6）
+- [x] 2b.3 复验：`pnpm test:unit` 85 文件 / 742 用例全绿
+
 ## 3. 收尾
 
 - [x] 3.1 补写 `openspec/specs/{e2e-testing,unit-testing}/spec.md` 的 `## Purpose`——两处仍是归档时留下的 `TBD ... Update Purpose after archive` 占位符

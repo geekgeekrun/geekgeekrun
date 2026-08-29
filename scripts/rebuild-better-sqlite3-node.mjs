@@ -12,6 +12,37 @@ import path from 'node:path'
 
 const require = createRequire(import.meta.url)
 const betterSqlite3Dir = path.dirname(require.resolve('better-sqlite3/package.json'))
+const repoRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..')
+
+/**
+ * 目标运行时 —— 要为**哪个 Node** 准备二进制。
+ *
+ * 答案是 `process.execPath`：本脚本与随后的 vitest 由**同一条命令链**拉起
+ * （`pnpm test:unit` = 本脚本 && vitest），因此跑本脚本的 node 就是跑测试的 node。
+ *
+ * 这一点值得写下来，因为它并不显然：本仓库里 `pnpm` 自身跑在 v24 上，而
+ * `volta` 在 package.json 里钉的是 20.16.0，直接在仓库根敲 `node` 得到的是后者。
+ * 于是「用哪个 node 当目标」有两个看似都合理的答案，选错的表现是：前置步骤
+ * 报告成功，vitest 却在加载原生模块时报 ABI 不匹配。
+ *
+ * 判据只有一个 —— **谁将要加载这个二进制**。是同一条命令链里的 node，不是
+ * package.json 里写着的那个。
+ */
+const pinnedNode = (() => {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf-8'))?.volta?.node
+  } catch {
+    return undefined
+  }
+})()
+if (pinnedNode && !process.version.includes(pinnedNode)) {
+  console.log(
+    `[rebuild:better-sqlite3:node] 提示：本脚本跑在 ${process.version}，而 package.json 的 ` +
+      `volta.node 钉的是 v${pinnedNode}。二进制将按**前者**准备——同一条命令链里的 ` +
+      `vitest 用的就是它。`
+  )
+}
+const targetNode = { execPath: process.execPath, source: process.version }
 
 /**
  * 探测当前二进制能否在这个 Node 下加载。
@@ -25,7 +56,7 @@ const betterSqlite3Dir = path.dirname(require.resolve('better-sqlite3/package.js
  */
 function probeNodeAbi() {
   const result = childProcess.spawnSync(
-    process.execPath,
+    targetNode.execPath,
     ['-e', `new (require(${JSON.stringify(betterSqlite3Dir)}))(':memory:')`],
     { encoding: 'utf-8' }
   )
@@ -71,7 +102,7 @@ console.log(
 )
 
 const result = childProcess.spawnSync(
-  process.execPath,
+  targetNode.execPath,
   [resolvePrebuildInstallEntry(), '--force'],
   { cwd: betterSqlite3Dir, stdio: ['inherit', 'inherit', 'inherit'] }
 )
@@ -89,7 +120,7 @@ console.error(
     '',
     '[rebuild:better-sqlite3:node] 重建后仍无法在当前 Node 下加载。',
     `  二进制 ABI: NODE_MODULE_VERSION ${after.actual ?? '?'}`,
-    `  当前 Node : NODE_MODULE_VERSION ${after.expected ?? '?'}  (${process.version})`,
+    `  目标 Node : NODE_MODULE_VERSION ${after.expected ?? '?'}  (${targetNode.source}: ${targetNode.execPath})`,
     '',
     '  可能的出路：',
     '    1) 联网后重试 —— prebuild-install 需要下载对应 ABI 的预编译产物；',
@@ -99,4 +130,7 @@ console.error(
     ''
   ].join('\n')
 )
-process.exit(result.status ?? 1)
+// 注意不能用 prebuild-install 的退出码：它下载失败时只 warn 并以 0 退出，
+// 照抄会让整个前置步骤「成功」而把一个不可用的二进制留给测试。
+// 判据只有一个 —— 探针过没过。
+process.exit(result.status || 1)
