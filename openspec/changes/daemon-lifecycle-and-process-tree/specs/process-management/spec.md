@@ -18,6 +18,11 @@ worker `exit` 时是否重启 SHALL 由退出码决定：`noAutoRestartExitCodeS
 - **WHEN** worker 以 `0(NORMAL)` / `82(LOGIN_STATUS_INVALID)` / `85(PUPPETEER_IS_NOT_EXECUTABLE)` / `86(LLM_UNAVAILABLE)` 之一退出
 - **THEN** 守护进程 SHALL 不重启该 worker；而 `81(COOKIE_INVALID)` / `83(ERR_INTERNET_DISCONNECTED)` / `84(ACCESS_IS_DENIED)` 及其它非 0 码仍会被重启
 
+#### Scenario: 注入集合的来源改为派生后结果不变
+
+- **WHEN** `run-common.ts` 从注册表派生该集合并注入
+- **THEN** 注入值 SHALL 仍为 `82,85,86`（顺序不构成契约），守护进程的重启行为 SHALL 与该派生改造前逐条一致
+
 #### Scenario: 停止作用于整个进程组
 
 - **WHEN** 停止一个已派生浏览器的 worker

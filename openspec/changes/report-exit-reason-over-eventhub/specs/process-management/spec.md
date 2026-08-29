@@ -28,6 +28,11 @@
 - **WHEN** 停止一个已派生浏览器的 worker
 - **THEN** 该 worker 及其派生的浏览器与后代进程 SHALL 一并终止
 
+#### Scenario: 注入集合的来源改为派生后结果不变
+
+- **WHEN** 任务派生时不再注入 `GEEKGEEKRUND_NO_AUTO_RESTART_EXIT_CODE`（重启判据已改为退出原因）
+- **THEN** 守护进程对该变量的解析 SHALL 保留为兼容路径：若外部仍注入，其解析结果与本变更前一致；未注入时该路径不生效，重启判定完全由退出原因决定
+
 #### Scenario: 兼容路径——未上报且以旧数字码退出
 
 - **WHEN** 一个尚未改造的任务未上报原因、以旧数字退出码退出
@@ -50,6 +55,11 @@ CLI 与 UI 两条链路对同一个原因的处置**本就不同、且继续不�
 
 - **WHEN** UI 体系的 pm 守护进程与 CLI 的 `daemon-main.mjs` 分别决定重启延迟
 - **THEN** pm 守护进程 SHALL 使用硬编码的 2000ms，CLI 守护脚本 SHALL 使用 `MAIN_BOSSGEEKGO_RERUN_INTERVAL`（默认 5000ms），二者互不影响
+
+#### Scenario: CLI 已知码集合补齐 86 后行为不变
+
+- **WHEN** CLI 侧判定某次退出是否为有意退出
+- **THEN** 判据取自同一份注册表（含 `LLM_UNAVAILABLE`）；因 `main.mjs` 不产出该原因，CLI 守护的重启决策 SHALL 与收敛前逐条一致
 
 #### Scenario: CLI 已知原因集合与 UI 一致
 
