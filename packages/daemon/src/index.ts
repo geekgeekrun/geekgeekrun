@@ -15,11 +15,15 @@ import {
   writeLockFile,
   type DaemonLockFileContent
 } from './runtime/lock-file.js'
+import { IdleSupervisor, type IdleCounts } from './lifecycle/idle-supervisor.js'
+import { readScheduleCount } from './lifecycle/schedules.js'
 
 export { EVENTS_PATH }
 export { getLockFilePath, readLockFile, removeLockFile } from './runtime/lock-file.js'
 export type { DaemonLockFileContent } from './runtime/lock-file.js'
 export { isAllowedHost, isAllowedOrigin, authorizeRequest } from './auth/authorize.js'
+export { IdleSupervisor, isIdle, GRACE_STARTUP_MS, GRACE_IDLE_MS } from './lifecycle/idle-supervisor.js'
+export { readScheduleCount, getScheduleFilePath } from './lifecycle/schedules.js'
 
 const require_ = createRequire(import.meta.url)
 
@@ -36,6 +40,10 @@ export interface DaemonServiceHandle {
   readonly token: string
   readonly lockFilePath: string
   sessionCount(): number
+  /** 空转判定当前看到的三项计数（诊断与测试用） */
+  getCounts(): IdleCounts
+  /** 是否正在倒计时退出（诊断与测试用） */
+  isCountingDownToExit(): boolean
   broadcast(message: unknown): void
   close(): Promise<void>
 }
@@ -45,6 +53,22 @@ export interface BootstrapOptions {
   version?: string
   /** 覆盖锁文件路径，仅测试用 */
   lockFilePath?: string
+  /** 显式常驻，不做空转退出（开发 / 服务化） */
+  keepAlive?: boolean
+  /**
+   * 旧 JSONL 通道的会话数与任务数。
+   *
+   * 空转判定要看的是**整个守护进程**闲不闲，而两扇门各管一半：新通道的 WS 会话
+   * 在本包内，旧通道的客户端连接与 worker 在 `@geekgeekrun/pm` 里。由调用方
+   * （同时持有两者的那一处）注入，本包因此不必依赖注定要被删除的旧包。
+   */
+  getLegacyCounts?: () => { sessions: number; tasks: number }
+  /** 判定空转后的动作。缺省为关闭服务并以 0 退出进程。 */
+  onIdleExit?: (reason: string) => void
+  /** 覆盖空转判定的时间参数，仅测试用 */
+  idleTimings?: { startupGraceMs?: number; idleGraceMs?: number; tickMs?: number }
+  /** 覆盖 WS 心跳间隔，仅测试用 */
+  heartbeatIntervalMs?: number
 }
 
 /**
@@ -77,7 +101,12 @@ export async function bootstrapDaemonService(
   ctx.setPort(address.port)
 
   const sessions = app.get(SessionRegistry)
-  const events = attachEventsServer({ httpServer, sessions, ctx })
+  const events = attachEventsServer({
+    httpServer,
+    sessions,
+    ctx,
+    heartbeatIntervalMs: options.heartbeatIntervalMs
+  })
 
   const lockFilePath = options.lockFilePath ?? getLockFilePath()
   const lockContent: DaemonLockFileContent = {
@@ -95,12 +124,24 @@ export async function bootstrapDaemonService(
   }
   process.once('exit', onExit)
 
+  const getCounts = (): IdleCounts => {
+    const legacy = options.getLegacyCounts?.() ?? { sessions: 0, tasks: 0 }
+    return {
+      sessions: sessions.size + legacy.sessions,
+      tasks: legacy.tasks,
+      schedules: readScheduleCount()
+    }
+  }
+
+  // 先声明后赋值：close() 会引用它，而它的 onExit 又要引用 close()
+  let idleSupervisor: IdleSupervisor | null = null
   let closed = false
   const close = async (): Promise<void> => {
     if (closed) {
       return
     }
     closed = true
+    idleSupervisor?.stop()
     // 显式摘除：同一进程内多次启停（测试、以及将来的重启路径）会累积监听器
     process.off('exit', onExit)
     removeLockFile(lockFilePath)
@@ -108,11 +149,27 @@ export async function bootstrapDaemonService(
     await app.close()
   }
 
+  idleSupervisor = new IdleSupervisor({
+    getCounts,
+    keepAlive: options.keepAlive ?? false,
+    ...(options.idleTimings ?? {}),
+    onExit: (reason) => {
+      console.log(`[daemon] 空转（无会话、无任务、无定时任务），自行退出：${reason}`)
+      const finish = () => process.exit(0)
+      void close().then(finish, finish)
+    },
+    ...(options.onIdleExit ? { onExit: options.onIdleExit } : {})
+  })
+  idleSupervisor.start()
+  const supervisor = idleSupervisor
+
   return {
     port: ctx.port,
     token: ctx.token,
     lockFilePath,
     sessionCount: () => sessions.size,
+    getCounts,
+    isCountingDownToExit: () => supervisor.isCountingDown,
     broadcast: events.broadcast,
     close
   }

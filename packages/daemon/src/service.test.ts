@@ -216,3 +216,174 @@ describe('WebSocket 会话', () => {
     socket.close()
   })
 })
+
+describe('空转退出', () => {
+  /** 用很短的时间参数把两级宽限期压缩到毫秒级，避免测试等实时的 40 秒 */
+  const FAST = { startupGraceMs: 150, idleGraceMs: 150, tickMs: 20 }
+
+  it('无人连接时在宽限期后判定退出，并清理锁文件', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ggr-daemon-idle-'))
+    tempDirs.push(dir)
+    const lockFilePath = path.join(dir, 'run', 'daemon.lock')
+
+    let exitReason: string | null = null
+    const handle = await bootstrapDaemonService({
+      version: '0.0.0-test',
+      lockFilePath,
+      idleTimings: FAST,
+      onIdleExit: (reason) => {
+        exitReason = reason
+      }
+    })
+    started.push(handle)
+
+    await vi.waitFor(() => {
+      expect(exitReason).toBe('IDLE')
+    })
+
+    // 真实退出路径会 close()，这里替换了 onIdleExit，故手动收尾并断言锁文件被清理
+    await handle.close()
+    expect(fs.existsSync(lockFilePath)).toBe(false)
+  })
+
+  it('有会话在就不退，断开后才退', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ggr-daemon-idle2-'))
+    tempDirs.push(dir)
+    let exitReason: string | null = null
+    const handle = await bootstrapDaemonService({
+      version: '0.0.0-test',
+      lockFilePath: path.join(dir, 'run', 'daemon.lock'),
+      idleTimings: FAST,
+      onIdleExit: (reason) => {
+        exitReason = reason
+      }
+    })
+    started.push(handle)
+
+    const socket = new WebSocket(`ws://127.0.0.1:${handle.port}/events`, {
+      headers: { authorization: `Bearer ${handle.token}` }
+    })
+    await new Promise<void>((resolve, reject) => {
+      socket.once('open', () => resolve())
+      socket.once('error', reject)
+    })
+
+    // 会话在，怎么等都不退
+    await new Promise((r) => setTimeout(r, 500))
+    expect(exitReason).toBeNull()
+    expect(handle.getCounts().sessions).toBe(1)
+
+    socket.close()
+    await vi.waitFor(() => {
+      expect(exitReason).toBe('IDLE')
+    })
+  })
+
+  it('旧通道还有任务在跑时不退——空转看的是整个守护进程闲不闲', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ggr-daemon-idle3-'))
+    tempDirs.push(dir)
+    let exitReason: string | null = null
+    let legacyTasks = 1
+    const handle = await bootstrapDaemonService({
+      version: '0.0.0-test',
+      lockFilePath: path.join(dir, 'run', 'daemon.lock'),
+      idleTimings: FAST,
+      getLegacyCounts: () => ({ sessions: 0, tasks: legacyTasks }),
+      onIdleExit: (reason) => {
+        exitReason = reason
+      }
+    })
+    started.push(handle)
+
+    await new Promise((r) => setTimeout(r, 500))
+    expect(exitReason).toBeNull()
+    expect(handle.getCounts().tasks).toBe(1)
+
+    legacyTasks = 0
+    await vi.waitFor(() => {
+      expect(exitReason).toBe('IDLE')
+    })
+  })
+
+  it('--keep-alive 下永不空转退出', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ggr-daemon-keepalive-'))
+    tempDirs.push(dir)
+    let exitReason: string | null = null
+    const handle = await bootstrapDaemonService({
+      version: '0.0.0-test',
+      lockFilePath: path.join(dir, 'run', 'daemon.lock'),
+      idleTimings: FAST,
+      keepAlive: true,
+      onIdleExit: (reason) => {
+        exitReason = reason
+      }
+    })
+    started.push(handle)
+
+    await new Promise((r) => setTimeout(r, 600))
+    expect(exitReason).toBeNull()
+    expect(handle.isCountingDownToExit()).toBe(false)
+  })
+})
+
+describe('心跳：僵尸连接不得骗过空转判定', () => {
+  it('不回应 ping 的连接会被判死并从会话中摘除', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ggr-daemon-hb-'))
+    tempDirs.push(dir)
+    const handle = await bootstrapDaemonService({
+      version: '0.0.0-test',
+      lockFilePath: path.join(dir, 'run', 'daemon.lock'),
+      keepAlive: true, // 只验心跳，不让空转退出插手
+      heartbeatIntervalMs: 60
+    })
+    started.push(handle)
+
+    const socket = new WebSocket(`ws://127.0.0.1:${handle.port}/events`, {
+      headers: { authorization: `Bearer ${handle.token}` }
+    })
+    await new Promise<void>((resolve, reject) => {
+      socket.once('open', () => resolve())
+      socket.once('error', reject)
+    })
+    expect(handle.sessionCount()).toBe(1)
+
+    // 掐掉自动 pong：ws 客户端默认会自动回应 ping，这里把它换成不作为，
+    // 模拟「对端进程被强杀、网络栈还没来得及发 FIN」的僵尸连接
+    socket.pong = () => {}
+    ;(socket as unknown as { _receiver: { removeAllListeners: (e: string) => void } })._receiver?.removeAllListeners(
+      'ping'
+    )
+
+    await vi.waitFor(
+      () => {
+        expect(handle.sessionCount()).toBe(0)
+      },
+      { timeout: 3000 }
+    )
+  })
+
+  it('正常回应 ping 的连接一直算活着', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ggr-daemon-hb2-'))
+    tempDirs.push(dir)
+    const handle = await bootstrapDaemonService({
+      version: '0.0.0-test',
+      lockFilePath: path.join(dir, 'run', 'daemon.lock'),
+      keepAlive: true,
+      heartbeatIntervalMs: 60
+    })
+    started.push(handle)
+
+    const socket = new WebSocket(`ws://127.0.0.1:${handle.port}/events`, {
+      headers: { authorization: `Bearer ${handle.token}` }
+    })
+    await new Promise<void>((resolve, reject) => {
+      socket.once('open', () => resolve())
+      socket.once('error', reject)
+    })
+
+    // 跨过好几轮心跳
+    await new Promise((r) => setTimeout(r, 400))
+    expect(handle.sessionCount()).toBe(1)
+    socket.close()
+  })
+})

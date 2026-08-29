@@ -23,8 +23,10 @@ export function attachEventsServer(params: {
   httpServer: HttpServer
   sessions: SessionRegistry
   ctx: DaemonContext
+  /** 覆盖心跳间隔，仅测试用 */
+  heartbeatIntervalMs?: number
 }): { close: () => Promise<void>; broadcast: (message: unknown) => void } {
-  const { httpServer, sessions, ctx } = params
+  const { httpServer, sessions, ctx, heartbeatIntervalMs = HEARTBEAT_INTERVAL_MS } = params
 
   const wss = new WebSocketServer({
     server: httpServer,
@@ -40,12 +42,18 @@ export function attachEventsServer(params: {
   })
 
   const socketToSessionId = new WeakMap<WebSocket, string>()
+  // 上一轮心跳是否收到过回应。没有回应的连接会在下一轮被判定为死连接。
+  const respondedSinceLastPing = new WeakSet<WebSocket>()
 
   wss.on('connection', (socket) => {
     const sessionId = randomUUID()
     socketToSessionId.set(socket, sessionId)
+    respondedSinceLastPing.add(socket)
     sessions.add(sessionId)
 
+    socket.on('pong', () => {
+      respondedSinceLastPing.add(socket)
+    })
     socket.on('close', () => {
       sessions.remove(sessionId)
     })
@@ -54,13 +62,33 @@ export function attachEventsServer(params: {
     })
   })
 
+  /**
+   * 心跳不只是保活，更是**空转判定的前提**。
+   *
+   * 「有没有会话」将决定守护进程要不要自行退出。若一条连接已经死了而服务端不
+   * 知道（对端进程被强杀、网络栈没来得及发 FIN），它就会一直被算作一个活着的
+   * 会话，守护进程于是永远不退——本变更想消灭的正是这个。
+   *
+   * 因此这里不是「发个 ping 就完事」，而是要**收回应**：一轮没回应即判死并断开。
+   */
   const heartbeat = setInterval(() => {
     for (const socket of wss.clients) {
-      if (socket.readyState === socket.OPEN) {
-        socket.ping()
+      if (socket.readyState !== socket.OPEN) {
+        continue
       }
+      if (!respondedSinceLastPing.has(socket)) {
+        // 上一轮 ping 没等到 pong：判为死连接
+        const sessionId = socketToSessionId.get(socket)
+        if (sessionId) {
+          sessions.remove(sessionId)
+        }
+        socket.terminate()
+        continue
+      }
+      respondedSinceLastPing.delete(socket)
+      socket.ping()
     }
-  }, HEARTBEAT_INTERVAL_MS)
+  }, heartbeatIntervalMs)
   heartbeat.unref?.()
 
   const broadcast = (message: unknown): void => {
