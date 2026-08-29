@@ -6,13 +6,13 @@
 
 ## 2. Session / Task / Owner 模型
 
-- [ ] 2.1 定义 task 的双身份：`taskId`（uuid，实例身份）与 `singletonKey`（原 `workerId`，幂等键）；启动去重认 key，停止意图与事件上报认 id（design D7）
-- [ ] 2.2 定义 owner 三态（`session:<id>` / `schedule:<id>` / `detached`），启动请求 MUST 携带 owner；缺省为发起方所在会话
-- [ ] 2.3 把 `socketToWorkerIdSetMap` 的既有归属逻辑改写为 owner 模型；会话断开时回收其名下 task，`detached` 不受影响
-- [ ] 2.4 单测：owner 归属解析——会话关闭时正确收集其名下 task，`detached` 不在集合内
-- [ ] 2.5 集成测试：同 `singletonKey` 重复启动返回既有 `taskId`、不新起进程
-- [ ] 2.6 集成测试：会话断开回收其名下 task，同时存在的 `detached` task 存活
-- [ ] 2.7 集成测试：旧实例的停止标记不压制同键新实例的自动重启（spec「标记不误伤同键的新实例」）
+- [x] 2.1 双身份落地：`taskId`（uuid，每次运行）写进 workerInfo 并随 `start-worker` 响应回传；`workerId` 继续作为幂等键与线协议标识，**线协议一字未改**
+- [x] 2.2 owner 三态（`session:<id>` / `schedule:<id>` / `detached`）；`start-worker` 可带 `owner`，缺省为发起方所在会话（一条连接即一个会话，socket → sessionId 由 WeakMap 维护）
+- [x] 2.3 `socketToWorkerIdSetMap` 整体换成 `OwnershipRegistry`；连接 `close` 时 `takeAllOwnedBy(会话 owner)` 并逐个停止，`detached` 不在其中
+- [x] 2.4 单测 21 条（`task-model.test.js`）：身份唯一性、owner 往返、**无法识别的 owner 一律按 detached 处理**（宁可多活着也不误杀）、归属登记/摘除/取空、detached 不进任何 owner 名下
+- [x] 2.5 集成测试：同 `singletonKey` 重复启动返回既有 `taskId` 且 `pid` 不变
+- [x] 2.6 集成测试：会话断开回收其名下 task，同时存在的 `detached` task 存活
+- [x] 2.7 集成测试：停止后立刻以同一 key 再启动，新实例真的起来了。**实施中发现一个既有隐患**：exit 处理器无条件 `workers.delete(workerId)`，会让旧实例的退出把新实例从表里抹掉（界面表现为「进程在跑但显示没在跑」）；已加实例归属判定
 
 ## 3. 进程组清理
 

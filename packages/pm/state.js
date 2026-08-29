@@ -13,19 +13,27 @@
  *  - userProcessClients   GUI 客户端连接集合
  *  - stoppedWorkers       被用户主动停止的 workerId 集合，用于防止竞态条件
  *  - pidToProcessInfoMap  pid -> workerInfo，worker exit 时反查用
- *  - socketToWorkerIdSetMap  socket -> 它发起过 start-worker 的 workerId 集合；
- *                         连接断开时据此停掉其名下任务（owner 模型的雏形）
+ *  - ownership            owner -> 其名下 taskId 集合（取代此前的
+ *                         socketToWorkerIdSetMap：owner 有了名字，也有了
+ *                         「常驻」这个例外，归属的是这一次运行而非这一类任务）
+ *  - stoppedTaskIds       针对**某一次运行**的停止意图（taskId）。与
+ *                         stoppedWorkers 分工：后者只用于「停止先于启动到达」
+ *                         的抢跑竞态，按 workerId 记。
  */
+const { OwnershipRegistry } = require('./task-model.js')
+
 const workers = new Map()
 const userProcessClients = new Set()
 const stoppedWorkers = new Set()
 const pidToProcessInfoMap = new Map()
-const socketToWorkerIdSetMap = new WeakMap()
+const ownership = new OwnershipRegistry()
+const stoppedTaskIds = new Set()
 
 module.exports = {
   workers,
   userProcessClients,
   stoppedWorkers,
   pidToProcessInfoMap,
-  socketToWorkerIdSetMap
+  ownership,
+  stoppedTaskIds
 }

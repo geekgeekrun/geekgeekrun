@@ -68,6 +68,7 @@ export default defineConfig({
       },
       include: [
         'packages/daemon/src/**/*.ts',
+        'packages/pm/**/*.js',
         'packages/protocol/**/*.{mjs,js,ts}',
         'packages/utils/**/*.{mjs,js,ts}',
         'packages/sqlite-plugin/src/**/*.ts',
@@ -79,6 +80,16 @@ export default defineConfig({
         'packages/ui/src/**/*.{ts,vue,js}'
       ],
       exclude: [
+        // —— JSONL 传输层 + 进程编排入口：由 packages/pm/daemon.test.js 起**真实子进程**
+        //    驱动覆盖（ping / start / get-status / stop / 竞态 / 崩溃重启），而子进程的
+        //    执行不计入 v8 覆盖率，故与其它编排入口同列排除。其余 pm 下的纯逻辑
+        //    （state.js / task-model.js）已纳入统计。——
+        'packages/pm/daemon.js',
+        // —— state.js 只是两扇门共同依赖的集合声明，没有可执行逻辑；它由守护进程
+        //    **子进程**加载，不计入 v8 覆盖。给它写导入型测试反而有害：它经 CJS
+        //    require 拉进 task-model.js 的第二个模块实例，会把后者的覆盖率从 94%
+        //    稀释到 61%（同一份代码被算成两份）。其契约由 pm 的集成测试覆盖。——
+        'packages/pm/state.js',
         // —— 完全依赖 BOSS 直聘、无法脱站测试的主脚本（提案明确排除）——
         'packages/geek-auto-start-chat-with-boss/index.mjs',
         // —— Playwright 迁移试点：BOSS 登录主脚本 / 浏览器基座 / 自检 / 运行入口（浏览器+BOSS

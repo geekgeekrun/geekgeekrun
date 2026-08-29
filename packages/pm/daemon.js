@@ -43,14 +43,39 @@ const ipcSocketPath = process.platform === 'win32'
     : path.join(tmpdir(), `${ipcSocketName}.sock`)
 
 // 运行态提取到 ./state.js —— 新的 HTTP/WS 服务端要与本文件管同一批任务，
-// 必须先有一份两扇门共同的依赖。本处为纯搬运，语义与提取前逐字节一致。
+// 必须先有一份两扇门共同的依赖。
 const {
   workers,
   userProcessClients,
   stoppedWorkers,
   pidToProcessInfoMap,
-  socketToWorkerIdSetMap
+  ownership,
+  stoppedTaskIds
 } = require('./state.js');
+const { createTaskId, sessionOwner } = require('./task-model.js');
+const { randomUUID: randomSessionId } = require('crypto');
+
+// 一条连接即一个会话。此前只有一个匿名的 socket -> workerId 集合（socketToWorkerIdSetMap），
+// 现在它有了名字，也有了「常驻」这个例外。
+const sessionIdBySocket = new WeakMap();
+function sessionIdOf(socket) {
+  let id = sessionIdBySocket.get(socket);
+  if (!id) {
+    id = randomSessionId();
+    sessionIdBySocket.set(socket, id);
+  }
+  return id;
+}
+
+/** 反查一个 taskId 当前对应的 workerId（未在运行则为 null）。任务数以个位计，扫描足矣。 */
+function workerIdOfTask(taskId) {
+  for (const [workerId, workerInfo] of workers.entries()) {
+    if (workerInfo.taskId === taskId) {
+      return workerId;
+    }
+  }
+  return null;
+}
 
 // 创建TCP服务器
 const server = net.createServer((socket) => {
@@ -98,9 +123,13 @@ const server = net.createServer((socket) => {
         workerInfo.socket = null;
       }
     }
-    const workerIdSet = socketToWorkerIdSetMap.get(socket) || new Set()
-    ;[...workerIdSet].forEach(workerId => {
-      stopWorker(workerId);
+    // 归属不变式：owner 消失 ⇒ 其名下 task 全部停止。声明为 detached 的不受影响。
+    const owner = sessionOwner(sessionIdOf(socket));
+    ownership.takeAllOwnedBy(owner).forEach(taskId => {
+      const workerId = workerIdOfTask(taskId);
+      if (workerId) {
+        stopWorker(workerId);
+      }
     })
   });
 });
@@ -195,7 +224,15 @@ function handleMessage(socket, message) {
         env
       } = message
       if (workers.has(workerId)) {
+        // 幂等键去重：同类任务已在运行则返回既有实例，不派生新进程
         console.log(`工具进程 ${workerId} 已在运行`);
+        sendResponse(socket, _callbackUuid, {
+          success: true,
+          message: `工具进程 ${workerId} 已在运行`,
+          workerId,
+          taskId: workers.get(workerId)?.taskId ?? null,
+          isAlreadyRunning: true
+        });
         return;
       }
       // 竞态防护：worker 尚未注册就被请求停止（用户点“运行”后立即点“停止”，
@@ -221,28 +258,21 @@ function handleMessage(socket, message) {
         });
         return;
       }
-      startWorker({
+      // owner 缺省为「发起方所在会话」；显式传 'detached' 表示常驻，不随会话消亡
+      const owner = message.owner ?? sessionOwner(sessionIdOf(socket));
+      const taskId = startWorker({
         workerId,
         command,
         args,
-        env
+        env,
+        owner
       });
       sendResponse(socket, _callbackUuid, {
         success: true, 
         message: `工具进程 ${message.workerId} 已启动`,
-        workerId: message.workerId 
+        workerId: message.workerId,
+        taskId
       });
-      let socketToWorkerIdSet = socketToWorkerIdSetMap.get(socket)
-      if (
-        !(socketToWorkerIdSet instanceof Set)
-      ) {
-        socketToWorkerIdSet = new Set()
-        socketToWorkerIdSetMap.set(
-          socket,
-          socketToWorkerIdSet
-        )
-      }
-      socketToWorkerIdSet.add(workerId)
       return
     }
 
@@ -272,14 +302,15 @@ function handleMessage(socket, message) {
 }
 
 // 启动工具进程
-function startWorker({ workerId, command, args, env }, restartCount = 0) {
+function startWorker({ workerId, command, args, env, owner }, restartCount = 0) {
   const noAutoRestartExitCodeSet = new Set([0]);
   (env.GEEKGEEKRUND_NO_AUTO_RESTART_EXIT_CODE ?? '')
     .split(',')
     .map(n => parseInt(n))
     .forEach(n => noAutoRestartExitCodeSet.add(n))
 
-  console.log(`启动工具进程: ${workerId}${restartCount > 0 ? ` (重启第${restartCount}次)` : ''}`);
+  const taskId = createTaskId();
+  console.log(`启动工具进程: ${workerId} (task ${taskId})${restartCount > 0 ? ` (重启第${restartCount}次)` : ''}`);
   // 添加参数使工具进程在后台运行，不显示 UI
   const workerProcess = spawn(command, args, {
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -314,8 +345,26 @@ function startWorker({ workerId, command, args, env }, restartCount = 0) {
       const shouldRestart = !noAutoRestartExitCodeSet.has(code) // && code !== null;
       // 使用当前的 restartCount 加1，而不是从 workerInfo 中取（因为可能已经被删除）
       const restartCount = (workerInfo.restartCount || 0) + 1;
-      
-      workers.delete(workerId);
+
+      // 停止意图有两级：针对**这一次运行**的（taskId，stopWorker 打的）与针对
+      // **还没起来的那一类任务**的（workerId，start 抢跑竞态用的）。分开之后，
+      // 「停止后立刻再运行」不会被上一次的标记误伤。
+      const isStopped = stoppedTaskIds.has(taskId) || stoppedWorkers.has(workerId);
+      stoppedTaskIds.delete(taskId);
+      ownership.release(taskId);
+
+      // 这一条退出是否仍代表该 workerId 当前的实例？
+      //
+      // 「停止后立刻再运行」会让新实例先入表，随后旧实例的 SIGTERM 才真正生效。
+      // 此前这里无条件 `workers.delete(workerId)`，于是旧实例的退出把**新实例**
+      // 从表里抹掉了——界面上表现为「点了运行，进程在跑，但状态显示没在跑」。
+      // taskId 正是为分辨这种情形而引入的。
+      const isCurrentInstance = workers.get(workerId) === workerInfo;
+      if (isCurrentInstance) {
+        workers.delete(workerId);
+      } else {
+        console.log(`工具进程 ${workerId} 的旧实例(task ${taskId})退出，已有新实例接管，不动其状态`);
+      }
       
       // 通知GUI客户端工具进程已退出
       broadcastToGUI({
@@ -323,19 +372,20 @@ function startWorker({ workerId, command, args, env }, restartCount = 0) {
         workerId: workerId,
         code: code,
         signal: signal,
-        restarting: shouldRestart && !stoppedWorkers.has(workerId),
+        restarting: shouldRestart && !isStopped,
         restartCount: restartCount
       });
       
-      // 如果进程意外退出（非正常停止），且不在停止列表中，自动重启
-      if (shouldRestart && !stoppedWorkers.has(workerId)) {
+      // 如果进程意外退出（非正常停止），且不在停止列表中，自动重启。
+      // 旧实例的退出不得触发重启——新实例已经在跑了。
+      if (shouldRestart && !isStopped && isCurrentInstance) {
         console.log(`工具进程 ${workerId} 意外退出，准备重启 (第${restartCount}次)`);
         
         // 延迟重启，避免频繁重启
         setTimeout(() => {
           // 再次检查：确保worker不在停止列表中，且当前没有运行
           if (!workers.has(workerId) && !stoppedWorkers.has(workerId)) {
-            startWorker({ workerId, command, args, env }, restartCount);
+            startWorker({ workerId, command, args, env, owner }, restartCount);
           } else if (stoppedWorkers.has(workerId)) {
             console.log(`工具进程 ${workerId} 在重启前被标记为停止，取消重启`);
             // 从停止列表中移除，因为已经处理完毕
@@ -382,20 +432,35 @@ function startWorker({ workerId, command, args, env }, restartCount = 0) {
     args,
     env,
     workerId,
+    // 这一次运行的身份。workerId 只回答「这是哪一类任务」，taskId 回答
+    // 「这是哪一次运行」——停止意图与归属都认后者。
+    taskId,
+    owner,
   }
   workers.set(workerId, workerInfo);
   pidToProcessInfoMap.set(workerProcess.pid, workerInfo);
+  ownership.assign(taskId, owner);
   // 定期发送状态更新
   broadcastStatus();
+  return taskId;
 }
 
 // 停止工具进程
 function stopWorker(workerId) {
   const workerInfo = workers.get(workerId);
-  
-  // 无论workerInfo是否存在，都添加到停止列表，防止竞态条件
-  stoppedWorkers.add(workerId);
-  console.log(`停止工具进程: ${workerId} (已添加到停止列表)`);
+
+  if (workerInfo) {
+    // 有在跑的实例：停止意图记在**这一次运行**上。此前记在 workerId 上，于是
+    // 「停止后立刻再运行」会被上一次的标记当成抢跑竞态而取消——点了运行却
+    // 什么都没发生。
+    stoppedTaskIds.add(workerInfo.taskId);
+    console.log(`停止工具进程: ${workerId} (task ${workerInfo.taskId})`);
+  } else {
+    // 没有在跑的实例：这是「停止先于启动到达」的抢跑竞态，只能按 workerId 记，
+    // 由 start-worker 侧消费掉。
+    stoppedWorkers.add(workerId);
+    console.log(`停止工具进程: ${workerId} (尚未在运行，已记入抢跑标记)`);
+  }
   if (!workerInfo) {
     console.log(`工具进程 ${workerId} 不存在，但已标记为停止（防止重启）`);
     // 通知GUI客户端
