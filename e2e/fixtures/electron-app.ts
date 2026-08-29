@@ -19,12 +19,60 @@ const uiPackageDir = path.join(repoRoot, 'packages', 'ui')
 const mainEntry = path.join(uiPackageDir, 'out', 'main', 'index.js')
 const rendererEntry = path.join(uiPackageDir, 'out', 'renderer', 'index.html')
 
-// electron-builder --dir 打包产物（Windows）。见 electron-builder.yml：win.executableName=geekgeekrun
-const packagedExeCandidates = [
-  path.join(uiPackageDir, 'dist', 'win-unpacked', 'geekgeekrun.exe'),
-  path.join(uiPackageDir, 'dist', 'mac', 'GeekGeekRun.app', 'Contents', 'MacOS', 'GeekGeekRun'),
-  path.join(uiPackageDir, 'dist', 'linux-unpacked', 'geekgeekrun')
-]
+const distDir = path.join(uiPackageDir, 'dist')
+
+/**
+ * 当前平台下，打包产物目录内可执行文件的相对路径。
+ * 见 electron-builder.yml：win.executableName=geekgeekrun。
+ */
+function executableRelativePaths(): string[] {
+  if (process.platform === 'win32') {
+    return ['geekgeekrun.exe']
+  }
+  if (process.platform === 'darwin') {
+    return [path.join('GeekGeekRun.app', 'Contents', 'MacOS', 'GeekGeekRun')]
+  }
+  return ['geekgeekrun']
+}
+
+/**
+ * 扫描 `packages/ui/dist/` 找出当前平台的打包可执行文件。
+ *
+ * **不硬编码目录名**：electron-builder 的输出目录随 target 与 arch 变化
+ * （`mac` / `mac-arm64` / `mac-universal`、`win-unpacked` / `win-arm64-unpacked`、
+ * `linux-unpacked` / `linux-arm64-unpacked` ……）。曾经写死三条的版本在 Apple
+ * Silicon 上必然落空（产物是 `dist/mac-arm64/`），落空后静默退化成裸 electron，
+ * 于是每个用例卡满 60s 超时——而报错信息里没有一个字提到真正的原因。
+ *
+ * 现在候选列表由文件系统给出：列出 dist 下的子目录，逐个探测可执行文件是否存在。
+ * 机器上同时存在多份产物时，优先与当前 `process.arch` 匹配的那一份。
+ */
+function findPackagedExecutable(): string | null {
+  let entries: string[]
+  try {
+    entries = fs
+      .readdirSync(distDir, { withFileTypes: true })
+      .filter((it) => it.isDirectory())
+      .map((it) => it.name)
+  } catch {
+    return null // dist 还不存在
+  }
+
+  const archFirst = [...entries].sort((a, b) => {
+    const score = (name: string) => (name.includes(process.arch) ? 0 : 1)
+    return score(a) - score(b)
+  })
+
+  for (const dirName of archFirst) {
+    for (const relative of executableRelativePaths()) {
+      const candidate = path.join(distDir, dirName, relative)
+      if (fs.existsSync(candidate)) {
+        return candidate
+      }
+    }
+  }
+  return null
+}
 
 // 从 ui 包解析 electron 可执行文件路径（electron npm 包在非 electron 环境 require 时返回 exe 路径）
 const requireFromUi = createRequire(path.join(uiPackageDir, 'noop.js'))
@@ -60,7 +108,7 @@ function resolveLaunchTarget(): LaunchTarget {
     return { executablePath: override, baseArgs: [], mode: 'packaged' }
   }
 
-  const packaged = packagedExeCandidates.find((p) => fs.existsSync(p))
+  const packaged = findPackagedExecutable()
   if (packaged) {
     return { executablePath: packaged, baseArgs: [], mode: 'packaged' }
   }
@@ -74,6 +122,27 @@ function resolveLaunchTarget(): LaunchTarget {
         ` 或 pnpm --filter geekgeekrun-ui build`
     )
   }
+
+  // 退化必须够吵：静默退化的表现是 43 个用例逐个 60s 超时后全红，而报错信息
+  // 完全指向错误的方向（看起来像应用坏了），排查成本远高于直接说明原因。
+  console.warn(
+    [
+      '',
+      '='.repeat(78),
+      '[e2e] ⚠️  未找到打包产物，已退化为「裸 electron + 构建产物」模式。',
+      '',
+      '     该模式下守护进程无法自拉起（argv[0] 是裸 electron 而非应用可执行文件），',
+      '     主窗口很可能永不创建 —— 依赖窗口的用例会逐个卡满 60s 超时后失败。',
+      '',
+      '     补救（二选一）：',
+      '       1) pnpm --filter geekgeekrun-ui build:unpack   # 推荐',
+      '       2) GGR_E2E_APP_PATH=<打包可执行文件绝对路径> pnpm test:e2e',
+      '',
+      `     已扫描目录：${distDir}`,
+      '='.repeat(78),
+      ''
+    ].join('\n')
+  )
   return { executablePath: electronExecutable, baseArgs: [mainEntry], mode: 'unpackaged' }
 }
 

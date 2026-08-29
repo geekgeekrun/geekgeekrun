@@ -1,7 +1,7 @@
 # e2e-testing Specification
 
 ## Purpose
-TBD - created by archiving change add-testing-infrastructure. Update Purpose after archive.
+以 Playwright 驱动打包后的桌面应用，端到端验证不依赖 BOSS 直聘的 UI 流程：窗口能否起来、交互是否生效、本地状态是否按预期落盘。它守的是单测覆盖不到的那一层——Electron 窗口、进程编排与真实构建产物。
 ## Requirements
 ### Requirement: Playwright + Electron 端到端测试框架
 

@@ -1,7 +1,7 @@
 # unit-testing Specification
 
 ## Purpose
-TBD - created by archiving change add-testing-infrastructure. Update Purpose after archive.
+以 Vitest 覆盖除「BOSS 依赖主脚本」与「Electron 窗口/引导装配」之外的全部源码，并用覆盖率门槛把这条线钉住。它同时约束测试的隔离边界：不出网、不碰真实站点、不读写用户真实运行时目录。
 ## Requirements
 ### Requirement: Vitest 单元测试框架与 monorepo workspace
 
