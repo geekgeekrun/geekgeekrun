@@ -4,6 +4,7 @@ import { AccessGuard } from './auth/access.guard.js'
 import { HealthController } from './health/health.controller.js'
 import { SessionRegistry } from './sessions/session-registry.js'
 import { SessionsController } from './sessions/sessions.controller.js'
+import { RecordsController } from './data/records.controller.js'
 import {
   ExitReportController,
   EXIT_REPORT_RECORDER,
@@ -16,7 +17,7 @@ export class AppModule {
   static register(ctx: DaemonContext, recordExitReport: ExitReportRecorder | null = null): DynamicModule {
     return {
       module: AppModule,
-      controllers: [HealthController, SessionsController, ExitReportController],
+      controllers: [HealthController, SessionsController, ExitReportController, RecordsController],
       providers: [
         { provide: DAEMON_CONTEXT, useValue: ctx },
         { provide: EXIT_REPORT_RECORDER, useValue: recordExitReport },

@@ -74,6 +74,9 @@ importers:
       '@geekgeekrun/protocol':
         specifier: workspace:*
         version: link:../protocol
+      '@geekgeekrun/sqlite-plugin':
+        specifier: workspace:*
+        version: link:../sqlite-plugin
       '@geekgeekrun/utils':
         specifier: workspace:*
         version: link:../utils
@@ -92,6 +95,9 @@ importers:
       rxjs:
         specifier: ^7.8.1
         version: 7.8.2
+      typeorm:
+        specifier: 0.3.28
+        version: 0.3.28(better-sqlite3@12.6.2)(ts-node@10.9.2)
       ws:
         specifier: ^8.21.3
         version: 8.21.3
