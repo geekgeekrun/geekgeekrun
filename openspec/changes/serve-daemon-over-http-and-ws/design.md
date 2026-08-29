@@ -98,6 +98,36 @@
 
 **回滚**：删掉 `LAUNCH_DAEMON.ts` 里的那一行即可——新包留着不影响任何链路，因为本阶段没有任何调用方依赖它。
 
+## 实施中的三处调整（已落地，记录在此）
+
+### 1. Nest 用 12 而非 11
+
+写设计时 Nest 11 是当前主版本，实施时 12 已发布，两者 `engines` 同为
+`node >= 20`，与本仓库锁定的 20.16.0 相容。新建的包没有理由起步就落后一个大版本，
+故用 12。
+
+### 2. 事件通道用裸 `ws` 挂在 Nest 的 HTTP server 上，不走 Nest 的 WS 网关
+
+spec 要求「握手鉴权失败不建立会话」——必须在 **upgrade 阶段**就拒绝。`ws` 的
+`verifyClient` 正是这个位置；经 Nest 网关只能在连接建立之后再断开，那是「先接受
+再踢掉」，与 requirement 的语义不同（会话已经建立过一瞬）。
+
+顺带的好处是少了 `@nestjs/websockets` 与 `@nestjs/platform-ws` 两个依赖。
+
+准入判定 `authorizeRequest()` 被 Nest 全局守卫与 `verifyClient` **共用**：两扇门
+若各写一遍，迟早不一致，而不一致的那一侧就是缺口。
+
+### 3. 全部依赖显式 `@Inject`，不依赖 `emitDecoratorMetadata`
+
+Nest 默认靠 `emitDecoratorMetadata` 发射的构造参数类型做 DI，而 esbuild（vitest
+用它转译 TS）**不支持**该选项。若依赖它，本包的源码就只能测编译产物 `dist/`，
+覆盖率也只能落在 `dist` 上。
+
+改为每个注入位置都写 `@Inject(Token)` 之后，源码在只支持 `experimentalDecorators`
+的转译器下同样可用——`packages/daemon/src/**` 因此可以直接被 vitest 测量与覆盖。
+
 ## Open Questions
 
-- **来源允许集合的具体取值**：Electron 阶段渲染层的 `Origin` 是 `file://` 或 `http://localhost:<vite端口>`（开发态），浏览器化之后又会不同。本阶段先按「开发态 Vite 源 + Electron 渲染层源」两类落地，具体取值在实现时按实测填写；它不影响 spec（requirement 只约束「校验且拒绝不合法来源」）、不影响架构、也不影响任务拆分，可安全后置。
+（无。「来源允许集合的具体取值」已在实施时定案并记入 `packages/daemon/README.md`：
+无 `Origin` 头放行、`file://` 与 `null` 放行、回环 http(s) 任意端口放行，其余 403。
+端口不设限制——开发态 Vite 端口会变，而端口本身不构成任何安全边界。）

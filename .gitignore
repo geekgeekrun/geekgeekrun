@@ -10,3 +10,5 @@ coverage
 # Playwright E2E 产物
 test-results
 playwright-report
+
+packages/daemon/dist

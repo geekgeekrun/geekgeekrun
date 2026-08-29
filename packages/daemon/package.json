@@ -1,0 +1,32 @@
+{
+  "name": "@geekgeekrun/daemon",
+  "private": true,
+  "version": "0.0.1",
+  "description": "守护进程的本地 HTTP + WebSocket 服务端",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "author": "geekgeekrun",
+  "license": "ISC",
+  "scripts": {
+    "dev": "rimraf dist && tsc --outDir dist --watch true",
+    "build": "rimraf dist && tsc --outDir dist",
+    "postinstall": "npm run build || exit 0;"
+  },
+  "dependencies": {
+    "@geekgeekrun/protocol": "workspace:*",
+    "@geekgeekrun/utils": "workspace:*",
+    "@nestjs/common": "^12.0.1",
+    "@nestjs/core": "^12.0.1",
+    "@nestjs/platform-express": "^12.0.1",
+    "reflect-metadata": "^0.2.1",
+    "rxjs": "^7.8.1",
+    "ws": "^8.21.3"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.8",
+    "@types/ws": "^8.5.10",
+    "rimraf": "^5.0.5",
+    "typescript": "^5.3.3"
+  }
+}

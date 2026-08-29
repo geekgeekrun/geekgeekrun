@@ -25,6 +25,7 @@ export default defineConfig({
           environment: 'node',
           setupFiles: ['./test/setup/home-isolation.ts'],
           include: [
+            'packages/daemon/src/**/*.{test,spec}.{ts,mjs,js}',
             'packages/protocol/**/*.{test,spec}.{ts,mjs,js}',
             'packages/utils/**/*.{test,spec}.{ts,mjs,js}',
             'packages/sqlite-plugin/**/*.{test,spec}.{ts,mjs,js}',
@@ -66,6 +67,7 @@ export default defineConfig({
         lines: 80
       },
       include: [
+        'packages/daemon/src/**/*.ts',
         'packages/protocol/**/*.{mjs,js,ts}',
         'packages/utils/**/*.{mjs,js,ts}',
         'packages/sqlite-plugin/src/**/*.ts',

@@ -40,7 +40,7 @@
 - **位置**：`packages/run-core-of-geek-auto-start-chat-with-boss/main.mjs:49-65`；`packages/sqlite-plugin/src/index.ts:216,239`
 - **问题**：CLI 的 `hooks` 对象未定义 `jobDetailIsGetFromRecommendList` 与 `jobMarkedAsNotSuit`，但 `initPlugins(hooks)`（`main.mjs:65`，在 `mainLoop` 之前）会调用 `SqlitePlugin.apply(hooks)`，其中 `hooks.jobDetailIsGetFromRecommendList.tapPromise(...)` 对 `undefined` 取属性 → 立即抛 `TypeError`。此二 hook 仅在 UI worker（`GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN/index.ts:111,114`）定义。
 - **影响**：文档标称的主 CLI 入口 `pnpm start` 一启动即崩，daemon 陷入重启死循环。纯 CLI 用法当前不可用。
-- **⚠️ 触发条件（陈旧 dist 会掩盖）**：`sqlite-plugin` 消费的是编译产物 `dist/index.js`。若本地 `dist` 陈旧（早于源码移除守卫的版本），其 `apply()` 对每个 hook 都有 `if (hooks.X)` 防御守卫，缺 hook 也**不崩**——会掩盖本缺陷。但源码 `src/index.ts` 已移除全部守卫，**一旦重新编译 sqlite-plugin**（`postinstall` 的 build、UI 构建脚本 `run-build-sqlite-plugin.mjs`、或手动 `pnpm --filter @geekgeekrun/sqlite-plugin build`），dist 与源码一致后 KI-1 即真实触发。复现/验证前务必先重建 `dist`。
+- **⚠️ 触发条件（陈旧 dist 会掩盖）**：`sqlite-plugin` 消费的是编译产物 `dist/index.js`。若本地 `dist` 陈旧（早于源码移除守卫的版本），其 `apply()` 对每个 hook 都有 `if (hooks.X)` 防御守卫，缺 hook 也**不崩**——会掩盖本缺陷。但源码 `src/index.ts` 已移除全部守卫，**一旦重新编译 sqlite-plugin**（`postinstall` 的 build、UI 构建脚本 `run-build-workspace-deps.mjs`、或手动 `pnpm --filter @geekgeekrun/sqlite-plugin build`），dist 与源码一致后 KI-1 即真实触发。复现/验证前务必先重建 `dist`。
 - **修复**：已在 CLI `main.mjs` 的 `hooks` 中补齐这两个 `AsyncSeriesHook`（对齐 UI worker）。验证：以 CLI hooks 集调用真实 `SqlitePlugin.apply()`（基于重建后的 dist），修复前抛 `TypeError`、修复后正常。
 
 ### KI-2 · block-set 键身份不一致，去重可能失效 🟠
