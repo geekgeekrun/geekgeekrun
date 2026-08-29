@@ -25,6 +25,7 @@ export default defineConfig({
           environment: 'node',
           setupFiles: ['./test/setup/home-isolation.ts'],
           include: [
+            'packages/protocol/**/*.{test,spec}.{ts,mjs,js}',
             'packages/utils/**/*.{test,spec}.{ts,mjs,js}',
             'packages/sqlite-plugin/**/*.{test,spec}.{ts,mjs,js}',
             'packages/pm/**/*.{test,spec}.{ts,mjs,js}',
@@ -65,6 +66,7 @@ export default defineConfig({
         lines: 80
       },
       include: [
+        'packages/protocol/**/*.{mjs,js,ts}',
         'packages/utils/**/*.{mjs,js,ts}',
         'packages/sqlite-plugin/src/**/*.ts',
         'packages/dingtalk-plugin/**/*.mjs',

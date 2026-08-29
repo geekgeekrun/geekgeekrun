@@ -1,0 +1,10 @@
+{
+  "name": "@geekgeekrun/protocol",
+  "private": true,
+  "version": "1.0.0",
+  "description": "跨进程共享的协议定义：退出原因注册表、事件名常量与 DTO 类型",
+  "type": "module",
+  "author": "geekgeekrun",
+  "license": "ISC",
+  "scripts": {}
+}

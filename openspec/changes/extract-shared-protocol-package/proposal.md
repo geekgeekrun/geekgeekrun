@@ -40,7 +40,10 @@
 
 - **新增**：`packages/protocol/`（`package.json`、`exit-reasons.mjs`、`events.mjs`、`types.d.ts`、`exit-reasons.test.mjs`）；`packages/ui`、`packages/run-core-of-geek-auto-start-chat-with-boss` 各加一条 `workspace:*` 依赖。
 - **改动**：`packages/run-core-of-geek-auto-start-chat-with-boss/enums.mjs`（改为派生）、`packages/ui/src/common/enums/auto-start-chat.ts`（同上）、`packages/ui/src/main/features/run-common.ts`（no-restart 列表改派生）。调用点（`daemon-main.mjs`、`main.mjs`、两个 worker flow、`RunningOverlay/index.vue`、`pm/daemon.js`）**均不改**。
-- **测试**：`enums.test.mjs` 的「恰好 6 个名」结构性用例需更新为 7；`auto-start-chat.test.ts`、`run-common.test.ts` 应当**一字不改地继续通过**——这是本变更零行为变更的主要证据。新增 `packages/protocol/exit-reasons.test.mjs` 覆盖双向映射、未登记 code 默认可重启、派生视图与旧枚举逐字段等价。
+- **测试**：需改动**两个**现有测试文件——
+  - `enums.test.mjs` 的「恰好 6 个名」结构性用例更新为 7；
+  - `run-common.test.ts` 中断言注入字符串的那一条：它以 `[...].join(',')` **钉死了顺序**，而注入值是一个集合（守护侧解析成 Set），顺序从不构成契约。改为按集合比对，断言语义不变（仍要求恰好是这三个码）。
+  `auto-start-chat.test.ts` 应当**一字不改地继续通过**。新增 `packages/protocol/exit-reasons.test.mjs` 覆盖双向映射、未登记 code 默认可重启、派生视图与旧枚举逐字段等价。
 - **配置**：`vitest.config.ts` 的 node project `include` 与 coverage `include` 需加入 `packages/protocol/**`（新包属可测范围，不进 `coverage.exclude`）。
 - **风险**：低。唯一需要盯的是 UI 侧 `AUTO_CHAT_ERROR_EXIT_CODE` 由 TS `enum` 改为派生对象后的**类型面**兼容（现有用法全在值位置，但 `enum` 的类型语义会变化）——design.md 给出具体取舍。
 - **后续解锁**：P1（daemon 服务化）与 P3（退出原因迁移）都以本包为前置。

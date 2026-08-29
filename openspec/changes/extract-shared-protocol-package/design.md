@@ -90,7 +90,7 @@
 - **[UI 侧类型退化为 `any`]** → 与现有 `@geekgeekrun/utils` 导入的现状一致，不构成回归；运行时正确性由 `packages/protocol/exit-reasons.test.mjs` 与保持不改的 `auto-start-chat.test.ts` 双重保证。若 `.d.ts` 能被解析则是净收益，不能也不阻塞。
 - **[渲染层被拖进新包]** → `RunningOverlay/index.vue` 经 `auto-start-chat.ts` 间接引用协议包，Vite 需要能处理 workspace symlink 下的 `.mjs`。风险低（`@geekgeekrun/utils/sleep.mjs` 已有同样的引用路径在渲染层跑通），但 `pnpm --filter geekgeekrun-ui build` 必须实跑一次确认。
 - **[打包产物找不到新包]** → 由 D7 消除；验收方式是 `build:unpack` 后跑 E2E，而不是只看 `pnpm dev`。
-- **[「零行为变更」变成一句口号]** → 缓解手段是明确的验收口径：除 `enums.test.mjs` 的结构性断言外，**任何现有测试文件都不允许为了让本变更通过而修改**。一旦需要改，说明抽取改变了行为，应先回到设计而不是改测试。
+- **[「零行为变更」变成一句口号]** → 验收口径：现有测试文件只允许因**过度约束**而修改，不允许因行为变化而修改。实施中命中两处：`enums.test.mjs` 的「恰好 6 个名」（对应 D5 有意的语义收敛），以及 `run-common.test.ts` 中以 `join(',')` 钉死注入顺序的那一条——注入值是集合、守护侧解析成 Set，顺序从不是契约，改为按集合比对后断言语义不变。**除此之外任何现有测试都不允许改**；一旦需要，说明抽取改变了行为，应先回到设计。
 - **[包的边界被后续变更冲垮]** → P1 起会有往包里塞东西的压力（DTO、常量、工具函数）。约束写进 spec：无构建、零运行时依赖、不依赖 Electron/DB/浏览器引擎——凡是不满足这三条的，都不属于协议包。
 
 ## Migration Plan

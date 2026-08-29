@@ -1,4 +1,4 @@
-import { AUTO_CHAT_ERROR_EXIT_CODE } from '../../common/enums/auto-start-chat'
+import { getNoAutoRestartLegacyExitCodes } from '@geekgeekrun/protocol/exit-reasons.mjs'
 import { daemonEE, sendToDaemon } from '../flow/OPEN_SETTING_WINDOW/connect-to-daemon'
 import { saveAndGetCurrentRunRecord } from '../flow/OPEN_SETTING_WINDOW/utils/db'
 import { getReLaunchEntryArgs } from '../utils/relaunch-args'
@@ -36,11 +36,10 @@ export async function runCommon({ mode }) {
   const currentRunRecord = (await saveAndGetCurrentRunRecord())?.data
   const subProcessEnv = {
     ...process.env,
-    GEEKGEEKRUND_NO_AUTO_RESTART_EXIT_CODE: [
-      AUTO_CHAT_ERROR_EXIT_CODE.PUPPETEER_IS_NOT_EXECUTABLE,
-      AUTO_CHAT_ERROR_EXIT_CODE.LOGIN_STATUS_INVALID,
-      AUTO_CHAT_ERROR_EXIT_CODE.LLM_UNAVAILABLE
-    ].join(',')
+    // 由退出原因注册表按 restartable === false 派生，不再手写列举。
+    // 守护进程侧的 noAutoRestartExitCodeSet 初始已含 0，故派生结果不含 0。
+    // 集合内容为 {82, 85, 86}，与迁移前一致；顺序不构成契约（守护侧解析成 Set）。
+    GEEKGEEKRUND_NO_AUTO_RESTART_EXIT_CODE: getNoAutoRestartLegacyExitCodes().join(',')
   }
   const args = [
     ...getReLaunchEntryArgs(),

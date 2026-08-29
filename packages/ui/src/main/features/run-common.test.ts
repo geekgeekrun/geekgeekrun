@@ -85,12 +85,16 @@ describe('runCommon —— 新任务编排', () => {
     expect(payload.command).toBe('/usr/bin/node')
     // 生产模式不带入口脚本路径
     expect(payload.args).toEqual(['--mode=auto-chat', '--run-record-id=7'])
-    expect(payload.env.GEEKGEEKRUND_NO_AUTO_RESTART_EXIT_CODE).toBe(
+    // 注入的是一个集合（守护侧解析成 Set），顺序不构成契约——自 P0 起该列表由
+    // 退出原因注册表派生，派生顺序与此前手写顺序不同，故此处按集合比对。
+    expect(payload.env.GEEKGEEKRUND_NO_AUTO_RESTART_EXIT_CODE.split(',').sort()).toEqual(
       [
         AUTO_CHAT_ERROR_EXIT_CODE.PUPPETEER_IS_NOT_EXECUTABLE,
         AUTO_CHAT_ERROR_EXIT_CODE.LOGIN_STATUS_INVALID,
         AUTO_CHAT_ERROR_EXIT_CODE.LLM_UNAVAILABLE
-      ].join(',')
+      ]
+        .map(String)
+        .sort()
     )
     // 注册 worker-exited 监听
     expect(daemonOn).toHaveBeenCalledWith('message', expect.any(Function))

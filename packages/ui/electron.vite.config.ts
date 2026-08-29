@@ -11,6 +11,9 @@ const mainPlugins = [
   externalizeDepsPlugin({
     exclude: [
       '@geekgeekrun/utils',
+      // 与 utils 同类：无构建步骤的 .mjs 源码包，须打进 bundle 而非留作 external
+      // ——否则 pnpm dev 走 symlink 一切正常，问题只在 build:unpack 后暴露。
+      '@geekgeekrun/protocol',
       'find-chrome-bin',
       '@geekgeekrun/launch-bosszhipin-login-page-with-preload-extension'
     ]
