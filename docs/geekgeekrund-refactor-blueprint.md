@@ -220,6 +220,24 @@ worker 侧把「每秒轮询 ppid」换成**「WS 连接断开即自杀」**（�
 | **P7** | **MCP server + Skill**：工具集、凭证脱敏、写权限开关、Skill 文档。 | 依赖 P1 + P2 + P4 |
 | **P8** | **拆旧脚手架**：删旧 JSONL 协议、fd 3 握手、`_callbackUuid`、数字退出码兼容层；worker 写库收敛到 HTTP。 | 最后做 · 删代码为主 |
 
+### 对应的 OpenSpec 变更
+
+八个阶段已全部落成变更提案（`openspec/changes/`），可逐个 `/opsx:apply`：
+
+| 阶段 | 变更名 |
+|------|--------|
+| P0 | `extract-shared-protocol-package` |
+| P1 | `serve-daemon-over-http-and-ws` |
+| P2 | `daemon-lifecycle-and-process-tree` |
+| P3 | `report-exit-reason-over-eventhub` |
+| P4 | `move-data-plane-to-http` |
+| P5 | `standalone-assistant-modes` |
+| P6 | `pluggable-runner-runtime` |
+| P7 | `mcp-server-and-skill` |
+| P8 | `retire-legacy-jsonl-protocol` |
+
+P8 的 delta 是对着当前主 spec 写的，实施前必须以届时（P0–P7 归档后）的正文重取——该变更的 tasks 已把这条列为第 0 步。
+
 ### 与在途 Playwright 迁移的关系：建议先做 P0–P2
 
 当前分支 `pilot-playwright-migration` 上，`migrate-read-no-reply-reminder` 已提案未实现。
