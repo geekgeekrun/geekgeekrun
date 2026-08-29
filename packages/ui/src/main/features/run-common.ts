@@ -1,4 +1,3 @@
-import { getNoAutoRestartLegacyExitCodes } from '@geekgeekrun/protocol/exit-reasons.mjs'
 import { daemonEE, sendToDaemon } from '../flow/OPEN_SETTING_WINDOW/connect-to-daemon'
 import { saveAndGetCurrentRunRecord } from '../flow/OPEN_SETTING_WINDOW/utils/db'
 import { getReLaunchEntryArgs } from '../utils/relaunch-args'
@@ -34,13 +33,9 @@ export async function runCommon({ mode }) {
     }
   }
   const currentRunRecord = (await saveAndGetCurrentRunRecord())?.data
-  const subProcessEnv = {
-    ...process.env,
-    // 由退出原因注册表按 restartable === false 派生，不再手写列举。
-    // 守护进程侧的 noAutoRestartExitCodeSet 初始已含 0，故派生结果不含 0。
-    // 集合内容为 {82, 85, 86}，与迁移前一致；顺序不构成契约（守护侧解析成 Set）。
-    GEEKGEEKRUND_NO_AUTO_RESTART_EXIT_CODE: getNoAutoRestartLegacyExitCodes().join(',')
-  }
+  // 不再注入 GEEKGEEKRUND_NO_AUTO_RESTART_EXIT_CODE：是否重启已由**退出原因**决定。
+  // 守护进程侧对该变量的解析保留为兼容路径（外部若仍注入，语义不变），随 P8 一并删除。
+  const subProcessEnv = { ...process.env }
   const args = [
     ...getReLaunchEntryArgs(),
     `--mode=${mode}`,

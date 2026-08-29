@@ -157,8 +157,9 @@ export function fromLegacyExitCode(legacyExitCode) {
 /**
  * 「不自动重启」的旧数字退出码集合。
  *
- * 供 run-common.ts 注入 GEEKGEEKRUND_NO_AUTO_RESTART_EXIT_CODE。守护进程侧的
- * noAutoRestartExitCodeSet 初始已含 0，故此处排除表示正常退出的 0，避免重复。
+ * @deprecated 自 P3 起**已无生产消费方**——是否重启由退出原因决定，不再由调用方
+ * 预先注入一份「哪些码不重启」的清单。保留它只为兼容期内可能仍在注入该环境变量的
+ * 外部调用方，随 P8 删除旧数字码兼容层时一并移除。
  *
  * @returns {number[]}
  */
@@ -185,3 +186,77 @@ export function buildLegacyExitCodeEnum() {
   }
   return result
 }
+
+
+/**
+ * 一次任务退出，到底算什么原因？
+ *
+ * 这是最容易做漏的地方——漏的不是「正常上报」那条路，而是进程**根本没机会说话**
+ * 的那几条。四种来源按优先级排列：
+ *
+ *  1. **用户主动停止**：守护进程在下发停止时就写下了意图。这条必须排在上报之前——
+ *     被强杀的任务没有机会上报，若等它上报就会落到第 4 条（可重启），表现为
+ *     「点了停止，任务却自己又起来了」。
+ *  2. **任务上报**：正常路径。
+ *  3. **旧数字退出码**（兼容期）：尚未改造的调用方仍以数字码退出，按注册表反查。
+ *     兼容逻辑只此一处，P8 删的时候只删这一处。
+ *  4. **兜底**：没上报、也不是已知数字码 → 未上报的崩溃，判定可重启。
+ *
+ * 放在协议包里而不是某个守护实现里，是因为**两条链路都要用它**：UI 侧的
+ * `pm/daemon.js` 与纯 CLI 的 `daemon-main.mjs`。判据只该有一份。
+ */
+/**
+ * @param {object} params
+ * @param {string} params.taskId               这一次运行的身份
+ * @param {number|null} params.exitCode        进程退出码
+ * @param {boolean} params.wasStoppedByUser    是否已被打上「停止意图」标记
+ * @param {object|null} params.report          任务上报的原因（没有则为 null）
+ * @returns {{ code: string, message: string, detail?: object,
+ *            source: 'synthesized'|'reported'|'legacy-exit-code', restartable: boolean }}
+ */
+export function resolveExitReason({ taskId, exitCode, wasStoppedByUser, report }) {
+  void taskId // 仅用于调用方日志，这里不参与判定
+
+  if (wasStoppedByUser) {
+    const reason = EXIT_REASON.USER_STOPPED
+    return {
+      code: reason.code,
+      message: reason.message,
+      source: 'synthesized',
+      restartable: reason.restartable
+    }
+  }
+
+  if (report && typeof report.code === 'string' && report.code !== '') {
+    const known = EXIT_REASON[report.code]
+    return {
+      code: report.code,
+      message: report.message || known?.message || report.code,
+      detail: report.detail,
+      source: 'reported',
+      // 注册表里查不到的一律视为可重启
+      restartable: isRestartable(report.code)
+    }
+  }
+
+  if (isKnownLegacyExitCode(exitCode)) {
+    const code = fromLegacyExitCode(exitCode)
+    const known = EXIT_REASON[code]
+    return {
+      code,
+      message: known.message,
+      source: 'legacy-exit-code',
+      restartable: known.restartable
+    }
+  }
+
+  const fallback = EXIT_REASON.UNREPORTED_CRASH
+  return {
+    code: fallback.code,
+    message: fallback.message,
+    detail: { exitCode },
+    source: 'synthesized',
+    restartable: fallback.restartable
+  }
+}
+

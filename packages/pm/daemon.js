@@ -49,8 +49,17 @@ const {
   stoppedWorkers,
   pidToProcessInfoMap,
   ownership,
-  stoppedTaskIds
+  stoppedTaskIds,
+  exitReports
 } = require('./state.js');
+
+// `@geekgeekrun/protocol` 是纯 ESM，本文件是 CJS —— Node 20 下 CJS 不能 require ESM，
+// 只能动态 import。在 listen 之前加载完成（那时还不可能有任何任务），因此下面各处
+// 取用它时一定已经就绪。
+let protocol = null;
+const protocolReady = import('@geekgeekrun/protocol/exit-reasons.mjs').then((m) => {
+  protocol = m;
+});
 const { createTaskId, sessionOwner } = require('./task-model.js');
 const {
   spawnInOwnGroup,
@@ -352,15 +361,43 @@ function startWorker({ workerId, command, args, env, owner }, restartCount = 0) 
         workerInfo.socket.destroy();
       }
       
-      const shouldRestart = !noAutoRestartExitCodeSet.has(code) // && code !== null;
-      // 使用当前的 restartCount 加1，而不是从 workerInfo 中取（因为可能已经被删除）
-      const restartCount = (workerInfo.restartCount || 0) + 1;
-
       // 停止意图有两级：针对**这一次运行**的（taskId，stopWorker 打的）与针对
       // **还没起来的那一类任务**的（workerId，start 抢跑竞态用的）。分开之后，
       // 「停止后立刻再运行」不会被上一次的标记误伤。
       const isStopped = stoppedTaskIds.has(taskId) || stoppedWorkers.has(workerId);
+
+      // 是否重启，由**退出原因**决定，而不是退出码。
+      // 用户主动停止排在任务上报之前——被强杀的任务没机会上报，若等它上报就会
+      // 落到「未上报崩溃」（可重启），表现为「点了停止，任务却自己又起来了」。
+      const reason = protocol.resolveExitReason({
+        taskId,
+        exitCode: code,
+        wasStoppedByUser: isStopped,
+        report: exitReports.get(taskId) ?? null
+      });
+      // 兼容路径：`GEEKGEEKRUND_NO_AUTO_RESTART_EXIT_CODE` 仍被尊重。
+      //
+      // 保留它而不是直接丢掉，是因为「原因判定」与「注入的码集合」在自定义码上
+      // 可能给出不同结论（注入 99 时旧行为是不重启，而 99 反查不到原因、按默认
+      // 视为可重启）。今天没有人注入自定义码，但兼容期内不该悄悄改变它的语义。
+      // 该集合的注入在本变更中移除，解析留到 P8 一并删。
+      const shouldRestart = reason.restartable && !noAutoRestartExitCodeSet.has(code);
+      if (reason.source === 'reported' && !protocol.EXIT_REASON[reason.code]) {
+        console.warn(
+          `[exit-reason] 任务 ${workerId} 上报了未登记的原因「${reason.code}」，` +
+            `按默认规则视为可重启。若这是拼写错误，它会导致反复重启。`
+        );
+      }
+      console.log(
+        `工具进程 ${workerId} 退出原因: ${reason.code}（${reason.source}），` +
+          `可重启=${reason.restartable}`
+      );
+
+      // 使用当前的 restartCount 加1，而不是从 workerInfo 中取（因为可能已经被删除）
+      const restartCount = (workerInfo.restartCount || 0) + 1;
+
       stoppedTaskIds.delete(taskId);
+      exitReports.delete(taskId);
       ownership.release(taskId);
 
       // 这一条退出是否仍代表该 workerId 当前的实例？
@@ -380,8 +417,16 @@ function startWorker({ workerId, command, args, env, owner }, restartCount = 0) 
       broadcastToGUI({
         type: 'worker-exited',
         workerId: workerId,
+        taskId,
         code: code,
         signal: signal,
+        // 退出原因随广播带出：界面因此能直接呈现「为什么」，而不是一个需要查表的数字
+        reason: {
+          code: reason.code,
+          message: reason.message,
+          detail: reason.detail,
+          source: reason.source
+        },
         restarting: shouldRestart && !isStopped,
         restartCount: restartCount
       });
@@ -573,8 +618,8 @@ function sendResponse(socket, _callbackUuid, response) {
   }
 }
 
-// 启动服务器
-new Promise((resolve, reject) => {
+// 启动服务器（先等协议模块就绪——退出判定要用它，而那时还不可能有任何任务）
+protocolReady.then(() => new Promise((resolve, reject) => {
   server.once('error', (err) => {
     ipcWritePipe.write(
       JSON.stringify({ type: 'DAEMON_FATAL', error: err }),
@@ -595,7 +640,7 @@ new Promise((resolve, reject) => {
       reject(err)
     }
   });
-})
+}))
 
 // 优雅关闭
 process.on('SIGTERM', () => {

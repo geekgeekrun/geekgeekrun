@@ -7,8 +7,8 @@ import {
 } from '@geekgeekrun/geek-auto-start-chat-with-boss/runtime-file-utils.mjs'
 // import { pipeWriteRegardlessError } from '../utils/pipe'
 import { sleep } from '@geekgeekrun/utils/sleep.mjs'
-import { AUTO_CHAT_ERROR_EXIT_CODE } from '../../../common/enums/auto-start-chat'
 import attachListenerForKillSelfOnParentExited from '../../utils/attachListenerForKillSelfOnParentExited'
+import { exitWithReason } from '@geekgeekrun/utils/exit-report.mjs'
 
 /** 本任务派生的浏览器的关闭器；浏览器起来之后才有值。 */
 let ownBrowserCloser: (() => void) | null = null
@@ -79,7 +79,7 @@ const runAutoChat = async () => {
         runRecordId
       }
     })
-    app.exit(AUTO_CHAT_ERROR_EXIT_CODE.PUPPETEER_IS_NOT_EXECUTABLE)
+    await exitWithReason('PUPPETEER_IS_NOT_EXECUTABLE', { exit: (n) => app.exit(n) })
     return
   }
   sendToDaemon({
@@ -142,19 +142,19 @@ const runAutoChat = async () => {
             message: `登录状态无效`,
             detail: `请重新登录BOSS直聘`
           })
-          process.exit(AUTO_CHAT_ERROR_EXIT_CODE.LOGIN_STATUS_INVALID)
+          await exitWithReason('LOGIN_STATUS_INVALID')
           break
         }
         if (err.message.includes('ERR_INTERNET_DISCONNECTED')) {
-          process.exit(AUTO_CHAT_ERROR_EXIT_CODE.ERR_INTERNET_DISCONNECTED)
+          await exitWithReason('ERR_INTERNET_DISCONNECTED')
           break
         }
         if (err.message.includes('ACCESS_IS_DENIED')) {
-          process.exit(AUTO_CHAT_ERROR_EXIT_CODE.ACCESS_IS_DENIED)
+          await exitWithReason('ACCESS_IS_DENIED')
           break
         }
         if (err.message.includes(`Could not find Chrome`) || err.message.includes(`no executable was found`)) {
-          process.exit(AUTO_CHAT_ERROR_EXIT_CODE.PUPPETEER_IS_NOT_EXECUTABLE)
+          await exitWithReason('PUPPETEER_IS_NOT_EXECUTABLE')
           break
         }
       }

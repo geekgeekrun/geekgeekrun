@@ -29,3 +29,19 @@ export declare function getNoAutoRestartLegacyExitCodes(): number[]
 
 /** 与迁移前手写枚举同构的双向映射：名 -> 码，且 码 -> 名。 */
 export declare function buildLegacyExitCodeEnum(): Record<string, string | number>
+
+export interface ResolvedExitReason {
+  code: string
+  message: string
+  detail?: Record<string, unknown>
+  source: 'synthesized' | 'reported' | 'legacy-exit-code'
+  restartable: boolean
+}
+
+/** 判定一次退出算什么原因。用户主动停止 > 任务上报 > 旧数字码 > 未上报崩溃。 */
+export declare function resolveExitReason(params: {
+  taskId?: string
+  exitCode: number | null
+  wasStoppedByUser: boolean
+  report: { code?: string; message?: string; detail?: Record<string, unknown> } | null
+}): ResolvedExitReason

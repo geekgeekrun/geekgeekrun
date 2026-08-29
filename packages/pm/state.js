@@ -19,6 +19,9 @@
  *  - stoppedTaskIds       针对**某一次运行**的停止意图（taskId）。与
  *                         stoppedWorkers 分工：后者只用于「停止先于启动到达」
  *                         的抢跑竞态，按 workerId 记。
+ *  - exitReports          taskId -> 任务上报的退出原因。由新通道的 HTTP 端点写入
+ *                         （经 LAUNCH_DAEMON 注入的记录器），由本文件的 exit
+ *                         处理器读取。任务退出后即摘除。
  */
 const { OwnershipRegistry } = require('./task-model.js')
 
@@ -28,6 +31,7 @@ const stoppedWorkers = new Set()
 const pidToProcessInfoMap = new Map()
 const ownership = new OwnershipRegistry()
 const stoppedTaskIds = new Set()
+const exitReports = new Map()
 
 module.exports = {
   workers,
@@ -35,5 +39,6 @@ module.exports = {
   stoppedWorkers,
   pidToProcessInfoMap,
   ownership,
-  stoppedTaskIds
+  stoppedTaskIds,
+  exitReports
 }

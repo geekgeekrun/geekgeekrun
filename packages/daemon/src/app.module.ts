@@ -4,16 +4,22 @@ import { AccessGuard } from './auth/access.guard.js'
 import { HealthController } from './health/health.controller.js'
 import { SessionRegistry } from './sessions/session-registry.js'
 import { SessionsController } from './sessions/sessions.controller.js'
+import {
+  ExitReportController,
+  EXIT_REPORT_RECORDER,
+  type ExitReportRecorder
+} from './tasks/exit-report.controller.js'
 import { DAEMON_CONTEXT, DaemonContext } from './runtime/daemon-context.js'
 
 @Module({})
 export class AppModule {
-  static register(ctx: DaemonContext): DynamicModule {
+  static register(ctx: DaemonContext, recordExitReport: ExitReportRecorder | null = null): DynamicModule {
     return {
       module: AppModule,
-      controllers: [HealthController, SessionsController],
+      controllers: [HealthController, SessionsController, ExitReportController],
       providers: [
         { provide: DAEMON_CONTEXT, useValue: ctx },
+        { provide: EXIT_REPORT_RECORDER, useValue: recordExitReport },
         SessionRegistry,
         // 全局守卫：新增端点自动继承令牌与来源校验，不必逐个记得挂
         { provide: APP_GUARD, useClass: AccessGuard }

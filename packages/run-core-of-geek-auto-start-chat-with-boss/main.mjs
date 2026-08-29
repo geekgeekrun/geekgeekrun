@@ -1,3 +1,4 @@
+import { exitWithReason } from '@geekgeekrun/utils/exit-report.mjs'
 import DingtalkPlugin from '@geekgeekrun/dingtalk-plugin/index.mjs'
 import { mainLoop, closeBrowserWindow } from '@geekgeekrun/geek-auto-start-chat-with-boss/index.mjs'
 import {
@@ -10,9 +11,6 @@ import { get__dirname } from '@geekgeekrun/utils/legacy-path.mjs';
 import JSON5 from 'json5'
 import { readConfigFile, readStorageFile, getPublicDbFilePath } from '@geekgeekrun/geek-auto-start-chat-with-boss/runtime-file-utils.mjs'
 import { sleep } from '@geekgeekrun/utils/sleep.mjs'
-import {
-  AUTO_CHAT_ERROR_EXIT_CODE
-} from './enums.mjs'
 
 import SqlitePluginModule from '@geekgeekrun/sqlite-plugin'
 const {
@@ -43,7 +41,7 @@ const initPlugins = (hooks) => {
 const main = async () => {
   if (!bossCookies?.length) {
     console.error('There is no cookies. You can save a copy with EditThisCookie extension.')
-    process.exit(AUTO_CHAT_ERROR_EXIT_CODE.COOKIE_INVALID)
+    await exitWithReason('COOKIE_INVALID')
   }
   const hooks = {
     daemonInitialized: new AsyncSeriesHook(),
@@ -72,15 +70,15 @@ const main = async () => {
     } catch (err) {
       if (err instanceof Error) {
         if (err.message.includes('LOGIN_STATUS_INVALID')) {
-          process.exit(AUTO_CHAT_ERROR_EXIT_CODE.LOGIN_STATUS_INVALID)
+          await exitWithReason('LOGIN_STATUS_INVALID')
           break
         }
         if (err.message.includes('ERR_INTERNET_DISCONNECTED')) {
-          process.exit(AUTO_CHAT_ERROR_EXIT_CODE.ERR_INTERNET_DISCONNECTED)
+          await exitWithReason('ERR_INTERNET_DISCONNECTED')
           break
         }
         if (err.message.includes('ACCESS_IS_DENIED')) {
-          process.exit(AUTO_CHAT_ERROR_EXIT_CODE.ACCESS_IS_DENIED)
+          await exitWithReason('ACCESS_IS_DENIED')
           break
         }
       }

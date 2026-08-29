@@ -13,7 +13,11 @@
     // 各管一半。由这里（同时持有两者的唯一一处）注入，新包因此不必依赖注定要被
     // 删除的旧包。
     const pmState = (await import('@geekgeekrun/pm/state.js')) as unknown as {
-      default: { userProcessClients: Set<unknown>; workers: Map<unknown, unknown> }
+      default: {
+        userProcessClients: Set<unknown>
+        workers: Map<string, { taskId?: string }>
+        exitReports: Map<string, unknown>
+      }
     }
     const legacy = pmState.default ?? (pmState as unknown as typeof pmState.default)
     // 写进锁文件与 /healthz 的是**应用版本**而非协议包版本——它要能回答
@@ -24,7 +28,17 @@
       getLegacyCounts: () => ({
         sessions: legacy.userProcessClients.size,
         tasks: legacy.workers.size
-      })
+      }),
+      // 上报端点在新通道，任务表在旧通道 —— 由这里（同时持有两者的唯一一处）
+      // 把两端接起来。taskId 对不上就拒绝，免得收下一条没人会读的记录。
+      recordExitReport: (report) => {
+        const owns = [...legacy.workers.values()].some((it) => it?.taskId === report.taskId)
+        if (!owns) {
+          return false
+        }
+        legacy.exitReports.set(report.taskId, report)
+        return true
+      }
     })
     if (started.outcome === 'serving') {
       console.log(`[daemon] local service listening on 127.0.0.1:${started.handle.port}`)

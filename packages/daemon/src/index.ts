@@ -17,6 +17,7 @@ import {
 } from './runtime/lock-file.js'
 import { IdleSupervisor, type IdleCounts } from './lifecycle/idle-supervisor.js'
 import { acquireSingletonLock } from './runtime/singleton.js'
+import type { ExitReportRecorder } from './tasks/exit-report.controller.js'
 import { readScheduleCount } from './lifecycle/schedules.js'
 
 export { EVENTS_PATH }
@@ -26,6 +27,7 @@ export { isAllowedHost, isAllowedOrigin, authorizeRequest } from './auth/authori
 export { IdleSupervisor, isIdle, GRACE_STARTUP_MS, GRACE_IDLE_MS } from './lifecycle/idle-supervisor.js'
 export { readScheduleCount, getScheduleFilePath } from './lifecycle/schedules.js'
 export { acquireSingletonLock, classifyExistingLock } from './runtime/singleton.js'
+export type { ExitReportRecorder } from './tasks/exit-report.controller.js'
 export { isProcessAlive, readProcessStartTime } from './runtime/process-identity.js'
 
 const require_ = createRequire(import.meta.url)
@@ -72,6 +74,13 @@ export interface BootstrapOptions {
   idleTimings?: { startupGraceMs?: number; idleGraceMs?: number; tickMs?: number }
   /** 覆盖 WS 心跳间隔，仅测试用 */
   heartbeatIntervalMs?: number
+  /**
+   * 记录一条退出原因上报，返回是否接受（taskId 不属于当前实例即拒绝）。
+   *
+   * 由调用方注入：任务表在旧通道那一侧，本包不依赖注定要被删除的旧包
+   * （与 `getLegacyCounts` 同一套理由）。
+   */
+  recordExitReport?: ExitReportRecorder
 }
 
 /**
@@ -92,10 +101,13 @@ export async function bootstrapDaemonService(
     version: options.version ?? resolveOwnVersion()
   })
 
-  const app: INestApplication = await NestFactory.create(AppModule.register(ctx), {
-    // 守护进程本身没有终端可看，Nest 的启动横幅只会污染日志
-    logger: ['error', 'warn']
-  })
+  const app: INestApplication = await NestFactory.create(
+    AppModule.register(ctx, options.recordExitReport ?? null),
+    {
+      // 守护进程本身没有终端可看，Nest 的启动横幅只会污染日志
+      logger: ['error', 'warn']
+    }
+  )
 
   await app.listen(0, '127.0.0.1')
 

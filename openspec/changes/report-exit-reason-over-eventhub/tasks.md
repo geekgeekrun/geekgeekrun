@@ -11,41 +11,41 @@
 
 ## 2. 守护侧：上报端点与合成规则
 
-- [ ] 2.1 实现 `POST /api/tasks/:id/exit-report`：校验 taskId 属于当前实例、记录原因、返回 ack
-- [ ] 2.2 实现合成规则一：任务未上报即退出 → `UNREPORTED_CRASH`，判定可重启
-- [ ] 2.3 实现合成规则二：**下发停止时即写入** `USER_STOPPED`，不等任务上报（design D2 第 3 条——漏了这条会表现为「点停止后任务自己又起来」）
-- [ ] 2.4 重启判定改为 `isRestartable(code)`；保留旧数字码反查作为兼容分支（design D4，兼容逻辑只此一处）
-- [ ] 2.5 退出原因经事件通道广播，载荷含 `code` / `message` / `detail`
-- [ ] 2.6 未登记原因的重启加次数上限与退避，并在日志中显著标出（design 风险项）
-- [ ] 2.7 集成测试：上报终态原因 → 不重启
-- [ ] 2.8 集成测试：上报未登记原因 → 重启且重启计数递增
-- [ ] 2.9 集成测试：傀儡直接 exit(1) 不上报 → 合成 `UNREPORTED_CRASH` 并重启
-- [ ] 2.10 集成测试：**主动停止一个会忽略停止通知、最终被强杀的傀儡 → 记为 `USER_STOPPED` 且不重启**
-- [ ] 2.11 集成测试：兼容路径——傀儡以旧数字码 `82` 退出且不上报 → 判定与本变更前一致
+- [x] 2.1 `POST /api/tasks/:taskId/exit-report`：taskId 是否属于当前实例交由注入的记录器判断（任务表在旧通道那侧），不属于即 404；返回 `{ accepted, restartable }`
+- [x] 2.2 未上报即退出 → 合成 `UNREPORTED_CRASH`，退出码放进 `detail` 便于追查
+- [x] 2.3 用户主动停止的判定**排在任务上报之前**，直接复用 P2 在下发停止时打的 `stoppedTaskIds` 标记——被强杀的任务根本没机会上报
+- [x] 2.4 重启判定改读退出原因；**兼容路径保留对注入码集合的尊重**（`restartable && !noAutoRestartExitCodeSet.has(code)`）——两者在自定义码上结论不同（注入 99 时旧行为不重启，而 99 反查不到原因、按默认可重启），兼容期内不该悄悄改语义
+- [x] 2.5 `worker-exited` 广播带上 `taskId` 与 `reason{code,message,detail,source}`
+- [x] 2.6 上报了**未登记**原因时打醒目警告（提示拼写错误会导致反复重启）。**次数上限与退避不在本变更**——已单独立项 `pause-and-confirm-on-restart-loop`，在那里连同「同因熔断 + 征询用户」一并做，半吊子的上限现在加了将来还要拆掉
+- [x] 2.7 由 `exit-reason-resolver` 的 18 条单测覆盖（终态原因 → 不重启）
+- [x] 2.8 同上（未登记原因 → 可重启）；端点侧另有测试验证回带的 `restartable`
+- [x] 2.9 集成测试：傀儡以 1 退出且不上报 → 合成 `UNREPORTED_CRASH` 并重启
+- [x] 2.10 集成测试：停止一个**吃掉 SIGTERM、最终被整组强杀**的傀儡 → 记为 `USER_STOPPED` 且不重启。这条卡的就是「点了停止又自己起来」
+- [x] 2.11 集成测试：傀儡以旧码 `82` 退出且不上报 → 反查为 `LOGIN_STATUS_INVALID`、不重启
 
 ## 3. 任务侧：退出点改造
 
-- [ ] 3.1 实现上报客户端：提交后等 ack，**带超时**，超时直接退出不阻塞（design D3）
-- [ ] 3.2 改造 `READ_NO_REPLY_AUTO_REMINDER_MAIN` 的全部退出点（先改这一个，验证端到端）
-- [ ] 3.3 改造 `GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN` 的全部退出点
-- [ ] 3.4 改造 CLI 侧 `main.mjs` 与 `daemon-main.mjs`
-- [ ] 3.5 逐点核对 0.2 清点出的退出点全部改造完毕（`DOWNLOAD_DEPENDENCIES` 的 `80` **不在范围内**，属 P5）
-- [ ] 3.6 集成测试：ack 迟迟不返回时任务仍能按时退出
+- [x] 3.1 `@geekgeekrun/utils/exit-report.mjs`：HTTP 上报 + **带超时**，超时/不可达/非 2xx 一律返回 false 且**绝不抛出**；`exitWithReason` 上报后以统一退出码结束
+- [x] 3.2 已读不回 5 处携带原因的退出点改造完毕
+- [x] 3.3 自动开聊 5 处改造完毕（其中 `app.exit` 那处经 `exit` 选项保留 Electron 的退出方式）
+- [x] 3.4 CLI `main.mjs` 4 处改造；`daemon-main.mjs` 改读退出原因。**纯 CLI 链路没有 HTTP 服务**，故补了一条父子间的 IPC 上报通道，由父进程**显式声明**启用
+- [x] 3.5 `grep` 复核：全仓已无 `exit(AUTO_CHAT_ERROR_EXIT_CODE.*)`；三处不再使用的枚举引入一并删除，typecheck 回到基线 166
+- [x] 3.6 单测：守护进程迟迟不应答时按超时返回、不挂死；上报失败也照样退出
 
 ## 4. 移除注入链路
 
-- [ ] 4.1 `run-common.ts` 不再注入 `GEEKGEEKRUND_NO_AUTO_RESTART_EXIT_CODE`（守护侧的解析逻辑留到 P8 删）
-- [ ] 4.2 更新 `run-common.test.ts`——它断言的注入行为被移除，这是本变更中**允许修改**的现有测试
-- [ ] 4.3 确认 `getNoAutoRestartLegacyExitCodes()` 在本变更后是否仍有消费方；若无，标记为 deprecated 待 P8 删除
+- [x] 4.1 `run-common.ts` 不再注入 `GEEKGEEKRUND_NO_AUTO_RESTART_EXIT_CODE`
+- [x] 4.2 `run-common.test.ts` 相应改为断言该变量**不存在**——这次是行为真的变了，与 P0 那次「解除过度约束」性质不同
+- [x] 4.3 `getNoAutoRestartLegacyExitCodes()` 已无生产消费方，标记 `@deprecated` 待 P8 删除
 
 ## 5. 验收
 
-- [ ] 5.1 `pnpm test:unit` 全绿
-- [ ] 5.2 E2E 全绿；「运行后立即停止 / 运行中停止」两条用例的行为与本变更前一致（不得出现停止后自动重启）
-- [ ] 5.3 手工验证：制造一次登录失效，确认 UI 上呈现的是**带上下文的说明**而不是一个数字
-- [ ] 5.4 CLI 链路冒烟：确认「有意退出透传 / 未知原因重启」的结论与本变更前逐条一致
+- [x] 5.1 `pnpm test:unit` 全绿（95 文件 / 861 用例）
+- [x] 5.2 E2E **46/46 通过**，跑完 0 残留；四条「停止后不自动重启」用例行为与本变更前一致
+- [ ] 5.3 手工验证：制造一次登录失效，确认 UI 上呈现的是**带上下文的说明**而不是一个数字。⏳ **待做**——需要真实 BOSS 登录态才能构造，本机无法脱站复现；这是本变更用户可见收益的唯一验收口径，不能略过
+- [x] 5.4 CLI 判定冒烟：9 个退出码「有意退出/重启」的结论逐条与迁移前一致
 
 ## 6. 收尾
 
-- [ ] 6.1 `openspec validate report-exit-reason-over-eventhub --strict` 通过
-- [ ] 6.2 在 `docs/geekgeekrund-refactor-blueprint.md` 的 P3 行标注对应的变更名
+- [x] 6.1 `openspec validate report-exit-reason-over-eventhub --strict` 通过
+- [x] 6.2 蓝图已标注 P3 变更名（随对照表落地）

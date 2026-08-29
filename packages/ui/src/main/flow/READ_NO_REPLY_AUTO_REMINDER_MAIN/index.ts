@@ -23,7 +23,6 @@ import {
 import { BossInfo } from '@geekgeekrun/sqlite-plugin/dist/entity/BossInfo'
 import { messageForSaveFilter } from '../../../common/utils/chat-list'
 import {
-  AUTO_CHAT_ERROR_EXIT_CODE,
   OPEN_CONTENT_SOURCE,
   RECHAT_CONTENT_SOURCE,
   RECHAT_LLM_FALLBACK
@@ -39,6 +38,7 @@ import minimist from 'minimist'
 import { checkCookieListFormat } from '../../../common/utils/cookie'
 import { loginWithCookieAssistant } from '../../features/login-with-cookie-assistant'
 import initPublicIpc from '../../utils/initPublicIpc'
+import { exitWithReason } from '@geekgeekrun/utils/exit-report.mjs'
 import { getLastUsedAndAvailableBrowser } from '../DOWNLOAD_DEPENDENCIES/utils/browser-history'
 import { configWithBrowserAssistant } from '../../features/config-with-browser-assistant'
 import { DEFAULT_CONSTANT_OPEN_CONTENT_SEGS } from '../../../common/constant'
@@ -778,15 +778,15 @@ export async function runEntry() {
       // handle error
       if (err instanceof Error) {
         if (err.message.includes('LOGIN_STATUS_INVALID')) {
-          process.exit(AUTO_CHAT_ERROR_EXIT_CODE.LOGIN_STATUS_INVALID)
+          await exitWithReason('LOGIN_STATUS_INVALID')
           break
         }
         if (err.message.includes('ERR_INTERNET_DISCONNECTED')) {
-          process.exit(AUTO_CHAT_ERROR_EXIT_CODE.ERR_INTERNET_DISCONNECTED)
+          await exitWithReason('ERR_INTERNET_DISCONNECTED')
           break
         }
         if (err.message.includes('ACCESS_IS_DENIED')) {
-          process.exit(AUTO_CHAT_ERROR_EXIT_CODE.ACCESS_IS_DENIED)
+          await exitWithReason('ACCESS_IS_DENIED')
           break
         }
         if (
@@ -794,7 +794,7 @@ export async function runEntry() {
           err.message.includes(`Could not find Chrome`) ||
           err.message.includes(`no executable was found`)
         ) {
-          process.exit(AUTO_CHAT_ERROR_EXIT_CODE.PUPPETEER_IS_NOT_EXECUTABLE)
+          await exitWithReason('PUPPETEER_IS_NOT_EXECUTABLE')
           break
         }
         if (err.message === 'CANNOT_FIND_A_USABLE_MODEL') {
@@ -805,7 +805,7 @@ export async function runEntry() {
               '未找到可以使用的模型，请确定您所配置的模型均可使用。重启本程序或许可以解决这个问题',
             buttons: ['退出']
           })
-          process.exit(AUTO_CHAT_ERROR_EXIT_CODE.LLM_UNAVAILABLE)
+          await exitWithReason('LLM_UNAVAILABLE')
           break
         }
       }

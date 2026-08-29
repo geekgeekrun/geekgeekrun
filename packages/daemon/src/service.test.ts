@@ -387,3 +387,68 @@ describe('心跳：僵尸连接不得骗过空转判定', () => {
     socket.close()
   })
 })
+
+describe('退出原因上报端点', () => {
+  async function bootWithRecorder(known: Set<string>) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ggr-daemon-report-'))
+    tempDirs.push(dir)
+    const recorded: Array<{ taskId: string; code: string }> = []
+    const handle = await bootstrapDaemonService({
+      version: '0.0.0-test',
+      lockFilePath: path.join(dir, 'run', 'daemon.lock'),
+      keepAlive: true,
+      recordExitReport: (report) => {
+        if (!known.has(report.taskId)) {
+          return false
+        }
+        recorded.push({ taskId: report.taskId, code: report.code })
+        return true
+      }
+    })
+    started.push(handle)
+    return { handle, recorded }
+  }
+
+  const post = (h: DaemonServiceHandle, taskId: string, body: unknown, withToken = true) =>
+    fetch(`http://127.0.0.1:${h.port}/api/tasks/${taskId}/exit-report`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        ...(withToken ? { authorization: `Bearer ${h.token}` } : {})
+      },
+      body: JSON.stringify(body)
+    })
+
+  it('接受当前实例管的任务，并回带重启判定', async () => {
+    const { handle, recorded } = await bootWithRecorder(new Set(['t1']))
+    const res = await post(handle, 't1', { code: 'LOGIN_STATUS_INVALID' })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ accepted: true, restartable: false })
+    expect(recorded).toEqual([{ taskId: 't1', code: 'LOGIN_STATUS_INVALID' }])
+  })
+
+  it('未登记的原因回带「可重启」', async () => {
+    const { handle } = await bootWithRecorder(new Set(['t1']))
+    const res = await post(handle, 't1', { code: 'SOMETHING_NEW' })
+    expect(await res.json()).toEqual({ accepted: true, restartable: true })
+  })
+
+  // 明确拒绝，而不是默默收下一条没人会读的记录
+  it('不是当前实例管的任务 → 404', async () => {
+    const { handle, recorded } = await bootWithRecorder(new Set(['t1']))
+    const res = await post(handle, '别人的任务', { code: 'X' })
+    expect(res.status).toBe(404)
+    expect(recorded).toHaveLength(0)
+  })
+
+  it('缺 code → 404', async () => {
+    const { handle } = await bootWithRecorder(new Set(['t1']))
+    expect((await post(handle, 't1', { message: '只有说明' })).status).toBe(404)
+  })
+
+  it('上报同样要过令牌校验', async () => {
+    const { handle, recorded } = await bootWithRecorder(new Set(['t1']))
+    expect((await post(handle, 't1', { code: 'X' }, false)).status).toBe(401)
+    expect(recorded).toHaveLength(0)
+  })
+})
