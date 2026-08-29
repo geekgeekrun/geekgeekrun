@@ -9,6 +9,9 @@ import {
 import { sleep } from '@geekgeekrun/utils/sleep.mjs'
 import { AUTO_CHAT_ERROR_EXIT_CODE } from '../../../common/enums/auto-start-chat'
 import attachListenerForKillSelfOnParentExited from '../../utils/attachListenerForKillSelfOnParentExited'
+
+/** 本任务派生的浏览器的关闭器；浏览器起来之后才有值。 */
+let ownBrowserCloser: (() => void) | null = null
 import minimist from 'minimist'
 import SqlitePluginModule from '@geekgeekrun/sqlite-plugin'
 import gtag from '../../utils/gtag'
@@ -95,6 +98,8 @@ const runAutoChat = async () => {
   const { initPuppeteer, mainLoop, closeBrowserWindow, autoStartChatEventBus } = await import(
     '@geekgeekrun/geek-auto-start-chat-with-boss/index.mjs'
   )
+  // 供失联收尾使用：守护进程被强杀时没人来做进程组清理，任务得自己关掉浏览器
+  ownBrowserCloser = closeBrowserWindow
   process.on('disconnect', () => {
     closeBrowserWindow()
     app.exit()
@@ -198,4 +203,9 @@ export const waitForProcessHandShakeAndRunAutoChat = async () => {
   runAutoChat()
 }
 
-attachListenerForKillSelfOnParentExited()
+attachListenerForKillSelfOnParentExited({
+  // 失联自杀前先关掉本任务派生的浏览器，否则留下的是一个谁都不认领的 Chromium
+  onBeforeExit: () => {
+    ownBrowserCloser?.()
+  }
+})

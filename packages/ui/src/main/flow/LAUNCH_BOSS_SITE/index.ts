@@ -44,6 +44,13 @@ import { initBrowser } from '@geekgeekrun/launch-bosszhipin-login-page-with-prel
 import { getLastUsedAndAvailableBrowser } from '../DOWNLOAD_DEPENDENCIES/utils/browser-history'
 import { configWithBrowserAssistant } from '../../features/config-with-browser-assistant'
 
+/** 本任务派生的浏览器的关闭器；浏览器起来之后才有值。 */
+let ownBrowserCloser: (() => Promise<void>) | null = null
+async function closeOwnBrowser() {
+  await ownBrowserCloser?.()
+}
+
+
 const dbInitPromise = initDb(getPublicDbFilePath())
 
 const attachRequestsListener = async (page: Page) => {
@@ -398,6 +405,14 @@ export async function launchBossSite() {
     executablePath: browserExecutable.executablePath,
     enableExtensions: [editThisCookieExtensionPath]
   })
+  // 供失联收尾使用：守护进程被强杀时没人来做进程组清理，任务得自己关掉浏览器
+  ownBrowserCloser = async () => {
+    try {
+      await (browser ?? context).close()
+    } catch {
+      // 已关闭
+    }
+  }
 
   // cookie 注入改为 context 级批量注入。转换必不可少：addCookies 只认 Strict/Lax/None，
   // 且一条不合法就整批抛错（旧逻辑写入的 'unspecified' 会直接失败）——详见 toPlaywrightCookieList。
@@ -468,4 +483,10 @@ export async function launchBossSite() {
   context.pages().forEach(attachPageListeners)
 }
 
-attachListenerForKillSelfOnParentExited()
+attachListenerForKillSelfOnParentExited({
+  // 失联自杀前先关掉本任务派生的浏览器 —— 守护进程被强杀时没人来做进程组清理，
+  // 只能任务自己收尾，否则留下的是一个谁都不认领的 Chromium。
+  onBeforeExit: async () => {
+    await closeOwnBrowser()
+  }
+})

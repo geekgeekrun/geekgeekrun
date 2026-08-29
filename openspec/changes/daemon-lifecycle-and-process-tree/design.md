@@ -83,6 +83,40 @@
 
 拆开之后：幂等去重认 `singletonKey`，停止意图与事件上报认 `taskId`。spec 里「标记不误伤同键的新实例」那条场景就是这个拆分的直接验收。
 
+## 实施中的三处调整（已落地，记录在此）
+
+### 1. Node 没有 `getpgid`，pgid 只能问系统
+
+D1 的安全校验（「派生后校验 pgid 与守护进程自身不同」）本打算用 `process.getpgid`。
+**Node 没有这个 API**——它只有 `process.getgid`，那是**用户组**，完全是另一回事。
+第一版照着写完，测试直接报 `process.getpgid is not a function`。
+
+改为 `ps -o pgid= -p <pid>` 问系统。代价是每次停止多一次 `spawnSync`（停止本就
+稀少），收益是这道校验真的成立——而不是一个看着像检查、实际抛异常后被 catch
+吞掉、于是永远退回单进程终止的摆设。
+
+### 2. Windows 用 `taskkill /T /F`，Job Object 暂缓
+
+D1 首选 Job Object 配 `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`，它的独特价值是
+**守护进程被强杀时由系统兜底杀光作业内进程**。但它需要一个原生绑定，而本仓库
+刚为「守护进程不依赖原生模块」付过代价（P1 design D7 与 `CLAUDE.md` 的双 ABI 说明）。
+
+因此 Windows 侧先只实现 `taskkill /PID <pid> /T /F`，并**如实记下它覆盖不到的
+那一格**：守护进程突然消失时没有人来执行 taskkill。
+
+这一格目前在**两个平台上都**由任务自己的失联自杀兜底（D5），并非 Windows 独有的
+缺口——POSIX 的进程组同样不会随父进程消失而自动清理。Job Object 会让 Windows
+多一层操作系统级保证，属可选增强。
+
+### 3. 「停止任务 → 浏览器死」的第三道兜底落在 Playwright 的临时目录上
+
+D1 说的「浏览器 `--user-data-dir` 嵌入 taskId」实施时确认了一件要紧的事：该目录
+本就是每次新建的临时目录（`ggr-pw-login-XXXXXX`），**不是用户的浏览器资料目录**。
+因此加标记不会影响任何持久化状态。若它曾是持久目录，这条设计就得整个换掉。
+
+守护进程侧对应地加了 `killProcessesMatching(taskId)`，仅在升级强杀之后再扫一遍；
+标记短于 8 字符直接拒绝，避免误伤。
+
 ## Risks / Trade-offs
 
 - **[Windows Job Object 分支无法在当前开发机验证]** → 这是本变更**最大的验证缺口**，且仓库主开发平台恰好是 Windows。缓解：POSIX 与 Windows 两条分支的接口完全一致、各自有独立测试；tasks 中单列一组「必须在 Windows 上跑」的用例，并要求在合并前给出该平台的实跑结果。**不接受**「macOS 上过了就算过」。

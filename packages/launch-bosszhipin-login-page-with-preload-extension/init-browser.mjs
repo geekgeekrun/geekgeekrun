@@ -135,7 +135,13 @@ export async function initBrowser({
       // --remote-debugging-pipe（见 chromium defaultArgs）。整体丢弃默认参数会让浏览器窗口能开、
       // 但 Playwright 连不上，launch 卡满超时后把浏览器杀掉；且 ignoreAllDefaultArgs 会跳过
       // 持久化上下文默认页面的加载（context.pages() 为空）。这里只精确忽略 --disable-extensions。
-      const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ggr-pw-login-'))
+      // 目录名里带上 taskId：这是进程组之外的第三道兜底——即便组机制失效，
+      // 也还能按命令行匹配定位到这个浏览器是哪一次运行留下的。
+      // 本来就是每次新建的临时目录，不影响任何持久化的浏览器资料。
+      const taskMarker = process.env.GEEKGEEKRUND_TASK_ID
+        ? `${process.env.GEEKGEEKRUND_TASK_ID}-`
+        : ''
+      const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), `ggr-pw-login-${taskMarker}`))
       context = await chromiumExtra.launchPersistentContext(userDataDir, {
         headless: false,
         ...(executablePath ? { executablePath } : {}),

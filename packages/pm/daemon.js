@@ -25,7 +25,6 @@ if (typeof require !== 'undefined') {
 }
 
 const net = require('net');
-const { spawn } = require('child_process');
 const path = require('path');
 const split2 = require('split2');
 const fs = require('fs')
@@ -53,6 +52,12 @@ const {
   stoppedTaskIds
 } = require('./state.js');
 const { createTaskId, sessionOwner } = require('./task-model.js');
+const {
+  spawnInOwnGroup,
+  killTree,
+  stopWithEscalation,
+  killProcessesMatching
+} = require('./process-group.js');
 const { randomUUID: randomSessionId } = require('crypto');
 
 // 一条连接即一个会话。此前只有一个匿名的 socket -> workerId 集合（socketToWorkerIdSetMap），
@@ -312,12 +317,17 @@ function startWorker({ workerId, command, args, env, owner }, restartCount = 0) 
   const taskId = createTaskId();
   console.log(`启动工具进程: ${workerId} (task ${taskId})${restartCount > 0 ? ` (重启第${restartCount}次)` : ''}`);
   // 添加参数使工具进程在后台运行，不显示 UI
-  const workerProcess = spawn(command, args, {
+  // 自成一个可整体终止的单位：任务派生的浏览器不是守护进程的子进程，
+  // 只杀 worker 会留下浏览器残骸。
+  const workerProcess = spawnInOwnGroup(command, args, {
     stdio: ['ignore', 'pipe', 'pipe'],
     env: {
       ...process.env,
       ...env,
       GEEKGEEKRUND_WORKER_ID: workerId,
+      // 这一次运行的身份。任务可把它嵌进浏览器的 --user-data-dir，作为进程组
+      // 之外的第三道兜底：即便组机制失效，也还能按命令行匹配定位到残骸。
+      GEEKGEEKRUND_TASK_ID: taskId,
       GEEKGEEKRUND_RESTART_COUNT: restartCount.toString(),
     }
   });
@@ -479,7 +489,19 @@ function stopWorker(workerId) {
     workerInfo.socket.destroy();
   }
   
-  workerInfo.process.kill('SIGTERM');
+  // 先礼后兵：给任务时间自己关掉浏览器并上报，超过宽限期仍在就强杀整组。
+  const taskId = workerInfo.taskId;
+  stopWithEscalation(workerInfo.process, {
+    onEscalate: (path) => {
+      console.log(`工具进程 ${workerId} 未在宽限期内退出，已按 ${path} 强制终止`);
+      // 第三道兜底：进程组也没带走的（建组失败、被重新 reparent……），
+      // 按任务留在命令行里的 taskId 标记再扫一遍。
+      const swept = killProcessesMatching(taskId);
+      if (swept.length) {
+        console.log(`工具进程 ${workerId} 按 taskId 标记清掉残骸: ${swept.join(', ')}`);
+      }
+    }
+  });
   workers.delete(workerId);
   
   // 通知GUI客户端
@@ -578,8 +600,8 @@ new Promise((resolve, reject) => {
 // 优雅关闭
 process.on('SIGTERM', () => {
   console.log('收到SIGTERM信号，正在关闭所有工具进程...');
-  for (const [workerId, workerInfo] of workers.entries()) {
-    workerInfo.process.kill('SIGTERM');
+  for (const [, workerInfo] of workers.entries()) {
+    killTree(workerInfo.process, 'SIGTERM');
   }
   server.close(() => {
     console.log('守护进程已关闭');
@@ -589,8 +611,8 @@ process.on('SIGTERM', () => {
 
 process.on('SIGINT', () => {
   console.log('收到SIGINT信号，正在关闭所有工具进程...');
-  for (const [workerId, workerInfo] of workers.entries()) {
-    workerInfo.process.kill('SIGTERM');
+  for (const [, workerInfo] of workers.entries()) {
+    killTree(workerInfo.process, 'SIGTERM');
   }
   server.close(() => {
     console.log('守护进程已关闭');

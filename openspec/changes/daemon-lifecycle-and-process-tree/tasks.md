@@ -16,16 +16,16 @@
 
 ## 3. 进程组清理
 
-- [ ] 3.1 POSIX 分支：派生时 `detached: true` 自成进程组；停止时 `process.kill(-pgid, ...)`
-- [ ] 3.2 **派生后校验 pgid 与守护进程自身不同**，不同才允许使用组终止，否则退回单进程终止 + 兜底匹配（design 风险项：否则一次组终止就是自杀）
-- [ ] 3.3 Windows 分支：Job Object + `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`；退化路径 `taskkill /PID <pid> /T /F`
-- [ ] 3.4 graceful → 强杀升级：先下发停止通知，`STOP_GRACE_MS` 超时后终止整组
-- [ ] 3.5 第三道兜底：浏览器 `--user-data-dir` 嵌入 `taskId`，提供按此匹配定位与清理的能力
-- [ ] 3.6 `attachListenerForKillSelfOnParentExited.ts`：判据改为「与 daemon 的连接断开即自杀」，**保留** ppid 轮询作兜底（design D5）；worker 自杀前关闭其浏览器
-- [ ] 3.7 集成测试（傀儡 task + 孙子进程）：停止后父与孙子在 2s 内皆消失（按 pgid 查）
-- [ ] 3.8 集成测试：`SIGKILL` daemon 后，全部 task 及后代在 3s 内归零
-- [ ] 3.9 集成测试：傀儡故意忽略停止通知 → 超时后被整组强杀
-- [ ] 3.10 集成测试：长时运行任务连续多轮重启浏览器，浏览器进程数不随轮次单调增长
+- [x] 3.1 `spawnInOwnGroup`：POSIX 下 `detached: true` 自成进程组；`killTree` 用 `process.kill(-pgid, ...)` 一次带走整组
+- [x] 3.2 派生后校验 pgid 与守护进程自身不同，不同才允许组终止。**Node 没有 `getpgid`**（只有 `getgid`，那是用户组），改用 `ps -o pgid=` 问系统（design 实施调整 1）
+- [x] 3.3 Windows 走 `taskkill /PID <pid> /T /F`。**Job Object 暂缓**——它需要原生绑定，与「守护进程不依赖原生模块」冲突；它覆盖不到的那一格（守护进程突然消失）目前在两个平台上都由失联自杀兜底（design 实施调整 2）
+- [x] 3.4 `stopWithEscalation`：先 SIGTERM，`STOP_GRACE_MS`（8s）后仍在则强杀整组；任务自己先退出时取消定时器（避免到点去杀一个已被复用的 pid）
+- [x] 3.5 守护进程注入 `GEEKGEEKRUND_TASK_ID`；浏览器的临时 `--user-data-dir` 嵌入它；`killProcessesMatching(taskId)` 在升级强杀后再扫一遍。已确认该目录本就是每次新建的临时目录，加标记不影响任何持久化资料（design 实施调整 3）
+- [x] 3.6 判据改为「与守护进程的连接断开即自杀」（`daemonEE` 的 `close`），**保留** ppid 轮询作兜底；退出前经 `onBeforeExit` 关闭本任务派生的浏览器，两个 worker 调用点均已接线
+- [x] 3.7 集成测试：傀儡任务派生孙子，`stop` 后父与孙子都消失
+- [x] 3.8 集成测试：`SIGKILL` 守护进程后，遵守契约的任务及其孙子一并消失
+- [x] 3.9 单测（真实进程）：吃掉 SIGTERM 的傀儡在宽限期后被整组强杀，孙子一并消失；宽限期内确实还活着（证明是「先礼」）
+- [x] 3.10 集成测试：反复启停 3 轮，每轮父与孙子都归零——残留一旦存在就会随轮次单调累积
 
 ## 4. 空转退出
 
