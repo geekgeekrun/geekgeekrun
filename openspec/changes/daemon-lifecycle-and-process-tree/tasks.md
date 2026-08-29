@@ -1,8 +1,8 @@
 ## 1. 状态提取（纯搬运，行为不变）
 
-- [ ] 1.1 把 `workers` / `userProcessClients` / `stoppedWorkers` / `pidToProcessInfoMap` / `socketToWorkerIdSetMap` 从 `packages/pm/daemon.js` 的模块局部变量提取为一份两扇门共同依赖的状态模块；`daemon.js` 改为读写该模块
-- [ ] 1.2 验证 `packages/pm/daemon.test.js` **一字不改地通过**——这一步若挂，说明搬运改变了行为，必须先修而不是继续往下做
-- [ ] 1.3 验证全量 `pnpm test:unit` 与 `pnpm test:e2e` 绿，确认本步骤零行为变更
+- [x] 1.1 把 `workers` / `userProcessClients` / `stoppedWorkers` / `pidToProcessInfoMap` / `socketToWorkerIdSetMap` 从 `packages/pm/daemon.js` 的模块局部变量提取为一份两扇门共同依赖的状态模块；`daemon.js` 改为读写该模块
+- [x] 1.2 `packages/pm/daemon.test.js` **一字未改地通过**（5/5）——搬运未改变行为
+- [x] 1.3 全量 `pnpm test:unit`（83 文件 / 718 用例）与 `pnpm test:e2e`（43/43）均绿，确认本步骤零行为变更
 
 ## 2. Session / Task / Owner 模型
 

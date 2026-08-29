@@ -42,11 +42,15 @@ const ipcSocketPath = process.platform === 'win32'
     ? `\\\\.\\pipe\\${ipcSocketName}`
     : path.join(tmpdir(), `${ipcSocketName}.sock`)
 
-const workers = new Map(); // workerId -> { process, status, restartCount, socket, latestScreenshot, latestScreenshotAt }
-const userProcessClients = new Set(); // GUI客户端连接集合
-const stoppedWorkers = new Set(); // 被用户主动停止的workerId集合，用于防止竞态条件
-const pidToProcessInfoMap = new Map()
-const socketToWorkerIdSetMap = new WeakMap()
+// 运行态提取到 ./state.js —— 新的 HTTP/WS 服务端要与本文件管同一批任务，
+// 必须先有一份两扇门共同的依赖。本处为纯搬运，语义与提取前逐字节一致。
+const {
+  workers,
+  userProcessClients,
+  stoppedWorkers,
+  pidToProcessInfoMap,
+  socketToWorkerIdSetMap
+} = require('./state.js');
 
 // 创建TCP服务器
 const server = net.createServer((socket) => {
