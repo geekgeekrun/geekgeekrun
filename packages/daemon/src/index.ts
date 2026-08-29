@@ -16,6 +16,7 @@ import {
   type DaemonLockFileContent
 } from './runtime/lock-file.js'
 import { IdleSupervisor, type IdleCounts } from './lifecycle/idle-supervisor.js'
+import { acquireSingletonLock } from './runtime/singleton.js'
 import { readScheduleCount } from './lifecycle/schedules.js'
 
 export { EVENTS_PATH }
@@ -24,6 +25,8 @@ export type { DaemonLockFileContent } from './runtime/lock-file.js'
 export { isAllowedHost, isAllowedOrigin, authorizeRequest } from './auth/authorize.js'
 export { IdleSupervisor, isIdle, GRACE_STARTUP_MS, GRACE_IDLE_MS } from './lifecycle/idle-supervisor.js'
 export { readScheduleCount, getScheduleFilePath } from './lifecycle/schedules.js'
+export { acquireSingletonLock, classifyExistingLock } from './runtime/singleton.js'
+export { isProcessAlive, readProcessStartTime } from './runtime/process-identity.js'
 
 const require_ = createRequire(import.meta.url)
 
@@ -172,5 +175,76 @@ export async function bootstrapDaemonService(
     isCountingDownToExit: () => supervisor.isCountingDown,
     broadcast: events.broadcast,
     close
+  }
+}
+
+
+/**
+ * 探活：锁文件里记的那个实例还在服务吗？
+ *
+ * 用 `/healthz`——它免令牌，正是为了让「拿到令牌之前就能判断有没有活着的实例」
+ * 成为可能（P1 design D4）。
+ */
+async function probeExistingInstance(lock: DaemonLockFileContent): Promise<boolean> {
+  try {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 1_500)
+    try {
+      const res = await fetch(`http://127.0.0.1:${lock.port}/healthz`, {
+        signal: controller.signal
+      })
+      if (!res.ok) {
+        return false
+      }
+      const body = (await res.json()) as { ok?: boolean; pid?: number }
+      // 端口对上了还不够：得确认那头确实是锁文件记的那个进程，
+      // 否则一个恰好占着同一端口的无关服务就会把我们挡在门外。
+      return body?.ok === true && body?.pid === lock.pid
+    } finally {
+      clearTimeout(timer)
+    }
+  } catch {
+    return false
+  }
+}
+
+export type StartOutcome =
+  /** 本实例取得了锁并正在提供服务 */
+  | { outcome: 'serving'; handle: DaemonServiceHandle }
+  /** 已有实例在服务：复用它，本进程应当以 0 退出 */
+  | { outcome: 'reuse'; lock: DaemonLockFileContent }
+  /** 没能取得锁且不宜强行启动 */
+  | { outcome: 'giveup'; reason: string }
+
+/**
+ * 带单例仲裁的启动入口。
+ *
+ * 与 `bootstrapDaemonService()` 的分工：后者是「无条件提供服务」的原语（测试与
+ * 内部使用），本函数在它之前加上仲裁——同一运行时目录下至多一个实例。
+ */
+export async function startSingletonDaemonService(
+  options: BootstrapOptions = {}
+): Promise<StartOutcome> {
+  const lockFilePath = options.lockFilePath ?? getLockFilePath()
+  const acquired = await acquireSingletonLock({
+    lockFilePath,
+    probe: (lock) => probeExistingInstance(lock)
+  })
+
+  if (acquired.outcome === 'reuse') {
+    return { outcome: 'reuse', lock: acquired.lock }
+  }
+  if (acquired.outcome === 'giveup') {
+    return { outcome: 'giveup', reason: acquired.reason }
+  }
+
+  try {
+    // 锁已在手，bootstrap 只管把内容写进去（它会覆盖这个占位的空文件）
+    const handle = await bootstrapDaemonService({ ...options, lockFilePath })
+    return { outcome: 'serving', handle }
+  } catch (err) {
+    // 启动失败就把锁还回去，否则下一次启动会撞上一个谁都用不了的陈旧锁
+    acquired.release()
+    throw err
   }
 }
