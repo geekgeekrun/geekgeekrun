@@ -18,10 +18,18 @@ const FLUSH = () => new Promise((r) => setTimeout(r, 10))
 
 function makeFakeChildProcess() {
   const handlers: Record<string, Array<(args: unknown[]) => void>> = {}
+  const stdinWrites: string[] = []
   const fake: any = {
     pid: Math.floor(Math.random() * 100000) + 10000,
     killed: false,
     killedSignal: undefined as NodeJS.Signals | undefined,
+    stdin: {
+      write(chunk: string) { stdinWrites.push(chunk) },
+      end() {},
+      destroy() {},
+      writableEnded: false
+    },
+    stdinWrites,
     on(event: string, h: (args: unknown[]) => void) {
       ;(handlers[event] ||= []).push(h)
       return fake
@@ -41,7 +49,11 @@ function makeFakeChildProcess() {
       return true
     }
   }
-  return fake as unknown as ChildProcess & { killed: boolean; killedSignal?: NodeJS.Signals }
+  return fake as unknown as ChildProcess & {
+    killed: boolean
+    killedSignal?: NodeJS.Signals
+    stdinWrites: string[]
+  }
 }
 
 describe('UiRequestsService integration', () => {
@@ -221,5 +233,189 @@ describe('UiRequestsService integration', () => {
     } finally {
       setupElectron()
     }
+  })
+
+  // ─── 6.3 同 mode 重启动 → 不 spawn 新进程，发 focus 信号 ───
+
+  it('6.3.1 同 mode 第二次请求不 spawn，发 focus 信号 + 挂为 follower', async () => {
+    setupElectron()
+    const svc = new UiRequestsService()
+    const fakes: any[] = []
+    ;(svc as any).spawnFn = () => {
+      const f = makeFakeChildProcess()
+      fakes.push(f)
+      return f
+    }
+
+    // 第一次：spawn 进程 A
+    void svc.spawnUiAndWait({ mode: 'cookieAssistant' })
+    await FLUSH()
+    expect(fakes.length).toBe(1)
+    expect(svc.pendingCount()).toBe(1)
+
+    // 第二次：同 mode → 不应再 spawn
+    void svc.spawnUiAndWait({ mode: 'cookieAssistant' })
+    await FLUSH()
+    expect(fakes.length).toBe(1) // spawnFn 没再被调
+    expect(svc.pendingCount()).toBe(2) // leader + follower
+    expect(svc.hasAliveByMode('cookieAssistant')).toBe(true)
+
+    // daemon 通过 stdin 发了 focus 信号
+    const focusPayload = JSON.stringify({ type: 'focus' })
+    expect(fakes[0].stdinWrites.some((w: string) => w.includes(focusPayload))).toBe(true)
+  })
+
+  it('6.3.2 leader exit 时 follower 一起 resolve', async () => {
+    setupElectron()
+    const svc = new UiRequestsService()
+    const fake = makeFakeChildProcess()
+    ;(svc as any).spawnFn = () => fake
+
+    const leader = svc.spawnUiAndWait({ mode: 'm' })
+    await FLUSH()
+
+    const follower = svc.spawnUiAndWait({ mode: 'm' })
+    // 确保 joinAsFollower 同步逻辑跑完（async 查重→join 无 await，但可能微任务延迟）
+    await FLUSH()
+    await FLUSH()
+    expect(svc.pendingCount()).toBe(2)
+
+    fake.emit('exit', 0, null)
+    const r1 = await leader
+    const r2 = await follower
+    expect(r1).toEqual({ exitCode: 0, signal: null })
+    expect(r2).toEqual({ exitCode: 0, signal: null }) // follower 跟着 leader resolve
+    expect(svc.pendingCount()).toBe(0)
+  })
+
+  it('6.3.3 follower abort 不影响 leader 继续等', async () => {
+    setupElectron()
+    const svc = new UiRequestsService()
+    const fake = makeFakeChildProcess()
+    ;(svc as any).spawnFn = () => fake
+
+    const leader = svc.spawnUiAndWait({ mode: 'm' })
+    await FLUSH()
+
+    const followerCtrl = new AbortController()
+    const follower = svc.spawnUiAndWait({ mode: 'm' }, followerCtrl.signal)
+    await FLUSH()
+
+    // follower 自己断开 → 只 reject 自己，leader 不受影响
+    followerCtrl.abort()
+    await expect(follower).rejects.toThrow(/aborted/)
+
+    // leader 还挂着
+    fake.emit('exit', 0, null)
+    const r = await leader
+    expect(r.exitCode).toBe(0)
+  })
+
+  it('6.3.4 killByOwner 杀 leader 连带 reject follower', async () => {
+    setupElectron()
+    const svc = new UiRequestsService()
+    const fake = makeFakeChildProcess()
+    ;(svc as any).spawnFn = () => fake
+
+    // leader 归 owner-A，follower 归 owner-B
+    void svc.spawnUiAndWait({ mode: 'm', ownerTaskId: 'A' })
+    await FLUSH()
+    // 接住 follower 的 rejection，避免污染后续 test
+    const follower = svc.spawnUiAndWait({ mode: 'm', ownerTaskId: 'B' })
+    void follower.catch(() => {})
+    await FLUSH()
+    expect(svc.pendingCount()).toBe(2)
+
+    // killByOwner('A') 杀 leader，follower 跟着 reject
+    svc.killByOwner('A')
+    await FLUSH()
+    expect(fake.killed).toBe(true)
+    expect(svc.pendingCount()).toBe(0)
+  })
+
+  it('6.3.5 不同 mode 各自独立 spawn', async () => {
+    setupElectron()
+    const svc = new UiRequestsService()
+    const fakes: any[] = []
+    ;(svc as any).spawnFn = (_a: string, args: string[]) => {
+      const mode = args.find((x: string) => x.startsWith('--mode='))?.split('=')[1]
+      const f = makeFakeChildProcess()
+      fakes.push(f)
+      return f
+    }
+
+    // 注意：spawnUiAndWait 有 await mkdtemp，需要等它完成后 pending.alive 才设为 true
+    // 所以第一个 spawn 之后需要足够的 FLUSH 让 mkdtemp+spawnFn 跑完
+    void svc.spawnUiAndWait({ mode: 'messageBox' })
+    await FLUSH()
+    await FLUSH()
+
+    void svc.spawnUiAndWait({ mode: 'cookieAssistant' })
+    await FLUSH()
+    await FLUSH()
+
+    // 同 mode → follower（此时 leader messageBox 应该已 alive）
+    void svc.spawnUiAndWait({ mode: 'messageBox' })
+    await FLUSH()
+    await FLUSH()
+
+    expect(fakes.length).toBe(2) // messageBox 1 个 + cookieAssistant 1 个
+    // messageBox 的 fake 被发了 1 次 focus（follower 请求触发）
+    const mbFocuses = fakes[0].stdinWrites.filter((w: string) => w.includes('focus'))
+    expect(mbFocuses.length).toBe(1)
+  })
+
+  // ─── 4.7 结果回传两条路 ───
+
+  it('4.7.1 UI 进程正常 exit → broadcastResult 被调，发起方 HTTP 响应也拿到', async () => {
+    setupElectron()
+    const svc = new UiRequestsService()
+    const fake = makeFakeChildProcess()
+    ;(svc as any).spawnFn = () => fake
+
+    const broadcasts: any[] = []
+    svc.setBroadcast((msg) => broadcasts.push(msg))
+
+    const p = svc.spawnUiAndWait({ mode: 'messageBox', ownerTaskId: 'task-1' })
+    await FLUSH()
+
+    fake.emit('exit', 0, null)
+    const r = await p
+
+    // 发起方那条路：HTTP 挂起响应拿到了
+    expect(r).toEqual({ exitCode: 0, signal: null })
+
+    // 主界面广播那条路：事件通道也收到了
+    expect(broadcasts.length).toBe(1)
+    expect(broadcasts[0]).toEqual({
+      type: 'ui-request-result',
+      mode: 'messageBox',
+      ownerTaskId: 'task-1',
+      exitCode: 0,
+      signal: null
+    })
+  })
+
+  it('4.7.2 follower 不单独 broadcast（跟 leader 共用一次）', async () => {
+    setupElectron()
+    const svc = new UiRequestsService()
+    const fake = makeFakeChildProcess()
+    ;(svc as any).spawnFn = () => fake
+
+    const broadcasts: any[] = []
+    svc.setBroadcast((msg) => broadcasts.push(msg))
+
+    void svc.spawnUiAndWait({ mode: 'c', ownerTaskId: 'A' })
+    await FLUSH()
+    void svc.spawnUiAndWait({ mode: 'c', ownerTaskId: 'B' })
+    await FLUSH()
+
+    fake.emit('exit', 1, null)
+    await FLUSH()
+
+    // 只有 leader exit 时 broadcast 一次——follower 不单独触发
+    expect(broadcasts.length).toBe(1)
+    expect(broadcasts[0].exitCode).toBe(1)
+    expect(broadcasts[0].ownerTaskId).toBe('A') // leader 的 owner
   })
 })

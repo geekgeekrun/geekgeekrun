@@ -8,6 +8,7 @@ import type { INestApplication } from '@nestjs/common'
 import { AppModule } from './app.module.js'
 import { attachEventsServer, EVENTS_PATH } from './events/events-server.js'
 import { SessionRegistry } from './sessions/session-registry.js'
+import { UiRequestsService } from './ui/ui-requests.service.js'
 import { DaemonContext } from './runtime/daemon-context.js'
 import {
   getLockFilePath,
@@ -132,6 +133,10 @@ export async function bootstrapDaemonService(
     ctx,
     heartbeatIntervalMs: options.heartbeatIntervalMs
   })
+
+  // 4.7：把事件通道广播函数注入 UiRequestsService
+  const uiRequests = app.get(UiRequestsService)
+  uiRequests.setBroadcast(events.broadcast)
 
   const lockFilePath = options.lockFilePath ?? getLockFilePath()
   const lockContent: DaemonLockFileContent = {

@@ -10,6 +10,10 @@ import { randomUUID } from 'node:crypto'
  *
  * UI 进程被 daemon spawn 出来后，HTTP 请求挂起直到该进程退出。owner 可选，用于
  * P2 归属清理——owner 消失时 daemon 应连带结束其派生的界面进程。
+ *
+ * 6.3 新增：同 mode 的后续请求不 spawn 新进程，而是加入已有请求的 `followers`
+ * 数组——daemon 给已有进程发 focus 信号（通过 stdin 管道），所有 follower 跟着
+ * 原请求一起 resolve。
  */
 export interface PendingUiRequest {
   id: string
@@ -21,6 +25,8 @@ export interface PendingUiRequest {
   reject: (err: Error) => void
   /** HTTP 请求是否仍在等待——为 false 时说明请求方已断开，我们该杀子进程 */
   alive: boolean
+  /** 6.3：同 mode 的后续请求挂在这里——进程不重复 spawn，只发 focus 信号 */
+  followers: PendingUiRequest[]
 }
 
 export interface UiRequestResult {
@@ -67,10 +73,44 @@ function getElectronEntryArgs(): string[] {
   return []
 }
 
+/** 发给 UI 进程的 stdin 信号类型（6.3 跨进程 focus） */
+type DaemonUiSignal = { type: 'focus' }
+
 @Injectable()
 export class UiRequestsService {
   private readonly logger = new Logger(UiRequestsService.name)
   private readonly pending = new Map<string, PendingUiRequest>()
+
+  /**
+   * 4.7：向主界面广播 UI 进程结果的回调。
+   * 由 bootstrap 通过 setBroadcast() 注入 events-server.broadcast；
+   * 在纯 CLI 链路（无事件通道）下可能为 undefined，此时静默跳过广播。
+   */
+  private broadcastCb?: (message: unknown) => void
+
+  /** bootstrap 注入事件通道广播函数（4.7） */
+  setBroadcast(fn: (msg: unknown) => void): void {
+    this.broadcastCb = fn
+  }
+
+  /**
+   * 4.7：向所有监听事件通道的客户端广播 UI 请求结果。
+   * 消息类型：{ type: 'ui-request-result', mode, ownerTaskId?, exitCode, signal }
+   */
+  private broadcastResult(req: PendingUiRequest, result: UiRequestResult): void {
+    if (!this.broadcastCb) return
+    try {
+      this.broadcastCb({
+        type: 'ui-request-result',
+        mode: req.mode,
+        ownerTaskId: req.ownerTaskId,
+        exitCode: result.exitCode,
+        signal: result.signal
+      })
+    } catch (err) {
+      this.logger.warn(`[ui-requests] broadcast failed: ${(err as Error).message}`)
+    }
+  }
 
   /**
    * 可替换的 spawn 函数引用——默认指向 node:child_process.spawn。
@@ -85,12 +125,20 @@ export class UiRequestsService {
    * - 参数经临时文件传递（避免命令行转义跨平台问题）
    * - 不设固定超时（双向孤儿处置收敛——请求方断开或子进程异常退出都能终止请求）
    * - 返回的 Promise 会在子进程 exit 时 resolve，或在请求被 abort 时 reject
+   * - 6.3：同 mode 已有活跃 UI 进程 → 发 focus 信号 + 当前请求挂为 follower，
+   *   跟随原进程一起 resolve
    */
   async spawnUiAndWait(opts: SpawnUiOptions, signal?: AbortSignal): Promise<UiRequestResult> {
     if (!isRunningInElectron()) {
       throw new Error(
         '[ui-requests] 当前不在 Electron 进程内，无法 spawn UI 子进程（这是纯 CLI 链路）'
       )
+    }
+
+    // ─── 6.3：查重——同 mode 已有活跃进程就不重复 spawn ───
+    const existing = this.findAliveByMode(opts.mode)
+    if (existing) {
+      return this.joinAsFollower(existing, opts, signal)
     }
 
     const id = randomUUID()
@@ -109,9 +157,10 @@ export class UiRequestsService {
 
     this.logger.debug(`[ui-requests] spawn ${opts.mode}: argv0=${process.argv[0]} args=${args.join(' ')}`)
 
+    // 6.3：stdio 从 ignore 改 pipe——stdin 用来给 UI 进程发 focus 信号
     const child = this.spawnFn(process.argv[0], args, {
       env: { ...process.env },
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: ['pipe', 'pipe', 'pipe'],
       detached: false
     })
 
@@ -123,11 +172,12 @@ export class UiRequestsService {
       paramFilePath,
       alive: true,
       resolve: () => {},
-      reject: () => {}
+      reject: () => {},
+      followers: []
     }
     this.pending.set(id, pending)
 
-    // AbortSignal（来自 HTTP 请求断开）→ 杀子进程 + reject
+    // AbortSignal（来自 HTTP 请求断开）→ 杀子进程 + reject + 所有 follower
     const onAbort = () => {
       if (!pending.alive) return
       pending.alive = false
@@ -138,6 +188,11 @@ export class UiRequestsService {
         // 进程可能已经退出
       }
       pending.reject(new Error('UI request aborted by client disconnect'))
+      // followers 跟着一起 reject（它们的 abort 已经各自处理）
+      for (const f of pending.followers) {
+        f.alive = false
+        f.reject(new Error('Leader UI request aborted'))
+      }
       this.cleanup(id, tmpDir)
     }
     signal?.addEventListener('abort', onAbort, { once: true })
@@ -145,10 +200,20 @@ export class UiRequestsService {
     return new Promise<UiRequestResult>((resolve, reject) => {
       pending.resolve = (result) => {
         signal?.removeEventListener('abort', onAbort)
+        // 所有 follower 跟着一起 resolve
+        for (const f of pending.followers) {
+          f.alive = false
+          f.resolve(result)
+        }
         resolve(result)
       }
       pending.reject = (err) => {
         signal?.removeEventListener('abort', onAbort)
+        // 所有 follower 跟着一起 reject
+        for (const f of pending.followers) {
+          f.alive = false
+          f.reject(err)
+        }
         reject(err)
       }
 
@@ -156,7 +221,7 @@ export class UiRequestsService {
         if (pending.alive) {
           pending.alive = false
           this.logger.error(`[ui-requests] child error: ${err.message}`)
-          reject(err)
+          pending.reject(err) // 走 pending.reject → 连带 reject 所有 follower
           this.cleanup(id, tmpDir)
         }
       })
@@ -165,7 +230,10 @@ export class UiRequestsService {
         if (!pending.alive) return // abort 路径已处理
         pending.alive = false
         this.logger.debug(`[ui-requests] child exit pid=${child.pid} code=${code} signal=${signalName}`)
-        resolve({ exitCode: code, signal: signalName })
+        const result = { exitCode: code, signal: signalName }
+        // 4.7 广播给事件通道的所有监听者（主界面）
+        this.broadcastResult(pending, result)
+        pending.resolve(result) // 连带 resolve 所有 follower
         this.cleanup(id, tmpDir)
       })
     })
@@ -175,6 +243,7 @@ export class UiRequestsService {
    * 某个 task（owner）消失 → 连带 kill 它派生的所有 UI 进程。
    *
    * 被 P2 的归属清理调用——daemon 维护 task → owner 的映射，owner 没了就调这个。
+   * 6.3：连带 kill 也会杀 follower 挂着的进程。
    */
   killByOwner(ownerTaskId: string): void {
     for (const [id, req] of this.pending) {
@@ -187,14 +256,105 @@ export class UiRequestsService {
         }
         req.alive = false
         req.reject(new Error(`Owner task ${ownerTaskId} disappeared`))
+        // followers 跟着 reject
+        for (const f of req.followers) {
+          f.alive = false
+          f.reject(new Error(`Owner task ${ownerTaskId} disappeared (follower)`))
+        }
         this.cleanup(id, path.dirname(req.paramFilePath))
       }
     }
   }
 
-  /** 诊断与测试用：当前挂起中的请求数 */
+  /** 诊断与测试用：当前挂起中的请求数（含 followers） */
   pendingCount(): number {
-    return this.pending.size
+    let total = this.pending.size
+    for (const req of this.pending.values()) {
+      total += req.followers.length
+    }
+    return total
+  }
+
+  /** 6.3：诊断用——指定 mode 是否有活跃请求 */
+  hasAliveByMode(mode: string): boolean {
+    return !!this.findAliveByMode(mode)
+  }
+
+  /**
+   * 6.3：通过 stdin 管道给 UI 进程发 focus 信号。
+   * 进程侧监听 stdin data，收到 { type: 'focus' } 时 show+focus 窗口。
+   */
+  signalFocus(child: ChildProcess): void {
+    const signal: DaemonUiSignal = { type: 'focus' }
+    try {
+      child.stdin?.write(JSON.stringify(signal) + '\n')
+      this.logger.debug(`[ui-requests] sent focus signal via stdin to pid=${child.pid}`)
+    } catch (err) {
+      // stdin 可能已经关闭（进程刚退出）
+      this.logger.warn(`[ui-requests] focus signal failed: ${(err as Error).message}`)
+    }
+  }
+
+  // ─── 6.3 内部辅助 ───
+
+  /** 从 pending 里找同 mode 且 alive 的请求 */
+  private findAliveByMode(mode: string): PendingUiRequest | undefined {
+    for (const req of this.pending.values()) {
+      if (req.mode === mode && req.alive) return req
+    }
+    return undefined
+  }
+
+  /**
+   * 把当前请求挂为 follower：发 focus 信号，然后等待原请求 exit。
+   * follower 不 spawn 进程、不建临时文件，但有自己的 abort 处理。
+   */
+  private joinAsFollower(
+    leader: PendingUiRequest,
+    opts: SpawnUiOptions,
+    signal?: AbortSignal
+  ): Promise<UiRequestResult> {
+    this.logger.debug(
+      `[ui-requests] mode=${opts.mode} already alive (pid=${leader.child.pid}), sending focus signal`
+    )
+    this.signalFocus(leader.child)
+
+    const follower: PendingUiRequest = {
+      id: randomUUID(),
+      mode: opts.mode,
+      ownerTaskId: opts.ownerTaskId,
+      // follower 不持有自己的 child/paramFilePath——它们归 leader 管
+      child: leader.child,
+      paramFilePath: leader.paramFilePath,
+      alive: true,
+      resolve: () => {},
+      reject: () => {},
+      followers: []
+    }
+    leader.followers.push(follower)
+
+    // AbortSignal：follower 自己断开时只 reject 自己，不影响 leader 和其他 follower
+    const onAbort = () => {
+      if (!follower.alive) return
+      follower.alive = false
+      this.logger.debug(`[ui-requests] follower aborted (leader=${leader.id})`)
+      // 从 leader.followers 里移除，避免 leader exit 时再调我们
+      const idx = leader.followers.indexOf(follower)
+      if (idx >= 0) leader.followers.splice(idx, 1)
+      follower.reject(new Error('UI request aborted by client disconnect'))
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
+
+    return new Promise<UiRequestResult>((resolve, reject) => {
+      follower.resolve = (result) => {
+        signal?.removeEventListener('abort', onAbort)
+        resolve(result)
+      }
+      follower.reject = (err) => {
+        signal?.removeEventListener('abort', onAbort)
+        reject(err)
+      }
+    })
   }
 
   private cleanup(id: string, tmpDir: string): void {
@@ -205,4 +365,3 @@ export class UiRequestsService {
     })
   }
 }
-
