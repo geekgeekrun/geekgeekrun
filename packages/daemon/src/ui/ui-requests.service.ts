@@ -73,6 +73,12 @@ export class UiRequestsService {
   private readonly pending = new Map<string, PendingUiRequest>()
 
   /**
+   * 可替换的 spawn 函数引用——默认指向 node:child_process.spawn。
+   * 单测可以 override 这个属性来注入 fake，避免依赖 vi.mock 的 hoisting 时序问题。
+   */
+  protected spawnFn: typeof spawn = spawn
+
+  /**
    * spawn 一个 Electron UI 子进程并挂起直到它退出。
    *
    * 设计要点：
@@ -103,7 +109,7 @@ export class UiRequestsService {
 
     this.logger.debug(`[ui-requests] spawn ${opts.mode}: argv0=${process.argv[0]} args=${args.join(' ')}`)
 
-    const child = spawn(process.argv[0], args, {
+    const child = this.spawnFn(process.argv[0], args, {
       env: { ...process.env },
       stdio: ['ignore', 'pipe', 'pipe'],
       detached: false
@@ -199,3 +205,4 @@ export class UiRequestsService {
     })
   }
 }
+
