@@ -1,4 +1,5 @@
 import { ipcMain, shell, app, dialog, BrowserWindow } from 'electron'
+import fs from 'node:fs'
 import { getReLaunchEntryArgs } from '../../../utils/relaunch-args'
 import path from 'path'
 import * as childProcess from 'node:child_process'
@@ -8,6 +9,7 @@ import {
   readStorageFile,
   storageFilePath
 } from '@geekgeekrun/geek-auto-start-chat-with-boss/runtime-file-utils.mjs'
+import { getRuntimeFolderPath } from '@geekgeekrun/utils/runtime-dir.mjs'
 import { ChildProcess } from 'child_process'
 import * as JSONStream from 'JSONStream'
 import { checkCookieListFormat } from '../../../../common/utils/cookie'
@@ -298,6 +300,39 @@ export default function initIpc() {
   ipcMain.handle('check-boss-zhipin-cookie-file', () => {
     const cookies = readStorageFile('boss-cookies.json')
     return checkCookieListFormat(cookies)
+  })
+
+  /**
+   * 读取守护进程锁文件，返回 endpoint + token。
+   *
+   * 渲染层**不自己读锁文件**（浏览器里根本没有），由主进程代为读取——
+   * 这是 design D2 的核心约束。渲染层每次需要发请求时调用一次，
+   * 因为守护进程重启后端口和令牌都会变，preload 的一次性注入会拿到旧值。
+   *
+   * 返回 null 表示守护进程未启动或锁文件不存在/损坏。
+   */
+  ipcMain.handle('get-daemon-endpoint', () => {
+    const lockPath = path.join(getRuntimeFolderPath(), 'run', 'daemon.lock')
+    try {
+      const raw = fs.readFileSync(lockPath, 'utf-8')
+      const lock = JSON.parse(raw) as { port?: unknown; token?: unknown; pid?: unknown; version?: unknown }
+      if (
+        typeof lock.port !== 'number' ||
+        lock.port <= 0 ||
+        typeof lock.token !== 'string' ||
+        lock.token.length < 10
+      ) {
+        return null
+      }
+      return {
+        endpoint: `http://127.0.0.1:${lock.port}`,
+        token: lock.token,
+        pid: typeof lock.pid === 'number' ? lock.pid : null,
+        version: typeof lock.version === 'string' ? lock.version : null
+      }
+    } catch {
+      return null
+    }
   })
 
   ipcMain.handle('get-auto-start-chat-record', async (ev, payload: PageReq) => {

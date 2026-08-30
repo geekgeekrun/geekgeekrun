@@ -16,17 +16,14 @@
 ## 3. client-sdk 与渲染层切换
 
 - [x] 3.1 新建 `packages/client-sdk`：封装 HTTP 请求与 WS 连接，接受注入的 `{ endpoint, token }`。**零 Node API**——有一条单测直接读自己的源码断言不出现 `node:` 前缀与 `require(`，因为它要能原封不动搬进浏览器
-- [ ] 3.2 preload 侧注入 endpoint 与 token；**渲染层 MUST NOT 自行读锁文件**（design D2——浏览器里根本没有锁文件）
+- [x] 3.2 **主进程**注册 `get-daemon-endpoint` IPC handler（读锁文件返回 `{ endpoint, token, pid, version }`；锁文件不存在/损坏返回 `null`）。preload 通过 `window.api.getDaemonEndpoint()` 暴露给渲染层。**不是 preload 一次性注入**——端点在守护进程重启后会变，preload 注入拿到的是旧值；每次用时让主进程现读才对。渲染层**不直接读锁文件**（design D2 硬约束，浏览器里根本没有）。落地文件：`ipc/index.ts`（加 fs + getRuntimeFolderPath import + handler）、`preload/index.ts`（加 ipcRenderer import + api.getDaemonEndpoint）、`preload/index.d.ts`（加类型声明）
 - [ ] 3.3 渲染层数据页逐个切到 SDK：开聊记录、标记不合适、职位库、公司库、BOSS 库、职位历史
 - [ ] 3.4 `run-common.ts` 的 `saveAndGetCurrentRunRecord()` 改走 HTTP
 - [ ] 3.5 E2E：数据页分页与排序表现与迁移前一致
 
-> **当前停点**：3.1 已落地，SDK 尚无消费方，旧的 `worker_threads` 通道原样保留，
-> 新旧并存、可随时回滚。3.2 的落法已经想清楚但没写：由**主进程**加一个
-> `get-daemon-endpoint` IPC handler 去读锁文件、返回 `{ endpoint, token }`，
-> 渲染层再拿它构造 SDK 客户端。这与任务原文写的「preload 侧注入」有出入——
-> 换成 IPC 是因为端点在守护进程重启后会变，preload 的一次性注入拿到的会是旧值；
-> D2 真正要守的是「渲染层不读锁文件」，这个改法照样守得住。落地时把这条记进 design。
+> **当前停点**：3.2 已落地，主进程能读锁文件、preload 暴露了 `window.api.getDaemonEndpoint()`。
+> SDK（3.1）和发现服务（3.2）都到位了，渲染层还**没有消费方**——旧的 `worker_threads`
+> 通道原样保留，新旧并存、可随时回滚。下一步 3.3 是渲染层消费 SDK。
 >
 > 3.3 的迁移面（grep 得到，共 10 个文件）：
 > `ui/src/renderer/src/page/MainLayout/{StartChatRecord,MarkAsNotSuitRecord,JobLibrary,CompanyLibrary,BossLibrary}.vue`
