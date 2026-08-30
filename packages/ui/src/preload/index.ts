@@ -16,7 +16,20 @@ const api = {
     token: string
     pid: number | null
     version: string | null
-  } | null> => ipcRenderer.invoke('get-daemon-endpoint')
+  } | null> => ipcRenderer.invoke('get-daemon-endpoint'),
+
+  /**
+   * messageBox 渲染页向主进程请求弹窗参数（type / message / detail / buttons）。
+   *
+   * 只被 `#/messageBox` 路由使用。IPC handler 在主进程的 messageBoxWindow
+   * 工厂里通过 `ipcMain.handleOnce` 注册，拿到 params 后立即销毁，防止泄漏。
+   */
+  getMessageBoxParams: (): Promise<{
+    type?: 'none' | 'info' | 'warning' | 'error' | 'question'
+    message: string
+    detail?: string
+    buttons?: string[]
+  }> => ipcRenderer.invoke('messagebox:get-params')
 }
 
 // Use `contextBridge` APIs to expose Electron APIs to

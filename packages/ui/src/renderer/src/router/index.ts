@@ -4,6 +4,13 @@ import { gtagRenderer } from '@renderer/utils/gtag'
 
 const routes: Array<RouteRecordRaw> = [
   {
+    path: '/messageBox',
+    component: () => import('@renderer/page/MessageBox/index.vue'),
+    meta: {
+      title: '提示'
+    }
+  },
+  {
     path: '/first-run-readme',
     component: () => import('@renderer/page/FirstRunReadme/index.vue'),
     meta: {

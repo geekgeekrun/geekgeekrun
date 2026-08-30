@@ -64,6 +64,35 @@ const runMode = commandlineArgs['mode']
       await import('./flow/LAUNCH_DAEMON')
       break
     }
+    case 'messageBox': {
+      // P5 standalone-assistant-modes: 独立弹窗模式。
+      // 参数通过 --params-json 或 --param-file 传入（后者优先，由守护进程写临时文件）。
+      // 窗口关闭后进程退出——UI 进程是一次性的。
+      const { createMessageBoxWindow } = await import('./window/messageBoxWindow')
+      type MessageBoxParams = import('./window/messageBoxWindow').MessageBoxParams
+      let rawParams: Record<string, unknown>
+      if (commandlineArgs['param-file']) {
+        const fs = await import('node:fs')
+        const raw = fs.readFileSync(String(commandlineArgs['param-file']), 'utf-8')
+        rawParams = JSON.parse(raw)
+      } else if (commandlineArgs['params-json']) {
+        rawParams = JSON.parse(String(commandlineArgs['params-json']))
+      } else {
+        rawParams = { type: 'info', message: '消息框（测试）' }
+      }
+      const params: MessageBoxParams = {
+        type: rawParams.type as MessageBoxParams['type'],
+        message: String(rawParams.message ?? ''),
+        detail: rawParams.detail != null ? String(rawParams.detail) : undefined,
+        buttons: Array.isArray(rawParams.buttons)
+          ? (rawParams.buttons as string[])
+          : undefined
+      }
+      app.whenReady().then(() => {
+        createMessageBoxWindow(params)
+      })
+      break
+    }
     // #endregion
 
     // #region user entry
