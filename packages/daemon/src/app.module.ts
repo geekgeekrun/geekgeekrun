@@ -11,17 +11,20 @@ import {
   type ExitReportRecorder
 } from './tasks/exit-report.controller.js'
 import { DAEMON_CONTEXT, DaemonContext } from './runtime/daemon-context.js'
+import { UiRequestsController } from './ui/ui-requests.controller.js'
+import { UiRequestsService } from './ui/ui-requests.service.js'
 
 @Module({})
 export class AppModule {
   static register(ctx: DaemonContext, recordExitReport: ExitReportRecorder | null = null): DynamicModule {
     return {
       module: AppModule,
-      controllers: [HealthController, SessionsController, ExitReportController, RecordsController],
+      controllers: [HealthController, SessionsController, ExitReportController, RecordsController, UiRequestsController],
       providers: [
         { provide: DAEMON_CONTEXT, useValue: ctx },
         { provide: EXIT_REPORT_RECORDER, useValue: recordExitReport },
         SessionRegistry,
+        UiRequestsService,
         // 全局守卫：新增端点自动继承令牌与来源校验，不必逐个记得挂
         { provide: APP_GUARD, useClass: AccessGuard }
       ]
