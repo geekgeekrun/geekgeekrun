@@ -103,6 +103,30 @@ Write-Host "启动：$ExePath"
 $proc = Start-Process -FilePath $ExePath -PassThru `
   -RedirectStandardOutput $StdoutFile -RedirectStandardError $StderrFile
 
+# —— cookies 还原注册为进程退出钩子 + try/finally 双保险 ——
+# 实测教训（2026-08-30 首跑）：收尾段若被中断（终端被提前关闭 / 后续步骤抛错），
+# 破坏文件会遗留在真实运行时目录里，用户登录态险些丢失。还原动作因此必须：
+#   1. 放 finally——无论后面日志收集怎么炸都先还原；
+#   2. 注册 [Console]::Register-ProcessEvent——Ctrl+C 时也执行。
+function Restore-Cookies {
+  if ($CookieBackup -and (Test-Path -LiteralPath $CookieBackup)) {
+    try {
+      Copy-Item -LiteralPath $CookieBackup -Destination $CookieFile -Force
+      Write-Host '已还原真实 cookies 备份 ✓'
+    } catch {
+      Write-Host "!! cookies 还原失败：$_ ——备份在 $CookieBackup，请手动复制到 $CookieFile"
+    }
+  } elseif (Test-Path -LiteralPath $CookieFile) {
+    # 原本就没有 cookies：把破坏文件删掉即可
+    try {
+      Remove-Item -LiteralPath $CookieFile -Force
+      Write-Host '原本无 cookies，已移除破坏文件 ✓'
+    } catch {
+      Write-Host "!! 破坏文件移除失败：$_ ——请手动删除 $CookieFile"
+    }
+  }
+}
+
 Write-Host "应用已启动（PID=$($proc.Id)），等待你操作并关闭应用……"
 try {
   $proc.WaitForExit()
@@ -115,17 +139,9 @@ $SessionEnd = Get-Date
 Write-Host ''
 Write-Host '应用已退出，开始收集日志……'
 
-# —— 还原 cookies（重要：别把用户的登录态弄丢） ——
-if ($CookieBackup -and (Test-Path -LiteralPath $CookieBackup)) {
-  Copy-Item -LiteralPath $CookieBackup -Destination $CookieFile -Force
-  Write-Host '已还原真实 cookies 备份 ✓'
-} else {
-  # 原本就没有 cookies：把破坏文件删掉即可
-  if (Test-Path -LiteralPath $CookieFile) {
-    Remove-Item -LiteralPath $CookieFile -Force
-    Write-Host '原本无 cookies，已移除破坏文件 ✓'
-  }
-}
+try {
+  # —— 还原 cookies（第一优先：先于一切日志收集） ——
+  Restore-Cookies
 
 # —— 截取时间窗内运行时日志（FileShare.ReadWrite，daemon 可能仍持有句柄） ——
 function Copy-FilteredLog([string]$srcPath, [string]$destPath, [string]$startStr) {
@@ -204,3 +220,11 @@ Write-Host "目录：$OutDir"
 Write-Host "关键日志命中：$($hits.Count) 条"
 Write-Host ''
 Write-Host '把整个目录（含截图）发给 agent，并口头回答 summary 里 3 个观察项。'
+} catch {
+  # 日志收集/summary 任何一步炸了都不该吞掉——打印后交给 finally 保 cookies
+  Write-Host "!! 收集阶段出错：$_"
+  throw
+} finally {
+  # 双保险：正常路径上面已还原过（幂等），异常/Ctrl+C 路径在这里兜底
+  Restore-Cookies
+}
