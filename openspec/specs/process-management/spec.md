@@ -85,7 +85,9 @@ TBD - created by archiving change baseline-project-state. Update Purpose after a
 
 ### Requirement: stoppedWorkers 停止/重启竞态防护
 
-`stopWorker` MUST 在第一行**无条件** `stoppedWorkers.add(workerId)`，即使此刻 `workerInfo` 已不存在，以此作为"停止意图"标记消除自动重启（2 秒延迟）与主动停止两条异步路径之间的交错窗口。守护进程 SHALL 保证一次停止只压制一次重启，标记由"下一次相关的 exit 处理"负责摘除，而不会永久禁止该 workerId 未来再被启动。系统还 SHALL 提供协作式退出：worker 周期性发 `check-should-exit`，守护进程回 `shouldExit = stoppedWorkers.has(workerId) || !workers.has(workerId)`。
+`stopWorker` MUST 在第一行**无条件** `stoppedWorkers.add(workerId)`，即使此刻 `workerInfo` 已不存在，以此作为"停止意图"标记消除自动重启（2 秒延迟）与主动停止两条异步路径之间的交错窗口。守护进程 SHALL 保证一次停止只压制一次重启，标记由"下一次相关的 exit 处理"负责摘除，而不会永久禁止该 workerId 未来再被启动。
+
+自本变更起，「停止意图」标记 SHALL 以 task 的**实例身份**为准而非仅凭幂等键——同一幂等键在停止与重启之间可能已换了一个进程实例，仅凭键会误压制新实例。系统还 SHALL 保留协作式退出通道：任务可主动询问自己是否应当退出。守护进程通过该通道（`check-should-exit` 由 worker 周期性发送，守护进程回 `shouldExit = stoppedWorkers.has(instanceId) || !workers.has(instanceId)`）响应。
 
 #### Scenario: 重启延迟期间收到 stop 取消重启
 
@@ -96,6 +98,11 @@ TBD - created by archiving change baseline-project-state. Update Purpose after a
 
 - **WHEN** `stop-worker` 到达时目标 worker 尚未在 `workers` 表中（如 UI 抢跑）
 - **THEN** `stopWorker` SHALL 仍已把标记置上并直接广播 `worker-disconnected` 返回，使未来任何以该 id `exit` 的进程都不会被误重启
+
+#### Scenario: 标记不误伤同键的新实例
+
+- **WHEN** 某任务被停止后，用户以同一幂等键重新启动了一个新实例
+- **THEN** 旧实例的停止标记 MUST NOT 压制新实例的自动重启
 
 ### Requirement: 客户端连接与 _callbackUuid 请求-响应配对
 
@@ -113,7 +120,9 @@ UI 主进程与 worker 进程 SHALL 复用 `connect-to-daemon.ts` 连接同一�
 
 ### Requirement: worker 侧回路——启动握手、退出探测、截图与孤儿自杀
 
-被守护进程 spawn 的 worker SHALL 通过反向连接守护进程形成一条独立回路，用于宣告就绪、探测是否应退出、推送页面截图、以及在守护进程死亡时自我了断。worker MUST 在启动时依次 `initPublicIpc()`、`connectToDaemon()`、发 `ping`（带回调），再发 `worker-to-gui-message` 上报 `prerequisite-step-by-step-check`（`step.id='worker-launch'`，`status='fulfilled'`）后进入主流程。worker MUST 调用 `attachListenerForKillSelfOnParentExited()`，每 1000ms 用 `process.kill(parentPID, 0)` 探测父进程存活，一旦抛错即 `process.exit(0)`，从而在守护进程崩溃时不留孤儿。
+被守护进程 spawn 的 worker SHALL 通过反向连接守护进程形成一条独立回路，用于宣告就绪、探测是否应退出、推送页面截图、以及在与守护进程失联时自我了断。worker MUST 在启动时依次 `initPublicIpc()`、`connectToDaemon()`、发 `ping`（带回调），再发 `worker-to-gui-message` 上报 `prerequisite-step-by-step-check`（`step.id='worker-launch'`，`status='fulfilled'`）后进入主流程。
+
+自本变更起，孤儿自杀的判据 SHALL 改为**与守护进程的连接断开**，MUST NOT 以「周期性检查父进程是否存活」作为唯一判据：父进程存活与守护进程可达不是同一件事（中间可能隔着别的进程），且轮询的发现延迟以秒计。周期性父进程检查 MAY 保留为兜底。worker 自行退出前 SHALL 关闭它派生的浏览器。
 
 #### Scenario: worker 周期性探测退出并推送截图
 
@@ -124,6 +133,16 @@ UI 主进程与 worker 进程 SHALL 复用 `connect-to-daemon.ts` 连接同一�
 
 - **WHEN** 守护进程收到 worker 发来的带 `step.id` 的 `worker-to-gui-message`
 - **THEN** 守护进程 SHALL 先把 prerequisite 状态存进 `workerInfo.runtimeStorage.stepStatusMapByStepId` 再广播给 GUI，使 `get-status` 也能带出这些步骤状态
+
+#### Scenario: 连接断开即自行退出
+
+- **WHEN** worker 与守护进程之间的连接断开
+- **THEN** worker SHALL 自行退出，并在退出前关闭其浏览器
+
+#### Scenario: 协作式退出
+
+- **WHEN** worker 周期性询问自身是否应当退出，而守护进程已将其标记为停止或已不再持有它
+- **THEN** 守护进程 SHALL 回复应当退出，worker SHALL 据此收尾
 
 ### Requirement: UI 主进程 ↔ 渲染进程 IPC 与守护广播转发桥
 
