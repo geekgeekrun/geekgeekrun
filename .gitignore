@@ -11,6 +11,9 @@ coverage
 test-results
 playwright-report
 
+# 真实终端验收脚本（scripts/verify-p2-p4.mjs）的落盘日志
+verify-results
+
 packages/daemon/dist
 # TRAE IDE local symlink (each dev creates locally)
 .trae/
