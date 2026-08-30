@@ -29,6 +29,7 @@ const path = require('path');
 const split2 = require('split2');
 const fs = require('fs')
 const { tmpdir } = require('os')
+const osModule = require('os')
 const { randomUUID } = require('crypto')
 
 const ipcWritePipe = fs.createWriteStream(null, { fd: 3 })
@@ -328,6 +329,36 @@ function startWorker({ workerId, command, args, env, owner }, restartCount = 0) 
   // 添加参数使工具进程在后台运行，不显示 UI
   // 自成一个可整体终止的单位：任务派生的浏览器不是守护进程的子进程，
   // 只杀 worker 会留下浏览器残骸。
+
+  // P6 pluggable-runner-runtime: 读 runtime.json，非默认 kind 时覆盖 command/env
+  // 默认 electron 分支 → 不改任何东西（与变更前逐字节一致，D1 原则）
+  try {
+    const runtimeHome = process.env.GEEKGEEKRUN_HOME
+      || path.join(osModule.homedir(), '.geekgeekrun')
+    const runtimeFile = path.join(runtimeHome, 'config', 'runtime.json')
+    if (fs.existsSync(runtimeFile)) {
+      const cfg = JSON.parse(fs.readFileSync(runtimeFile, 'utf-8'))
+      const kind = cfg && cfg.kind
+      if (kind && kind !== 'electron') {
+        const execPath = cfg.path
+        if (execPath && fs.existsSync(execPath)) {
+          const mergedEnv = { ...env }
+          let baseArgs = args
+          if (kind === 'deno') {
+            // Deno 默认拒绝文件/网络访问，先放开全部（D4：后续 P8 原生依赖移除后细化）
+            baseArgs = ['run', '--allow-all'].concat(args)
+          }
+          console.log(`[runtime] ${kind}: using ${execPath}`)
+          command = execPath
+          args = baseArgs
+          env = mergedEnv
+        }
+      }
+    }
+  } catch (e) {
+    console.warn('[runtime] parse runtime.json failed, fallback to default:', e.message)
+  }
+
   const workerProcess = spawnInOwnGroup(command, args, {
     stdio: ['ignore', 'pipe', 'pipe'],
     env: {
