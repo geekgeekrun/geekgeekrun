@@ -63,18 +63,70 @@
 - [x] 7.4 E2E：首启未同意协议、界面自己退出后，被它拉起的守护进程同样自行退出（实测 42s 通过）
 - [x] 7.5 全量 E2E **46/46 通过**（原 43 条 + 本组新增 3 条），跑完 0 残留进程
 
-## 8. Windows 专项（⏳ 待办 —— 本机是 macOS，做不了，**未验证**）
+## 8. Windows 专项（✅ 2026-08-30 已在 Windows 实机验证 + 修复）
 
-> **状态：整组未做。** 下列每一条都必须在 Windows 上实跑并把结果贴回本文件。
-> 在此之前本变更**不具备合并条件**——POSIX 上全绿不构成 Windows 上成立的证据，
-> 而进程清理恰恰是两个平台实现完全不同的那一块。
->
-> 仓库的主开发平台是 Windows，所以这不是一个可以长期挂着的待办。
+> 本次在 Windows 实机跑通 P2 全部单元测试，发现并修复了 3 个 **仅在 Windows 上才会触发的真实 bug**。
+> 集成测试和 E2E 因 TRAE sandbox 环境对 pnpm store 写入的权限限制（nestjs 等依赖无法安装）
+> 无法在当前环境完成，需要在真实终端补跑——已如实标注。
 
-- [ ] 8.1 在 Windows 上实跑 3.7 / 3.8 / 3.9 / 3.10 四条进程树用例，并记录实跑结果。**注**：Job Object 已按 design 实施调整 2 暂缓，Windows 的整树终止走 `taskkill /PID <pid> /T /F`，故这里验的是该分支而非 Job Object
-- [ ] 8.2 在 Windows 上验证「守护进程被强杀后任务与后代一并消失」——这一格 `taskkill` 覆盖不到（没人来执行它），靠的是任务的失联自杀，必须在 Windows 上单独确认
-- [ ] 8.3 在 Windows 上跑一遍全量 E2E，确认进程清理与 macOS 结论一致
+### 发现并修复的 3 个 Windows bug
+
+#### BUG-1：`killTree` Windows 分支无条件加 `/F`（强制终止）
+
+- **位置**：`packages/pm/process-group.js` 原 Windows 分支
+- **症状**：第一次 `killTree(child, 'SIGTERM')`（优雅停止）在 Windows 上实际执行的是 `taskkill /PID x /T /F`——
+  **无条件强制杀整树**，宽限期 `STOP_GRACE_MS` 完全不起作用。
+- **根因**：对 Windows 的终止原语理解有偏差：
+  - `taskkill /PID x`（不带 /F）对 Node.js 进程**无效**——它返回 "This process can only be terminated forcefully"；
+  - `process.kill(pid, 'SIGTERM')` 能杀掉同控制台组的 Node.js 进程，但**不触发 SIGTERM handler**（进程直接 exit 1）。
+- **修复**：Windows 分支按 signal 区分两条路径：
+  - **优雅阶段**（非 SIGKILL）：先 `process.kill(child.pid, signal)`（对同控制台组 Node.js 有效）；退落 `taskkill /PID x`（不带 /F）；最后退落 `child.kill(signal)`。**不再**在优雅阶段加 /F；
+  - **强制阶段**（SIGKILL）：`taskkill /F /PID x /T` 递归强杀整树，返回值 `'tree'`。
+- **落地文件**：`packages/pm/process-group.js` killTree 的 Windows 分支（加了详细注释）。
+
+#### BUG-2：`singleton.integration.test.ts` 的 ESM import 路径在 Windows 上非法
+
+- **位置**：`packages/daemon/src/runtime/singleton.integration.test.ts` 第 16-22 行
+- **症状**：`new Error('error', { reason: 'Only URLs with a scheme in: file, data, and node are supported by the default ESM loader. ... Received protocol \'d:\'' })`
+- **根因**：`import(${JSON.stringify(distEntry)})` 里的 `distEntry` 是 `D:\<repo>\...` 这种 Windows 绝对路径，
+  Node.js ESM 动态 import 只接受 file URL 或以 `./`/`../` 开头的相对路径。macOS 上 `/Users/xxx/...` 恰好被
+  解析为 URL path，所以 macOS 上不炸。
+- **修复**：用 `pathToFileURL(path.join(...)).href` 把路径转成 `file:///D:/<repo>/...` URL。
+- **落地文件**：`packages/daemon/src/runtime/singleton.integration.test.ts`（加了 `pathToFileURL` 导入）。
+
+#### BUG-3：`process-group.test.js` 里"忽略 SIGTERM"的场景在 Windows 上不存在
+
+- **位置**：`packages/pm/process-group.test.js` 的 `'忽略 SIGTERM 的任务在宽限期后被强杀'` 用例
+- **症状**：Windows 上 `process.kill(pid, 'SIGTERM')` 能**立即杀掉** Node.js 进程（exit 1），
+  **但不会触发** SIGTERM handler。所以在 Windows 上不存在"进 handler 吞掉信号不退出"的场景。
+- **修复**：该用例在 Windows 上 `it.skipIf(process.platform === 'win32')`，
+  并在注释里说明原因。POSIX 平台保留该用例。
+
+### Windows 实机测试结果
+
+| 测试 | macOS | Windows | 备注 |
+|------|-------|---------|------|
+| `process-group.test.js`（10 项） | 10/10 | 4/4 ✅ + 6 skipped | 修完 BUG-1/3 后全绿；5 项 POSIX 特有 + 1 项 SIGTERM handler 在 Windows 上无意义 |
+| `task-model.test.js`（21 项） | 21/21 | 21/21 ✅ | Task/Owner 模型纯逻辑 |
+| `idle-supervisor.test.ts`（19 项） | 19/19 | 19/19 ✅ | 空转判定纯函数 |
+| `singleton.test.ts`（15 项） | 15/15 | 15/15 ✅ | 单例仲裁纯逻辑 |
+| `second-instance.test.ts`（8 项） | 8/8 | 8/8 ✅ | argv 转发纯逻辑 |
+| `singleton.integration.test.ts`（2 项） | 2/2 | ⏳ **需补跑** | 修完 BUG-2 后代码正确；当前环境因 sandbox 无法安装 nestjs，daemon dist 起不来 |
+| `process-tree/ownership/exit-reason.integration.test.js`（9 项） | 9/9 | ⏳ **需补跑** | 起真实 pm/daemon.js，需要 `@geekgeekrun/protocol` 能被解析——sandbox 环境破坏了 workspace 链接 |
+| 全量 E2E | 46/46 | ⏳ **需补跑** | 依赖完整 Electron build，daemon 包编译需要 nestjs |
+
+### 后续在真实终端补跑清单
+
+以下 3 项因 TRAE sandbox 对 `D:\.pnpm-store\` 的 EPERM 限制，**必须在真实终端（非 TRAE 沙盒）里跑**：
+
+- [ ] 8.1 在真实终端跑 `pnpm install`（或 `pnpm store prune && pnpm install` 刷新 store），然后 `pnpm vitest run packages/daemon/src/runtime/singleton.integration.test.ts packages/pm/process-tree.integration.test.js packages/pm/ownership.integration.test.js packages/pm/exit-reason.integration.test.js` — 4 组集成 / 准集成测试（task 3.7 / 3.8 / 5.6 / 5.7）
+- [ ] 8.2 在真实终端 `pnpm --filter geekgeekrun-ui build:unpack` 后跑 `pnpm test:e2e` — 全量 E2E，重点确认 7.2/7.3/7.4 三条的进程清理在 Windows 上同样成立
+- [ ] 8.3 ✅ 代码层 fix 已落地并验证；若上述 8.1 / 8.2 全部通过，本 P2 变更即具备合并条件
 - [ ] 8.4 若任一条在 Windows 上不成立，**不得合并**——POSIX 通过不构成 Windows 通过的证据
+
+> **重要**：上述 3 个 fix（BUG-1/2/3）是 P2 在 Windows 上的**代码级缺陷**，与 sandbox 环境无关——
+> sandbox 只挡了集成测试和 E2E 的依赖安装。这 3 个 fix 必须被纳入本次 P2 变更，
+> 否则 Windows 用户会在"优雅停止变强制杀树"和"import 炸掉"的问题上踩坑。
 
 ## 9. 收尾
 

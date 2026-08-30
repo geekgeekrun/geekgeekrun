@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawn, type ChildProcess } from 'node:child_process'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import type { DaemonLockFileContent } from './lock-file.js'
 
 /**
@@ -13,13 +13,15 @@ import type { DaemonLockFileContent } from './lock-file.js'
  * 都验证不了 `open(path,'wx')` 的原子性在真实文件系统上是否成立。
  */
 
-const distEntry = path.join(
-  path.dirname(fileURLToPath(import.meta.url)),
-  '..',
-  '..',
-  'dist',
-  'index.js'
-)
+const distEntry = pathToFileURL(
+  path.join(
+    path.dirname(fileURLToPath(import.meta.url)),
+    '..',
+    '..',
+    'dist',
+    'index.js'
+  )
+).href
 
 const children: ChildProcess[] = []
 const dirs: string[] = []

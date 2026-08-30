@@ -144,8 +144,12 @@ describe('优雅停止 → 超时升级', () => {
     expect(await waitUntil(() => !isAlive(grandchildPid), { timeout: 3000 })).toBe(true)
   })
 
-  it('忽略 SIGTERM 的任务在宽限期后被强杀，孙子进程一并消失', async () => {
+  it.skipIf(process.platform === 'win32')('忽略 SIGTERM 的任务在宽限期后被强杀，孙子进程一并消失', async () => {
     // 这个傀儡把 SIGTERM 吃掉，只有 SIGKILL 能结束它
+    // NOTE: Windows 上不存在"忽略 SIGTERM"这个场景——Node.js 的 SIGTERM handler 在
+    // Windows 上根本不触发（process.kill(SIGTERM) 直接让进程 exit(1)，不走 handler）。
+    // 因此 stopWithEscalation 的升级路径在 Windows 上实际上不会被触发
+    // （第一次就直接杀掉了），这里的测试仅验证 POSIX 语义。
     const script = `
       process.on('SIGTERM', () => {})
       const cp = require('node:child_process')

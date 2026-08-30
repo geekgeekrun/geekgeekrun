@@ -99,13 +99,43 @@ function killTree(child, signal = 'SIGTERM') {
   }
 
   if (isWindows) {
-    try {
-      childProcess.spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], {
-        stdio: 'ignore'
-      })
-      return 'tree'
-    } catch {
-      // 落到单进程终止
+    // Windows 上没有 POSIX 式的可拦截信号：
+    // - taskkill /PID <pid>（不带 /F）对 Node.js 无效——它只给 GUI 窗口发 WM_CLOSE，
+    //   对控制台程序返回 "This process can only be terminated forcefully"；
+    // - process.kill(pid, 'SIGTERM') 能杀掉同控制台组的子进程（等价于 Ctrl+C），
+    //   但**不会**触发 SIGTERM handler，进程直接 exit(1)；
+    // - taskkill /F /PID <pid> /T 是唯一可靠的整树强杀手段。
+    // 因此 Windows 上的 "优雅" 阶段是：
+    //   先 process.kill(child.pid, 'SIGTERM') 杀父进程（立即退出，exit/beforeExit 逻辑照常跑）；
+    //   若 child 还活着（罕见：脱离了控制台组或被守护），再退落 taskkill /PID；
+    // 升级阶段是 taskkill /F /T 递归强杀整树。
+    const force = signal === 'SIGKILL' || signal === 'SIGABRT' || signal === 'force'
+    if (force) {
+      try {
+        childProcess.spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], {
+          stdio: 'ignore'
+        })
+        return 'tree'
+      } catch {
+        // 落到单进程终止
+      }
+    } else {
+      // 优雅阶段：先尝试 process.kill（对同控制台组的 Node.js 能杀）
+      try {
+        process.kill(child.pid, signal)
+        return 'single'
+      } catch {
+        // 落到 taskkill /PID（不带 /F）—— 虽然对 Node.js 通常没用，
+        // 但说不定对非 Node 进程有效
+        try {
+          childProcess.spawnSync('taskkill', ['/PID', String(child.pid)], {
+            stdio: 'ignore'
+          })
+          return 'single'
+        } catch {
+          // 继续往下落到 child.kill
+        }
+      }
     }
   } else {
     const groupId = resolveSafeGroupId(child)
