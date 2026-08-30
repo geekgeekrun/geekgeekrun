@@ -1,5 +1,7 @@
-import { app } from 'electron'
-import { requestMessageBox } from '../../features/ui-request-client.js'
+import {
+  requestMessageBox,
+  requestBrowserAssistant
+} from '../../features/ui-request-client.js'
 import {
   readStorageFile,
   writeStorageFile
@@ -43,7 +45,6 @@ import {
 } from '@geekgeekrun/launch-bosszhipin-login-page-with-preload-extension/utils.mjs'
 import { initBrowser } from '@geekgeekrun/launch-bosszhipin-login-page-with-preload-extension/init-browser.mjs'
 import { getLastUsedAndAvailableBrowser } from '../DOWNLOAD_DEPENDENCIES/utils/browser-history'
-import { configWithBrowserAssistant } from '../../features/config-with-browser-assistant'
 
 /** 本任务派生的浏览器的关闭器；浏览器起来之后才有值。 */
 let ownBrowserCloser: (() => Promise<void>) | null = null
@@ -371,7 +372,6 @@ const attachRequestsListener = async (page: Page) => {
 }
 
 export async function launchBossSite() {
-  app.dock?.hide()
   await ensureEditThisCookie()
 
   // 浏览器供给：显式 executablePath 复用用户已装 Chrome。
@@ -380,9 +380,9 @@ export async function launchBossSite() {
   let browserExecutable = await getLastUsedAndAvailableBrowser()
   if (!browserExecutable) {
     try {
-      await configWithBrowserAssistant({ autoFind: true })
+      await requestBrowserAssistant({ autoFind: true })
     } catch (error) {
-      // 用户取消
+      // daemon 不可用或 spawn 失败——放弃，让后续 messageBox 提示用户
     }
     browserExecutable = await getLastUsedAndAvailableBrowser()
   }
@@ -396,7 +396,7 @@ export async function launchBossSite() {
     } catch {
       // daemon 不可用时跳过弹窗，直接退出
     }
-    app.exit(1)
+    process.exit(1)
     return
   }
 

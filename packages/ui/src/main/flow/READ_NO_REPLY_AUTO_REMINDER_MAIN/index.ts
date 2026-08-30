@@ -4,8 +4,11 @@ import { Browser, Page } from 'puppeteer'
 import { getGptContent, sendLookForwardReplyEmotion, sendMessage } from './boss-operation'
 import { sleep, sleepWithRandomDelay } from '@geekgeekrun/utils/sleep.mjs'
 import { waitForPage } from '@geekgeekrun/utils/puppeteer/wait.mjs'
-import { app } from 'electron'
-import { requestMessageBox } from '../../features/ui-request-client.js'
+import {
+  requestMessageBox,
+  requestBrowserAssistant,
+  requestCookieAssistant
+} from '../../features/ui-request-client.js'
 import { initDb } from '@geekgeekrun/sqlite-plugin'
 import {
   getPublicDbFilePath,
@@ -37,11 +40,8 @@ import { connectToDaemon, sendToDaemon } from '../OPEN_SETTING_WINDOW/connect-to
 import { checkShouldExit } from '../../utils/worker'
 import minimist from 'minimist'
 import { checkCookieListFormat } from '../../../common/utils/cookie'
-import { loginWithCookieAssistant } from '../../features/login-with-cookie-assistant'
-import initPublicIpc from '../../utils/initPublicIpc'
 import { exitWithReason } from '@geekgeekrun/utils/exit-report.mjs'
 import { getLastUsedAndAvailableBrowser } from '../DOWNLOAD_DEPENDENCIES/utils/browser-history'
-import { configWithBrowserAssistant } from '../../features/config-with-browser-assistant'
 import { DEFAULT_CONSTANT_OPEN_CONTENT_SEGS } from '../../../common/constant'
 
 process.on('SIGTERM', () => {
@@ -312,11 +312,10 @@ const mainLoop = async () => {
     }
     try {
       try {
-        await app.dock?.show()
-        await loginWithCookieAssistant()
-      } finally {
-        await app.dock?.hide()
-      }
+        const { exitCode } = await requestCookieAssistant()
+        if (exitCode === 1) {
+          throw new Error('USER_CANCELLED_LOGIN')
+        }
       bossCookies = readStorageFile('boss-cookies.json')
       cookieCheckResult = checkCookieListFormat(bossCookies)
     } catch (err) {
@@ -381,11 +380,10 @@ const mainLoop = async () => {
     }
     try {
       try {
-        await app.dock?.show()
-        await loginWithCookieAssistant()
-      } finally {
-        await app.dock?.hide()
-      }
+        const { exitCode } = await requestCookieAssistant()
+        if (exitCode === 1) {
+          throw new Error('USER_CANCELLED_LOGIN')
+        }
     } catch (err) {
       try {
         await requestMessageBox({
@@ -700,12 +698,6 @@ const rerunInterval = (() => {
 
 const runRecordId = minimist(process.argv.slice(2))['run-record-id'] ?? null
 export async function runEntry() {
-  app.dock?.hide()
-  await app.whenReady()
-  app.on('window-all-closed', (e) => {
-    e.preventDefault()
-  })
-  initPublicIpc()
   await connectToDaemon()
   await sendToDaemon(
     {
@@ -730,7 +722,7 @@ export async function runEntry() {
   let puppeteerExecutable = await getLastUsedAndAvailableBrowser()
   if (!puppeteerExecutable) {
     try {
-      await configWithBrowserAssistant({ autoFind: true })
+      await requestBrowserAssistant({ autoFind: true })
     } catch (error) {
       //
     }
@@ -785,7 +777,7 @@ export async function runEntry() {
       }
       const shouldExit = await checkShouldExit()
       if (shouldExit) {
-        app.exit()
+        process.exit(0)
         return
       }
       // handle error

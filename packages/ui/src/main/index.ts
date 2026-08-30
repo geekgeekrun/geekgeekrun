@@ -28,6 +28,21 @@ console.log('parsed commandline args:', commandlineArgs)
 
 const runMode = commandlineArgs['mode']
 
+// 独立助手模式安全网：所有窗口关闭后 app.quit()，防止进程挂起
+const STANDALONE_MODES = new Set([
+  'messageBox',
+  'cookieAssistant',
+  'browserAssistant',
+  'llmConfig',
+  'resumeEditor',
+  'readNoReplyReminderLlmMock'
+])
+if (runMode && STANDALONE_MODES.has(runMode)) {
+  app.on('window-all-closed', () => {
+    app.quit()
+  })
+}
+
 ;(async () => {
   switch (runMode) {
     // #region internal use
@@ -90,6 +105,57 @@ const runMode = commandlineArgs['mode']
       }
       app.whenReady().then(() => {
         createMessageBoxWindow(params)
+      })
+      break
+    }
+    // --- P5 standalone-assistant-modes: 五个助手独立模式 ---
+    case 'browserAssistant': {
+      // 独立浏览器助手：选择/下载可用浏览器，窗口关闭后进程退出。
+      // 可选参数：{ autoFind?: boolean } 由守护进程通过 --param-file 传入。
+      const { createBrowserAssistantWindow } = await import('./window/browserAssistantWindow')
+      let autoFind = false
+      if (commandlineArgs['param-file']) {
+        const fs = await import('node:fs')
+        const raw = fs.readFileSync(String(commandlineArgs['param-file']), 'utf-8')
+        const params = JSON.parse(raw) as { autoFind?: boolean }
+        autoFind = !!params.autoFind
+      }
+      app.whenReady().then(() => {
+        createBrowserAssistantWindow({ standalone: true }, { autoFind })
+      })
+      break
+    }
+    case 'cookieAssistant': {
+      // 独立 Cookie 登录助手：打开 BOSS 直聘登录页采集 Cookie，窗口关闭后进程退出。
+      const { createCookieAssistantWindow } = await import('./window/cookieAssistantWindow')
+      app.whenReady().then(() => {
+        createCookieAssistantWindow({ standalone: true })
+      })
+      break
+    }
+    case 'llmConfig': {
+      // 独立 LLM 配置助手：配置大语言模型 API，窗口关闭后进程退出。
+      const { createLlmConfigWindow } = await import('./window/llmConfigWindow')
+      app.whenReady().then(() => {
+        createLlmConfigWindow({ standalone: true })
+      })
+      break
+    }
+    case 'resumeEditor': {
+      // 独立简历编辑助手：编辑简历内容，窗口关闭后进程退出。
+      const { createResumeEditorWindow } = await import('./window/resumeEditorWindow')
+      app.whenReady().then(() => {
+        createResumeEditorWindow({ standalone: true })
+      })
+      break
+    }
+    case 'readNoReplyReminderLlmMock': {
+      // 独立 LLM 测试助手：在已读不回场景下测试 LLM 回复效果，窗口关闭后进程退出。
+      const { createReadNoReplyReminderLlmMockWindow } = await import(
+        './window/readNoReplyReminderLlmMockWindow'
+      )
+      app.whenReady().then(() => {
+        createReadNoReplyReminderLlmMockWindow({ standalone: true })
       })
       break
     }

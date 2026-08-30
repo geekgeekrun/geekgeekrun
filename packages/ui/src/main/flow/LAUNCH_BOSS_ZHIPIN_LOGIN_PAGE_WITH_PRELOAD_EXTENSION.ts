@@ -1,5 +1,7 @@
-import { app } from 'electron'
-import { requestMessageBox } from '../features/ui-request-client.js'
+import {
+  requestMessageBox,
+  requestBrowserAssistant
+} from '../features/ui-request-client.js'
 import {
   mainWithPlaywright,
   loginEventBus
@@ -11,11 +13,9 @@ import {
 import { pipeWriteRegardlessError } from './utils/pipe'
 import fs from 'node:fs'
 import { getLastUsedAndAvailableBrowser } from './DOWNLOAD_DEPENDENCIES/utils/browser-history'
-import { configWithBrowserAssistant } from '../features/config-with-browser-assistant'
 
 export const launchBossZhipinLoginPageWithPreloadExtension = async () => {
-  process.on('disconnect', () => app.exit())
-  app.dock?.hide()
+  process.on('disconnect', () => process.exit())
   let pipe: null | fs.WriteStream = null
   try {
     pipe = fs.createWriteStream(null, { fd: 3 })
@@ -31,7 +31,7 @@ export const launchBossZhipinLoginPageWithPreloadExtension = async () => {
   let browserExecutable = await getLastUsedAndAvailableBrowser()
   if (!browserExecutable) {
     try {
-      await configWithBrowserAssistant({ autoFind: true })
+      await requestBrowserAssistant({ autoFind: true })
     } catch (error) {
       //
     }
@@ -47,7 +47,7 @@ export const launchBossZhipinLoginPageWithPreloadExtension = async () => {
     } catch {
       // daemon 不可用时跳过弹窗，直接退出
     }
-    app.exit(1)
+    process.exit(1)
     return
   }
 

@@ -1,6 +1,8 @@
 import DingtalkPlugin from '@geekgeekrun/dingtalk-plugin/index.mjs'
-import { app } from 'electron'
-import { requestMessageBox } from '../../features/ui-request-client.js'
+import {
+  requestMessageBox,
+  requestBrowserAssistant
+} from '../../features/ui-request-client.js'
 import { SyncHook, AsyncSeriesHook } from 'tapable'
 import {
   readConfigFile,
@@ -21,9 +23,7 @@ import { connectToDaemon, sendToDaemon } from '../OPEN_SETTING_WINDOW/connect-to
 // import { PeriodPushCurrentPageScreenshotPlugin } from '../../utils/screenshot'
 import { checkShouldExit } from '../../utils/worker'
 import { CookieInvalidHandlePlugin } from '../../features/cookie-invalid-handle-plugin'
-import initPublicIpc from '../../utils/initPublicIpc'
 import { getLastUsedAndAvailableBrowser } from '../DOWNLOAD_DEPENDENCIES/utils/browser-history'
-import { configWithBrowserAssistant } from '../../features/config-with-browser-assistant'
 const { default: SqlitePlugin } = SqlitePluginModule
 
 process.on('SIGTERM', () => {
@@ -52,13 +52,12 @@ const initPlugins = (hooks) => {
 
 const runRecordId = minimist(process.argv.slice(2))['run-record-id'] ?? null
 const runAutoChat = async () => {
-  app.dock?.hide()
   let puppeteerExecutable = await getLastUsedAndAvailableBrowser()
   if (!puppeteerExecutable) {
     try {
-      await configWithBrowserAssistant({ autoFind: true })
+      await requestBrowserAssistant({ autoFind: true })
     } catch (error) {
-      //
+      // daemon 不可用或 spawn 失败——放弃
     }
     puppeteerExecutable = await getLastUsedAndAvailableBrowser()
   }
@@ -84,7 +83,7 @@ const runAutoChat = async () => {
         runRecordId
       }
     })
-    await exitWithReason('PUPPETEER_IS_NOT_EXECUTABLE', { exit: (n) => app.exit(n) })
+    await exitWithReason('PUPPETEER_IS_NOT_EXECUTABLE', { exit: (n) => process.exit(n) })
     return
   }
   sendToDaemon({
@@ -107,7 +106,7 @@ const runAutoChat = async () => {
   ownBrowserCloser = closeBrowserWindow
   process.on('disconnect', () => {
     closeBrowserWindow()
-    app.exit()
+    process.exit(0)
   })
   await initPuppeteer()
 
@@ -171,7 +170,7 @@ const runAutoChat = async () => {
       console.error(err)
       const shouldExit = await checkShouldExit()
       if (shouldExit) {
-        app.exit()
+        process.exit(0)
         return
       }
       console.log(
@@ -183,11 +182,6 @@ const runAutoChat = async () => {
 }
 
 export const waitForProcessHandShakeAndRunAutoChat = async () => {
-  await app.whenReady()
-  app.on('window-all-closed', (e) => {
-    e.preventDefault()
-  })
-  initPublicIpc()
   await connectToDaemon()
   await sendToDaemon(
     {
