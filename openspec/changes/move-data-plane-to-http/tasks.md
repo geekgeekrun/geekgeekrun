@@ -40,6 +40,6 @@
 
 ## 6. 收尾
 
-- [ ] 6.1 `openspec validate move-data-plane-to-http --strict` 通过
-- [ ] 6.2 确认 `data-persistence` 中记下的中间态（一写多读 + WAL）已在 P8 的 tasks 中有对应的收敛条目
-- [ ] 6.3 在 `docs/geekgeekrund-refactor-blueprint.md` 的 P4 行标注对应的变更名
+- [x] 6.1 `openspec validate move-data-plane-to-http --strict` 通过（`Change 'move-data-plane-to-http' is valid`）
+- [x] 6.2 确认 `data-persistence` 中记下的中间态（一写多读 + WAL）已在 P8 的 tasks 中有对应的收敛条目：P8 = `retire-legacy-jsonl-protocol`，其第 3 组整组即「任务写库改走端点」（3.1 hook 落库改调守护进程端点、3.2 落库失败处置策略、3.3 CLI 链路），第 5 组另有 `initDb(` 全仓归零复核（5.2）
+- [x] 6.3 在 `docs/geekgeekrund-refactor-blueprint.md` 的 P4 行标注对应的变更名（变更名对照表本就齐全；进度段落更新为「P4 实现完毕待归档」，含 CSP/CORS 缺陷修复注记）
