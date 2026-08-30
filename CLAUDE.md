@@ -84,10 +84,127 @@ pnpm test:e2e            # Playwright E2E（需先 pnpm --filter geekgeekrun-ui 
 - 平台：主要在 **Windows** 上开发运行（`utils/windows-only/`）；shell 为 PowerShell
 - 分支：默认开发/PR 主分支是 **`feature/ui`**（`origin/HEAD` 指向它），当前工作分支可能是 `master`
 
-## Spec-Driven Development (OpenSpec)
+## 研发流程（Spec-Driven Development / OpenSpec）
 
-本项目使用 **OpenSpec** 做规范驱动开发，工作区在 `openspec/`。
-- 发起变更：`/opsx:propose "想法"` → 实现：`/opsx:apply` → 归档沉淀：`/opsx:archive`
-- 探索现状 / 厘清需求：`/opsx:explore`
-- specs 增量生长，无需预先补齐全量规范；项目上下文见 `openspec/config.yaml`
-- 已知代码缺陷 / 待修复 backlog 见 `openspec/KNOWN-ISSUES.md`（后续按需转成变更修复）
+本项目用 **OpenSpec** 做规范驱动开发：**先把意图写成规范，再改代码，最后把规范沉淀回主
+spec**。工作区在 `openspec/`；specs 增量生长，不需要预先补齐全量规范。项目上下文见
+`openspec/config.yaml`。
+
+### 主循环
+
+```
+想法 → /opsx:explore   厘清现状与需求（可选，不产出变更）
+     → /opsx:propose   生成变更 → 单独提交：docs(openspec): 提案 X
+     → /opsx:apply     按 tasks.md 分组实现 → 每组一个提交：feat(scope): …（第 N 步）
+     → /opsx:archive   delta 并入主 spec → 单独提交：chore(openspec): 归档 X
+```
+
+提案、实现、归档**各自独立提交**，不混在一起——这样每个提交都能单独回滚，也能一眼看出
+「这次是在改计划还是在改代码」。
+
+一个变更（`openspec/changes/<name>/`）的固定构成：
+
+| 文件 | 作用 |
+|----|----|
+| `proposal.md` | Why / What Changes / Capabilities / Impact |
+| `design.md` | Context / Goals-Non-Goals / **Decisions（D1、D2… 逐条编号，便于在代码与提交里引用）** / Risks / Migration Plan |
+| `tasks.md` | 分组的可勾选任务；实现时逐条 `[x]`，并把实际做法与偏离原因就地补注 |
+| `specs/<capability>/spec.md` | 对主 spec 的 delta：`ADDED` / `MODIFIED` / `REMOVED` requirement |
+
+另两个命令：`/opsx:update` 修订已有变更的计划（**不碰代码**）；`/opsx:sync` 不归档地把
+delta 并进主 spec。
+
+### 常用 openspec 命令（CLI v1.11.0，全局安装）
+
+注意 **`npx openspec` 跑不起来**（`could not determine executable to run`），直接用全局命令。
+
+```bash
+# —— 日常四条 ——
+openspec list                          # 活跃变更 + X/Y 实施进度；--specs 列规范，--json 给脚本
+openspec validate <change> --strict    # 提交前的门槛；--all / --changes / --specs 批量校验
+openspec show <change>                 # 看单个变更（也能 show spec）
+openspec archive <change> --yes        # 归档：delta 并入主 spec，变更移入 changes/archive/
+                                       # 纯工装/文档类变更加 --skip-specs（它们本就没有 delta）
+
+# —— 看状态 ——
+openspec status --all                  # 计划工件齐不齐（proposal/specs/design/tasks 四件套）
+openspec doctor                        # 关系健康度
+openspec context                       # 打印当前工作上下文
+openspec view                          # 交互式面板（TUI，会占住终端，脚本里别用）
+
+# —— 创建与指令（斜杠命令在底下调的就是这两个） ——
+openspec new change <name>             # 只建目录骨架
+openspec instructions [artifact] --change <id>   # 输出该工件的详细写作指令
+
+# —— 规范侧 ——
+openspec spec list | show <id> | validate <id>
+
+# —— 配置与排查 ——
+openspec schemas                       # 列可用工作流 schema（本项目用 spec-driven）
+openspec schema which | validate | fork | init
+openspec templates                     # 看模板解析到哪
+openspec config                        # 全局配置
+```
+
+**CLI 里没有 `propose` / `apply`。** 这两个动作由 `.claude/commands/opsx/` 的斜杠命令 +
+`.claude/skills/openspec-*` 技能承担，它们在底下调的正是 `new change` 与 `instructions`
+——**流程在技能里，底座在 CLI 里**。
+
+`store` / `workset` 两组（多仓注册、个人本地视图）本项目未使用。
+
+另有一条适合挂 pre-commit 的：`openspec validate --archived` 校验**已归档变更是否所有任务
+都已勾完**，可以拦住「任务没做完就归档」。
+
+### 进度记在哪
+
+**实施进度的唯一事实来源是 `openspec/changes/<name>/tasks.md` 的勾选框**，`openspec list`
+的 X/Y 就是从它算出来的——不要在别处再抄一份数字，抄了必然漂移。
+
+注意 `openspec status` 与 `openspec list` 是**两个维度**，容易混：前者答「计划写全了没」，
+后者答「活干到哪了」。工件可以 4/4 齐全而任务才 0/31。
+
+`docs/geekgeekrund-refactor-blueprint.md` 只写命令算不出来的东西——阶段划分、为什么卡住、
+停在哪可以回滚；缺陷维度另见 `openspec/KNOWN-ISSUES.md` 的状态列。
+
+### 归档会让未落地的 delta 失效
+
+**每归档一个变更，其它尚未实现的变更的 delta 就可能失效。** `MODIFIED` 是整块替换
+requirement，主 spec 里新增的 scenario 会让旧 delta「少了一条」，于是 `validate --strict`
+拒绝它。因此：
+
+- delta 要在**临实施前**重取，而不是一次性提前写好一长串；
+- 归档后立刻给受影响的变更做 rebase，把新 scenario 抄回去，**scenario 名字必须逐字一致**；
+- 这不是缺陷，是这套工具的正常工作方式（`ee67670`、`86a8dab` 两次归档都附带了 rebase）。
+
+### 实施纪律
+
+- **纯搬运与行为变更分开提交。** 先做一次不改行为的移动/提取（读者只需核对 diff 是否等价），
+  再在下一个提交里改行为。
+- **删除旧实现之前先做等价性比对。** 把旧实现逐字照抄为 `legacy*`，与新实现跑在同一份
+  fixture 上逐字段 diff；全绿才允许删。
+- **偏离设计要回写。** 实现中发现 design/tasks 想得不周，就改 `design.md` / `tasks.md` 并
+  写明为什么偏离——不要默默分叉，让规范和代码悄悄对不上。
+- **测试必须能看见失败。** 写完断言先确认它在缺陷存在时确实会红，尤其当 `globalTeardown`
+  之类的清理会掩盖残留时。
+- **跨平台专项没跑通就不算完成。** Windows 专项在 macOS 上做不了；未验证就在 tasks.md 里
+  标注「不具备合并条件」，不要因为单测绿了就当完成。
+- **停点要停在可回滚处。** 长变更中途收尾时，停在新旧并存、旧通道原样保留的位置，并把续作
+  入口（下一步怎么做、迁移面有哪些文件）写进 tasks.md。
+
+### 验收门槛
+
+实现完成的判据（缺一不可）：`openspec validate <change> --strict` 通过 · `pnpm test:unit`
+全绿 · `pnpm test:coverage` 不跌破门槛 · 涉及 UI/打包产物的还要 `build:unpack` 后跑
+`pnpm test:e2e`。
+
+### 提交与发布
+
+- 提交信息用 **conventional commits**（`feat` / `fix` / `refactor` / `chore` / `docs` + 作用域），
+  **正文用中文**，说清楚**为什么**这么改，而不只是改了什么。
+- 发布 UI：推 `ui-v*` tag 触发 `.github/workflows/release-ui.yml`，在 windows-2022 上构建并发 release。
+
+### 缺陷 backlog
+
+已核实的代码缺陷记在 `openspec/KNOWN-ISSUES.md`（`OPEN` / `IN-PROGRESS` / `FIXED` + 关联变更），
+按需转成 OpenSpec 变更逐个修复。大型重构的阶段划分与进度另见
+`docs/geekgeekrund-refactor-blueprint.md`。
