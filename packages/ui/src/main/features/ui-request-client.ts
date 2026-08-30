@@ -29,13 +29,24 @@ export async function requestUi(
     throw new Error('[requestUi] 守护进程未启动，无法派生 UI')
   }
 
+  // 24h 上限兜底：daemon 不设固定超时（双向孤儿处置收敛），
+  // 但客户端不能无限挂着——daemon 被 kill -9 时 TCP 可能不立即断开，
+  // 纯靠 OS keepalive（默认 2h 间隔）等不及。
+  const SIGNAL_TIMEOUT_MS = 24 * 60 * 60 * 1000
+
   const resp = await fetch(`${endpoint.endpoint}/api/ui-requests`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${endpoint.token}`
     },
-    body: JSON.stringify({ mode, params, ownerTaskId })
+    body: JSON.stringify({ mode, params, ownerTaskId }),
+    signal: AbortSignal.timeout(SIGNAL_TIMEOUT_MS)
+  }).catch((err) => {
+    if (err?.name === 'TimeoutError') {
+      throw new Error(`[requestUi] 请求超时（${SIGNAL_TIMEOUT_MS / 3600_000}h 内未返回）`)
+    }
+    throw err
   })
 
   if (!resp.ok) {
