@@ -45,26 +45,43 @@ TBD - created by archiving change baseline-project-state. Update Purpose after a
 - **WHEN** 客户端连上 WebSocket 端点
 - **THEN** 该连接 MUST NOT 出现在 `userProcessClients` 中，也 MUST NOT 影响 `workers` / `stoppedWorkers` 的任何条目
 
-### Requirement: worker 生命周期管理与基于退出码的自动重启
+### Requirement: worker 生命周期管理与基于退出原因的自动重启
 
-守护进程 SHALL 管理每个 worker 从启动、意外退出后自动重启、到被主动停止的完整状态机。`start-worker` 进入 `handleMessage` 后 MUST 先按 `workers.has(workerId)` 幂等去重，随后 `startWorker` 用 `child_process.spawn` 启动进程（`stdio: ['ignore','pipe','pipe']`），并注入 `GEEKGEEKRUND_WORKER_ID` 与 `GEEKGEEKRUND_RESTART_COUNT` 环境变量。worker `exit` 时，是否重启 SHALL 由退出码决定：`noAutoRestartExitCodeSet` 初始为 `{0}` 并并入 `env.GEEKGEEKRUND_NO_AUTO_RESTART_EXIT_CODE` 中逗号分隔的码，`shouldRestart = !noAutoRestartExitCodeSet.has(code)`。
+守护进程 SHALL 管理每个 worker 从启动、意外退出后自动重启、到被主动停止的完整状态机。启动请求 MUST 先按**幂等键**去重（已有同键任务在运行则返回既有任务，不派生新进程），随后派生进程并注入其身份与重启计数环境变量。派生 MUST 使 task 自成一个可整体终止的进程组，停止 MUST 作用于整个进程组（见 `daemon-lifecycle`）。
 
-该环境变量所携带的码集合 SHALL 由共享协议包的退出原因注册表按 `restartable === false` 派生（见 `shared-protocol`），MUST NOT 由调用方手写列举；集合内容与传输格式保持不变，守护进程侧的判定逻辑亦不变。
+自本变更起，**是否重启 SHALL 由退出原因决定，而非退出码**：守护进程取本次退出的原因（来自任务上报或守护进程合成，见 `daemon-service`），以「该原因是否可重启」为判据（判定规则见 `shared-protocol`，**未登记的原因一律视为可重启**）。
 
-#### Scenario: worker 意外退出后延迟自动重启
-
-- **WHEN** worker 以不在 no-restart 集合内的退出码 `exit`，且该 workerId 不在 `stoppedWorkers` 中
-- **THEN** 守护进程 SHALL 广播 `worker-exited{restarting:true}`，延迟 2000ms 后二次校验 `!workers.has(workerId) && !stoppedWorkers.has(workerId)` 才以累加后的 `restartCount` 重新 `startWorker`
+任务退出时 SHALL 使用统一的退出码——成功为 0、失败为 1，MUST NOT 再以退出码承载失败原因。`GEEKGEEKRUND_NO_AUTO_RESTART_EXIT_CODE` 与「按数字退出码反查原因」保留为**兼容路径**，仅用于尚未改造完的调用方，标记为待移除。
 
 #### Scenario: 终态退出码不触发重启
 
-- **WHEN** worker 以 `0(NORMAL)` / `82(LOGIN_STATUS_INVALID)` / `85(PUPPETEER_IS_NOT_EXECUTABLE)` / `86(LLM_UNAVAILABLE)` 之一退出（后三者由 `run-common.ts` 经 `GEEKGEEKRUND_NO_AUTO_RESTART_EXIT_CODE` 注入）
-- **THEN** 守护进程 SHALL 不重启该 worker；而 `81(COOKIE_INVALID)` / `83(ERR_INTERNET_DISCONNECTED)` / `84(ACCESS_IS_DENIED)` 及其它非 0 码仍会被 2000ms 后重启
+- **WHEN** 任务上报了一个不可重启的原因（如登录状态失效、找不到可用浏览器、无可用模型）后退出
+- **THEN** 守护进程 SHALL 不重启该任务
+
+#### Scenario: 未登记的原因触发重启
+
+- **WHEN** 任务上报了一个注册表中不存在的原因后退出
+- **THEN** 守护进程 SHALL 重启该任务，并累加其重启计数
+
+#### Scenario: worker 意外退出后延迟自动重启
+
+- **WHEN** 任务以可重启的原因退出，且未被标记为主动停止
+- **THEN** 守护进程 SHALL 广播任务退出事件（标明将重启），延迟约 2000ms 后二次校验该任务确实既不在运行也未被标记停止，才以累加后的重启计数重新派生
+
+#### Scenario: 停止作用于整个进程组
+
+- **WHEN** 停止一个已派生浏览器的 worker
+- **THEN** 该 worker 及其派生的浏览器与后代进程 SHALL 一并终止
 
 #### Scenario: 注入集合的来源改为派生后结果不变
 
-- **WHEN** `run-common.ts` 改为从注册表派生该集合并注入
-- **THEN** 注入值 SHALL 仍为 `82,85,86`（顺序不构成契约），守护进程的重启行为 SHALL 与迁移前逐条一致
+- **WHEN** 任务派生时不再注入 `GEEKGEEKRUND_NO_AUTO_RESTART_EXIT_CODE`（重启判据已改为退出原因）
+- **THEN** 守护进程对该变量的解析 SHALL 保留为兼容路径：若外部仍注入，其解析结果与本变更前一致；未注入时该路径不生效，重启判定完全由退出原因决定
+
+#### Scenario: 兼容路径——未上报且以旧数字码退出
+
+- **WHEN** 一个尚未改造的任务未上报原因、以旧数字退出码退出
+- **THEN** 守护进程 SHALL 按旧数字码反查原因并据此判定重启，行为与本变更前一致
 
 ### Requirement: stoppedWorkers 停止/重启竞态防护
 
@@ -110,44 +127,37 @@ UI 主进程与 worker 进程 SHALL 复用 `connect-to-daemon.ts` 连接同一�
 
 ### Requirement: UI 主进程 ↔ 渲染进程 IPC 与守护广播转发桥
 
-渲染进程 SHALL 通过预加载脚本用 `contextBridge.exposeInMainWorld` 暴露的 `window.electron`（`@electron-toolkit/preload` 的 `electronAPI`）与主进程通信，`window.electron.ipcRenderer.invoke/on` 为唯一业务通道（`window.api` 为空对象）。主进程 SHALL 用 `initPublicIpc()` 注册与角色无关的公共通道，并在设置窗口就绪后追加 `initIpc()` 注册进程管理通道（`run-geek-auto-start-chat-with-boss`、`stop-geek-auto-start-chat-with-boss`、`get-task-manager-list`、`stop-task` 等）。主进程 MUST 把守护进程经 `daemonEE` 到达的广播转成 `webContents.send` 推给界面，并在设置窗口启动时向守护进程发 `ping` + `user-process-register` 把自己登记为 GUI 客户端。
+渲染进程 SHALL 通过预加载脚本用 `contextBridge.exposeInMainWorld` 暴露的 `window.electron`（`@electron-toolkit/preload` 的 `electronAPI`）与主进程通信，`window.electron.ipcRenderer.invoke/on` 为控制面通道。主进程 SHALL 用 `initPublicIpc()` 注册与角色无关的公共通道，并在设置窗口就绪后追加 `initIpc()` 注册进程管理通道（`run-geek-auto-start-chat-with-boss`、`stop-geek-auto-start-chat-with-boss`、`get-task-manager-list`、`stop-task` 等）。主进程 MUST 把守护进程到达的广播转推给界面，并在设置窗口启动时把自己登记为 GUI 客户端。
+
+自本变更起，主进程 MUST NOT 再承担**数据查询**的中转：数据读取由渲染层经客户端 SDK 直连守护进程完成（见 `daemon-service`）。预加载脚本 SHALL 向渲染层注入守护进程的访问端点与令牌；渲染层 MUST NOT 自行读取锁文件——发现服务地址是主进程的职责。
 
 #### Scenario: 渲染进程发起启动任务
 
 - **WHEN** 渲染进程 `ipcRenderer.invoke('run-geek-auto-start-chat-with-boss')`
-- **THEN** 主进程 SHALL 调用 `runCommon({mode:'geekAutoStartWithBossMain'})` 向守护进程发 `start-worker`，并监听 `daemonEE` 把 `worker-to-gui-message` / `worker-exited` 转发给渲染进程
+- **THEN** 主进程 SHALL 调用 `runCommon({mode:'geekAutoStartChatWithBossMain'})` 向守护进程发起启动，并把任务消息与退出事件转发给渲染进程
 
 #### Scenario: 停止任务经 worker-exited 后发送 stop-worker
 
 - **WHEN** 渲染进程调用 `stop-geek-auto-start-chat-with-boss`
-- **THEN** 主进程 SHALL 等 `worker-exited` 后 `sendToDaemon({ type: 'stop-worker' })`，并正确 `daemonEE.off()` 解绑监听器
+- **THEN** 主进程 SHALL 等任务退出事件后向守护进程发起停止，并正确解绑监听器
 
-### Requirement: UI 只读数据库的 worker_threads 通道
+#### Scenario: 数据查询不经主进程
 
-设置界面展示开聊记录、职位/公司/BOSS 库等数据的查询 SHALL 在主进程内通过 Node.js worker_threads 工作线程异步执行，避免 TypeORM/SQLite 阻塞主进程事件循环。`initDbWorker()` MUST 在线程不存在或已退出时创建线程，等待线程发回 `DB_INIT_SUCCESS` 才 resolve、`DB_INIT_FAIL` 则 reject 并 `terminate()`；线程 `exit` 时记下退出码并置空，下次查询自动重建（惰性重连）。线程侧入口 SHALL 先 `import 'reflect-metadata'`，用 `initDb(getPublicDbFilePath())` 打开公开（只读副本）库，并以 `payloadHandler` 分派表按 `type` 执行 TypeORM 查询。
-
-#### Scenario: 查询用 _uuid 配对回执
-
-- **WHEN** 主进程 `createWorkerPromise(data)` 生成 `_uuid = randomUUID()` 并 `worker.postMessage({_uuid, ...data})`
-- **THEN** 系统 SHALL 挂一次性 `message` 监听，直到收到 `_uuid` 匹配的 `{_uuid, data}` 回执才 resolve 并解绑，此配对模式与守护进程侧 `_callbackUuid` 同构、仅载体换成 `MessagePort`
-
-#### Scenario: 只读通道中的写入例外
-
-- **WHEN** `run-common.ts` 在启动任务前调用 `saveAndGetCurrentRunRecord()` 以取得 `runRecordId`
-- **THEN** db worker 线程 SHALL 向 `AutoStartChatRunRecord` 写入一条运行记录（此为该"只读"通道中唯一的写入项，其余分派项均为查询）
+- **WHEN** 渲染层需要展示开聊记录、职位库等数据
+- **THEN** 它 SHALL 经客户端 SDK 直接请求守护进程，主进程 MUST NOT 出现在该调用链上
 
 ### Requirement: CLI 链路的守护重启策略（独立于 UI pm 守护进程）
 
-纯 CLI 链路 SHALL 由 `daemon-main.mjs` 守护 `main.mjs`，且这是一套独立于 UI 体系 `packages/pm/daemon.js` 的实现。`daemon-main.mjs` MUST 在子进程以**有意退出**的错误码退出时不重启、直接透传退出码；否则视为未捕获的内部错误，等待 `MAIN_BOSSGEEKGO_RERUN_INTERVAL`（默认 5000ms）后重启。
+纯 CLI 链路 SHALL 由 `daemon-main.mjs` 守护 `main.mjs`，且这是一套独立于 UI 体系 `packages/pm/daemon.js` 的实现。
 
-「是否为有意退出」SHALL 以共享协议包的退出原因注册表为准（见 `shared-protocol`）。CLI 与 UI MUST NOT 再各自维护一份退出码枚举——两者收敛为同一注册表的派生视图，各成员取值不变。收敛后 CLI 侧的已知码集合补齐 `LLM_UNAVAILABLE=86`；因 `main.mjs` 不产出该码，CLI 链路的运行时行为不变。
+自本变更起，CLI 守护同样 SHALL 以**退出原因**而非退出码作为判据：子进程以**有意退出**的原因结束时不重启、直接以统一退出码结束；否则视为未捕获的内部错误，等待 `MAIN_BOSSGEEKGO_RERUN_INTERVAL`（默认 5000ms）后重启。「是否为有意退出」以共享协议包的注册表为准（见 `shared-protocol`）。
 
-CLI 与 UI 两条链路对同一个码的处置**本就不同、且继续不同**：CLI 问的是「子进程是不是有意退出」（是则透传），UI 问的是「这个原因该不该重启」。因此 `81` / `83` / `84` 在 CLI 下不重启、在 UI 下会被重启，这一差异 SHALL 保持不变。
+CLI 与 UI 两条链路对同一个原因的处置**本就不同、且继续不同**：CLI 问的是「子进程是不是有意退出」，UI 问的是「这个原因该不该重启」。因此 `COOKIE_INVALID` / `ERR_INTERNET_DISCONNECTED` / `ACCESS_IS_DENIED` 在 CLI 下不重启、在 UI 下会被重启，这一差异 SHALL 保持不变。
 
 #### Scenario: main.mjs 内层按错误消息映射为退出码
 
 - **WHEN** `main.mjs` 的 `while (true)` 捕获 `mainLoop` 抛错
-- **THEN** 系统 SHALL 在错误消息匹配到 `LOGIN_STATUS_INVALID` / `ERR_INTERNET_DISCONNECTED` / `ACCESS_IS_DENIED` 时 `process.exit(对应码)`，其余错误关闭浏览器后延时重启
+- **THEN** 系统 SHALL 在错误消息匹配到 `LOGIN_STATUS_INVALID` / `ERR_INTERNET_DISCONNECTED` / `ACCESS_IS_DENIED` 时上报对应原因并以统一退出码退出，其余错误关闭浏览器后延时重启
 
 #### Scenario: 两个守护实现的重启间隔各自独立
 
@@ -156,5 +166,10 @@ CLI 与 UI 两条链路对同一个码的处置**本就不同、且继续不同*
 
 #### Scenario: CLI 已知码集合补齐 86 后行为不变
 
-- **WHEN** CLI 侧枚举经收敛后包含 `LLM_UNAVAILABLE=86`
-- **THEN** 因 `main.mjs` 不产出该码，CLI 守护的重启决策 SHALL 与迁移前逐条一致；仅当未来 CLI 确实以 86 退出时，才按「有意退出」透传而非重启
+- **WHEN** CLI 侧判定某次退出是否为有意退出
+- **THEN** 判据取自同一份注册表（含 `LLM_UNAVAILABLE`）；因 `main.mjs` 不产出该原因，CLI 守护的重启决策 SHALL 与收敛前逐条一致
+
+#### Scenario: CLI 已知原因集合与 UI 一致
+
+- **WHEN** CLI 侧判定某个原因是否为有意退出
+- **THEN** 判据 SHALL 与 UI 侧取自同一份注册表，MUST NOT 各自维护
