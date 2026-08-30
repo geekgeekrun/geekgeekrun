@@ -1,5 +1,6 @@
 import minimist from 'minimist'
 import { app } from 'electron'
+import { listenStdinFocus } from '../../utils/listen-stdin-focus'
 
 /**
  * 独立 LLM 配置助手入口：由 `main/index.ts` 的 `--mode=llmConfig` 分支分发调用。
@@ -13,7 +14,12 @@ export function runLlmConfigStandalone() {
   console.log('llmConfig standalone argv:', commandlineArgs)
 
   app.whenReady().then(async () => {
-    const { createLlmConfigWindow } = await import('./window')
+    const { createLlmConfigWindow, llmConfigWindow } = await import('./window')
     createLlmConfigWindow({ standalone: true })
+    // 6.3 跨进程 focus：daemon 同 mode 重启动时发 stdin 信号
+    listenStdinFocus(() => {
+      llmConfigWindow?.show()
+      llmConfigWindow?.focus()
+    })
   })
 }

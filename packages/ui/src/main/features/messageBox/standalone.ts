@@ -2,6 +2,7 @@ import minimist from 'minimist'
 import fs from 'node:fs'
 import { app } from 'electron'
 import type { MessageBoxParams } from './window'
+import { listenStdinFocus } from '../../utils/listen-stdin-focus'
 
 /**
  * 独立 messageBox 助手入口：由 `main/index.ts` 的 `--mode=messageBox` 分支分发调用。
@@ -34,7 +35,12 @@ export function runMessageBoxStandalone() {
   }
 
   app.whenReady().then(async () => {
-    const { createMessageBoxWindow } = await import('./window')
+    const { createMessageBoxWindow, messageBoxWindow } = await import('./window')
     createMessageBoxWindow(params)
+    // 6.3 跨进程 focus：daemon 同 mode 重启动时发 stdin 信号
+    listenStdinFocus(() => {
+      messageBoxWindow?.show()
+      messageBoxWindow?.focus()
+    })
   })
 }

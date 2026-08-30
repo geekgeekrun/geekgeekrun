@@ -1,6 +1,7 @@
 import minimist from 'minimist'
 import fs from 'node:fs'
 import { app } from 'electron'
+import { listenStdinFocus } from '../../utils/listen-stdin-focus'
 
 /**
  * 独立浏览器助手入口：由 `main/index.ts` 的 `--mode=browserAssistant` 分支分发调用。
@@ -22,7 +23,12 @@ export function runBrowserAssistantStandalone() {
   }
 
   app.whenReady().then(async () => {
-    const { createBrowserAssistantWindow } = await import('./window')
+    const { createBrowserAssistantWindow, browserAssistantWindow } = await import('./window')
     createBrowserAssistantWindow({ standalone: true }, { autoFind })
+    // 6.3 跨进程 focus：daemon 同 mode 重启动时发 stdin 信号
+    listenStdinFocus(() => {
+      browserAssistantWindow?.show()
+      browserAssistantWindow?.focus()
+    })
   })
 }

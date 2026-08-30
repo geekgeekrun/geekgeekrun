@@ -1,5 +1,6 @@
 import minimist from 'minimist'
 import { app } from 'electron'
+import { listenStdinFocus } from '../../utils/listen-stdin-focus'
 
 /**
  * 独立 Cookie 助手入口：由 `main/index.ts` 的 `--mode=cookieAssistant` 分支分发调用。
@@ -13,7 +14,12 @@ export function runCookieAssistantStandalone() {
   console.log('cookieAssistant standalone argv:', commandlineArgs)
 
   app.whenReady().then(async () => {
-    const { createCookieAssistantWindow } = await import('./window')
+    const { createCookieAssistantWindow, cookieAssistantWindow } = await import('./window')
     createCookieAssistantWindow({ standalone: true })
+    // 6.3 跨进程 focus：daemon 同 mode 重启动时发 stdin 信号
+    listenStdinFocus(() => {
+      cookieAssistantWindow?.show()
+      cookieAssistantWindow?.focus()
+    })
   })
 }

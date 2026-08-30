@@ -1,5 +1,6 @@
 import minimist from 'minimist'
 import { app } from 'electron'
+import { listenStdinFocus } from '../../utils/listen-stdin-focus'
 
 /**
  * 独立简历编辑助手入口：由 `main/index.ts` 的 `--mode=resumeEditor` 分支分发调用。
@@ -13,7 +14,12 @@ export function runResumeEditorStandalone() {
   console.log('resumeEditor standalone argv:', commandlineArgs)
 
   app.whenReady().then(async () => {
-    const { createResumeEditorWindow } = await import('./window')
+    const { createResumeEditorWindow, resumeEditorWindow } = await import('./window')
     createResumeEditorWindow({ standalone: true })
+    // 6.3 跨进程 focus：daemon 同 mode 重启动时发 stdin 信号
+    listenStdinFocus(() => {
+      resumeEditorWindow?.show()
+      resumeEditorWindow?.focus()
+    })
   })
 }
