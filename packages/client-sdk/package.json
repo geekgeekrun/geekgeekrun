@@ -1,0 +1,12 @@
+{
+  "name": "@geekgeekrun/client-sdk",
+  "private": true,
+  "version": "1.0.0",
+  "description": "守护进程的客户端 SDK：读数据、订阅事件",
+  "type": "module",
+  "main": "index.mjs",
+  "types": "index.d.mts",
+  "author": "geekgeekrun",
+  "license": "ISC",
+  "scripts": {}
+}

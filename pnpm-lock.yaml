@@ -69,6 +69,8 @@ importers:
         specifier: ^4.1.10
         version: 4.1.10(@vitest/coverage-v8@4.1.10)(happy-dom@20.10.6)(vite@8.1.5)
 
+  packages/client-sdk: {}
+
   packages/daemon:
     dependencies:
       '@geekgeekrun/protocol':

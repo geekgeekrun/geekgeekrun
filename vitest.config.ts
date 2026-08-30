@@ -25,6 +25,7 @@ export default defineConfig({
           environment: 'node',
           setupFiles: ['./test/setup/home-isolation.ts'],
           include: [
+            'packages/client-sdk/**/*.{test,spec}.{ts,mjs,js}',
             'packages/daemon/src/**/*.{test,spec}.{ts,mjs,js}',
             'packages/protocol/**/*.{test,spec}.{ts,mjs,js}',
             'packages/utils/**/*.{test,spec}.{ts,mjs,js}',
@@ -67,6 +68,7 @@ export default defineConfig({
         lines: 80
       },
       include: [
+        'packages/client-sdk/**/*.mjs',
         'packages/daemon/src/**/*.ts',
         'packages/pm/**/*.js',
         'packages/protocol/**/*.{mjs,js,ts}',

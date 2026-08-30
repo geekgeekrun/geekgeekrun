@@ -15,11 +15,24 @@
 
 ## 3. client-sdk 与渲染层切换
 
-- [ ] 3.1 新建 `packages/client-sdk`：封装 HTTP 请求与 WS 连接，接受注入的 `{ endpoint, token }`
+- [x] 3.1 新建 `packages/client-sdk`：封装 HTTP 请求与 WS 连接，接受注入的 `{ endpoint, token }`。**零 Node API**——有一条单测直接读自己的源码断言不出现 `node:` 前缀与 `require(`，因为它要能原封不动搬进浏览器
 - [ ] 3.2 preload 侧注入 endpoint 与 token；**渲染层 MUST NOT 自行读锁文件**（design D2——浏览器里根本没有锁文件）
 - [ ] 3.3 渲染层数据页逐个切到 SDK：开聊记录、标记不合适、职位库、公司库、BOSS 库、职位历史
 - [ ] 3.4 `run-common.ts` 的 `saveAndGetCurrentRunRecord()` 改走 HTTP
 - [ ] 3.5 E2E：数据页分页与排序表现与迁移前一致
+
+> **当前停点**：3.1 已落地，SDK 尚无消费方，旧的 `worker_threads` 通道原样保留，
+> 新旧并存、可随时回滚。3.2 的落法已经想清楚但没写：由**主进程**加一个
+> `get-daemon-endpoint` IPC handler 去读锁文件、返回 `{ endpoint, token }`，
+> 渲染层再拿它构造 SDK 客户端。这与任务原文写的「preload 侧注入」有出入——
+> 换成 IPC 是因为端点在守护进程重启后会变，preload 的一次性注入拿到的会是旧值；
+> D2 真正要守的是「渲染层不读锁文件」，这个改法照样守得住。落地时把这条记进 design。
+>
+> 3.3 的迁移面（grep 得到，共 10 个文件）：
+> `ui/src/renderer/src/page/MainLayout/{StartChatRecord,MarkAsNotSuitRecord,JobLibrary,CompanyLibrary,BossLibrary}.vue`
+> 及同名 `.test.ts`。现调用形如
+> `electron.ipcRenderer.invoke('get-company-library', { pageNo, pageSize })`，
+> 测试直接断言了这个调用参数，改渲染层就必须同步改测试。
 
 ## 4. 删除旧通道（前三组全绿之后单独提交）
 
