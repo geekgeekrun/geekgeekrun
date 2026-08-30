@@ -1,5 +1,6 @@
 import DingtalkPlugin from '@geekgeekrun/dingtalk-plugin/index.mjs'
-import { app, dialog } from 'electron'
+import { app } from 'electron'
+import { requestMessageBox } from '../../features/ui-request-client.js'
 import { SyncHook, AsyncSeriesHook } from 'tapable'
 import {
   readConfigFile,
@@ -62,11 +63,15 @@ const runAutoChat = async () => {
     puppeteerExecutable = await getLastUsedAndAvailableBrowser()
   }
   if (!puppeteerExecutable) {
-    await dialog.showMessageBox({
-      type: `error`,
-      message: `未找到可用的浏览器`,
-      detail: `请重新运行本程序，按照提示安装、配置浏览器`
-    })
+    try {
+      await requestMessageBox({
+        type: 'error',
+        message: '未找到可用的浏览器',
+        detail: '请重新运行本程序，按照提示安装、配置浏览器'
+      })
+    } catch {
+      // daemon 不可用时跳过弹窗
+    }
     sendToDaemon({
       type: 'worker-to-gui-message',
       workerId: process.env.GEEKGEEKRUND_WORKER_ID,
@@ -137,11 +142,15 @@ const runAutoChat = async () => {
     } catch (err) {
       if (err instanceof Error) {
         if (err.message.includes('LOGIN_STATUS_INVALID')) {
-          await dialog.showMessageBox({
-            type: `error`,
-            message: `登录状态无效`,
-            detail: `请重新登录BOSS直聘`
-          })
+          try {
+            await requestMessageBox({
+              type: 'error',
+              message: '登录状态无效',
+              detail: '请重新登录BOSS直聘'
+            })
+          } catch {
+            // daemon 不可用时跳过弹窗
+          }
           await exitWithReason('LOGIN_STATUS_INVALID')
           break
         }

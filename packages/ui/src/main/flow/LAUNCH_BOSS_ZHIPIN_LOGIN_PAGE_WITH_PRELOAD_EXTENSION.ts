@@ -1,4 +1,5 @@
-import { app, dialog } from 'electron'
+import { app } from 'electron'
+import { requestMessageBox } from '../features/ui-request-client.js'
 import {
   mainWithPlaywright,
   loginEventBus
@@ -37,11 +38,15 @@ export const launchBossZhipinLoginPageWithPreloadExtension = async () => {
     browserExecutable = await getLastUsedAndAvailableBrowser()
   }
   if (!browserExecutable) {
-    await dialog.showMessageBox({
-      type: `error`,
-      message: `未找到可用的浏览器`,
-      detail: `请重新运行本程序，按照提示安装、配置浏览器`
-    })
+    try {
+      await requestMessageBox({
+        type: 'error',
+        message: '未找到可用的浏览器',
+        detail: '请重新运行本程序，按照提示安装、配置浏览器'
+      })
+    } catch {
+      // daemon 不可用时跳过弹窗，直接退出
+    }
     app.exit(1)
     return
   }

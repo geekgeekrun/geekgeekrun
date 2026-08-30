@@ -4,7 +4,8 @@ import { Browser, Page } from 'puppeteer'
 import { getGptContent, sendLookForwardReplyEmotion, sendMessage } from './boss-operation'
 import { sleep, sleepWithRandomDelay } from '@geekgeekrun/utils/sleep.mjs'
 import { waitForPage } from '@geekgeekrun/utils/puppeteer/wait.mjs'
-import { app, dialog } from 'electron'
+import { app } from 'electron'
+import { requestMessageBox } from '../../features/ui-request-client.js'
 import { initDb } from '@geekgeekrun/sqlite-plugin'
 import {
   getPublicDbFilePath,
@@ -319,11 +320,15 @@ const mainLoop = async () => {
       bossCookies = readStorageFile('boss-cookies.json')
       cookieCheckResult = checkCookieListFormat(bossCookies)
     } catch (err) {
-      await dialog.showMessageBox({
-        type: `error`,
-        message: `登录状态无效`,
-        detail: `请重新登录BOSS直聘`
-      })
+      try {
+        await requestMessageBox({
+          type: 'error',
+          message: '登录状态无效',
+          detail: '请重新登录BOSS直聘'
+        })
+      } catch {
+        // daemon 不可用时跳过弹窗
+      }
       sendToDaemon({
         type: 'worker-to-gui-message',
         workerId: process.env.GEEKGEEKRUND_WORKER_ID,
@@ -382,11 +387,15 @@ const mainLoop = async () => {
         await app.dock?.hide()
       }
     } catch (err) {
-      await dialog.showMessageBox({
-        type: `error`,
-        message: `登录状态无效`,
-        detail: `请重新登录BOSS直聘`
-      })
+      try {
+        await requestMessageBox({
+          type: 'error',
+          message: '登录状态无效',
+          detail: '请重新登录BOSS直聘'
+        })
+      } catch {
+        // daemon 不可用时跳过弹窗
+      }
       sendToDaemon({
         type: 'worker-to-gui-message',
         workerId: process.env.GEEKGEEKRUND_WORKER_ID,
@@ -728,11 +737,15 @@ export async function runEntry() {
     puppeteerExecutable = await getLastUsedAndAvailableBrowser()
   }
   if (!puppeteerExecutable) {
-    await dialog.showMessageBox({
-      type: `error`,
-      message: `未找到可用的浏览器`,
-      detail: `请重新运行本程序，按照提示安装、配置浏览器`
-    })
+    try {
+      await requestMessageBox({
+        type: 'error',
+        message: '未找到可用的浏览器',
+        detail: '请重新运行本程序，按照提示安装、配置浏览器'
+      })
+    } catch {
+      // daemon 不可用时跳过弹窗
+    }
     sendToDaemon({
       type: 'worker-to-gui-message',
       workerId: process.env.GEEKGEEKRUND_WORKER_ID,
@@ -799,12 +812,16 @@ export async function runEntry() {
         }
         if (err.message === 'CANNOT_FIND_A_USABLE_MODEL') {
           gtag('cannot_find_a_usable_model')
-          await dialog.showMessageBox({
-            type: 'error',
-            message:
-              '未找到可以使用的模型，请确定您所配置的模型均可使用。重启本程序或许可以解决这个问题',
-            buttons: ['退出']
-          })
+          try {
+            await requestMessageBox({
+              type: 'error',
+              message:
+                '未找到可以使用的模型，请确定您所配置的模型均可使用。重启本程序或许可以解决这个问题',
+              buttons: ['退出']
+            })
+          } catch {
+            // daemon 不可用时跳过弹窗
+          }
           await exitWithReason('LLM_UNAVAILABLE')
           break
         }

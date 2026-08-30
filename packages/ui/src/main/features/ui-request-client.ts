@@ -1,0 +1,68 @@
+import { readDaemonEndpoint } from './daemon-endpoint.js'
+
+export interface UiRequestParams {
+  type?: 'none' | 'info' | 'warning' | 'error' | 'question'
+  message: string
+  detail?: string
+  buttons?: string[]
+}
+
+/**
+ * 通过守护进程代为派生一个 Electron UI 子进程来执行 UI 请求（如弹消息框）。
+ *
+ * 这是 P5 standalone-assistant-modes 的核心桥梁：worker 不再自己 import
+ * { dialog } from 'electron'，而是让 daemon 代为 spawn 一个独立 UI 进程。
+ *
+ * 设计要点：
+ * - 每次现读锁文件（readDaemonEndpoint）——daemon 重启后端口/令牌会变
+ * - 用原生 fetch（Node 18+ / Electron 都有），不需要额外依赖
+ * - HTTP 请求挂起直到 UI 子进程退出（daemon 端的 UiRequestsService 负责 spawn + 等待）
+ * - 失败时抛出，由调用方决定 fallback（目前 worker 都是直接退出）
+ */
+export async function requestUi(
+  mode: string,
+  params?: Record<string, unknown>,
+  ownerTaskId?: string
+): Promise<{ exitCode: number | null; signal: string | null }> {
+  const endpoint = readDaemonEndpoint()
+  if (!endpoint) {
+    throw new Error('[requestUi] 守护进程未启动，无法派生 UI')
+  }
+
+  const resp = await fetch(`${endpoint.endpoint}/api/ui-requests`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${endpoint.token}`
+    },
+    body: JSON.stringify({ mode, params, ownerTaskId })
+  })
+
+  if (!resp.ok) {
+    const text = await resp.text().catch(() => '')
+    throw new Error(`[requestUi] HTTP ${resp.status}: ${text}`)
+  }
+
+  const body = (await resp.json()) as {
+    ok: true
+    exitCode: number | null
+    signal: string | null
+  }
+  return { exitCode: body.exitCode, signal: body.signal }
+}
+
+/**
+ * 弹一个消息框，由守护进程代为派生 messageBox UI 子进程。
+ *
+ * 等价于原来的 `dialog.showMessageBox({ type, message, detail, buttons })`
+ * 但：
+ * - 不阻塞当前进程的事件循环（HTTP 请求挂起是正常的）
+ * - 可在非 Electron 环境下运行（只要 daemon 活着）
+ * - 自动纳入 P2 归属清理（owner 消失时 UI 子进程会被杀）
+ */
+export async function requestMessageBox(
+  params: UiRequestParams,
+  ownerTaskId?: string
+): Promise<{ exitCode: number | null; signal: string | null }> {
+  return requestUi('messageBox', params as unknown as Record<string, unknown>, ownerTaskId)
+}
