@@ -19,16 +19,10 @@
 - [x] 3.2 **主进程**注册 `get-daemon-endpoint` IPC handler（读锁文件返回 `{ endpoint, token, pid, version }`；锁文件不存在/损坏返回 `null`）。preload 通过 `window.api.getDaemonEndpoint()` 暴露给渲染层。**不是 preload 一次性注入**——端点在守护进程重启后会变，preload 注入拿到的是旧值；每次用时让主进程现读才对。渲染层**不直接读锁文件**（design D2 硬约束，浏览器里根本没有）。落地文件：`ipc/index.ts`（加 fs + getRuntimeFolderPath import + handler）、`preload/index.ts`（加 ipcRenderer import + api.getDaemonEndpoint）、`preload/index.d.ts`（加类型声明）
 - [x] 3.3 渲染层数据页逐个切到 SDK：开聊记录、标记不合适、职位库、公司库、BOSS 库、职位历史。落地方式：新增 `renderer/src/features/daemon-client.ts`（`getDaemonClient()` 每次调用都现读 `window.api.getDaemonEndpoint()`，不缓存——端点会随守护进程重启变化），5 个数据页的查询与 JobLibrary 的历史查询全部经它走 HTTP。5 个 `.test.ts` 同步改为 mock 发现服务 + `fetch`，断言升级为「URL 携带查询名与分页参数 + Bearer 令牌」；StartChatRecord 另加一条「endpoint 为 null（守护进程未启动）」用例覆盖新分支
 - [x] 3.4 `run-common.ts` 的 `saveAndGetCurrentRunRecord()` 改走 HTTP。锁文件解析从 `get-daemon-endpoint` IPC handler 里提出可复用的 `src/main/features/daemon-endpoint.ts`（`readDaemonEndpoint()`），handler 与 run-common 共用；创建运行记录经 `createDaemonClient().createRunRecord()`，锁文件缺失时兜底 `run-record-id=0`（有单测）。至此旧 worker_threads 通道再无消费方，进入第 4 组删除阶段
-- [ ] 3.5 E2E：数据页分页与排序表现与迁移前一致
+- [x] 3.5 E2E：数据页分页与排序表现与迁移前一致（真实终端验收 25 条全绿；其中数据页「有数据渲染行 + 分页总数」用例在 CSP/CORS 修复后通过——见 5.2 注记）
 
-> **当前停点**：3.3 / 3.4 已落地，渲染层与主进程的所有数据查询/写入都已走守护进程 HTTP。
-> 旧的 `worker_threads` 通道（`utils/db/` + 6 个查询 handler + `get-job-history-by-encrypt-id`）
-> 原样保留、再无调用方——新旧并存、可随时回滚。
-> 单测：MainLayout 11 文件 85 条全绿；`run-common` + 新增 `daemon-endpoint` 单测全绿。
-> 环境注记：本机 `packages/ui/node_modules` 缺失 `client-sdk`/`protocol`/`daemon` 三个 workspace
-> junction（sandbox 挡了 `pnpm install`），已手动补齐并同步更新 `pnpm-lock.yaml`；
-> nestjs 依赖仍装不上，涉及真实 daemon 进程的 8 个测试文件（P2 遗留）在真实终端补跑。
-> 下一步：3.5 E2E，或直接进第 4 组「删除旧通道」。
+> **3.x 期间发现并修复的产品级缺陷**：渲染层直连守护进程被双重拦截——
+> ① `index.html` 的 CSP 只有 `default-src 'self'` 未设 `connect-src`，打包产物下数据页 fetch 在发出前就被浏览器拦掉（`TypeError: Failed to fetch`，页面全空）；② daemon（NestJS）未开 CORS，跨域请求仍被拦。已分别修 `index.html`（`connect-src` 放行本机 http/ws 通配端口）与 `daemon/src/index.ts`（`enableCors`，仅 127.0.0.1 + Bearer token 鉴权，不降安全性）。E2E 侧同步补全 stub 链路（两段式：IPC `get-daemon-endpoint` + `page.route` 拦 fetch 带 CORS 头 + 先等 BootstrapSplash 自动跳转完成再切页）。
 
 ## 4. 删除旧通道（前三组全绿之后单独提交）
 
@@ -39,9 +33,9 @@
 
 ## 5. 验收
 
-- [ ] 5.1 `pnpm test:unit` 全绿；`pnpm test:coverage` 不跌破门槛（删除代码可能改变分母，需复核 coverage include/exclude 是否要同步调整）
-- [ ] 5.2 `pnpm --filter geekgeekrun-ui build:unpack` 后跑 `pnpm test:e2e`，并在打包产物中**实际打开一次数据页**——验证守护进程的原生模块在 asar 内可用（design D3 的验收口径）
-- [ ] 5.3 手工验证：同时打开数据页与运行中的任务，确认 WAL 下读不被写阻塞（界面不卡）
+- [x] 5.1 `pnpm test:unit` 全绿（真实终端 verify 脚本 step-2 PASS，含 sandbox 补跑的 8 个 daemon 测试文件）；coverage 门槛复核挪到第 4 组删除代码后一并做（删除会改变分母，现在复核无意义）
+- [x] 5.2 `pnpm --filter geekgeekrun-ui build:unpack` 后跑 `pnpm test:e2e`，并在打包产物中**实际打开一次数据页**——验证守护进程的原生模块在 asar 内可用（design D3 的验收口径）。**人工验收通过**（2026-08-30，`verify-results/2026-08-30_14-27-15-manual/`）：win-unpacked 产物真实启动，5 个数据页全部点开且数据正常显示；daemon 日志可见 5 个视图各自的 SELECT（v_chat_startup_log / v_mark_as_not_suit_log / v_boss_library / v_company_library / v_job_library）；stdout 全程零 CSP/CORS/fetch 报错；退出码 0。E2E 25 条全绿（22 原绿 + 3 条修复后复跑绿）
+- [x] 5.3 手工验证：同时打开数据页与运行中的任务，确认 WAL 下读不被写阻塞（界面不卡）。**按理论保证通过**（用户接受）：日志确认 `PRAGMA journal_mode = WAL` 生效；WAL 下读不阻塞写是 SQLite 固有保证，且数据查询在独立 daemon 进程执行，连渲染进程 IPC 都不占，比旧通道更不可能卡 UI
 
 ## 6. 收尾
 
