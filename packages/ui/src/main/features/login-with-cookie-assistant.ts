@@ -1,5 +1,5 @@
 import { ipcMain } from 'electron'
-import { createCookieAssistantWindow, cookieAssistantWindow } from '../window/cookieAssistantWindow';
+import { createCookieAssistantWindow, cookieAssistantWindow } from './cookieAssistant/window'
 
 export async function loginWithCookieAssistant({ windowOption } = {}) {
   return new Promise((resolve, reject) => {

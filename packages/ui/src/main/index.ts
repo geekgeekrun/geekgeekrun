@@ -80,83 +80,39 @@ if (runMode && STANDALONE_MODES.has(runMode)) {
       break
     }
     case 'messageBox': {
-      // P5 standalone-assistant-modes: 独立弹窗模式。
-      // 参数通过 --params-json 或 --param-file 传入（后者优先，由守护进程写临时文件）。
-      // 窗口关闭后进程退出——UI 进程是一次性的。
-      const { createMessageBoxWindow } = await import('./window/messageBoxWindow')
-      type MessageBoxParams = import('./window/messageBoxWindow').MessageBoxParams
-      let rawParams: Record<string, unknown>
-      if (commandlineArgs['param-file']) {
-        const fs = await import('node:fs')
-        const raw = fs.readFileSync(String(commandlineArgs['param-file']), 'utf-8')
-        rawParams = JSON.parse(raw)
-      } else if (commandlineArgs['params-json']) {
-        rawParams = JSON.parse(String(commandlineArgs['params-json']))
-      } else {
-        rawParams = { type: 'info', message: '消息框（测试）' }
-      }
-      const params: MessageBoxParams = {
-        type: rawParams.type as MessageBoxParams['type'],
-        message: String(rawParams.message ?? ''),
-        detail: rawParams.detail != null ? String(rawParams.detail) : undefined,
-        buttons: Array.isArray(rawParams.buttons)
-          ? (rawParams.buttons as string[])
-          : undefined
-      }
-      app.whenReady().then(() => {
-        createMessageBoxWindow(params)
-      })
+      const { runMessageBoxStandalone } = await import('./features/messageBox/standalone')
+      runMessageBoxStandalone()
       break
     }
     // --- P5 standalone-assistant-modes: 五个助手独立模式 ---
     case 'browserAssistant': {
-      // 独立浏览器助手：选择/下载可用浏览器，窗口关闭后进程退出。
-      // 可选参数：{ autoFind?: boolean } 由守护进程通过 --param-file 传入。
-      const { createBrowserAssistantWindow } = await import('./window/browserAssistantWindow')
-      let autoFind = false
-      if (commandlineArgs['param-file']) {
-        const fs = await import('node:fs')
-        const raw = fs.readFileSync(String(commandlineArgs['param-file']), 'utf-8')
-        const params = JSON.parse(raw) as { autoFind?: boolean }
-        autoFind = !!params.autoFind
-      }
-      app.whenReady().then(() => {
-        createBrowserAssistantWindow({ standalone: true }, { autoFind })
-      })
+      const { runBrowserAssistantStandalone } = await import('./features/browserAssistant/standalone')
+      runBrowserAssistantStandalone()
       break
     }
     case 'cookieAssistant': {
-      // 独立 Cookie 登录助手：打开 BOSS 直聘登录页采集 Cookie，窗口关闭后进程退出。
-      const { createCookieAssistantWindow } = await import('./window/cookieAssistantWindow')
-      app.whenReady().then(() => {
-        createCookieAssistantWindow({ standalone: true })
-      })
+      const { runCookieAssistantStandalone } = await import('./features/cookieAssistant/standalone')
+      runCookieAssistantStandalone()
       break
     }
     case 'llmConfig': {
       // 独立 LLM 配置助手：配置大语言模型 API，窗口关闭后进程退出。
-      const { createLlmConfigWindow } = await import('./window/llmConfigWindow')
-      app.whenReady().then(() => {
-        createLlmConfigWindow({ standalone: true })
-      })
+      const { runLlmConfigStandalone } = await import('./features/llmConfig/standalone')
+      runLlmConfigStandalone()
       break
     }
     case 'resumeEditor': {
       // 独立简历编辑助手：编辑简历内容，窗口关闭后进程退出。
-      const { createResumeEditorWindow } = await import('./window/resumeEditorWindow')
-      app.whenReady().then(() => {
-        createResumeEditorWindow({ standalone: true })
-      })
+      const { runResumeEditorStandalone } = await import('./features/resumeEditor/standalone')
+      runResumeEditorStandalone()
       break
     }
     case 'readNoReplyReminderLlmMock': {
       // 独立 LLM 测试助手：在已读不回场景下测试 LLM 回复效果，窗口关闭后进程退出。
-      const { createReadNoReplyReminderLlmMockWindow } = await import(
-        './window/readNoReplyReminderLlmMockWindow'
+      const { runReadNoReplyReminderLlmMockStandalone } = await import(
+        './features/readNoReplyReminderLlmMock/standalone'
       )
-      app.whenReady().then(() => {
-        createReadNoReplyReminderLlmMockWindow({ standalone: true })
-      })
+      runReadNoReplyReminderLlmMockStandalone()
       break
     }
     // #endregion

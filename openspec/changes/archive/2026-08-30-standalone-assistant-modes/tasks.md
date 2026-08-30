@@ -30,7 +30,7 @@
 
 ## 4. 助手 IPC 拆分与独立模式
 
-- [ ] 4.1 每个助手拆成 `features/<name>/{window,ipc,standalone}.ts`（当前：IPC 注册内嵌于窗口工厂，未独立拆模块）
+- [x] 4.1 每个助手拆成 `features/<name>/{window,ipc,standalone}.ts`（当前：IPC 注册内嵌于窗口工厂，未独立拆模块）
 - [x] 4.2 `registerXxxIpc()` **幂等**：先 `removeHandler` 再 `handle`，窗口 `closed` 时注销（design D4）
 - [x] 4.3 单测：同一 channel 连续注册两次不抛 `Attempted to register a second handler` — 11 个用例覆盖 removeHandler 安全、off 安全、handleOnce 幂等、三个 window 工厂的实际清理链路
 - [x] 4.4 `parent` / `modal` 改为可选（对齐 `cookieAssistantWindow.ts` 已有的 `modal: !!parent` 先例）；`common-job-condition.ts` 等硬依赖 `mainWindow!` 的逐个解开

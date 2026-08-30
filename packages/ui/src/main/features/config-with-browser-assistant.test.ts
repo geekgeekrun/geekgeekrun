@@ -20,7 +20,7 @@ const ipcMainMock = vi.hoisted(() => ({ once: vi.fn(), off: vi.fn() }))
 vi.mock('electron', () => ({ ipcMain: ipcMainMock }))
 
 const createBrowserAssistantWindow = vi.hoisted(() => vi.fn())
-vi.mock('../window/browserAssistantWindow', () => ({
+vi.mock('./browserAssistant/window', () => ({
   createBrowserAssistantWindow,
   browserAssistantWindow: fakeWindow
 }))
