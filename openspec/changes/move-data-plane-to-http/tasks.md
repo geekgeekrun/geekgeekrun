@@ -17,19 +17,18 @@
 
 - [x] 3.1 新建 `packages/client-sdk`：封装 HTTP 请求与 WS 连接，接受注入的 `{ endpoint, token }`。**零 Node API**——有一条单测直接读自己的源码断言不出现 `node:` 前缀与 `require(`，因为它要能原封不动搬进浏览器
 - [x] 3.2 **主进程**注册 `get-daemon-endpoint` IPC handler（读锁文件返回 `{ endpoint, token, pid, version }`；锁文件不存在/损坏返回 `null`）。preload 通过 `window.api.getDaemonEndpoint()` 暴露给渲染层。**不是 preload 一次性注入**——端点在守护进程重启后会变，preload 注入拿到的是旧值；每次用时让主进程现读才对。渲染层**不直接读锁文件**（design D2 硬约束，浏览器里根本没有）。落地文件：`ipc/index.ts`（加 fs + getRuntimeFolderPath import + handler）、`preload/index.ts`（加 ipcRenderer import + api.getDaemonEndpoint）、`preload/index.d.ts`（加类型声明）
-- [ ] 3.3 渲染层数据页逐个切到 SDK：开聊记录、标记不合适、职位库、公司库、BOSS 库、职位历史
-- [ ] 3.4 `run-common.ts` 的 `saveAndGetCurrentRunRecord()` 改走 HTTP
+- [x] 3.3 渲染层数据页逐个切到 SDK：开聊记录、标记不合适、职位库、公司库、BOSS 库、职位历史。落地方式：新增 `renderer/src/features/daemon-client.ts`（`getDaemonClient()` 每次调用都现读 `window.api.getDaemonEndpoint()`，不缓存——端点会随守护进程重启变化），5 个数据页的查询与 JobLibrary 的历史查询全部经它走 HTTP。5 个 `.test.ts` 同步改为 mock 发现服务 + `fetch`，断言升级为「URL 携带查询名与分页参数 + Bearer 令牌」；StartChatRecord 另加一条「endpoint 为 null（守护进程未启动）」用例覆盖新分支
+- [x] 3.4 `run-common.ts` 的 `saveAndGetCurrentRunRecord()` 改走 HTTP。锁文件解析从 `get-daemon-endpoint` IPC handler 里提出可复用的 `src/main/features/daemon-endpoint.ts`（`readDaemonEndpoint()`），handler 与 run-common 共用；创建运行记录经 `createDaemonClient().createRunRecord()`，锁文件缺失时兜底 `run-record-id=0`（有单测）。至此旧 worker_threads 通道再无消费方，进入第 4 组删除阶段
 - [ ] 3.5 E2E：数据页分页与排序表现与迁移前一致
 
-> **当前停点**：3.2 已落地，主进程能读锁文件、preload 暴露了 `window.api.getDaemonEndpoint()`。
-> SDK（3.1）和发现服务（3.2）都到位了，渲染层还**没有消费方**——旧的 `worker_threads`
-> 通道原样保留，新旧并存、可随时回滚。下一步 3.3 是渲染层消费 SDK。
->
-> 3.3 的迁移面（grep 得到，共 10 个文件）：
-> `ui/src/renderer/src/page/MainLayout/{StartChatRecord,MarkAsNotSuitRecord,JobLibrary,CompanyLibrary,BossLibrary}.vue`
-> 及同名 `.test.ts`。现调用形如
-> `electron.ipcRenderer.invoke('get-company-library', { pageNo, pageSize })`，
-> 测试直接断言了这个调用参数，改渲染层就必须同步改测试。
+> **当前停点**：3.3 / 3.4 已落地，渲染层与主进程的所有数据查询/写入都已走守护进程 HTTP。
+> 旧的 `worker_threads` 通道（`utils/db/` + 6 个查询 handler + `get-job-history-by-encrypt-id`）
+> 原样保留、再无调用方——新旧并存、可随时回滚。
+> 单测：MainLayout 11 文件 85 条全绿；`run-common` + 新增 `daemon-endpoint` 单测全绿。
+> 环境注记：本机 `packages/ui/node_modules` 缺失 `client-sdk`/`protocol`/`daemon` 三个 workspace
+> junction（sandbox 挡了 `pnpm install`），已手动补齐并同步更新 `pnpm-lock.yaml`；
+> nestjs 依赖仍装不上，涉及真实 daemon 进程的 8 个测试文件（P2 遗留）在真实终端补跑。
+> 下一步：3.5 E2E，或直接进第 4 组「删除旧通道」。
 
 ## 4. 删除旧通道（前三组全绿之后单独提交）
 

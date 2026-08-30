@@ -103,6 +103,7 @@ import { type VChatStartupLog } from '@geekgeekrun/sqlite-plugin/src/entity/VCha
 import { transformUtcDateToLocalDate } from '@geekgeekrun/utils/date.mjs'
 import { PageReq, PagedRes } from '../../../../common/types/pagination'
 import JobInfoSnapshot from '../../features/JobInfoSnapshot/index.vue'
+import { getDaemonClient } from '@renderer/features/daemon-client'
 import { gtagRenderer } from '@renderer/utils/gtag'
 
 const tableData = ref<VChatStartupLog[]>([])
@@ -124,10 +125,11 @@ async function getAutoStartChatRecord() {
       page_size: pagination.value.pageSize,
     })
     isTableLoading.value = true
-    const { data: res } = (await electron.ipcRenderer.invoke('get-auto-start-chat-record', {
+    const client = await getDaemonClient()
+    const res = await client.queryRecords<VChatStartupLog>('autoStartChatRecord', {
       pageNo: pagination.value.pageNo,
       pageSize: pagination.value.pageSize
-    })) as { data: PagedRes<VChatStartupLog> }
+    })
     tableData.value = res.data
     pagination.value = {
       totalItemCount: res.totalItemCount,

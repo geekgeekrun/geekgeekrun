@@ -1,5 +1,6 @@
 import { daemonEE, sendToDaemon } from '../flow/OPEN_SETTING_WINDOW/connect-to-daemon'
-import { saveAndGetCurrentRunRecord } from '../flow/OPEN_SETTING_WINDOW/utils/db'
+import { readDaemonEndpoint } from './daemon-endpoint'
+import { createDaemonClient } from '@geekgeekrun/client-sdk'
 import { getReLaunchEntryArgs } from '../utils/relaunch-args'
 import minimist from 'minimist'
 
@@ -32,7 +33,14 @@ export async function runCommon({ mode }) {
       isAlreadyRunning: true
     }
   }
-  const currentRunRecord = (await saveAndGetCurrentRunRecord())?.data
+  // 创建运行记录改走守护进程 HTTP（P4 3.4）：此前这条唯一的写入跟着旧
+  // worker_threads 读通道走，它是删除旧通道前最后一个消费方。
+  const endpoint = readDaemonEndpoint()
+  const currentRunRecord = endpoint
+    ? await createDaemonClient({ endpoint: endpoint.endpoint, token: endpoint.token }).createRunRecord<{
+        id?: number
+      }>()
+    : undefined
   // 不再注入 GEEKGEEKRUND_NO_AUTO_RESTART_EXIT_CODE：是否重启已由**退出原因**决定。
   // 守护进程侧对该变量的解析保留为兼容路径（外部若仍注入，语义不变），随 P8 一并删除。
   const subProcessEnv = { ...process.env }

@@ -83,6 +83,11 @@ const passthrough = (name: string) => ({ name, template: '<div><slot /></div>' }
 
 const invoke = vi.fn()
 const send = vi.fn()
+// 数据查询已切到守护进程 HTTP SDK：mock 发现服务（window.api）与 fetch。
+const ENDPOINT = 'http://127.0.0.1:59999'
+const TOKEN = 'test-token'
+const getDaemonEndpoint = vi.fn()
+const fetchMock = vi.fn()
 
 const rows = [
   {
@@ -116,14 +121,27 @@ function mountLib() {
   })
 }
 
-function jobLibraryRes(data: any[]) {
-  return { data: { data, totalItemCount: data.length, pageNo: 1, pageSize: 100 } }
+function paged(data: any[]) {
+  return { data, totalItemCount: data.length, pageNo: 1 }
+}
+
+function daemonJson(body: unknown) {
+  return { ok: true, json: () => Promise.resolve(body) }
 }
 
 beforeEach(() => {
   invoke.mockReset()
   send.mockReset()
+  fetchMock.mockReset()
   vi.stubGlobal('electron', { ipcRenderer: { invoke, send } })
+  vi.stubGlobal('api', { getDaemonEndpoint })
+  getDaemonEndpoint.mockResolvedValue({
+    endpoint: ENDPOINT,
+    token: TOKEN,
+    pid: 1234,
+    version: 'test'
+  })
+  vi.stubGlobal('fetch', fetchMock)
   vi.stubGlobal(
     'ResizeObserver',
     class {
@@ -141,22 +159,27 @@ afterEach(() => {
 })
 
 describe('JobLibrary', () => {
-  it('挂载即以初始分页请求 get-job-library', async () => {
-    invoke.mockResolvedValue(jobLibraryRes([]))
+  it('挂载即以初始分页经 SDK 查询 jobLibrary', async () => {
+    fetchMock.mockResolvedValue(daemonJson(paged([])))
     mountLib()
-    expect(invoke).toHaveBeenCalledWith('get-job-library', { pageNo: 1, pageSize: 100 })
     await flushPromises()
+    expect(fetchMock).toHaveBeenCalledWith(
+      `${ENDPOINT}/api/records/jobLibrary?pageNo=1&pageSize=100`,
+      expect.objectContaining({
+        headers: expect.objectContaining({ authorization: `Bearer ${TOKEN}` })
+      })
+    )
   })
 
   it('空数据时不渲染任何行且不崩溃', async () => {
-    invoke.mockResolvedValue(jobLibraryRes([]))
+    fetchMock.mockResolvedValue(daemonJson(paged([])))
     const wrapper = mountLib()
     await flushPromises()
     expect(wrapper.findAll('.el-table__body .el-table-row')).toHaveLength(0)
   })
 
   it('有数据时逐行渲染，薪资列拼接月数', async () => {
-    invoke.mockResolvedValue(jobLibraryRes(rows))
+    fetchMock.mockResolvedValue(daemonJson(paged(rows)))
     const wrapper = mountLib()
     await flushPromises()
     expect(wrapper.findAll('.el-table__body .el-table-row')).toHaveLength(1)
@@ -168,7 +191,7 @@ describe('JobLibrary', () => {
   })
 
   it('点击“最新快照”打开抽屉并选中该行', async () => {
-    invoke.mockResolvedValue(jobLibraryRes(rows))
+    fetchMock.mockResolvedValue(daemonJson(paged(rows)))
     const wrapper = mountLib()
     await flushPromises()
     const btn = wrapper.findAll('button').find((b) => b.text().includes('最新快照'))
@@ -179,7 +202,7 @@ describe('JobLibrary', () => {
   })
 
   it('点击“线上”按 encryptJobId 打开线上职位页', async () => {
-    invoke.mockResolvedValue(jobLibraryRes(rows))
+    fetchMock.mockResolvedValue(daemonJson(paged(rows)))
     const wrapper = mountLib()
     await flushPromises()
     invoke.mockClear()
@@ -193,10 +216,9 @@ describe('JobLibrary', () => {
   })
 
   it('点击“变更记录”无历史时提示且不打开对话框', async () => {
-    invoke.mockImplementation((channel: string) => {
-      if (channel === 'get-job-library') return Promise.resolve(jobLibraryRes(rows))
-      if (channel === 'get-job-history-by-encrypt-id') return Promise.resolve({ data: [] })
-      return Promise.resolve({})
+    fetchMock.mockImplementation((url: string) => {
+      if (url.includes('/api/records/job-history/')) return Promise.resolve(daemonJson([]))
+      return Promise.resolve(daemonJson(paged(rows)))
     })
     const wrapper = mountLib()
     await flushPromises()
@@ -216,10 +238,9 @@ describe('JobLibrary', () => {
         dataAsJson: JSON.stringify({ salaryDesc: '25-40K', jobName: '前端工程师' })
       }
     ]
-    invoke.mockImplementation((channel: string) => {
-      if (channel === 'get-job-library') return Promise.resolve(jobLibraryRes(rows))
-      if (channel === 'get-job-history-by-encrypt-id') return Promise.resolve({ data: history })
-      return Promise.resolve({})
+    fetchMock.mockImplementation((url: string) => {
+      if (url.includes('/api/records/job-history/')) return Promise.resolve(daemonJson(history))
+      return Promise.resolve(daemonJson(paged(rows)))
     })
     const wrapper = mountLib()
     await flushPromises()
@@ -234,8 +255,8 @@ describe('JobLibrary', () => {
     expect(vm.selectedJobHistory[0].__ggr_updateTime).toBe('2024-10-04T00:12:20.941Z')
   })
 
-  it('IPC 抛错时清空表格且不崩溃', async () => {
-    invoke.mockRejectedValue(new Error('db error'))
+  it('查询抛错时清空表格且不崩溃', async () => {
+    fetchMock.mockRejectedValue(new Error('db error'))
     const wrapper = mountLib()
     await flushPromises()
     expect(wrapper.findAll('.el-table__body .el-table-row')).toHaveLength(0)

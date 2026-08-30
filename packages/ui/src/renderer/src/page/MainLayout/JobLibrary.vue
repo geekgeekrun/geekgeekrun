@@ -126,6 +126,7 @@ import { type JobInfoChangeLog } from '@geekgeekrun/sqlite-plugin/src/entity/Job
 import { PageReq, PagedRes } from '../../../../common/types/pagination'
 import JobInfoSnapshot from '../../features/JobInfoSnapshot/index.vue'
 import JobInfoHistoryList from '../../features/JobInfoHistoryList/index.vue'
+import { getDaemonClient } from '@renderer/features/daemon-client'
 import { gtagRenderer } from '@renderer/utils/gtag'
 
 const tableData = ref<VChatStartupLog[]>([])
@@ -144,10 +145,11 @@ async function getJobLibrary() {
       page_size: pagination.value.pageSize,
     })
     isTableLoading.value = true
-    const { data: res } = (await electron.ipcRenderer.invoke('get-job-library', {
+    const client = await getDaemonClient()
+    const res = await client.queryRecords<VChatStartupLog>('jobLibrary', {
       pageNo: pagination.value.pageNo,
       pageSize: pagination.value.pageSize
-    })) as { data: PagedRes<VChatStartupLog> }
+    })
     tableData.value = res.data
     pagination.value = {
       totalItemCount: res.totalItemCount,
@@ -207,12 +209,10 @@ const selectedJobInfoForViewHistory = ref<VChatStartupLog | null>(null)
 const selectedJobHistory = ref<null | JobInfoChangeLog[]>(null)
 async function handleViewJobHistoryButtonClick(record: VChatStartupLog) {
   gtagRenderer('view_job_history_button_clicked')
-  let { data: historyList } = await electron.ipcRenderer.invoke(
-    'get-job-history-by-encrypt-id',
+  const client = await getDaemonClient()
+  const historyList = (await client.getJobHistoryByEncryptId<JobInfoChangeLog>(
     record.encryptJobId
-  )
-
-  historyList = historyList.map((it) => ({
+  )).map((it) => ({
     ...it,
     ...(() => {
       try {

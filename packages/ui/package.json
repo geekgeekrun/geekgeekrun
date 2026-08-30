@@ -26,6 +26,7 @@
     "@electron-toolkit/preload": "^3.0.0",
     "@electron-toolkit/utils": "^3.0.0",
     "@geekgeekrun/launch-bosszhipin-login-page-with-preload-extension": "workspace:*",
+    "@geekgeekrun/client-sdk": "workspace:*",
     "@geekgeekrun/daemon": "workspace:*",
     "@geekgeekrun/pm": "workspace:*",
     "@geekgeekrun/protocol": "workspace:*",

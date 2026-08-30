@@ -1,5 +1,4 @@
 import { ipcMain, shell, app, dialog, BrowserWindow } from 'electron'
-import fs from 'node:fs'
 import { getReLaunchEntryArgs } from '../../../utils/relaunch-args'
 import path from 'path'
 import * as childProcess from 'node:child_process'
@@ -9,7 +8,6 @@ import {
   readStorageFile,
   storageFilePath
 } from '@geekgeekrun/geek-auto-start-chat-with-boss/runtime-file-utils.mjs'
-import { getRuntimeFolderPath } from '@geekgeekrun/utils/runtime-dir.mjs'
 import { ChildProcess } from 'child_process'
 import * as JSONStream from 'JSONStream'
 import { checkCookieListFormat } from '../../../../common/utils/cookie'
@@ -51,6 +49,7 @@ import { checkUpdateForUi } from '../../../features/updater'
 import gtag from '../../../utils/gtag'
 import { daemonEE, sendToDaemon } from '../connect-to-daemon'
 import { runCommon } from '../../../features/run-common'
+import { readDaemonEndpoint } from '../../../features/daemon-endpoint'
 import { loginWithCookieAssistant } from '../../../features/login-with-cookie-assistant'
 import { configWithBrowserAssistant } from '../../../features/config-with-browser-assistant'
 import {
@@ -312,27 +311,7 @@ export default function initIpc() {
    * 返回 null 表示守护进程未启动或锁文件不存在/损坏。
    */
   ipcMain.handle('get-daemon-endpoint', () => {
-    const lockPath = path.join(getRuntimeFolderPath(), 'run', 'daemon.lock')
-    try {
-      const raw = fs.readFileSync(lockPath, 'utf-8')
-      const lock = JSON.parse(raw) as { port?: unknown; token?: unknown; pid?: unknown; version?: unknown }
-      if (
-        typeof lock.port !== 'number' ||
-        lock.port <= 0 ||
-        typeof lock.token !== 'string' ||
-        lock.token.length < 10
-      ) {
-        return null
-      }
-      return {
-        endpoint: `http://127.0.0.1:${lock.port}`,
-        token: lock.token,
-        pid: typeof lock.pid === 'number' ? lock.pid : null,
-        version: typeof lock.version === 'string' ? lock.version : null
-      }
-    } catch {
-      return null
-    }
+    return readDaemonEndpoint()
   })
 
   ipcMain.handle('get-auto-start-chat-record', async (ev, payload: PageReq) => {

@@ -8,8 +8,12 @@ vi.mock('../flow/OPEN_SETTING_WINDOW/connect-to-daemon', () => ({
   daemonEE: { on: daemonOn }
 }))
 
-const saveAndGetCurrentRunRecord = vi.hoisted(() => vi.fn())
-vi.mock('../flow/OPEN_SETTING_WINDOW/utils/db', () => ({ saveAndGetCurrentRunRecord }))
+// —— 创建运行记录已改走守护进程 HTTP（P4 3.4）：替身锁文件读取与 client-sdk ——
+const readDaemonEndpoint = vi.hoisted(() => vi.fn())
+vi.mock('./daemon-endpoint', () => ({ readDaemonEndpoint }))
+const createRunRecord = vi.hoisted(() => vi.fn())
+const createDaemonClient = vi.hoisted(() => vi.fn(() => ({ createRunRecord })))
+vi.mock('@geekgeekrun/client-sdk', () => ({ createDaemonClient }))
 
 // relaunch-args 内部依赖 electron（node 测试环境没有），且是 dev/prod 入口参数的唯一来源，
 // 直接替身：默认返回空数组（生产模式），dev 用例里再覆盖为绝对入口路径。
@@ -24,7 +28,15 @@ const origNodeEnv = process.env.NODE_ENV
 beforeEach(() => {
   sendToDaemon.mockReset()
   daemonOn.mockReset()
-  saveAndGetCurrentRunRecord.mockReset()
+  readDaemonEndpoint.mockReset()
+  createRunRecord.mockReset()
+  createDaemonClient.mockClear()
+  readDaemonEndpoint.mockReturnValue({
+    endpoint: 'http://127.0.0.1:59999',
+    token: 'test-token',
+    pid: 1234,
+    version: null
+  })
   getReLaunchEntryArgs.mockReset()
   getReLaunchEntryArgs.mockReturnValue([])
   process.argv = ['/usr/bin/node', '/app/entry.mjs']
@@ -48,7 +60,7 @@ describe('runCommon —— 任务已在运行', () => {
 
     expect(res).toEqual({ runRecordId: 42, isAlreadyRunning: true })
     // 不应再保存新记录或启动 worker
-    expect(saveAndGetCurrentRunRecord).not.toHaveBeenCalled()
+    expect(createRunRecord).not.toHaveBeenCalled()
     const startWorkerCall = sendToDaemon.mock.calls.find(
       ([p]) => (p as { type: string }).type === 'start-worker'
     )
@@ -62,7 +74,7 @@ describe('runCommon —— 新任务编排', () => {
       if (payload.type === 'get-status') return { workers: [] }
       return undefined
     })
-    saveAndGetCurrentRunRecord.mockResolvedValue({ data: { id: 7 } })
+    createRunRecord.mockResolvedValue({ id: 7 })
   })
 
   it('注入不可自动重启退出码，并启动 worker（生产模式 args）', async () => {
@@ -105,9 +117,24 @@ describe('runCommon —— 新任务编排', () => {
 
   it('无 run record 时 run-record-id 兜底为 0', async () => {
     process.env.NODE_ENV = 'production'
-    saveAndGetCurrentRunRecord.mockResolvedValue({ data: null })
+    createRunRecord.mockResolvedValue(undefined)
     const res = await runCommon({ mode: 'auto-chat' })
     expect(res).toEqual({ runRecordId: undefined })
+    const startWorkerCall = sendToDaemon.mock.calls.find(
+      ([p]) => (p as { type: string }).type === 'start-worker'
+    )!
+    expect((startWorkerCall[0] as { args: string[] }).args).toEqual([
+      '--mode=auto-chat',
+      '--run-record-id=0'
+    ])
+  })
+
+  it('锁文件缺失（守护进程未启动）时兜底 run-record-id=0 且不创建客户端', async () => {
+    process.env.NODE_ENV = 'production'
+    readDaemonEndpoint.mockReturnValue(null)
+    const res = await runCommon({ mode: 'auto-chat' })
+    expect(res).toEqual({ runRecordId: undefined })
+    expect(createDaemonClient).not.toHaveBeenCalled()
     const startWorkerCall = sendToDaemon.mock.calls.find(
       ([p]) => (p as { type: string }).type === 'start-worker'
     )!

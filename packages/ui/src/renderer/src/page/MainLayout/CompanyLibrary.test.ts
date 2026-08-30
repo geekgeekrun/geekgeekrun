@@ -81,9 +81,18 @@ const ElPaginationStub = defineComponent({
 
 const invoke = vi.fn()
 const send = vi.fn()
+// 数据查询已切到守护进程 HTTP SDK：mock 发现服务（window.api）与 fetch。
+const ENDPOINT = 'http://127.0.0.1:59999'
+const TOKEN = 'test-token'
+const getDaemonEndpoint = vi.fn()
+const fetchMock = vi.fn()
 
-function pagedRes(rows: any[]) {
-  return { data: { data: rows, totalItemCount: rows.length, pageNo: 1, pageSize: 100 } }
+function paged(rows: any[]) {
+  return { data: rows, totalItemCount: rows.length, pageNo: 1 }
+}
+
+function daemonJson(body: unknown) {
+  return { ok: true, json: () => Promise.resolve(body) }
 }
 
 const rows = [
@@ -121,7 +130,16 @@ function mountLib() {
 beforeEach(() => {
   invoke.mockReset()
   send.mockReset()
+  fetchMock.mockReset()
   vi.stubGlobal('electron', { ipcRenderer: { invoke, send } })
+  vi.stubGlobal('api', { getDaemonEndpoint })
+  getDaemonEndpoint.mockResolvedValue({
+    endpoint: ENDPOINT,
+    token: TOKEN,
+    pid: 1234,
+    version: 'test'
+  })
+  vi.stubGlobal('fetch', fetchMock)
   vi.stubGlobal(
     'ResizeObserver',
     class {
@@ -137,22 +155,27 @@ afterEach(() => {
 })
 
 describe('CompanyLibrary', () => {
-  it('挂载即以初始分页请求 get-company-library', async () => {
-    invoke.mockResolvedValue(pagedRes([]))
+  it('挂载即以初始分页经 SDK 查询 companyLibrary', async () => {
+    fetchMock.mockResolvedValue(daemonJson(paged([])))
     mountLib()
-    expect(invoke).toHaveBeenCalledWith('get-company-library', { pageNo: 1, pageSize: 100 })
     await flushPromises()
+    expect(fetchMock).toHaveBeenCalledWith(
+      `${ENDPOINT}/api/records/companyLibrary?pageNo=1&pageSize=100`,
+      expect.objectContaining({
+        headers: expect.objectContaining({ authorization: `Bearer ${TOKEN}` })
+      })
+    )
   })
 
   it('空数据时不渲染任何行且不崩溃', async () => {
-    invoke.mockResolvedValue(pagedRes([]))
+    fetchMock.mockResolvedValue(daemonJson(paged([])))
     const wrapper = mountLib()
     await flushPromises()
     expect(wrapper.findAll('.el-table__body .el-table-row')).toHaveLength(0)
   })
 
   it('有数据时逐行渲染，且公司规模列经 formatCompanyScale 格式化', async () => {
-    invoke.mockResolvedValue(pagedRes(rows))
+    fetchMock.mockResolvedValue(daemonJson(paged(rows)))
     const wrapper = mountLib()
     await flushPromises()
     expect(wrapper.findAll('.el-table__body .el-table-row')).toHaveLength(2)
@@ -165,14 +188,17 @@ describe('CompanyLibrary', () => {
   })
 
   it('点击刷新按钮再次拉取并上报埋点', async () => {
-    invoke.mockResolvedValue(pagedRes(rows))
+    fetchMock.mockResolvedValue(daemonJson(paged(rows)))
     const wrapper = mountLib()
     await flushPromises()
-    invoke.mockClear()
+    fetchMock.mockClear()
     const refreshBtn = wrapper.findAll('button').find((b) => b.text().includes('刷新'))
     await refreshBtn!.trigger('click')
     await flushPromises()
-    expect(invoke).toHaveBeenCalledWith('get-company-library', { pageNo: 1, pageSize: 100 })
+    expect(fetchMock).toHaveBeenCalledWith(
+      `${ENDPOINT}/api/records/companyLibrary?pageNo=1&pageSize=100`,
+      expect.anything()
+    )
     expect(send).toHaveBeenCalledWith(
       'gtag',
       expect.objectContaining({ name: 'company_library_refresh_clicked' })
@@ -180,17 +206,20 @@ describe('CompanyLibrary', () => {
   })
 
   it('分页 size-change 事件触发重新拉取', async () => {
-    invoke.mockResolvedValue(pagedRes(rows))
+    fetchMock.mockResolvedValue(daemonJson(paged(rows)))
     const wrapper = mountLib()
     await flushPromises()
-    invoke.mockClear()
+    fetchMock.mockClear()
     await wrapper.findComponent({ name: 'ElPagination' }).vm.$emit('size-change', 200)
     await flushPromises()
-    expect(invoke).toHaveBeenCalledWith('get-company-library', expect.any(Object))
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/api/records/companyLibrary?'),
+      expect.anything()
+    )
   })
 
-  it('IPC 抛错时清空表格且不崩溃', async () => {
-    invoke.mockRejectedValue(new Error('db error'))
+  it('查询抛错时清空表格且不崩溃', async () => {
+    fetchMock.mockRejectedValue(new Error('db error'))
     const wrapper = mountLib()
     await flushPromises()
     expect(wrapper.findAll('.el-table__body .el-table-row')).toHaveLength(0)

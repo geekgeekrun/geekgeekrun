@@ -245,6 +245,9 @@ importers:
       '@electron-toolkit/utils':
         specifier: ^3.0.0
         version: 3.0.0(electron@39.2.7)
+      '@geekgeekrun/client-sdk':
+        specifier: workspace:*
+        version: link:../client-sdk
       '@geekgeekrun/daemon':
         specifier: workspace:*
         version: link:../daemon

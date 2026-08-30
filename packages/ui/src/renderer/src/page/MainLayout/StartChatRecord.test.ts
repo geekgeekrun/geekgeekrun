@@ -82,6 +82,11 @@ const passthrough = (name: string) => ({ name, template: '<div><slot /></div>' }
 
 const invoke = vi.fn()
 const send = vi.fn()
+// 数据查询已切到守护进程 HTTP SDK：mock 发现服务（window.api）与 fetch。
+const ENDPOINT = 'http://127.0.0.1:59999'
+const TOKEN = 'test-token'
+const getDaemonEndpoint = vi.fn()
+const fetchMock = vi.fn()
 
 const rows = [
   {
@@ -99,8 +104,12 @@ const rows = [
   }
 ]
 
-function res(data: any[]) {
-  return { data: { data, totalItemCount: data.length, pageNo: 1, pageSize: 100 } }
+function paged(data: any[]) {
+  return { data, totalItemCount: data.length, pageNo: 1 }
+}
+
+function daemonJson(body: unknown) {
+  return { ok: true, json: () => Promise.resolve(body) }
 }
 
 function mountLib() {
@@ -121,7 +130,16 @@ function mountLib() {
 beforeEach(() => {
   invoke.mockReset()
   send.mockReset()
+  fetchMock.mockReset()
   vi.stubGlobal('electron', { ipcRenderer: { invoke, send } })
+  vi.stubGlobal('api', { getDaemonEndpoint })
+  getDaemonEndpoint.mockResolvedValue({
+    endpoint: ENDPOINT,
+    token: TOKEN,
+    pid: 1234,
+    version: 'test'
+  })
+  vi.stubGlobal('fetch', fetchMock)
   vi.stubGlobal(
     'ResizeObserver',
     class {
@@ -137,22 +155,27 @@ afterEach(() => {
 })
 
 describe('StartChatRecord', () => {
-  it('挂载即以初始分页请求 get-auto-start-chat-record', async () => {
-    invoke.mockResolvedValue(res([]))
+  it('挂载即以初始分页经 SDK 查询 autoStartChatRecord', async () => {
+    fetchMock.mockResolvedValue(daemonJson(paged([])))
     mountLib()
-    expect(invoke).toHaveBeenCalledWith('get-auto-start-chat-record', { pageNo: 1, pageSize: 100 })
     await flushPromises()
+    expect(fetchMock).toHaveBeenCalledWith(
+      `${ENDPOINT}/api/records/autoStartChatRecord?pageNo=1&pageSize=100`,
+      expect.objectContaining({
+        headers: expect.objectContaining({ authorization: `Bearer ${TOKEN}` })
+      })
+    )
   })
 
   it('空数据时不渲染任何行且不崩溃', async () => {
-    invoke.mockResolvedValue(res([]))
+    fetchMock.mockResolvedValue(daemonJson(paged([])))
     const wrapper = mountLib()
     await flushPromises()
     expect(wrapper.findAll('.el-table__body .el-table-row')).toHaveLength(0)
   })
 
   it('有数据时逐行渲染，开聊时间格式化为本地时间、薪资拼接', async () => {
-    invoke.mockResolvedValue(res(rows))
+    fetchMock.mockResolvedValue(daemonJson(paged(rows)))
     const wrapper = mountLib()
     await flushPromises()
     expect(wrapper.findAll('.el-table__body .el-table-row')).toHaveLength(1)
@@ -164,7 +187,7 @@ describe('StartChatRecord', () => {
   })
 
   it('点击“快照”打开抽屉并选中该行', async () => {
-    invoke.mockResolvedValue(res(rows))
+    fetchMock.mockResolvedValue(daemonJson(paged(rows)))
     const wrapper = mountLib()
     await flushPromises()
     const btn = wrapper.findAll('button').find((b) => b.text().includes('快照'))
@@ -175,7 +198,7 @@ describe('StartChatRecord', () => {
   })
 
   it('点击“线上”按 encryptJobId 打开线上职位页', async () => {
-    invoke.mockResolvedValue(res(rows))
+    fetchMock.mockResolvedValue(daemonJson(paged(rows)))
     const wrapper = mountLib()
     await flushPromises()
     invoke.mockClear()
@@ -189,24 +212,39 @@ describe('StartChatRecord', () => {
   })
 
   it('点击刷新按钮再次拉取并上报埋点', async () => {
-    invoke.mockResolvedValue(res(rows))
+    fetchMock.mockResolvedValue(daemonJson(paged(rows)))
     const wrapper = mountLib()
     await flushPromises()
-    invoke.mockClear()
+    fetchMock.mockClear()
     const refreshBtn = wrapper.findAll('button').find((b) => b.text().includes('刷新'))
     await refreshBtn!.trigger('click')
     await flushPromises()
-    expect(invoke).toHaveBeenCalledWith('get-auto-start-chat-record', { pageNo: 1, pageSize: 100 })
+    expect(fetchMock).toHaveBeenCalledWith(
+      `${ENDPOINT}/api/records/autoStartChatRecord?pageNo=1&pageSize=100`,
+      expect.anything()
+    )
     expect(send).toHaveBeenCalledWith(
       'gtag',
       expect.objectContaining({ name: 'start_chat_record_refresh_clicked' })
     )
   })
 
-  it('IPC 抛错时清空表格且不崩溃', async () => {
-    invoke.mockRejectedValue(new Error('db error'))
+  it('查询抛错时清空表格且不崩溃', async () => {
+    fetchMock.mockRejectedValue(new Error('db error'))
     const wrapper = mountLib()
     await flushPromises()
+    expect(wrapper.findAll('.el-table__body .el-table-row')).toHaveLength(0)
+    expect(send).toHaveBeenCalledWith(
+      'gtag',
+      expect.objectContaining({ name: 'start_chat_record_request_error' })
+    )
+  })
+
+  it('守护进程未启动（endpoint 为 null）时清空表格且上报错误', async () => {
+    getDaemonEndpoint.mockResolvedValue(null)
+    const wrapper = mountLib()
+    await flushPromises()
+    expect(fetchMock).not.toHaveBeenCalled()
     expect(wrapper.findAll('.el-table__body .el-table-row')).toHaveLength(0)
     expect(send).toHaveBeenCalledWith(
       'gtag',

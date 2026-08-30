@@ -137,6 +137,7 @@ import { PageReq, PagedRes } from '../../../../common/types/pagination'
 import JobInfoSnapshot from '../../features/JobInfoSnapshot/index.vue'
 import { MarkAsNotSuitReason } from '@geekgeekrun/sqlite-plugin/src/enums'
 import { transformUtcDateToLocalDate } from '@geekgeekrun/utils/date.mjs'
+import { getDaemonClient } from '@renderer/features/daemon-client'
 import { gtagRenderer } from '@renderer/utils/gtag'
 
 const tableData = ref<VMarkAsNotSuitLog[]>([])
@@ -158,10 +159,11 @@ async function getMarkAsNotSuitRecord() {
       page_size: pagination.value.pageSize
     })
     isTableLoading.value = true
-    const { data: res } = (await electron.ipcRenderer.invoke('get-mark-as-not-suit-record', {
+    const client = await getDaemonClient()
+    const res = await client.queryRecords<VMarkAsNotSuitLog>('markAsNotSuitRecord', {
       pageNo: pagination.value.pageNo,
       pageSize: pagination.value.pageSize
-    })) as { data: PagedRes<VMarkAsNotSuitLog> }
+    })
     tableData.value = res.data
     pagination.value = {
       totalItemCount: res.totalItemCount,
