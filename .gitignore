@@ -12,3 +12,5 @@ test-results
 playwright-report
 
 packages/daemon/dist
+# TRAE IDE local symlink (each dev creates locally)
+.trae/
