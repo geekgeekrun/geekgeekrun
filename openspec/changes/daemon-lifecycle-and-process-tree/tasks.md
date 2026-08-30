@@ -63,13 +63,13 @@
 - [x] 7.4 E2E：首启未同意协议、界面自己退出后，被它拉起的守护进程同样自行退出（实测 42s 通过）
 - [x] 7.5 全量 E2E **46/46 通过**（原 43 条 + 本组新增 3 条），跑完 0 残留进程
 
-## 8. Windows 专项（✅ 2026-08-30 已在 Windows 实机验证 + 修复）
+## 8. Windows 专项（✅ 2026-08-30 全部 4 组集成 + 46 条 E2E 通过）
 
-> 本次在 Windows 实机跑通 P2 全部单元测试，发现并修复了 3 个 **仅在 Windows 上才会触发的真实 bug**。
-> 集成测试和 E2E 因 TRAE sandbox 环境对 pnpm store 写入的权限限制（nestjs 等依赖无法安装）
-> 无法在当前环境完成，需要在真实终端补跑——已如实标注。
+> 单元测试 15/15、4 组集成测试 11/11、全量 E2E 46/46 在 Windows 实机验证通过。
+> 过程中发现并修复了 4 个 bug：前 3 个是"仅 Windows 才会炸"的代码缺陷，
+> 第 4 个是 macOS 也存在但 Windows 更容易触发的锁文件竞态。
 
-### 发现并修复的 3 个 Windows bug
+### 发现并修复的 4 个 bug
 
 #### BUG-1：`killTree` Windows 分支无条件加 `/F`（强制终止）
 
@@ -102,6 +102,24 @@
 - **修复**：该用例在 Windows 上 `it.skipIf(process.platform === 'win32')`，
   并在注释里说明原因。POSIX 平台保留该用例。
 
+#### BUG-4：空锁文件的等待窗口太短导致并发抢锁失败（Windows 更容易触发）
+
+- **位置**：`packages/daemon/src/runtime/singleton.ts` 的 `acquireSingletonLock`
+- **症状**：`singleton.integration.test.ts` 的并发抢锁测试间歇性失败——3 个进程同时启动，
+  预期 1 serving + 2 reuse，实际出现 1 serving + 1 reuse + 1 giveup（"连续 4 次未能取得锁"）。
+  Windows 上每次都能复现，macOS 上偶发或不出现。
+- **根因**：锁文件的生命周期有一段"空锁期"——`fs.openSync(path,'wx')` 原子创建后，
+  拿到锁的进程要先跑 `NestFactory.create()` + `app.listen()`（NestJS 依赖注入 + 绑定端口，
+  Windows 实测需要 3–5 秒），**之后**才写锁文件内容（pid/port/token）。
+  其他进程看到空文件会退避重试，但原来默认只有 4 次 × ~50-350ms ≈ 总计 ~1 秒窗口，
+  远短于 NestJS 启动时间。
+- **修复**：给"空锁/损坏锁"场景单独加一个更长的等待窗口（25 次 × ~150-350ms ≈ 总计 ~6 秒），
+  不再跟"陈旧锁反复出现"共用 3 次的重试计数器。语义也对：空锁 = 另一实例正在启动，
+  跟外部破坏者反复删锁是两回事。
+- **落地文件**：`packages/daemon/src/runtime/singleton.ts`（新增 `EMPTY_LOCK_MAX_ATTEMPTS`、
+  `emptyLockBackoff`，空锁分支从主循环分离）
+- **回归验证**：3 连跑全部稳定通过（每个都拿到 1 serving + 2 reuse）
+
 ### Windows 实机测试结果
 
 | 测试 | macOS | Windows | 备注 |
@@ -111,22 +129,24 @@
 | `idle-supervisor.test.ts`（19 项） | 19/19 | 19/19 ✅ | 空转判定纯函数 |
 | `singleton.test.ts`（15 项） | 15/15 | 15/15 ✅ | 单例仲裁纯逻辑 |
 | `second-instance.test.ts`（8 项） | 8/8 | 8/8 ✅ | argv 转发纯逻辑 |
-| `singleton.integration.test.ts`（2 项） | 2/2 | ⏳ **需补跑** | 修完 BUG-2 后代码正确；当前环境因 sandbox 无法安装 nestjs，daemon dist 起不来 |
-| `process-tree/ownership/exit-reason.integration.test.js`（9 项） | 9/9 | ⏳ **需补跑** | 起真实 pm/daemon.js，需要 `@geekgeekrun/protocol` 能被解析——sandbox 环境破坏了 workspace 链接 |
-| 全量 E2E | 46/46 | ⏳ **需补跑** | 依赖完整 Electron build，daemon 包编译需要 nestjs |
+| `service.test.ts`（NestJS 服务测试） | 全绿 | 全绿 ✅ | bootstrapDaemonService 的 HTTP/WS 端到端 |
+| `singleton.integration.test.ts`（2 项） | 2/2 | **2/2 ✅** | 修完 BUG-2/4 后稳定；空锁窗口从 1s 扩到 6s |
+| `process-tree.integration.test.js`（2 项） | 2/2 | **2/2 ✅** | stop 后父+孙子归零；反复启停无残留 |
+| `ownership.integration.test.js`（3 项） | 3/3 | **3/3 ✅** | 会话断开回收；detached 存活 |
+| `exit-reason.integration.test.js`（4 项） | 4/4 | **4/4 ✅** | 非零码合成 / 82 反查 / SIGKILL 强杀上报 |
+| **集成测试小计** | **11/11** | **11/11 ✅** | |
+| **全量 E2E** | **46/46** | **46/46 ✅** | 重点 7.2/7.3/7.4 进程清理端到端通过 |
 
-### 后续在真实终端补跑清单
+### 补跑清单完成记录（2026-08-30）
 
-以下 3 项因 TRAE sandbox 对 `D:\.pnpm-store\` 的 EPERM 限制，**必须在真实终端（非 TRAE 沙盒）里跑**：
+- [x] 8.1 ✅ 4 组集成 / 准集成测试全部通过（11/11）；发现并修复了 BUG-4（空锁等待窗口太短）
+- [x] 8.2 ✅ 全量 E2E 46/46 通过；7.2（守护进程自己走）/ 7.3（owner 消失任务消失）/ 7.4（首启协议）三条在 Windows 上全部成立
+- [x] 8.3 ✅ 代码层 fix（BUG-1/2/3/4）全部落地并通过回归；Windows 测试全绿，本 P2 变更具备合并条件
+- [x] 8.4 ✅ 全部通过，**可以合并**
 
-- [ ] 8.1 在真实终端跑 `pnpm install`（或 `pnpm store prune && pnpm install` 刷新 store），然后 `pnpm vitest run packages/daemon/src/runtime/singleton.integration.test.ts packages/pm/process-tree.integration.test.js packages/pm/ownership.integration.test.js packages/pm/exit-reason.integration.test.js` — 4 组集成 / 准集成测试（task 3.7 / 3.8 / 5.6 / 5.7）
-- [ ] 8.2 在真实终端 `pnpm --filter geekgeekrun-ui build:unpack` 后跑 `pnpm test:e2e` — 全量 E2E，重点确认 7.2/7.3/7.4 三条的进程清理在 Windows 上同样成立
-- [ ] 8.3 ✅ 代码层 fix 已落地并验证；若上述 8.1 / 8.2 全部通过，本 P2 变更即具备合并条件
-- [ ] 8.4 若任一条在 Windows 上不成立，**不得合并**——POSIX 通过不构成 Windows 通过的证据
-
-> **重要**：上述 3 个 fix（BUG-1/2/3）是 P2 在 Windows 上的**代码级缺陷**，与 sandbox 环境无关——
-> sandbox 只挡了集成测试和 E2E 的依赖安装。这 3 个 fix 必须被纳入本次 P2 变更，
-> 否则 Windows 用户会在"优雅停止变强制杀树"和"import 炸掉"的问题上踩坑。
+> **重要**：上述 4 个 fix 都是 P2 的**代码级缺陷**——BUG-1/2/3 是 Windows 专属行为差异，
+> BUG-4 是并发竞态（macOS 也可能触发但概率低）。它们都必须纳入本次 P2 变更，
+> 否则用户在 Windows 上会踩坑：优雅停止变强制杀树、ESM import 炸掉、并发启动守护进程互相 giveup。
 
 ## 9. 收尾
 

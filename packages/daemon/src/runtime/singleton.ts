@@ -83,6 +83,16 @@ const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(r
 const defaultBackoff = (attempt: number) => 50 * (attempt + 1) + Math.floor(Math.random() * 100)
 
 /**
+ * 锁文件刚被原子创建但尚未写入内容时的等待策略。
+ *
+ * 这不是「陈旧锁反复出现」——那是外部破坏者在抢。这里另一个进程确实在启动，
+ * 只是 NestJS 的依赖注入 + listen 在 Windows 上就需要 3–5 秒。
+ * 退避拉长到每次 ~250ms、最多 25 次，总等待窗口 ≈ 6s，足够等它起来。
+ */
+const EMPTY_LOCK_MAX_ATTEMPTS = 25
+const emptyLockBackoff = (attempt: number) => 150 + Math.floor(Math.random() * 200)
+
+/**
  * 抢锁。四种情形：
  *  1. 原子创建成功 → 本实例提供服务；
  *  2. 已存在且对方在服务 → 复用它，本实例退出；
@@ -130,9 +140,29 @@ export async function acquireSingletonLock(options: AcquireOptions): Promise<Acq
     }
 
     if (!lock || typeof lock.pid !== 'number') {
-      // 内容还没写完（另一实例刚原子创建、尚未落内容），或已损坏。退避后再看。
-      await sleep(backoffMs(attempt))
-      continue
+      // 内容还没写完（另一实例刚原子创建、尚未落内容），或已损坏。
+      // 这跟「陈旧锁反复出现」不是一回事：另一进程真的在启动，
+      // 只是 NestJS 冷启动就需要 3–5 秒。单独拉长等待窗口，
+      // 不要跟最多 3 次的陈旧锁重试共用计数器。
+      for (let emptyAttempt = 0; emptyAttempt < EMPTY_LOCK_MAX_ATTEMPTS; emptyAttempt += 1) {
+        await sleep(emptyLockBackoff(emptyAttempt))
+        try {
+          lock = JSON.parse(fs.readFileSync(lockFilePath, 'utf-8')) as DaemonLockFileContent
+        } catch {
+          lock = null
+        }
+        if (lock && typeof lock.pid === 'number') {
+          break
+        }
+      }
+      if (!lock || typeof lock.pid !== 'number') {
+        // 等了一大圈还是空的——这就不是正常启动节奏了，放弃
+        return {
+          outcome: 'giveup',
+          reason: `锁文件已存在但等了 ${EMPTY_LOCK_MAX_ATTEMPTS} 轮仍未写入内容，放弃启动`
+        }
+      }
+      // 读到了有效 lock，继续走后面的 classifyExistingLock
     }
 
     const verdict = await classifyExistingLock(lock, { probe, isAlive, readStartTime })
