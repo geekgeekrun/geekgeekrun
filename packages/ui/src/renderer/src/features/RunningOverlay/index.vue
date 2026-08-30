@@ -44,6 +44,11 @@
         <div flex justify-between items-center w-full>
           <div>
             {{ runningStatusTextMapByCode[currentRunningStatus] }}
+            <!-- 退出原因（P3）：daemon 广播 worker-exited 时带 reason，直接呈现
+                 「为什么退出」的带上下文说明；不再让用户面对一个要查表的数字。 -->
+            <div v-if="exitReasonText" class="exit-reason-text">
+              {{ exitReasonText }}
+            </div>
           </div>
           <div>
             <slot name="op-buttons" :current-running-status="currentRunningStatus" />
@@ -95,6 +100,8 @@ const runningStatusTextMapByCode = {
   [RUNNING_STATUS_ENUM.ERROR_EXITED]: '程序异常退出'
 }
 const currentRunningStatus = ref(RUNNING_STATUS_ENUM.RUNNING)
+/** 退出原因的带上下文说明（P3：daemon 随 worker-exited 广播出 reason）。 */
+const exitReasonText = ref('')
 function fillEmptySteps() {
   const arr = getAutoStartChatSteps()
   arr.forEach((it) => (it.status = 'todo'))
@@ -190,24 +197,35 @@ defineExpose({
   hide
 })
 ipcRenderer.on('worker-exited', (ev, payload) => {
-  const { workerId, code } = payload
+  const { workerId, code, reason } = payload
   if (
     workerId !== props.workerId
     // || runRecordId !== props.runRecordId
   ) {
     return
   }
+  // P3：呈现退出原因的带上下文说明（reason.message），有 detail 时附上。
+  // 旧数字码只用于区分正常/异常，不再作为面向用户的展示内容。
+  if (reason?.message) {
+    exitReasonText.value = reason.detail
+      ? `${reason.message}（${typeof reason.detail === 'string' ? reason.detail : JSON.stringify(reason.detail)}）`
+      : reason.message
+  } else {
+    exitReasonText.value = ''
+  }
   if (code !== AUTO_CHAT_ERROR_EXIT_CODE.NORMAL) {
     currentRunningStatus.value = RUNNING_STATUS_ENUM.ERROR_EXITED
     gtagRenderer('running_overlay_error_exited', {
       exitCode: code,
-      workerId: props.workerId
+      workerId: props.workerId,
+      exitReasonCode: reason?.code ?? null
     })
   } else {
     currentRunningStatus.value = RUNNING_STATUS_ENUM.NORMAL_EXITED
     gtagRenderer('running_overlay_normal_exited', {
       exitCode: code,
-      workerId: props.workerId
+      workerId: props.workerId,
+      exitReasonCode: reason?.code ?? null
     })
   }
 })
@@ -258,6 +276,13 @@ ipcRenderer.on('worker-exited', (ev, payload) => {
       padding: var(--el-dialog-padding-primary);
       //border-radius: 0 0 20px 20px;
       border-radius: 20px;
+      .exit-reason-text {
+        margin-top: 4px;
+        font-size: 12px;
+        line-height: 1.5;
+        color: var(--el-color-danger);
+        word-break: break-all;
+      }
     }
   }
 }

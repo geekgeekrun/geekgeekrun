@@ -143,6 +143,37 @@ describe('RunningOverlay', () => {
     expect(wrapper.text()).toContain('正在运行中')
   })
 
+  it('退出事件带 reason 时呈现带上下文的说明而非仅数字', async () => {
+    const wrapper = mountOverlay()
+    ipcHandlers['worker-exited'](
+      {},
+      {
+        workerId: 'w1',
+        code: 82,
+        reason: {
+          code: 'LOGIN_STATUS_INVALID',
+          message: '登录状态无效，请重新登录 BOSS 直聘',
+          detail: { step: 'check-cookie' },
+          source: 'report'
+        }
+      }
+    )
+    await wrapper.vm.$nextTick()
+    // 用户可见的是「为什么」——带上下文的说明，而不是一个要查表的数字
+    expect(wrapper.text()).toContain('登录状态无效，请重新登录 BOSS 直聘')
+    expect(wrapper.text()).toContain('程序异常退出')
+    // detail 以可读形式附上
+    expect(wrapper.text()).toContain('check-cookie')
+  })
+
+  it('退出事件不带 reason 时维持旧文案、不显示原因行', async () => {
+    const wrapper = mountOverlay()
+    ipcHandlers['worker-exited']({}, { workerId: 'w1', code: 85 })
+    await wrapper.vm.$nextTick()
+    expect(wrapper.text()).toContain('程序异常退出')
+    expect(wrapper.text()).not.toContain('（') // 无 reason 时不应出现 detail 括号
+  })
+
   it('卸载时移除 worker-to-gui-message 监听', async () => {
     const wrapper = mountOverlay()
     expect(ipcHandlers['worker-to-gui-message']).toBeTypeOf('function')
