@@ -13,15 +13,6 @@ import * as JSONStream from 'JSONStream'
 import { checkCookieListFormat } from '../../../../common/utils/cookie'
 import { getAnyAvailablePuppeteerExecutable } from '../../DOWNLOAD_DEPENDENCIES/utils/puppeteer-executable/index'
 import { mainWindow } from '../../../window/mainWindow'
-import {
-  getAutoStartChatRecord,
-  getBossLibrary,
-  getCompanyLibrary,
-  getJobLibrary,
-  getJobHistoryByEncryptId,
-  getMarkAsNotSuitRecord
-} from '../utils/db/index'
-import { PageReq } from '../../../../common/types/pagination'
 import { pipeWriteRegardlessError } from '../../utils/pipe'
 import { WriteStream } from 'node:fs'
 // eslint-disable-next-line vue/prefer-import-from-vue
@@ -314,27 +305,6 @@ export default function initIpc() {
     return readDaemonEndpoint()
   })
 
-  ipcMain.handle('get-auto-start-chat-record', async (ev, payload: PageReq) => {
-    const a = await getAutoStartChatRecord(payload)
-    return a
-  })
-  ipcMain.handle('get-mark-as-not-suit-record', async (ev, payload: PageReq) => {
-    const a = await getMarkAsNotSuitRecord(payload)
-    return a
-  })
-  ipcMain.handle('get-job-library', async (ev, payload: PageReq) => {
-    const a = await getJobLibrary(payload)
-    return a
-  })
-  ipcMain.handle('get-boss-library', async (ev, payload: PageReq) => {
-    const a = await getBossLibrary(payload)
-    return a
-  })
-  ipcMain.handle('get-company-library', async (ev, payload: PageReq) => {
-    const a = await getCompanyLibrary(payload)
-    return a
-  })
-
   let subProcessOfOpenBossSiteDefer: null | PromiseWithResolvers<ChildProcess> = null
   let subProcessOfOpenBossSite: null | ChildProcess = null
   ipcMain.handle('open-site-with-boss-cookie', async (ev, data) => {
@@ -423,10 +393,6 @@ export default function initIpc() {
         url: url ?? 'about:blank'
       })
     )
-  })
-
-  ipcMain.handle('get-job-history-by-encrypt-id', async (_, encryptJobId) => {
-    return await getJobHistoryByEncryptId(encryptJobId)
   })
 
   ipcMain.handle('llm-config', async () => {

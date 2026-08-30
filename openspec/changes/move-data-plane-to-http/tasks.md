@@ -26,10 +26,11 @@
 
 ## 4. 删除旧通道（前三组全绿之后单独提交）
 
-- [ ] 4.1 删除 `packages/ui/src/main/flow/OPEN_SETTING_WINDOW/utils/db/` 整个目录（含 `initDbWorker` / `createWorkerPromise` / `_uuid` 配对）
-- [ ] 4.2 移除 `ipc/index.ts` 中的 6 个纯查询 handler 与 `get-job-history-by-encrypt-id`
-- [ ] 4.3 确认 `?nodeWorker&url` 这一 electron-vite 专有用法在仓库中已无其它消费方
-- [ ] 4.4 `grep` 复核 `_uuid` 在全仓已归零
+- [x] 4.1 删除 `packages/ui/src/main/flow/OPEN_SETTING_WINDOW/utils/db/` 整个目录（含 `initDbWorker` / `createWorkerPromise` / `_uuid` 配对）
+- [x] 4.2 移除 `ipc/index.ts` 中的 6 个纯查询 handler 与 `get-job-history-by-encrypt-id`（连带清理失去消费方的 `PageReq` import）
+- [x] 4.3 确认 `?nodeWorker&url` 这一 electron-vite 专有用法在仓库中已无其它消费方（grep 全仓归零）
+- [x] 4.4 `grep` 复核 `_uuid` 在全仓已归零
+- [x] 4.5 验证：typecheck:node 错误数 165（基线）→ 159（删除后），零新增（存量 165 条为仓库既有问题）；vitest MainLayout+features 19 文件 131 条全绿；E2E 数据页 6/6 绿（打包产物上跑，主进程启动/数据查询链路无 import 残留问题）
 
 ## 5. 验收
 
