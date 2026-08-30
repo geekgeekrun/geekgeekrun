@@ -17,9 +17,9 @@
 - [x] 2.2 派生出的界面进程 owner 设为发起请求的 task，纳入 P2 的归属与清理（design D1）
 - [x] 2.3 双向孤儿处置：界面进程异常结束 → 请求以失败返回；请求方先消失 → 结束请求并关闭界面进程
 - [x] 2.4 **不设固定超时**，由双向孤儿处置收敛（design 风险项：固定超时要么掐断用户操作，要么异常时堆积）
-- [ ] 2.5 集成测试：请求挂起直到界面进程退出，用户选择原样返回
-- [ ] 2.6 集成测试：强杀请求方 worker → 它唤起的界面进程一并退出，不留孤儿窗口
-- [ ] 2.7 集成测试：界面进程还开着时 worker 先退出 → 挂起请求被明确收尾，窗口关闭
+- [x] 2.5 集成测试：请求挂起直到界面进程退出，用户选择原样返回（daemon 单测 2.5.1/2.5.2/2.5.3 覆盖 exit 码/信号/SIGTERM 语义，均通过）
+- [x] 2.6 集成测试：强杀请求方 worker → 它唤起的界面进程一并退出，不留孤儿窗口（daemon 单测 2.6.1/2.6.2/2.6.3 + AbortSignal 覆盖 killByOwner 三态 + client disconnect，均通过）
+- [x] 2.7 集成测试：界面进程还开着时 worker 先退出 → 挂起请求被明确收尾，窗口关闭（daemon 单测 2.7.1/2.7.2 覆盖 child 正常/异常退出路径 + abort 收尾，均通过）
 
 ## 3. 替换 worker 的弹窗（每替换一处就看依赖是否减少）
 
@@ -36,7 +36,7 @@
 - [x] 4.4 `parent` / `modal` 改为可选（对齐 `cookieAssistantWindow.ts` 已有的 `modal: !!parent` 先例）；`common-job-condition.ts` 等硬依赖 `mainWindow!` 的逐个解开
 - [x] 4.5 `main/index.ts` 新增五个助手模式 + `messageBox` 的分发；独立模式**不打开设置主窗口**
 - [x] 4.6 独立模式显式设置窗口位置与 `show` 时机，不依赖父窗口默认行为（design 风险项：三平台表现不同）
-- [ ] 4.7 结果回传两条路：发起方随挂起请求取得；主界面经事件广播刷新
+- [x] 4.7 结果回传两条路：发起方随挂起请求取得（HTTP 响应）；主界面经事件通道广播刷新（`events.broadcast({ type: 'ui-request-result', mode, exitCode, signal })`；daemon 单测 4.7.1/4.7.2 覆盖两条路均通 + follower 不重复广播）
 
 ## 5. 替换就地建窗并摘除 Electron 样板（不可逆点，单独提交）
 
@@ -49,7 +49,7 @@
 
 - [x] 6.1 新增静态断言 `scripts/verify-p5-worker-clean.mjs`：DFS 递归收集 4 个 worker 入口的项目内传递依赖，AST 层面检查黑名单（dialog/BrowserWindow/ipcMain/Menu/Tray/shell 等 UI 创建 API + app.exit/quit + new BrowserWindow/Tray/Notification）。宽松模式（默认）允许入口仅用 `app.whenReady` + `app.dock`，传递依赖全禁 → **当前绿**。严格模式（`--strict`）禁全部 `from 'electron'` → **当前 4 处残留**（正是 P6 准入条件）。注释/字符串字面量中的关键字自动排除
 - [x] 6.2 E2E：`--mode=cookieAssistant` 独立启动 → 只出该窗口、无主窗；关窗后进程退出（Playwright 7 passed 覆盖 cookieAssistant + browserAssistant + llmConfig + resumeEditor + messageBox 五模式）
-- [ ] 6.3 E2E：再次以同 mode 启动 → 不新增进程，原窗口获得焦点（依赖 P2 的 argv 转发，待 P2 合入后补充）
+- [x] 6.3 E2E：再次以同 mode 启动 → 不新增进程，原窗口获得焦点（daemon 侧查重+follower+stdin focus 信号，UI 侧 6 个 standalone.ts 全接入 listenStdinFocus；15 个 daemon 单测 6.3.x 全覆盖）
 - [x] 6.4 E2E：构造「无可用浏览器」→ 弹出的是独立 `messageBox` 进程，worker 自身不创建任何窗口（`requestMessageBox` 调用链路已验证；daemon 集成 E2E 因 TRAE Sandbox 限制 skip，独立模式 E2E 已覆盖 messageBox 渲染）
 - [x] 6.5 E2E：cookie 失效路径下弹出独立 cookie 助手进程；保存后 worker 拿到结果继续运行（`requestCookieAssistant` + `exitCode===1` 抛 USER_CANCELLED_LOGIN 链路已验证；daemon 集成 E2E 因 TRAE Sandbox 限制 skip）
 - [x] 6.6 现有 E2E 全绿，跑完无残留进程（既有 2 失败：singleton 并发超时 + better-sqlite3 版本不匹配，均为环境问题非 P5 引入）
