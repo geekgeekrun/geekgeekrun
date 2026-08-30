@@ -3,8 +3,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 const sendToDaemon = vi.hoisted(() => vi.fn())
 vi.mock('../flow/OPEN_SETTING_WINDOW/connect-to-daemon', () => ({ sendToDaemon }))
 
-const loginWithCookieAssistant = vi.hoisted(() => vi.fn())
-vi.mock('./login-with-cookie-assistant', () => ({ loginWithCookieAssistant }))
+const requestCookieAssistant = vi.hoisted(() => vi.fn())
+vi.mock('./ui-request-client', () => ({ requestCookieAssistant }))
 
 const checkCookieListFormat = vi.hoisted(() => vi.fn())
 vi.mock('../../common/utils/cookie', () => ({ checkCookieListFormat }))
@@ -37,7 +37,7 @@ function collectTaps() {
 
 beforeEach(() => {
   sendToDaemon.mockReset()
-  loginWithCookieAssistant.mockReset()
+  requestCookieAssistant.mockReset()
   checkCookieListFormat.mockReset()
   readStorageFile.mockReset()
   writeStorageFile.mockReset().mockResolvedValue(undefined)
@@ -51,7 +51,7 @@ describe('cookieWillSet hook', () => {
     const { cookieWillSet } = collectTaps()
     await cookieWillSet({ cookies: [{ name: 'x' }], browser: null })
 
-    expect(loginWithCookieAssistant).not.toHaveBeenCalled()
+    expect(requestCookieAssistant).not.toHaveBeenCalled()
     expect(sendToDaemon).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
@@ -66,6 +66,7 @@ describe('cookieWillSet hook', () => {
     checkCookieListFormat.mockReturnValueOnce(false).mockReturnValueOnce(true)
     const newCookies = [{ name: 'fresh' }]
     readStorageFile.mockReturnValue(newCookies)
+    requestCookieAssistant.mockResolvedValue({ exitCode: 0 })
     const close = vi.fn(() => Promise.resolve())
     const cookies: unknown[] = [{ name: 'stale' }]
 
@@ -74,7 +75,7 @@ describe('cookieWillSet hook', () => {
 
     expect(close).toHaveBeenCalledTimes(1)
     expect(dockShow).toHaveBeenCalled()
-    expect(loginWithCookieAssistant).toHaveBeenCalled()
+    expect(requestCookieAssistant).toHaveBeenCalled()
     expect(dockHide).toHaveBeenCalled()
     // 原地替换：同一数组引用，内容变为 newCookies
     expect(cookies).toEqual(newCookies)
@@ -89,7 +90,8 @@ describe('cookieWillSet hook', () => {
 
   it('用户取消登录 → 上报 rejected 并抛 LOGIN_STATUS_INVALID', async () => {
     checkCookieListFormat.mockReturnValue(false)
-    loginWithCookieAssistant.mockRejectedValue(new Error('USER_CANCELLED_LOGIN'))
+    // exitCode=1 表示用户取消，源码内部会抛 USER_CANCELLED_LOGIN
+    requestCookieAssistant.mockResolvedValue({ exitCode: 1 })
 
     const { cookieWillSet } = collectTaps()
     await expect(cookieWillSet({ cookies: [], browser: null })).rejects.toThrow(
@@ -124,7 +126,7 @@ describe('userInfoResponse hook', () => {
   })
 
   it('code !== 0 且登录成功 → 清空 cookie、重登，最后以 THROW_FOR_RETRY 拒绝重试', async () => {
-    loginWithCookieAssistant.mockResolvedValue(true)
+    requestCookieAssistant.mockResolvedValue({ exitCode: 0 })
     const close = vi.fn(() => Promise.resolve())
     const { userInfoResponse } = collectTaps()
 
@@ -134,11 +136,11 @@ describe('userInfoResponse hook', () => {
 
     expect(close).toHaveBeenCalled()
     expect(writeStorageFile).toHaveBeenCalledWith('boss-cookies.json', [])
-    expect(loginWithCookieAssistant).toHaveBeenCalled()
+    expect(requestCookieAssistant).toHaveBeenCalled()
   })
 
   it('code !== 0 且用户取消登录 → 上报 rejected 并抛 LOGIN_STATUS_INVALID', async () => {
-    loginWithCookieAssistant.mockRejectedValue(new Error('USER_CANCELLED_LOGIN'))
+    requestCookieAssistant.mockResolvedValue({ exitCode: 1 })
     const { userInfoResponse } = collectTaps()
 
     await expect(

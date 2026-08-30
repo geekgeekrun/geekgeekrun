@@ -66,3 +66,32 @@ export async function requestMessageBox(
 ): Promise<{ exitCode: number | null; signal: string | null }> {
   return requestUi('messageBox', params as unknown as Record<string, unknown>, ownerTaskId)
 }
+
+/**
+ * 拉起浏览器配置助手，由守护进程代为派生 browserAssistant UI 子进程。
+ *
+ * 等价于原来的 `configWithBrowserAssistant({ autoFind })` 就地建窗。
+ * 返回 exitCode：0 = 用户保存成功，1 = 用户取消。
+ */
+export async function requestBrowserAssistant(
+  params?: { autoFind?: boolean },
+  ownerTaskId?: string
+): Promise<{ exitCode: number | null; signal: string | null }> {
+  return requestUi(
+    'browserAssistant',
+    (params ?? {}) as unknown as Record<string, unknown>,
+    ownerTaskId
+  )
+}
+
+/**
+ * 拉起 Cookie 登录助手，由守护进程代为派生 cookieAssistant UI 子进程。
+ *
+ * 等价于原来的 `loginWithCookieAssistant()` 就地建窗。
+ * 返回 exitCode：0 = 用户完成登录，1 = 用户取消。
+ */
+export async function requestCookieAssistant(
+  ownerTaskId?: string
+): Promise<{ exitCode: number | null; signal: string | null }> {
+  return requestUi('cookieAssistant', {}, ownerTaskId)
+}

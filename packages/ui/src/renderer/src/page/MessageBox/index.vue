@@ -12,8 +12,13 @@
         <div v-if="params?.detail" class="messagebox__detail">{{ params.detail }}</div>
       </div>
       <div class="messagebox__buttons">
-        <button class="messagebox__btn messagebox__btn--primary" @click="handleClose">
-          {{ okButtonText }}
+        <button
+          v-for="(btn, i) in buttonsToRender"
+          :key="btn"
+          :class="['messagebox__btn', i === 0 ? 'messagebox__btn--primary' : '']"
+          @click="handleClose(i)"
+        >
+          {{ btn }}
         </button>
       </div>
     </div>
@@ -52,16 +57,14 @@ const iconClass = computed(() => {
   }
 })
 
-const okButtonText = computed(() => {
+const buttonsToRender = computed(() => {
   const buttons = params.value?.buttons
-  if (buttons && buttons.length > 0) return buttons[0]
-  return '确定'
+  if (buttons && buttons.length > 0) return buttons
+  return ['确定']
 })
 
-function handleClose() {
-  // 告诉主进程关闭窗口，窗口工厂的 'closed' 事件会被主进程监听并触发 app.exit()
-  // 这里用 ipcRenderer.send 而不是 invoke——我们不关心返回值，只是发个关闭信号
-  window.electron.ipcRenderer.send('messagebox:close')
+function handleClose(index: number = 0) {
+  window.electron.ipcRenderer.send('messagebox:close', index)
 }
 </script>
 

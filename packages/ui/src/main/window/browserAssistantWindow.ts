@@ -18,10 +18,20 @@ const registerHandleWithWindow = (
   win.once('closed', () => ipcMain.removeHandler(channel))
 }
 
+export interface BrowserAssistantWindowOptions extends Electron.BrowserWindowConstructorOptions {
+  /** 独立模式：进程只开这一个窗口，关闭后 `app.quit()` */
+  standalone?: boolean
+}
+
 export function createBrowserAssistantWindow(
-  opt?: Electron.BrowserWindowConstructorOptions,
-  { autoFind } = {}
+  opt?: BrowserAssistantWindowOptions,
+  { autoFind }: { autoFind?: boolean } = {}
 ): BrowserWindow {
+  const opts: BrowserAssistantWindowOptions = opt ?? {}
+
+  // 独立模式下用于区分"用户保存"vs"用户取消"
+  let saved = false
+
   // Create the browser window.
   if (browserAssistantWindow) {
     browserAssistantWindow!.close()
@@ -38,7 +48,7 @@ export function createBrowserAssistantWindow(
       preload: path.join(__dirname, '../preload/index.js'),
       sandbox: false
     },
-    ...opt
+    ...opts
   })
   browserAssistantWindow!.setAlwaysOnTop(true, 'normal')
   browserAssistantWindow!.focus()
@@ -63,7 +73,16 @@ export function createBrowserAssistantWindow(
 
   browserAssistantWindow!.once('closed', () => {
     browserAssistantWindow = null
+    ipcMain.off('browser-config-saved', onSaved)
+    if (opts.standalone) {
+      process.exit(saved ? 0 : 1)
+    }
   })
+
+  const onSaved = () => {
+    saved = true
+  }
+  ipcMain.on('browser-config-saved', onSaved)
 
   registerHandleWithWindow(
     browserAssistantWindow,

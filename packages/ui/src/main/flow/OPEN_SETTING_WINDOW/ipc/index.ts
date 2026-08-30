@@ -19,10 +19,7 @@ import { WriteStream } from 'node:fs'
 import { hasOwn } from '@vue/shared'
 import { createLlmConfigWindow, llmConfigWindow } from '../../../window/llmConfigWindow'
 import { createResumeEditorWindow, resumeEditorWindow } from '../../../window/resumeEditorWindow'
-import {
-  getValidTemplate,
-  requestNewMessageContent
-} from '../../READ_NO_REPLY_AUTO_REMINDER_MAIN/boss-operation'
+import { getValidTemplate } from '../../READ_NO_REPLY_AUTO_REMINDER_MAIN/boss-operation'
 import {
   defaultPromptMap,
   writeDefaultAutoRemindPrompt
@@ -31,13 +28,8 @@ import {
   checkIsResumeContentValid,
   resumeContentEnoughDetect
 } from '../../../../common/utils/resume'
-import {
-  createReadNoReplyReminderLlmMockWindow,
-  readNoReplyReminderLlmMockWindow
-} from '../../../window/readNoReplyReminderLlmMockWindow'
-import { RequestSceneEnum } from '../../../features/llm-request-log'
+import { createReadNoReplyReminderLlmMockWindow } from '../../../window/readNoReplyReminderLlmMockWindow'
 import { checkUpdateForUi } from '../../../features/updater'
-import gtag from '../../../utils/gtag'
 import { daemonEE, sendToDaemon } from '../connect-to-daemon'
 import { runCommon } from '../../../features/run-common'
 import { readDaemonEndpoint } from '../../../features/daemon-endpoint'
@@ -396,56 +388,43 @@ export default function initIpc() {
   })
 
   ipcMain.handle('llm-config', async () => {
+    // save-llm-config / close-llm-config 由 createLlmConfigWindow 内部幂等注册。
+    const defer = Promise.withResolvers()
+    let saved = false
     createLlmConfigWindow({
       parent: mainWindow!,
       modal: true,
-      show: true
+      show: true,
+      onSaved: () => {
+        saved = true
+        defer.resolve()
+      }
     })
-    const defer = Promise.withResolvers()
-    async function saveLlmConfigHandler(_, configToSave) {
-      await writeConfigFile('llm.json', configToSave)
-      defer.resolve()
-      ipcMain.removeHandler('save-llm-config')
-      llmConfigWindow?.close()
-    }
-    ipcMain.handle('save-llm-config', saveLlmConfigHandler)
     llmConfigWindow?.once('closed', () => {
-      ipcMain.removeHandler('save-llm-config')
-      defer.reject(new Error('cancel'))
+      if (!saved) defer.reject(new Error('cancel'))
     })
     return defer.promise
   })
-  ipcMain.on('close-llm-config', () => llmConfigWindow?.close())
 
   ipcMain.handle('resume-edit', async () => {
+    // save-resume-content / fetch-resume-content / close-resume-editor
+    // 由 createResumeEditorWindow 内部幂等注册。
+    const defer = Promise.withResolvers()
+    let saved = false
     createResumeEditorWindow({
       parent: mainWindow!,
       modal: true,
-      show: true
+      show: true,
+      onSaved: () => {
+        saved = true
+        defer.resolve()
+      }
     })
-    const defer = Promise.withResolvers()
-    async function saveResumeHandler(_, resumeContent) {
-      await writeConfigFile('resumes.json', [
-        {
-          name: '默认简历',
-          updateTime: Number(new Date()),
-          content: resumeContent
-        }
-      ])
-      defer.resolve()
-      resumeEditorWindow?.close()
-    }
-    ipcMain.handle('save-resume-content', saveResumeHandler)
     resumeEditorWindow?.once('closed', () => {
-      ipcMain.removeHandler('save-resume-content')
-      defer.reject(new Error('cancel'))
+      if (!saved) defer.reject(new Error('cancel'))
     })
 
     return defer.promise
-  })
-  ipcMain.handle('fetch-resume-content', async () => {
-    const res = (await readConfigFile('resumes.json'))?.[0]
-    return res?.content ?? null
   })
   ipcMain.on('no-reply-reminder-prompt-edit', async (_, { type }) => {
     const template = await readStorageFile(defaultPromptMap[type].fileName, {
@@ -457,7 +436,6 @@ export default function initIpc() {
     const filePath = path.join(storageFilePath, defaultPromptMap[type].fileName)
     shell.openPath(filePath)
   })
-  ipcMain.on('close-resume-editor', () => resumeEditorWindow?.close())
   ipcMain.handle('check-if-auto-remind-prompt-valid', async (_, { type }) => {
     await getValidTemplate({ type })
   })
@@ -488,6 +466,8 @@ export default function initIpc() {
     }
   })
   ipcMain.on('test-llm-config-effect', (_, { autoReminderConfig } = {}) => {
+    // request-llm-for-test / get-llm-config-for-test / close-read-no-reply-reminder-llm-mock-window
+    // 由 createReadNoReplyReminderLlmMockWindow 内部幂等注册。
     createReadNoReplyReminderLlmMockWindow(
       {
         parent: mainWindow!,
@@ -498,27 +478,6 @@ export default function initIpc() {
         autoReminderConfig
       }
     )
-    async function requestLlm(_, requestPayload) {
-      return await requestNewMessageContent(requestPayload.messageList, {
-        requestScene: RequestSceneEnum.testing,
-        llmConfigIdForPick: requestPayload.llmConfigIdForPick ?? null
-      })
-    }
-    ipcMain.handle('request-llm-for-test', requestLlm)
-    readNoReplyReminderLlmMockWindow?.once('closed', () => {
-      ipcMain.removeHandler('request-llm-for-test')
-    })
-    async function getLlmConfigList() {
-      return await readConfigFile('llm.json')
-    }
-    ipcMain.handle('get-llm-config-for-test', getLlmConfigList)
-    readNoReplyReminderLlmMockWindow?.once('closed', () => {
-      ipcMain.removeHandler('get-llm-config-for-test')
-    })
-  })
-  ipcMain.on('close-read-no-reply-reminder-llm-mock-window', () => {
-    readNoReplyReminderLlmMockWindow?.close()
-    gtag('mock_chat_window_closed')
   })
   ipcMain.handle('check-update', async () => {
     const newRelease = await checkUpdateForUi()

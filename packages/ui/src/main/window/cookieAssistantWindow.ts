@@ -8,9 +8,20 @@ import { getLastUsedAndAvailableBrowser } from '../flow/DOWNLOAD_DEPENDENCIES/ut
 import { configWithBrowserAssistant } from '../features/config-with-browser-assistant'
 
 export let cookieAssistantWindow: BrowserWindow | null = null
+
+export interface CookieAssistantWindowOptions extends Electron.BrowserWindowConstructorOptions {
+  /** 独立模式：进程只开这一个窗口，关闭后 `app.quit()` */
+  standalone?: boolean
+}
+
 export function createCookieAssistantWindow(
-  opt?: Electron.BrowserWindowConstructorOptions
+  opt?: CookieAssistantWindowOptions
 ): BrowserWindow {
+  const opts: CookieAssistantWindowOptions = opt ?? {}
+
+  // 独立模式下用于区分"用户完成登录"vs"用户取消"
+  let saved = false
+
   // Create the browser window.
   if (cookieAssistantWindow) {
     cookieAssistantWindow!.show()
@@ -26,7 +37,7 @@ export function createCookieAssistantWindow(
       preload: path.join(__dirname, '../preload/index.js'),
       sandbox: false
     },
-    ...opt
+    ...opts
   })
   cookieAssistantWindow!.setAlwaysOnTop(true, 'normal')
   cookieAssistantWindow!.focus()
@@ -45,8 +56,20 @@ export function createCookieAssistantWindow(
     )
   }
 
+  const onCookieSaved = () => {
+    saved = true
+  }
+  ipcMain.on('cookie-saved', onCookieSaved)
+
   cookieAssistantWindow!.once('closed', () => {
+    subProcessOfBossZhipinLoginPageWithPreloadExtension?.kill()
+    ipcMain.off('launch-bosszhipin-login-page-with-preload-extension', launchHandler)
+    ipcMain.off('kill-bosszhipin-login-page-with-preload-extension', killHandler)
+    ipcMain.off('cookie-saved', onCookieSaved)
     cookieAssistantWindow = null
+    if (opts.standalone) {
+      process.exit(saved ? 0 : 1)
+    }
   })
 
   let subProcessOfBossZhipinLoginPageWithPreloadExtension: ChildProcess | null = null
@@ -129,11 +152,6 @@ export function createCookieAssistantWindow(
     }
   }
   ipcMain.on('kill-bosszhipin-login-page-with-preload-extension', killHandler)
-  cookieAssistantWindow.on('closed', () => {
-    subProcessOfBossZhipinLoginPageWithPreloadExtension?.kill()
-    ipcMain.off('launch-bosszhipin-login-page-with-preload-extension', launchHandler)
-    ipcMain.off('kill-bosszhipin-login-page-with-preload-extension', killHandler)
-  })
 
   return cookieAssistantWindow!
 }

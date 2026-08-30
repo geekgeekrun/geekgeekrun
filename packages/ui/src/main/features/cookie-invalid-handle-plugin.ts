@@ -1,6 +1,6 @@
 import { sendToDaemon } from '../flow/OPEN_SETTING_WINDOW/connect-to-daemon'
 import minimist from 'minimist'
-import { loginWithCookieAssistant } from './login-with-cookie-assistant'
+import { requestCookieAssistant } from './ui-request-client'
 import { checkCookieListFormat } from '../../common/utils/cookie'
 import { sleep } from '@geekgeekrun/utils/sleep.mjs'
 import {
@@ -30,7 +30,10 @@ export class CookieInvalidHandlePlugin {
           // popup login dialog, then update login status
           try {
             await app?.dock?.show()
-            await loginWithCookieAssistant()
+            const { exitCode } = await requestCookieAssistant()
+            if (exitCode === 1) {
+              throw new Error('USER_CANCELLED_LOGIN')
+            }
           } finally {
             await app?.dock?.hide()
           }
@@ -107,7 +110,10 @@ export class CookieInvalidHandlePlugin {
         // popup login dialog, then update login status
         try {
           await app?.dock?.show()
-          await loginWithCookieAssistant()
+          const { exitCode } = await requestCookieAssistant()
+          if (exitCode === 1) {
+            throw new Error('USER_CANCELLED_LOGIN')
+          }
         } finally {
           await app?.dock?.hide()
         }
