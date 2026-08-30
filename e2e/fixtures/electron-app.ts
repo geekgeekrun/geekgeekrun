@@ -231,6 +231,60 @@ export async function launchApp(
   return app
 }
 
+/**
+ * P5 独立助手模式直接启动（不走主窗口 + daemon 链路）。
+ *
+ * 用法：
+ *   launchStandaloneMode(runtimeDir, 'cookieAssistant')
+ *   launchStandaloneMode(runtimeDir, 'browserAssistant', { autoFind: true })
+ *   launchStandaloneMode(runtimeDir, 'messageBox', { type: 'error', message: '出错了' })
+ *
+ * 返回 Playwright ElectronApplication，调用方通过 app.windows() / app.firstWindow()
+ * 获取窗口；关闭后进程自行退出（standalone 模式）。
+ *
+ * 注意：单实例锁（user-data-dir）默认与主应用隔离；需要测试「同 mode 再启动」
+ *       时可通过 sharedUserDataDir 参数共用同一锁目录。
+ */
+export async function launchStandaloneMode(
+  runtimeDir: string,
+  mode:
+    | 'messageBox'
+    | 'browserAssistant'
+    | 'cookieAssistant'
+    | 'llmConfig'
+    | 'resumeEditor'
+    | 'readNoReplyReminderLlmMock',
+  params?: Record<string, unknown>,
+  { sharedUserDataDir }: { sharedUserDataDir?: string } = {}
+): Promise<ElectronApplication> {
+  const target = resolveLaunchTarget()
+  const userDataDir = sharedUserDataDir ?? path.join(runtimeDir, 'electron-user-data')
+  fs.mkdirSync(userDataDir, { recursive: true })
+
+  const extraArgs: string[] = [`--user-data-dir=${userDataDir}`, `--mode=${mode}`]
+
+  // messageBox / browserAssistant 支持 param-file 参数
+  if (params && mode !== 'cookieAssistant' && mode !== 'llmConfig' && mode !== 'resumeEditor' && mode !== 'readNoReplyReminderLlmMock') {
+    const paramFile = path.join(runtimeDir, `${mode}-params.json`)
+    fs.writeFileSync(paramFile, JSON.stringify(params))
+    extraArgs.push(`--param-file=${paramFile}`)
+  }
+
+  const app = await electron.launch({
+    executablePath: target.executablePath,
+    args: [...target.baseArgs, ...extraArgs],
+    cwd: uiPackageDir,
+    timeout: 45_000,
+    env: {
+      ...process.env,
+      GEEKGEEKRUN_HOME: runtimeDir,
+      GEEKGEEKRUN_ENABLE_LOG_TO_FILE: ''
+    }
+  })
+  runtimeDirByApp.set(app, runtimeDir)
+  return app
+}
+
 /** 自顶向下收集某进程的全部后代 pid（POSIX：靠 pgrep -P 逐层展开）。 */
 function collectDescendantPids(pid: number): number[] {
   const descendants: number[] = []
@@ -468,6 +522,122 @@ export async function closeApp(app: ElectronApplication): Promise<void> {
     killProcessesByRuntimeDir(runtimeDir)
   }
 }
+
+// #region daemon 集成辅助（6.4 / 6.5 用）
+
+/** daemon 锁文件解析后的 endpoint 信息 */
+export interface DaemonEndpoint {
+  endpoint: string
+  token: string
+  pid: number
+  version: string
+}
+
+/** 从 runtimeDir 读 daemon.lock JSON。没启动或损坏返回 null。 */
+export function readDaemonLock(runtimeDir: string): DaemonEndpoint | null {
+  const lockPath = path.join(runtimeDir, 'run', 'daemon.lock')
+  try {
+    const raw = fs.readFileSync(lockPath, 'utf-8')
+    const lock = JSON.parse(raw) as {
+      port: number
+      token: string
+      pid: number
+      version: string
+    }
+    if (!lock.port || lock.port <= 0 || !lock.token || typeof lock.token !== 'string') return null
+    return {
+      endpoint: `http://127.0.0.1:${lock.port}`,
+      token: lock.token,
+      pid: lock.pid,
+      version: lock.version
+    }
+  } catch {
+    return null
+  }
+}
+
+/** 轮询直到 daemon.lock 出现且格式合法。默认 30s 超时。 */
+export async function waitForDaemonReady(
+  runtimeDir: string,
+  timeoutMs = 30_000
+): Promise<DaemonEndpoint> {
+  const start = Date.now()
+  while (Date.now() - start < timeoutMs) {
+    const ep = readDaemonLock(runtimeDir)
+    if (ep) return ep
+    await new Promise((r) => setTimeout(r, 300))
+  }
+  throw new Error(`waitForDaemonReady: ${timeoutMs}ms 内 daemon.lock 未出现`)
+}
+
+/**
+ * 通过 daemon POST /api/ui-requests 拉起独立 UI 进程。
+ *
+ * 返回 Promise<{ exitCode, signal }> —— daemon spawn 的 UI 子进程退出后才 resolve。
+ * HTTP 层超时可选（daemon 默认不设超时，靠双向孤儿处置收敛）。
+ */
+export async function spawnUiViaDaemon(
+  ep: DaemonEndpoint,
+  mode: string,
+  params?: Record<string, unknown>,
+  httpTimeoutMs?: number
+): Promise<{ exitCode: number | null; signal: string | null }> {
+  const controller = new AbortController()
+  let timer: NodeJS.Timeout | undefined
+  if (httpTimeoutMs) {
+    timer = setTimeout(() => controller.abort(), httpTimeoutMs)
+  }
+
+  try {
+    const resp = await fetch(`${ep.endpoint}/api/ui-requests`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${ep.token}`
+      },
+      body: JSON.stringify({ mode, params: params ?? {} }),
+      signal: controller.signal
+    })
+
+    if (!resp.ok) {
+      const text = await resp.text().catch(() => '')
+      throw new Error(`spawnUiViaDaemon: HTTP ${resp.status}: ${text}`)
+    }
+
+    const body = (await resp.json()) as {
+      ok: true
+      exitCode: number | null
+      signal: string | null
+    }
+    return { exitCode: body.exitCode, signal: body.signal }
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
+
+/**
+ * 找 daemon spawn 的 UI 子进程 pid。
+ *
+ * @param parentPid daemon 进程 pid（UI 子进程的父进程）
+ * @param mode 要匹配的 --mode 值（如 'messageBox'）
+ *
+ * 为什么不看 runtimeDir：daemon spawn UI 时 params 文件在系统 tmpdir，
+ * 命令行里不一定有 runtimeDir 路径。直接按 parentPid + --mode 匹配最准。
+ */
+export function findUiProcessByMode(parentPid: number, mode: string): number[] {
+  if (process.platform !== 'win32') return []
+  const result: number[] = []
+  for (const p of listWindowsProcesses()) {
+    if (p.parentPid !== parentPid) continue
+    const cmd = p.commandLine.toLowerCase()
+    if (cmd.includes(`--mode=${mode}`)) {
+      result.push(p.pid)
+    }
+  }
+  return result
+}
+
+// #endregion
 
 type Fixtures = {
   /** 隔离的临时运行时目录（经 GEEKGEEKRUN_HOME 指定，自动创建 + 清理） */
