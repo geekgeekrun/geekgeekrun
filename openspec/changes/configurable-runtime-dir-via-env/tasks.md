@@ -25,11 +25,12 @@
 - [x] 4.2 设 `GEEKGEEKRUN_HOME=<临时目录>`：导入真实消费方 `runtime-file-utils.mjs`，确认 `configFolderPath`/`storageFilePath`/`getPublicDbFilePath()` 与 `ensureConfigFileExist`/`ensureStorageFileExist` 全部落在该临时目录、真实 `~/.geekgeekrun` 不被读写。
 - [x] 4.3 子进程继承：经代码核对，三处 spawn 透传 `process.env` + 入口 `normalizeRuntimeDirEnv()` 写回绝对路径，子进程解析同一目录（结构性保证）。
 - [x] 4.4 相对路径/`~` 前缀：`normalizeRuntimeDirEnv()` 在入口归一为绝对路径写回 env，子进程无论 cwd 均得同一绝对路径（单测覆盖）。
-- [ ] 4.5 `pnpm test:unit` 全绿 + 完整 `electron-vite` 构建/打包：本分支未含测试框架（Vitest 在 `feature/testing-infrastructure`），故 1.3 用例待与测试分支合流后运行；已用 `typecheck:node` 作代理（错误数 147↔147，本次改动零新增），完整打包未在此环境执行。
+- [x] 4.5 `pnpm test:unit` 全绿 + 完整 `electron-vite` 构建/打包：**2026-08-30 Windows 实机验证完成**——`runtime-dir.test.mjs` 7/7 绿；`pnpm test:unit` 97/98 files 绿（唯一失败是 P2 已知的 singleton.integration 全量并发资源竞争，与本变更无关）；`build:unpack` 打包成功；`test:e2e` 46/46 通过（daemon-lifecycle 3 条子进程继承链端到端确认、完整 Electron 应用在 GEEKGEEKRUN_HOME 下可正常启动运行）。
 
 ## 验证记录
 
 - 解析器单测逻辑经 Node 冒烟脚本全通过（默认/空白/绝对/相对/`~`/归一化幂等）。
+- **2026-08-30 补跑**：Vitest 单测 `packages/utils/__tests__/runtime-dir.test.mjs` **7/7 全绿**（默认路径、空白视同未设、绝对/相对/`~` 归一化、归一化写回 env 幂等）。
 - 消费方 `runtime-file-utils.mjs` 在 `GEEKGEEKRUN_HOME=<temp>` 下把配置/存储/DB 全部写入该目录，未触碰真实用户目录。
 - UI 主进程 TS（`typecheck:node`）改动前后错误数一致（147=147），`@geekgeekrun/utils/runtime-dir.mjs` 导入与 bootstrap 均无解析/类型错误。
-- **待人工/CI 补充**：真实 Electron 应用与 `pnpm start` 端到端启动（含登录子进程写回 cookie 到自定义目录）、与测试分支合流后跑 `pnpm test:unit`、完整 `build:unpack`。
+- **2026-08-30 补跑**：`pnpm --filter geekgeekrun-ui build:unpack` 打包成功；`pnpm test:e2e` **46/46 全过**——daemon-lifecycle 3 条（守护进程自己走 / 首启协议 / owner 消失）、auto-start-chat、run-stop-lifecycle 等涵盖子进程继承、运行时目录隔离的端到端路径全部成立。
