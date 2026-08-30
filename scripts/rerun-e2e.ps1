@@ -48,18 +48,45 @@ New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
 $LogFile = Join-Path $OutDir 'step-1-e2e.log'
 
 # —— 参数：计算最终传给 playwright test --grep 的值 ——
-$GrepArg = @()
+#
+# Windows 经典坑：`pnpm` 是 pnpm.cmd，经 cmd.exe 二次展开命令行。
+# 即便 PowerShell 这边用引号包好，遇到 `|` / `&` / `>` 等 cmd 控制符仍然会
+# 在 pnpm.cmd 的命令行展开阶段被当管道/重定向，报“不是内部或外部命令”。
+#
+# 最稳做法：不用 PowerShell 的原生外部参数绑定（& pnpm ...），直接用
+# `cmd /c "..."` 跑，并在 cmd 的引号规则里把整条命令放在一对外层双引号
+# 内部（含 `|` 的那层用双引号包起来），再把整个字符串用单引号作为 PowerShell
+# 字面量交付给 cmd.exe。
+function Build-CmdLine([string]$grepValue) {
+  if ($grepValue -eq '') {
+    # 全量：没有 --grep
+    return 'pnpm test:e2e'
+  }
+  # 把 grep 值整个包在 cmd 层的双引号里，对 cmd 而言 | 在引号内是普通字符。
+  # 这里拼出来：pnpm test:e2e -- "--grep=""守护|开聊|..."""
+  # 但 cmd 的引号转义是“重复双引号”，所以要把 grep 值里内嵌的双引号
+  # （一般没有）加倍一下，外面再包一对。
+  $escaped = $grepValue -replace '"', '""'
+  return "pnpm test:e2e -- --grep=`"$escaped`""
+}
+
+$GrepValue = ''
 if ($All) {
   $Title = '全量 Playwright E2E'
 } elseif ($PSCmdlet.ParameterSetName -eq 'Grep' -and $Grep -ne '') {
   $Title = "Playwright E2E（--grep $Grep）"
-  $GrepArg = @("--grep=$Grep")
+  $GrepValue = $Grep
 } else {
   # 默认：上次验收失败的 3 条用例（daemon-lifecycle 2 条 + data-library 1 条）
   $defaultGrep = '守护进程会自己走|开聊记录：有数据时渲染表格行并显示分页总数'
   $Title = "Playwright E2E —— 复跑 3 条修复用例（--grep $defaultGrep）"
-  $GrepArg = @("--grep=$defaultGrep")
+  $GrepValue = $defaultGrep
 }
+$InnerCmd = Build-CmdLine $GrepValue
+# cmd /c 的规则：如果第一个非空字符是引号，cmd 会剥掉首尾各一双引号——
+# 为防 grep 内嵌引号打乱这层，我们给整个 innerCmd 再包一对双引号，
+# PowerShell 这边用单引号字面量，避免 $ 插值。
+$CmdLine = 'cmd /c "' + $InnerCmd.Replace('"', '""') + '"'
 
 Write-Host "输出目录：$OutDir"
 Write-Host "标题：$Title"
@@ -68,10 +95,13 @@ Write-Host ''
 
 # —— 执行：完整输出同时写控制台与日志文件 ——
 $sw = [System.Diagnostics.Stopwatch]::StartNew()
-"`$ pnpm test:e2e -- $($GrepArg -join ' ')" | Out-File -LiteralPath $LogFile -Encoding utf8
+"`$ $CmdLine" | Out-File -LiteralPath $LogFile -Encoding utf8
+Write-Host "实际命令：$CmdLine"
+Write-Host ''
 
-# pnpm 经 cmd 中转：用 & pnpm 并逐行收集，保证 stdout/stderr 都落盘
-& pnpm test:e2e -- @GrepArg 2>&1 |
+# 用 cmd /c 执行，避免 PowerShell 外部参数绑定把含 `|`/`"` 的值传错给 pnpm.cmd。
+# 输出（stdout+stderr）同时走控制台 + Tee 落日志。
+& cmd /c $InnerCmd 2>&1 |
   Tee-Object -FilePath $LogFile -Append
 
 $exitCode = $LASTEXITCODE
