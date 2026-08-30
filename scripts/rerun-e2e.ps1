@@ -47,29 +47,19 @@ New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
 
 $LogFile = Join-Path $OutDir 'step-1-e2e.log'
 
-# —— 参数：计算最终传给 playwright test --grep 的值 ——
+# —— 参数：计算最终传给 playwright test --grep 的值 & pnpm 执行方式 ——
 #
-# Windows 经典坑：`pnpm` 是 pnpm.cmd，经 cmd.exe 二次展开命令行。
-# 即便 PowerShell 这边用引号包好，遇到 `|` / `&` / `>` 等 cmd 控制符仍然会
-# 在 pnpm.cmd 的命令行展开阶段被当管道/重定向，报“不是内部或外部命令”。
+# Windows 多次踩坑复盘：
+#   · PowerShell 原生 `& pnpm ...` 会先做一次外部参数加引号/转义，
+#     把 `--grep 守护|开聊` 里的 `|` 裸露出来给 cmd.exe（pnpm 是 .cmd），
+#     cmd 再把 `|` 当管道 → 报“'后半段' 不是内部或外部命令”。
+#   · 改 `cmd /c "..."` 又踩 cmd.exe /C 的「首引号剥皮 + 内嵌引号加倍」规则，
+#     实际到达 cmd 的命令串里 grep 值仍然脱引号 → 同样错误。
 #
-# 最稳做法：不用 PowerShell 的原生外部参数绑定（& pnpm ...），直接用
-# `cmd /c "..."` 跑，并在 cmd 的引号规则里把整条命令放在一对外层双引号
-# 内部（含 `|` 的那层用双引号包起来），再把整个字符串用单引号作为 PowerShell
-# 字面量交付给 cmd.exe。
-function Build-CmdLine([string]$grepValue) {
-  if ($grepValue -eq '') {
-    # 全量：没有 --grep
-    return 'pnpm test:e2e'
-  }
-  # 把 grep 值整个包在 cmd 层的双引号里，对 cmd 而言 | 在引号内是普通字符。
-  # 这里拼出来：pnpm test:e2e -- "--grep=""守护|开聊|..."""
-  # 但 cmd 的引号转义是“重复双引号”，所以要把 grep 值里内嵌的双引号
-  # （一般没有）加倍一下，外面再包一对。
-  $escaped = $grepValue -replace '"', '""'
-  return "pnpm test:e2e -- --grep=`"$escaped`""
-}
-
+# 根治：不用任何 shell，写一个临时 Node 脚本，用 child_process.execFile
+# 直接跑 pnpm.cmd（或非 Windows 下直接跑 pnpm）。execFile 走的是
+# CreateProcessW/execve，不经过 cmd/bash 的命令行解析阶段，参数数组里
+# 写啥就是啥，`|`、`&`、空格、中文、引号全是原样。
 $GrepValue = ''
 if ($All) {
   $Title = '全量 Playwright E2E'
@@ -82,32 +72,166 @@ if ($All) {
   $Title = "Playwright E2E —— 复跑 3 条修复用例（--grep $defaultGrep）"
   $GrepValue = $defaultGrep
 }
-$InnerCmd = Build-CmdLine $GrepValue
-# cmd /c 的规则：如果第一个非空字符是引号，cmd 会剥掉首尾各一双引号——
-# 为防 grep 内嵌引号打乱这层，我们给整个 innerCmd 再包一对双引号，
-# PowerShell 这边用单引号字面量，避免 $ 插值。
-$CmdLine = 'cmd /c "' + $InnerCmd.Replace('"', '""') + '"'
 
-Write-Host "输出目录：$OutDir"
-Write-Host "标题：$Title"
-Write-Host "日志：$LogFile"
-Write-Host ''
+# pnpm argv：pnpm test:e2e [-- --grep=<value>]
+#   pnpm 的第一个“位置参数”之后全是脚本参数（不用再单独写 `--` 分开也能，但
+#   脚本用的是 `test:e2e -- --grep=...`，保险起见分开）。
+$PnpmArgv = New-Object System.Collections.Generic.List[string]
+$PnpmArgv.Add('test:e2e')
+if ($GrepValue -ne '') {
+  $PnpmArgv.Add('--')
+  # grep 的值就是原字符串，里面的 `|` 对 execFile 是普通字符。
+  $PnpmArgv.Add(("--grep={0}" -f $GrepValue))
+}
 
 # —— 执行：完整输出同时写控制台与日志文件 ——
+#
+# 方案：不用任何 shell（cmd/powershell 都不碰 pnpm 的 argv 解析）。
+#   Step 1 PowerShell 侧：定位 pnpm 的真实 JS 入口（避开 .cmd → cmd.exe 解析
+#     的整条链）。做法：找到 pnpm.cmd/pnpm 的 shim 旁边对应的 pnpm.cjs / pnpm.mjs，
+#     或失败时用 `pnpm root -g` 找全局 node_modules，再拼 pnpm/bin/pnpm.cjs。
+#   Step 2 node 侧：用 child_process.spawn(file='node', argv=[pnpmJsEntry, ...argv], shell=false)
+#     跑 E2E。spawn+shell=false 走 CreateProcessW，argv 数组里任何字符原样交付。
 $sw = [System.Diagnostics.Stopwatch]::StartNew()
-"`$ $CmdLine" | Out-File -LiteralPath $LogFile -Encoding utf8
-Write-Host "实际命令：$CmdLine"
+
+function Resolve-PnpmJsEntry {
+  # 先找 pnpm 的命令 shim 路径
+  $cmd = Get-Command pnpm -ErrorAction SilentlyContinue
+  if (-not $cmd) { throw '找不到 pnpm。请先安装：npm i -g pnpm / corepack enable' }
+  $shimPath = $cmd.Source
+  $shimDir = Split-Path -Parent $shimPath
+  # 常见布局 1：npm/pnpm 全局安装：<prefix>/pnpm.cmd 旁边有 node_modules/pnpm/bin/pnpm.cjs
+  $candidate1 = Join-Path $shimDir 'node_modules\pnpm\bin\pnpm.cjs'
+  if (Test-Path -LiteralPath $candidate1) { return $candidate1 }
+  $candidate2 = Join-Path $shimDir 'node_modules\pnpm\bin\pnpm.js'
+  if (Test-Path -LiteralPath $candidate2) { return $candidate2 }
+  # 常见布局 2：corepack：<prefix>/pnpm.cmd 是 corepack shim，没有 pnpm 真文件，
+  #   那就去 %LOCALAPPDATA%\node\corepack\ 里找对应版本已下载的 pnpm 路径——
+  #   不硬猜了，直接退回到读 pnpm.cmd 的内容，看它 invoke 了谁。
+  if ($shimPath -like '*.cmd') {
+    $content = Get-Content -LiteralPath $shimPath -Raw -ErrorAction SilentlyContinue
+    # npm 生成的 .cmd 里一般是 `"%~dp0\node_modules\pnpm\bin\pnpm.cjs"`，
+    # corepack 生成的一般是 `"%~dp0\corepack.CMD" pnpm`。
+    if ($content -match '"%~dp0([^"]+)"') {
+      $rel = $Matches[1]
+      $cand = Join-Path $shimDir $rel
+      if (Test-Path -LiteralPath $cand) {
+        if ($cand -like '*.cjs' -or $cand -like '*.js' -or $cand -like '*.mjs') { return $cand }
+      }
+    }
+    # corepack 分支：fallback 交给下面另一个策略：corepack 自带 shim 本身能接 argv
+    # 我们直接 `node corepack.js pnpm <argv>`——找 corepack.cmd 对应的 JS：
+    if ($content -match 'corepack') {
+      $cpCmd = Get-Command corepack -ErrorAction SilentlyContinue
+      if ($cpCmd) {
+        $cpDir = Split-Path -Parent $cpCmd.Source
+        foreach ($rel in @('node_modules\corepack\dist\corepack.js', 'corepack.js', 'corepack.mjs')) {
+          $cand = Join-Path $cpDir $rel
+          if (Test-Path -LiteralPath $cand) {
+            # 注意：传 corepack 模式时需要把 'pnpm' 当成第一个子命令（argv[1]）。
+            return "COREPACK:$cand"
+          }
+        }
+      }
+    }
+  }
+  # 兜底：用 npm/pnpm 自己报告的 package bin 路径
+  try {
+    $globalDir = & node -e "console.log(require('path').dirname(require.resolve('pnpm/package.json')))" 2>$null
+    if ($globalDir) {
+      $pkg = Join-Path $globalDir 'package.json'
+      if (Test-Path -LiteralPath $pkg) {
+        $obj = Get-Content -LiteralPath $pkg -Raw | ConvertFrom-Json
+        $bin = if ($obj.bin -is [string]) { $obj.bin } else { $obj.bin.pnpm }
+        if ($bin) {
+          $cand = Join-Path $globalDir $bin
+          if (Test-Path -LiteralPath $cand) { return $cand }
+        }
+      }
+    }
+  } catch { /* ignore */ }
+  throw "找不到 pnpm 的 JS 入口（shim=$shimPath）。可手动 corepack prepare pnpm@latest 后重试。"
+}
+
+$resolvedEntry = Resolve-PnpmJsEntry
+if ($resolvedEntry -like 'COREPACK:*') {
+  $PnpmJsEntry = $resolvedEntry.Substring('COREPACK:'.Length)
+  # 把 'pnpm' 插在真正执行的 argv 之前：node <corepack.js> pnpm <原PnpmArgv...>
+  $FinalArgv = New-Object System.Collections.Generic.List[string]
+  $FinalArgv.Add($PnpmJsEntry)
+  $FinalArgv.Add('pnpm')
+  foreach ($a in $PnpmArgv) { $FinalArgv.Add($a) }
+} else {
+  $PnpmJsEntry = $resolvedEntry
+  $FinalArgv = New-Object System.Collections.Generic.List[string]
+  $FinalArgv.Add($PnpmJsEntry)
+  foreach ($a in $PnpmArgv) { $FinalArgv.Add($a) }
+}
+
+# 生成 runner JS：spawn(node.exe, FinalArgv, shell=false)
+$RunnerJs = Join-Path $OutDir '_runner.mjs'
+$argvJson = ConvertTo-Json -Depth 4 -InputObject @($FinalArgv)
+$runnerBody = @'
+import { spawn } from 'node:child_process'
+import { openSync, writeSync, closeSync } from 'node:fs'
+
+// argv[0] 已经是 pnpm 入口文件路径（相对/绝对），其余是 pnpm 的参数。
+const argv = JSON.parse(process.env.NODE_PNPM_ARGV || '[]')
+const logFile = process.env.NODE_PNPM_LOG_FILE
+const cwd = process.env.NODE_PNPM_CWD || process.cwd()
+if (!logFile) { console.error('[runner] NODE_PNPM_LOG_FILE 未设'); process.exit(253) }
+
+const logFd = openSync(logFile, 'a')
+function write(buf) {
+  try { process.stdout.write(buf) } catch {}
+  try { writeSync(logFd, buf) } catch {}
+}
+function onChunk(c) { write(c instanceof Buffer ? c : Buffer.from(c)) }
+
+const child = spawn(process.execPath, argv, {
+  cwd,
+  env: process.env,
+  shell: false,
+  stdio: ['ignore', 'pipe', 'pipe'],
+  windowsHide: true
+})
+child.stdout.on('data', onChunk)
+child.stderr.on('data', onChunk)
+child.on('error', (err) => {
+  onChunk(Buffer.from(`\n[runner error] ${err && err.stack ? err.stack : err}\n`))
+  try { closeSync(logFd) } catch {}
+  process.exit(254)
+})
+child.on('close', (code) => {
+  onChunk(Buffer.from(`\n[exit ${code}]\n`))
+  try { closeSync(logFd) } catch {}
+  process.exit(code ?? 255)
+})
+'@
+[System.IO.File]::WriteAllText($RunnerJs, $runnerBody, [System.Text.UTF8Encoding]::new($false))
+
+$env:NODE_PNPM_ARGV = $argvJson
+$env:NODE_PNPM_LOG_FILE = $LogFile
+$env:NODE_PNPM_CWD = $RepoRoot
+
+# 日志头（人可直接复制执行的近似形式，含中文 grep）
+$displayArgv = New-Object System.Collections.Generic.List[string]
+foreach ($a in $PnpmArgv) {
+  if ($a -match '[\s|&;]') { $displayArgv.Add("`"$a`"") } else { $displayArgv.Add($a) }
+}
+"`$ pnpm $($displayArgv -join ' ')" | Out-File -LiteralPath $LogFile -Encoding utf8
+Write-Host "pnpm JS 入口：$PnpmJsEntry"
+Write-Host "runner 脚本：$RunnerJs"
+Write-Host "argv：$($displayArgv -join ' ')"
 Write-Host ''
 
-# 用 cmd /c 执行，避免 PowerShell 外部参数绑定把含 `|`/`"` 的值传错给 pnpm.cmd。
-# 输出（stdout+stderr）同时走控制台 + Tee 落日志。
-& cmd /c $InnerCmd 2>&1 |
-  Tee-Object -FilePath $LogFile -Append
-
+& node $RunnerJs
 $exitCode = $LASTEXITCODE
+
 $sw.Stop()
 $sec = [math]::Round($sw.Elapsed.TotalSeconds, 1)
-"`n[exit $exitCode] 耗时 ${sec}s" | Out-File -LiteralPath $LogFile -Append -Encoding utf8
+"耗时 ${sec}s" | Out-File -LiteralPath $LogFile -Append -Encoding utf8
+Write-Host " [耗时 ${sec}s, exit=$exitCode]"
 
 # —— summary ——
 $status = if ($exitCode -eq 0) { 'PASS' } else { 'FAIL' }
