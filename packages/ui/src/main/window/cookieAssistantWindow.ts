@@ -56,23 +56,19 @@ export function createCookieAssistantWindow(
     )
   }
 
+  let subProcessOfBossZhipinLoginPageWithPreloadExtension: ChildProcess | null = null
+
+  // ─── 所有 IPC handler 先定义、先注册，再绑定 closed 清理回调 ───
+  // 幂等防御：重复 create 时先清掉旧 handler（close 是异步的，旧 closed 可能还没 fire）
+  ipcMain.off('cookie-saved')
+  ipcMain.off('launch-bosszhipin-login-page-with-preload-extension')
+  ipcMain.off('kill-bosszhipin-login-page-with-preload-extension')
+
   const onCookieSaved = () => {
     saved = true
   }
   ipcMain.on('cookie-saved', onCookieSaved)
 
-  cookieAssistantWindow!.once('closed', () => {
-    subProcessOfBossZhipinLoginPageWithPreloadExtension?.kill()
-    ipcMain.off('launch-bosszhipin-login-page-with-preload-extension', launchHandler)
-    ipcMain.off('kill-bosszhipin-login-page-with-preload-extension', killHandler)
-    ipcMain.off('cookie-saved', onCookieSaved)
-    cookieAssistantWindow = null
-    if (opts.standalone) {
-      process.exit(saved ? 0 : 1)
-    }
-  })
-
-  let subProcessOfBossZhipinLoginPageWithPreloadExtension: ChildProcess | null = null
   const launchHandler = async (ev) => {
     try {
       subProcessOfBossZhipinLoginPageWithPreloadExtension?.kill()
@@ -152,6 +148,18 @@ export function createCookieAssistantWindow(
     }
   }
   ipcMain.on('kill-bosszhipin-login-page-with-preload-extension', killHandler)
+
+  // 此时所有 handler 都已定义，可以安全引用
+  cookieAssistantWindow!.once('closed', () => {
+    subProcessOfBossZhipinLoginPageWithPreloadExtension?.kill()
+    ipcMain.off('launch-bosszhipin-login-page-with-preload-extension', launchHandler)
+    ipcMain.off('kill-bosszhipin-login-page-with-preload-extension', killHandler)
+    ipcMain.off('cookie-saved', onCookieSaved)
+    cookieAssistantWindow = null
+    if (opts.standalone) {
+      process.exit(saved ? 0 : 1)
+    }
+  })
 
   return cookieAssistantWindow!
 }

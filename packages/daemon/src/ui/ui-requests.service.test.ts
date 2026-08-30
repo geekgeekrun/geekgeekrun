@@ -128,11 +128,14 @@ describe('UiRequestsService integration', () => {
   it('2.6.2 killByOwner only kills matching owner', async () => {
     setupElectron()
     const svc = new UiRequestsService()
-    const fakes: any[] = []
-    ;(svc as any).spawnFn = () => {
-      const f = makeFakeChildProcess()
-      fakes.push(f)
-      return f
+
+    // 预创建两个 fake，按 mode 映射——避免并发 mkdtemp 导致 spawnFn
+    // 调用顺序不确定而产生的错位
+    const fA = makeFakeChildProcess() as any
+    const fB = makeFakeChildProcess() as any
+    ;(svc as any).spawnFn = (_argv0: string, args: string[]) => {
+      const mode = args.find((a: string) => a.startsWith('--mode='))?.split('=')[1]
+      return mode === 'm' ? fA : fB
     }
 
     void svc.spawnUiAndWait({ mode: 'm', ownerTaskId: 'A' })
@@ -140,8 +143,8 @@ describe('UiRequestsService integration', () => {
     await FLUSH()
 
     svc.killByOwner('A')
-    expect(fakes[0].killed).toBe(true)
-    expect(fakes[1].killed).toBe(false)
+    expect(fA.killed).toBe(true)
+    expect(fB.killed).toBe(false)
   })
 
   it('2.6.3 killByOwner skips ownerless requests', async () => {

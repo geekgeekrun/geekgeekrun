@@ -71,6 +71,14 @@ export function createBrowserAssistantWindow(
     )
   }
 
+  // 幂等防御：重复 create 时先清掉旧 handler（close 是异步的，旧 closed 可能还没 fire）
+  ipcMain.off('browser-config-saved')
+
+  const onSaved = () => {
+    saved = true
+  }
+  ipcMain.on('browser-config-saved', onSaved)
+
   browserAssistantWindow!.once('closed', () => {
     browserAssistantWindow = null
     ipcMain.off('browser-config-saved', onSaved)
@@ -78,11 +86,6 @@ export function createBrowserAssistantWindow(
       process.exit(saved ? 0 : 1)
     }
   })
-
-  const onSaved = () => {
-    saved = true
-  }
-  ipcMain.on('browser-config-saved', onSaved)
 
   registerHandleWithWindow(
     browserAssistantWindow,
