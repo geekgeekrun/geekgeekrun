@@ -286,34 +286,95 @@ function killProcessTree(pid?: number): void {
  * Windows 由 taskkill /T 覆盖，无需此路径。
  */
 /**
- * 数一数还有几个进程挂在这个隔离运行时目录上（只数不杀）。
- *
- * 这是 P2 「进程树清理」的**可观测性**所在：`closeApp` 与 `globalTeardown` 都会
- * 兜底清扫，兜底一开，清理失效也照样绿。要证明清理真的生效，就得在任何清扫
- * 之前数一次。
+ * 从 daemon 单例锁文件里读 pid（若存在且格式合法）。
+ * 供 Windows/macOS 统一定位守护进程：命令行不带 GEEKGEEKRUN_HOME，但锁文件永远在 runtimeDir。
  */
-export function countProcessesByRuntimeDir(runtimeDir: string): number {
-  if (process.platform === 'win32' || !runtimeDir) return 0
+function readDaemonLockPid(runtimeDir: string): number | null {
   try {
-    const result = spawnSync('ps', ['-E', '-A', '-o', 'pid=,command='], {
-      encoding: 'utf8',
-      maxBuffer: 64 * 1024 * 1024
-    })
-    return (result.stdout ?? '')
-      .split('\n')
-      .filter((line) => line.includes(runtimeDir))
-      .map((line) => Number(line.trim().split(/\s+/)[0]))
-      .filter((pid) => Number.isInteger(pid) && pid > 0 && pid !== process.pid).length
+    const lockPath = path.join(runtimeDir, 'run', 'daemon.lock')
+    if (!fs.existsSync(lockPath)) return null
+    const raw = fs.readFileSync(lockPath, 'utf-8')
+    const obj = JSON.parse(raw) as { pid?: unknown }
+    return typeof obj.pid === 'number' && obj.pid > 0 ? obj.pid : null
   } catch {
-    return 0
+    return null
   }
 }
 
-export function killProcessesByRuntimeDir(runtimeDir: string): void {
-  if (process.platform === 'win32' || !runtimeDir) return
+/**
+ * Windows 下枚举所有进程（pid + ppid + command line）。
+ * 用 Get-CimInstance 而不是 wmic（后者已 deprecated 且输出不可靠）。
+ */
+interface WinProc {
+  pid: number
+  ppid: number
+  commandLine: string
+}
+function listWindowsProcesses(): WinProc[] {
+  if (process.platform !== 'win32') return []
   try {
-    // macOS/BSD 的 ps -E 会把环境变量附在命令行之后，故可直接匹配到 GEEKGEEKRUN_HOME。
-    // -A 不能少：没有它 ps 只列当前终端的进程（实测输出仅 56 字节），整个清扫会静默变成空操作。
+    const ps = spawnSync(
+      'powershell',
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,CommandLine | ConvertTo-Csv -NoTypeInformation'
+      ],
+      { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }
+    )
+    if (ps.status !== 0) return []
+    const lines = (ps.stdout ?? '').split(/\r?\n/).filter(Boolean)
+    if (lines.length < 2) return []
+    // CSV header 固定："ProcessId","ParentProcessId","CommandLine"
+    const out: WinProc[] = []
+    for (let i = 1; i < lines.length; i++) {
+      // 手动解析简单 CSV（字段可能被双引号包裹；command line 可能含逗号）
+      // 仅三列且前两列一定是数字，所以能稳妥 split
+      const m = lines[i].match(/^"?(\d+)"?,"?(\d+)"?,"?(.*)"?$/)
+      if (!m) continue
+      const pid = Number(m[1])
+      const ppid = Number(m[2])
+      const commandLine = (m[3] ?? '').replace(/"",""/g, '","') // 简单还原转义残留
+      if (!Number.isInteger(pid) || pid <= 0) continue
+      out.push({ pid, ppid: Number.isInteger(ppid) && ppid > 0 ? ppid : 0, commandLine })
+    }
+    return out
+  } catch {
+    return []
+  }
+}
+
+/**
+ * 跨平台：拿到「挂在这个 runtimeDir 上的所有 pid」。
+ * 命中条件（任一）：
+ *   1) 进程 command line 包含 runtimeDir 路径
+ *   2) 进程 pid 等于 daemon.lock 里的 pid（守护进程本身——它通常是 detached 的，
+ *      命令行未必带 GEEKGEEKRUN_HOME，但其单例锁写在 runtimeDir/run/ 下）
+ *   3) macOS/Linux 作为兜底：ps -E 的整行包含 runtimeDir（环境变量里带 GEEKGEEKRUN_HOME）
+ */
+function collectRuntimePids(runtimeDir: string): Set<number> {
+  const pids = new Set<number>()
+  if (!runtimeDir) return pids
+
+  const daemonPid = readDaemonLockPid(runtimeDir)
+
+  if (process.platform === 'win32') {
+    const norm = runtimeDir.toLowerCase()
+    for (const p of listWindowsProcesses()) {
+      if (p.pid === process.pid) continue
+      const cmd = p.commandLine.toLowerCase()
+      if (cmd.includes(norm)) {
+        pids.add(p.pid)
+      } else if (daemonPid && p.pid === daemonPid) {
+        pids.add(p.pid)
+      }
+    }
+    return pids
+  }
+
+  // macOS / Linux：ps -E，环境变量附在命令行之后，包含 GEEKGEEKRUN_HOME
+  try {
     const result = spawnSync('ps', ['-E', '-A', '-o', 'pid=,command='], {
       encoding: 'utf8',
       maxBuffer: 64 * 1024 * 1024
@@ -323,14 +384,58 @@ export function killProcessesByRuntimeDir(runtimeDir: string): void {
       if (!line.includes(runtimeDir)) continue
       const pid = Number(line.trim().split(/\s+/)[0])
       if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) continue
-      try {
-        process.kill(pid, 'SIGKILL')
-      } catch {
-        // 可能已退出
-      }
+      pids.add(pid)
     }
   } catch {
-    // ps 不可用（如部分 Linux 容器）时放弃兜底，不影响用例结果
+    /* ignore */
+  }
+  // 守护进程 pid 可能刚 fork 完，命令行/环境变量 ps 还没刷新——按锁文件补一次
+  if (daemonPid && daemonPid !== process.pid) {
+    // 验证存活：0 信号在 Node 对所有平台都不会真正发信号，仅检查进程表
+    try {
+      process.kill(daemonPid, 0)
+      pids.add(daemonPid)
+    } catch {
+      /* 已退出 */
+    }
+  }
+  return pids
+}
+
+/**
+ * 数一数还有几个进程挂在这个隔离运行时目录上（只数不杀）。
+ *
+ * 这是 P2 「进程树清理」的**可观测性**所在：`closeApp` 与 `globalTeardown` 都会
+ * 兜底清扫，兜底一开，清理失效也照样绿。要证明清理真的生效，就得在任何清扫
+ * 之前数一次。
+ */
+export function countProcessesByRuntimeDir(runtimeDir: string): number {
+  return collectRuntimePids(runtimeDir).size
+}
+
+export function killProcessesByRuntimeDir(runtimeDir: string): void {
+  const pids = [...collectRuntimePids(runtimeDir)]
+  if (!pids.length) return
+
+  if (process.platform === 'win32') {
+    // taskkill /T /F 能树杀整棵后代（含 renderer/gpu/utility/守护进程子进程）。
+    // 逐个 pid 调，避免超长 pid 列表超参数长度。
+    for (const pid of pids) {
+      try {
+        spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' })
+      } catch {
+        /* ignore */
+      }
+    }
+    return
+  }
+
+  for (const pid of pids) {
+    try {
+      process.kill(pid, 'SIGKILL')
+    } catch {
+      // 可能已自行退出
+    }
   }
 }
 

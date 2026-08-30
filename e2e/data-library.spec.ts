@@ -1,7 +1,7 @@
 import { test, expect } from './fixtures/electron-app'
-import type { ElectronApplication, Page } from '@playwright/test'
+import type { ElectronApplication, Page, Route } from '@playwright/test'
 
-/** 在主进程用桩覆盖某个 invoke handler（幂等）。 */
+/** 在主进程用桩覆盖某个 invoke handler（幂等）。P4 切 HTTP 通道后大部分场景应改用 stubDaemonRecordsRoute。 */
 async function stubHandle(app: ElectronApplication, channel: string, returnValue: unknown) {
   await app.evaluate(
     ({ ipcMain }, { channel, returnValue }) => {
@@ -17,17 +17,57 @@ async function stubHandle(app: ElectronApplication, channel: string, returnValue
 }
 
 /**
+ * 在渲染层拦截 `/api/records/<name>` 的 fetch 请求，返回假数据。
+ *
+ * P4 3.3 之后 5 个数据页全部走守护进程 HTTP（`client.queryRecords()`），
+ * 旧的 stubHandle() 只能覆盖 IPC handler，不再生效。必须用 `page.route`
+ * 直接拦截浏览器侧 fetch：它不关心 endpoint 地址 & 鉴权 token，只管 URL
+ * 路径名，匹配 `<name>`（如 autoStartChatRecord/jobLibrary 等）就返回假数据。
+ *
+ * 若 `seeds[name]` 未设，返回空结果（对那 5 条只验证列头、不验证行的用例已足够）。
+ */
+async function stubDaemonRecordsRoute(
+  win: Page,
+  seeds: Record<string, { data: unknown[]; totalItemCount: number; pageNo: number }> = {}
+): Promise<void> {
+  const handler = async (route: Route) => {
+    const url = new URL(route.request().url())
+    // /api/records/<name>  或  /api/records/job-history/<encryptId>
+    const m = url.pathname.match(/\/api\/records(?:\/job-history)?\/([^/]+)\/?$/)
+    if (!m) {
+      await route.continue()
+      return
+    }
+    const name = decodeURIComponent(m[1])
+    const seeded = seeds[name]
+    // client-sdk 直接 res.json()，外层消费 res.data / res.totalItemCount / res.pageNo
+    const body = seeded ?? {
+      data: [],
+      totalItemCount: 0,
+      pageNo: Number(url.searchParams.get('pageNo') || 1)
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(body)
+    })
+  }
+  await win.route('http://127.0.0.1:**/api/records/**', handler)
+  await win.route('http://localhost:**/api/records/**', handler)
+}
+
+/**
  * MainLayout 下的数据表格页 E2E：开聊记录 / 标记不合适 / 职位库 / BOSS库 / 公司库。
  *
- * 这些页面挂载时经 IPC（get-auto-start-chat-record / get-mark-as-not-suit-record /
- * get-job-library / get-boss-library / get-company-library）查询本地 SQLite。用例：
+ * 这些页面挂载时经 守护进程 HTTP（client.queryRecords: name=autoStartChatRecord/
+ * markAsNotSuitRecord/jobLibrary/bossLibrary/companyLibrary）查询本地 SQLite。用例：
  *   - 强制 hash 路由到该子页（对抗 BootstrapSplash 自动跳转竞态）；
  *   - 断言表格列头渲染（模板静态列头，空数据也应出现）——即验证「页面 + DB 查询链路」
  *     端到端可跑通、不报错；
- *   - 断言渲染进程无未捕获异常（若 DB 查询 handler 抛错，会以 pageerror 暴露）。
+ *   - 断言渲染进程无未捕获异常（若 HTTP 查 handler 抛错，会以 pageerror 暴露）。
  *
  * 隔离：运行时目录经 GEEKGEEKRUN_HOME 指向临时目录，public.db 建在其中，不碰真实数据；
- * 无种子数据，故断言列头而非具体行。
+ * 实际数据请求由 stubDaemonRecordsRoute 拦截返回空或种子，不依赖真的守护进程。
  */
 
 async function openMainLayoutTab(win: Page, sub: string, probe: string | RegExp) {
@@ -67,6 +107,10 @@ test.describe('数据表格页（本地 SQLite 视图）', () => {
       const pageErrors: string[] = []
       mainWindow.on('pageerror', (err) => pageErrors.push(String(err)))
 
+      // 提前拦截守护进程 HTTP：5 页在挂载时都会发 queryRecords，没有真守护进程会抛 404/500。
+      // 不种任何数据，只回空结构——列头是模板静态内容，照样能断言。
+      await stubDaemonRecordsRoute(mainWindow)
+
       await openMainLayoutTab(mainWindow, page.sub, page.probe)
 
       for (const header of page.headers) {
@@ -77,9 +121,10 @@ test.describe('数据表格页（本地 SQLite 视图）', () => {
     })
   }
 
-  test('开聊记录：有数据时渲染表格行并显示分页总数', async ({ electronApp, mainWindow }) => {
-    // 打桩 DB 查询返回若干行 + 总数（>单页容量）以驱动表格渲染与分页显示。
-    // DB 查询链路本身由 sqlite-plugin 单测覆盖，这里 E2E 验证「视图渲染行 + 分页」。
+  test('开聊记录：有数据时渲染表格行并显示分页总数', async ({ mainWindow }) => {
+    // 打桩守护进程 HTTP 的 queryRecords('autoStartChatRecord') 返回若干行 + 总数（>单页容量），
+    // 以驱动表格渲染与分页显示。DB 链路本身由 sqlite-plugin 单测覆盖，
+    // 这里 E2E 验证「视图渲染行 + 分页」。
     const seededRows = [
       {
         companyName: '测试公司甲',
@@ -108,8 +153,8 @@ test.describe('数据表格页（本地 SQLite 视图）', () => {
         encryptJobId: 'enc-2'
       }
     ]
-    await stubHandle(electronApp, 'get-auto-start-chat-record', {
-      data: { data: seededRows, totalItemCount: 250, pageNo: 1 }
+    await stubDaemonRecordsRoute(mainWindow, {
+      autoStartChatRecord: { data: seededRows, totalItemCount: 250, pageNo: 1 }
     })
 
     await openMainLayoutTab(mainWindow, 'StartChatRecord', '职位分类')
