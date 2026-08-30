@@ -12,7 +12,7 @@
     playwright CLI —— shell=false 走 CreateProcessW/execve，argv 数组按字节
     原样交付，完全避开所有 shell 解析层。
 
-  默认 grep：上次 3 条失败用例（daemon-lifecycle × 2 + data-library × 1）。
+  默认（不传参）：复跑上次 3 条失败用例（daemon-lifecycle × 2 + data-library × 1）。
   用 -All 跑全量；用 -Grep "foo|bar" 自定义。
 
 .EXAMPLE
@@ -22,14 +22,17 @@
 #>
 
 param(
-  [Parameter(Mandatory = $false, ParameterSetName = 'All')]
+  # 单一参数集，不用 ParameterSetName（某些 PowerShell 版本对默认集解析有坑）。
+  # 互斥逻辑用下面的 if 自己判断。
   [switch]$All,
-
-  [Parameter(Mandatory = $false, ParameterSetName = 'Grep')]
-  [string]$Grep
+  [string]$Grep = ''
 )
 
 $ErrorActionPreference = 'Stop'
+
+if ($All -and $Grep -ne '') {
+  throw '-All 与 -Grep 互斥，只能传其中一个。'
+}
 
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 $stamp = Get-Date -Format 'yyyy-MM-dd_HH-mm-ss'
@@ -44,10 +47,11 @@ $RunnerFile = Join-Path $OutDir '_runner.mjs'
 $GrepValue = ''
 if ($All) {
   $Title = '全量 Playwright E2E'
-} elseif ($PSCmdlet.ParameterSetName -eq 'Grep' -and $Grep -ne '') {
+} elseif ($Grep -ne '') {
   $Title = "Playwright E2E（自定义 --grep）"
   $GrepValue = $Grep
 } else {
+  # 默认：上次 3 条失败用例（daemon-lifecycle × 2 + data-library × 1）
   $defaultGrep = '守护进程会自己走|开聊记录：有数据时渲染表格行并显示分页总数'
   $Title = "Playwright E2E —— 复跑 3 条修复用例（--grep 含管道符）"
   $GrepValue = $defaultGrep

@@ -109,6 +109,16 @@ export async function bootstrapDaemonService(
     }
   )
 
+  // 渲染层跨域直连：dev 下页面 origin 是 http://localhost:5173，生产是 file://
+  // （origin 为 null），fetch 127.0.0.1:<port> 都属跨域——不开 CORS 的话所有
+  // 数据页请求都会在 preflight 被 Chromium 拦下，页面只能拿到空数据。
+  // 安全性不受影响：daemon 只绑 127.0.0.1，鉴权仍靠 Bearer token。
+  app.enableCors({
+    origin: '*',
+    allowedHeaders: 'Authorization, Content-Type',
+    methods: 'GET,POST,OPTIONS'
+  })
+
   await app.listen(0, '127.0.0.1')
 
   const httpServer = app.getHttpServer() as HttpServer
