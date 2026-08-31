@@ -2,7 +2,9 @@
 
 ## Purpose
 TBD - created by archiving change baseline-project-state. Update Purpose after archive.
+
 ## Requirements
+
 ### Requirement: 运行时目录布局与首次初始化
 
 系统 SHALL 将全部运行时状态（用户配置、登录凭据、缓存、数据库）落在**运行时根目录**下，而非仓库或安装目录；仓库内只保存 `default-config-file/` 与 `default-storage-file/` 两套模板。运行时根目录 SHALL 由单一入口 `@geekgeekrun/utils/runtime-dir.mjs` 的 `getRuntimeFolderPath()` 统一解析：当环境变量 `GEEKGEEKRUN_HOME` 被设置且去除首尾空白后非空时，SHALL 采用它（展开前导 `~/` 后 `path.resolve` 为绝对路径）；否则 SHALL 回退为 `os.homedir()` 下的 `.geekgeekrun`。所有消费方 MUST 经该单一入口取得根目录，MUST NOT 各自硬编码 `os.homedir()/.geekgeekrun`。其下 `config/`（`configFolderPath`）与 `storage/`（`storageFilePath`）在根目录确定后派生。`ensureRuntimeFolderPathExist()` MUST 仅创建 `config` 与 `storage` 两个子目录；`cache/` 目录不由核心初始化创建，而是 UI 层在下载 Google Chrome for Testing 时独立使用。首次运行时 `ensureConfigFileExist()` 与 `ensureStorageFileExist()` SHALL 遍历登记文件列表，对任何缺失的文件写入其模板内容，且对已存在文件不作改动（幂等「缺则补、存则不动」），因此不会覆盖用户已有配置。默认情形（未设 `GEEKGEEKRUN_HOME`）的目录布局与行为 SHALL 与引入本能力前逐字节一致。
@@ -152,3 +154,20 @@ TBD - created by archiving change baseline-project-state. Update Purpose after a
 - **WHEN** 运行期遇到 `job-not-suit-reason-code-to-text-cache.json` 中尚无的新原因码
 - **THEN** 系统读出现有映射、补充新码后写回该缓存文件
 
+### Requirement: runtime.json 任务运行时配置
+
+系统 SHALL 在运行时配置目录下支持一个任务运行时配置文件，字段包括**运行时种类**与**可执行文件路径**。该文件 SHALL 纳入既有的配置文件体系：缺失时按模板生成，内容非法时不阻断启动。
+
+缺省语义 SHALL 是「使用本程序自带的运行时」——文件不存在、字段缺失、或种类无法识别时，系统的行为与该配置引入之前完全一致。该文件 MUST NOT 成为启动的必要条件。
+
+路径字段 SHALL 允许为空（表示由种类推导默认路径）。配置的校验与失败回退语义见 `runner-runtime`。
+
+#### Scenario: 文件缺失时按默认运行
+
+- **WHEN** 运行时配置文件不存在
+- **THEN** 系统 SHALL 按默认运行时启动任务，MUST NOT 因缺少该文件而失败
+
+#### Scenario: 内容非法时自愈
+
+- **WHEN** 该文件内容无法解析或字段取值非法
+- **THEN** 系统 SHALL 回退到默认运行时并告知用户，MUST NOT 阻断应用启动
