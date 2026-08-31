@@ -124,7 +124,7 @@ export function resolveRuntimeSync(
 }
 
 /** 非 Electron 运行时的 spawn 参数构造。任务入口脚本路径由调用方追加。 */
-function buildNonElectronSpec(kind: RuntimeKind, execPath: string): RuntimeSpec {
+export function buildNonElectronSpec(kind: RuntimeKind, execPath: string): RuntimeSpec {
   const spec: RuntimeSpec = {
     kind,
     execPath,
@@ -138,6 +138,45 @@ function buildNonElectronSpec(kind: RuntimeKind, execPath: string): RuntimeSpec 
   // Bun 不需要额外参数（脚本路径直接跟在 bun 后面）
   // Node 也不需要额外参数
   return spec
+}
+
+// ─── 3.5 spawn argv 推导（参数等价性验证用） ──────────────────────────────
+
+/**
+ * 给定 RuntimeSpec + 入口脚本 + 业务参数 → 推导出最终 spawn argv。
+ * 同时给出「进程内 process.argv 会看到什么」以及「入口脚本 / 业务参数
+ * 在 argv 中的位置」。
+ *
+ * 这是纯函数，不 spawn 任何进程——用来验证不同 runtime 下 argv 布局
+ * 是否满足「任务代码用 indexOf 定位入口脚本再 slice 就能拿到同样的
+ * 业务参数」这一等价性约束。
+ */
+export interface DerivedSpawnArgs {
+  /** 要传给 spawn 的完整 argv 数组（不含 command） */
+  spawnArgs: string[]
+  /** 子进程内 process.argv 会看到的完整序列 */
+  processArgv: string[]
+  /** 入口脚本在 processArgv 中的索引（= spec.args.length + 1） */
+  entryScriptIndex: number
+  /** 业务参数在 processArgv 中的起始索引（= spec.args.length + 2） */
+  bizArgsStartIndex: number
+}
+
+export function deriveSpawnArgs(
+  spec: RuntimeSpec,
+  entryScriptPath: string,
+  bizArgs: string[] = []
+): DerivedSpawnArgs {
+  const spawnArgs = [...spec.args, entryScriptPath, ...bizArgs]
+  const processArgv = [spec.execPath, ...spawnArgs]
+  // spawn(command, [...args]) → process.argv[0]=command, [1..]=args
+  // entryScript 在 args 中的位置是 spec.args.length → 在 argv 中是 spec.args.length + 1
+  return {
+    spawnArgs,
+    processArgv,
+    entryScriptIndex: spec.args.length + 1,
+    bizArgsStartIndex: spec.args.length + 2
+  }
 }
 
 // ─── 探测 ────────────────────────────────────────────────────────────────
