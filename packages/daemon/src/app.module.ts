@@ -12,6 +12,7 @@ import {
 } from './tasks/exit-report.controller.js'
 import { DAEMON_CONTEXT, DaemonContext } from './runtime/daemon-context.js'
 import { UiRequestsController } from './ui/ui-requests.controller.js'
+import { RuntimesController } from './runtime/runtimes.controller.js'
 import { UiRequestsService } from './ui/ui-requests.service.js'
 
 @Module({})
@@ -19,7 +20,7 @@ export class AppModule {
   static register(ctx: DaemonContext, recordExitReport: ExitReportRecorder | null = null): DynamicModule {
     return {
       module: AppModule,
-      controllers: [HealthController, SessionsController, ExitReportController, RecordsController, UiRequestsController],
+      controllers: [HealthController, SessionsController, ExitReportController, RecordsController, UiRequestsController, RuntimesController],
       providers: [
         { provide: DAEMON_CONTEXT, useValue: ctx },
         { provide: EXIT_REPORT_RECORDER, useValue: recordExitReport },
