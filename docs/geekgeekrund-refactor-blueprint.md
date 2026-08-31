@@ -247,7 +247,12 @@ worker 侧把「每秒轮询 ppid」换成**「WS 连接断开即自杀」**（�
 （31 项完成 30 项，仅剩需要真实 BOSS 账号的手工验证）；**P4 实现完毕待归档**
 （`move-data-plane-to-http`：数据页与运行记录全部走守护进程 HTTP，旧
 worker_threads 通道已删除；期间修复 CSP/CORS 双重拦截的产品级缺陷——修复前
-打包产物下数据页全空）。
+打包产物下数据页全空）；**P5 实现完毕待归档**（`standalone-assistant-modes`：
+六助手拆为 `features/<name>/{window,ipc,standalone}.ts`；旧 daemon 192→148 行；
+跨进程 focus 信号经 stdin 管道；UI 请求服务去重 + 结果广播）；
+**P6 实现完毕待归档**（`pluggable-runner-runtime`：runtime.json 配置解析 +
+探测模块 + 旧 daemon.js 接入 + `/api/runtimes` 端点；18 单测全绿；
+跨 runtime argv 布局对齐经 5 集成测试验证；默认 electron 分支零行为变化）。
 
 归档时踩到的一条规律值得记下：**每归档一个阶段，后续阶段的 delta 就可能失效**。
 MODIFIED 会整块替换 requirement，主 spec 里新增的 scenario 会让还没落地的 delta
