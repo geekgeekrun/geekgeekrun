@@ -33,6 +33,7 @@ import {
   stopWithEscalation,
   killProcessesMatching
 } from '../shared/process-group.js'
+import { RestartPolicy } from '../runtime/restart-policy.js'
 
 // 类型断言：shared 的形状由 state.js 的 export 决定
 const sharedTyped = shared as unknown as {
@@ -119,6 +120,9 @@ export class TaskManagerService {
   private readonly logger = new Logger(TaskManagerService.name)
   private broadcastFn: ((msg: unknown) => void) | null = null
 
+  /** 熔断状态机实例 —— key = workerId（跨重启不变，天然 singletonKey 粒度） */
+  private readonly restartPolicies = new Map<string, RestartPolicy>()
+
   /** 从外部注入 WS 广播函数（bootstrapDaemonService 后调用） */
   setBroadcast(fn: (msg: unknown) => void): void {
     this.broadcastFn = fn
@@ -126,6 +130,16 @@ export class TaskManagerService {
 
   private broadcast(message: unknown): void {
     this.broadcastFn?.(message)
+  }
+
+  /** workerId 对应的 RestartPolicy —— 没有就 new 一份 */
+  private getPolicy(workerId: string): RestartPolicy {
+    let p = this.restartPolicies.get(workerId)
+    if (!p) {
+      p = new RestartPolicy(workerId)
+      this.restartPolicies.set(workerId, p)
+    }
+    return p
   }
 
   // ─── 派生 ──────────────────────────────────────────────────────────────
@@ -253,19 +267,56 @@ export class TaskManagerService {
           restartCount: nextRestartCount
         })
 
-        // 自动重启（2s 延迟）
+        // 自动重启 —— 先过熔断判定，再决定延迟多久（或根本不重启）
         if (shouldRestart && !isStopped && isCurrentInstance) {
-          setTimeout(() => {
-            if (!sharedTyped.workers.has(workerId) && !sharedTyped.stoppedWorkers.has(workerId)) {
-              void this._spawnAndRegister(
-                { workerId, command, args, env, owner, persistent: workerInfo.persistent },
-                nextRestartCount
-              )
-            } else if (sharedTyped.stoppedWorkers.has(workerId)) {
-              sharedTyped.stoppedWorkers.delete(workerId)
-              this.broadcast({ type: 'worker-exited', workerId, code, signal, restarting: false, restartCount: nextRestartCount })
-            }
-          }, 2000)
+          const policy = this.getPolicy(workerId)
+          const uptimeMs = Date.now() - workerInfo.startTime
+          const decision = policy.onExit({
+            uptimeMs,
+            reasonCode: reason.code,
+            restartable: reason.restartable
+          })
+
+          if (decision.shouldBlock) {
+            // —— 熔断！不立刻重启，广播事件、等回话（默认超时后自动继续）——
+            this.logger.warn(
+              `worker ${workerId} 熔断！trigger=${decision.trigger} ` +
+                `reason=${reason.code} waitMs=${decision.waitMs}`
+            )
+            this.broadcast({
+              type: 'circuit-breaker',
+              workerId,
+              trigger: decision.trigger,
+              reason: { code: reason.code, message: reason.message },
+              sameCauseCount: decision.sameCauseCount,
+              anyCauseCount: decision.anyCauseCount,
+              waitMs: decision.waitMs,
+              autoResumeAt: Date.now() + decision.waitMs
+            })
+            // 延迟重启 —— 守护进程 MUST NOT 因等待而阻塞（setTimeout 不阻塞事件循环）
+            setTimeout(() => {
+              if (!sharedTyped.workers.has(workerId) && !sharedTyped.stoppedWorkers.has(workerId)) {
+                this.logger.log(`worker ${workerId} 熔断超时到期，自动重启`)
+                void this._spawnAndRegister(
+                  { workerId, command, args, env, owner, persistent: workerInfo.persistent },
+                  nextRestartCount
+                )
+              }
+            }, decision.waitMs)
+          } else {
+            // —— 正常重启（2s 硬编码延迟）——
+            setTimeout(() => {
+              if (!sharedTyped.workers.has(workerId) && !sharedTyped.stoppedWorkers.has(workerId)) {
+                void this._spawnAndRegister(
+                  { workerId, command, args, env, owner, persistent: workerInfo.persistent },
+                  nextRestartCount
+                )
+              } else if (sharedTyped.stoppedWorkers.has(workerId)) {
+                sharedTyped.stoppedWorkers.delete(workerId)
+                this.broadcast({ type: 'worker-exited', workerId, code, signal, restarting: false, restartCount: nextRestartCount })
+              }
+            }, 2000)
+          }
         } else if (sharedTyped.stoppedWorkers.has(workerId)) {
           sharedTyped.stoppedWorkers.delete(workerId)
         }
@@ -279,6 +330,9 @@ export class TaskManagerService {
     workerProcess.on('error', (err) => {
       this.logger.error(`worker ${workerId} spawn error: ${err.message}`)
     })
+
+    // 熔断状态机计时起点 —— **进程 spawn 这一刻**，不是收到 start 请求
+    this.getPolicy(workerId).markStarted()
 
     const workerInfo: WorkerInfo = {
       process: workerProcess as unknown as WorkerInfo['process'],

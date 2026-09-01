@@ -90,6 +90,20 @@ export const EXIT_REASON = Object.freeze({
     code: 'USER_STOPPED',
     restartable: false,
     message: '用户主动停止'
+  }),
+
+  /**
+   * 熔断后**用户选择不再继续**。
+   *
+   * 与 USER_STOPPED 区分开：用户主动点停止是「我不要这个任务了」；熔断后的停止
+   * 是「我知道它在反复失败，先别重启了」——两者语义不同，统计与呈现也不该混。
+   *
+   * 同样不配 legacyExitCode——这是守护进程的结论，不是任务产生的退出码。
+   */
+  USER_REFUSED_CONTINUE: Object.freeze({
+    code: 'USER_REFUSED_CONTINUE',
+    restartable: false,
+    message: '任务反复失败，用户选择停止重启'
   })
 })
 

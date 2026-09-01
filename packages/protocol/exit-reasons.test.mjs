@@ -6,7 +6,8 @@ import {
   toLegacyExitCode,
   fromLegacyExitCode,
   getNoAutoRestartLegacyExitCodes,
-  buildLegacyExitCodeEnum
+  buildLegacyExitCodeEnum,
+  resolveExitReason
 } from './exit-reasons.mjs'
 
 // 迁移前两份手写枚举的并集（CLI 侧 6 项 + UI 侧独有的 LLM_UNAVAILABLE）。
@@ -22,7 +23,7 @@ const EXPECTED_LEGACY = {
 }
 
 // 守护进程合成的原因：任务不会主动上报它们
-const SYNTHESIZED = ['UNREPORTED_CRASH', 'USER_STOPPED']
+const SYNTHESIZED = ['UNREPORTED_CRASH', 'USER_STOPPED', 'USER_REFUSED_CONTINUE']
 
 describe('注册表取值', () => {
   it.each(Object.entries(EXPECTED_LEGACY))('%s 的 legacyExitCode === %i', (code, legacy) => {
@@ -174,6 +175,33 @@ describe('守护进程合成的原因', () => {
 
   it('不进「不重启的旧数字码」集合', () => {
     expect(getNoAutoRestartLegacyExitCodes().sort((a, b) => a - b)).toEqual([82, 85, 86])
+  })
+})
+
+describe('熔断相关 — USER_REFUSED_CONTINUE', () => {
+  const r = EXIT_REASON.USER_REFUSED_CONTINUE
+
+  it('restartable === false — 熔断后拒绝继续不会再自动拉起来', () => {
+    expect(r.restartable).toBe(false)
+    expect(isRestartable('USER_REFUSED_CONTINUE')).toBe(false)
+  })
+
+  it('没有 legacyExitCode — 守护进程合成，不是任务产生的退出码', () => {
+    expect('legacyExitCode' in r).toBe(false)
+    expect(r.legacyExitCode).toBeUndefined()
+    expect(toLegacyExitCode('USER_REFUSED_CONTINUE')).toBeUndefined()
+  })
+
+  it('不进旧枚举、不进「不重启数字码」集合', () => {
+    expect(buildLegacyExitCodeEnum()['USER_REFUSED_CONTINUE']).toBeUndefined()
+    expect(getNoAutoRestartLegacyExitCodes()).not.toContain(expect.anything())
+    expect(buildLegacyExitCodeEnum()).not.toContain('USER_REFUSED_CONTINUE')
+  })
+
+  it('resolveExitReason 不会自然产出它——它是熔断状态机的结论', () => {
+    // resolveExitReason 的四条路：用户停止 > 任务上报 > 旧数字码 > 崩溃兜底
+    // 没有一条会走到 USER_REFUSED_CONTINUE；它只能由熔断状态机显式调用写入
+    expect(resolveExitReason({ taskId: 't', exitCode: null, wasStoppedByUser: false, report: null }).code).not.toBe('USER_REFUSED_CONTINUE')
   })
 })
 
