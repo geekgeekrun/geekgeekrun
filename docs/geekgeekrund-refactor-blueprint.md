@@ -242,17 +242,14 @@ worker 侧把「每秒轮询 ppid」换成**「WS 连接断开即自杀」**（�
 无上限，于是必然失败的任务会每 2 秒重启一次、永远。在本项目里这还意味着反复登录
 与请求，会触发目标站点的风控。
 
-进度：**P0、P1 已实现并归档**；**P2 实现中**（Windows 真实终端验收已通过：4 组集成
-测试 + 25 条 E2E 全绿 + 打包产物人工确认，具备合并条件）；**P3 实现中**
-（31 项完成 30 项，仅剩需要真实 BOSS 账号的手工验证）；**P4 实现完毕待归档**
-（`move-data-plane-to-http`：数据页与运行记录全部走守护进程 HTTP，旧
-worker_threads 通道已删除；期间修复 CSP/CORS 双重拦截的产品级缺陷——修复前
-打包产物下数据页全空）；**P5 实现完毕待归档**（`standalone-assistant-modes`：
-六助手拆为 `features/<name>/{window,ipc,standalone}.ts`；旧 daemon 192→148 行；
-跨进程 focus 信号经 stdin 管道；UI 请求服务去重 + 结果广播）；
-**P6 实现完毕待归档**（`pluggable-runner-runtime`：runtime.json 配置解析 +
-探测模块 + 旧 daemon.js 接入 + `/api/runtimes` 端点；18 单测全绿；
-跨 runtime argv 布局对齐经 5 集成测试验证；默认 electron 分支零行为变化）。
+进度：**P0–P8 全部实现并归档**（`extract-shared-protocol-package` 到
+`retire-legacy-jsonl-protocol`，归档目录见 `openspec/changes/archive/`）。
+P8 归档时故意保留了 sqlite-plugin 端点化与 legacyExitCode/GEEKGEEKRUND_NO_AUTO_RESTART
+清理作为后续 change——详见 `sqlite-plugin-via-daemon-endpoints`（已提案）。
+
+蓝图阶段拆分外的在途 change：
+- `pause-and-confirm-on-restart-loop`（熔断同一原因反复重启）
+- `migrate-read-no-reply-reminder`（Playwright 迁移，依赖 P2 进程组清理）
 
 归档时踩到的一条规律值得记下：**每归档一个阶段，后续阶段的 delta 就可能失效**。
 MODIFIED 会整块替换 requirement，主 spec 里新增的 scenario 会让还没落地的 delta

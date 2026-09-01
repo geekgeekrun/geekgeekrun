@@ -1,0 +1,142 @@
+/**
+ * RecordsController 端到端验证——NestJS + fetch，走 HTTP 完整链路。
+ *
+ * 覆盖：controller → persistence-write.service → TypeORM DataSource → SQLite
+ * 每一环都走真实现，不 mock。
+ *
+ * 注意：saveJobInfoFromRecommendPage / saveChatStartupRecord / saveMarkAsNotSuitRecord
+ * 这三个牵涉 BossInfo+CompanyInfo+JobInfo 三表联动 + ChangeLog 去重比对，
+ * payload 必须完全匹配旧 sqlite-plugin hook 的数据格式（字段名、嵌套层级）。
+ * 这部分的正确性由 equivalence.test.ts（直调 service 层）保证，e2e 不重复测。
+ */
+import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import 'reflect-metadata'
+import { NestFactory } from '@nestjs/core'
+import type { NestExpressApplication } from '@nestjs/platform-express'
+import { AppModule } from '../app.module.js'
+import { DaemonContext } from '../runtime/daemon-context.js'
+import { getDataSource, resetDataSourceForTest } from './data-source.js'
+
+const TOKEN = 'test-token'
+let port = 0
+let app: NestExpressApplication | null = null
+let runtimeDir = ''
+
+async function http(method: string, url: string, body?: unknown) {
+  const res = await fetch(`http://127.0.0.1:${port}${url}`, {
+    method,
+    headers: {
+      Authorization: `Bearer ${TOKEN}`,
+      ...(body !== undefined ? { 'Content-Type': 'application/json' } : {})
+    },
+    body: body !== undefined ? JSON.stringify(body) : undefined
+  })
+  let json: any = null
+  try { json = await res.json() } catch { /* 空响应体 */ }
+  return { status: res.status, json, text: await res.text().catch(() => '') }
+}
+
+beforeAll(async () => {
+  runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ggr-records-e2e-'))
+  process.env.GEEKGEEKRUN_HOME = runtimeDir
+  resetDataSourceForTest()
+
+  const ctx = new DaemonContext({ token: TOKEN, version: 'e2e-test' })
+  app = await NestFactory.create<NestExpressApplication>(AppModule.register(ctx), { logger: false })
+  await app.listen(0, '127.0.0.1')
+  port = Number((await app.getUrl()).split(':').pop())
+})
+
+afterAll(async () => {
+  // 先关 HTTP，再关 DB，最后删文件——Windows 上顺序和延迟都重要
+  const httpClose = app?.close()
+  app = null
+  const ds = await getDataSource().catch(() => null)
+  await ds?.destroy().catch(() => {})
+  resetDataSourceForTest()
+  await httpClose
+  await new Promise((r) => setTimeout(r, 500))
+  fs.rmSync(runtimeDir, { recursive: true, force: true })
+})
+
+// ─── hire-status 写入 + 查询 ───────────────────────────────────────
+
+describe('POST /api/records/hire-status → GET /api/records/hire-status/:encryptJobId', () => {
+  it('完整链路：写入 → 查出', async () => {
+    const jobId = `job-${Date.now()}`
+    const record = { encryptJobId: jobId, hireStatus: 1, lastSeenDate: new Date().toISOString() }
+    const { status } = await http('POST', '/api/records/hire-status', { record })
+    expect([200, 201]).toContain(status)
+
+    const { status: s2, json } = await http('GET', `/api/records/hire-status/${jobId}`)
+    expect(s2).toBe(200)
+    expect(json).not.toBeNull()
+    expect(json.encryptJobId).toBe(jobId)
+    expect(json.hireStatus).toBe(1)
+  })
+
+  it('查不存在的 id 返回 null', async () => {
+    const { status, json } = await http('GET', '/api/records/hire-status/does-not-exist')
+    expect(status).toBe(200)
+    expect(json).toBeNull()
+  })
+})
+
+// ─── chat-messages 批量写入 ────────────────────────────────────────
+
+describe('POST /api/records/chat-messages', () => {
+  it('批量写入两条消息', async () => {
+    const records = [
+      {
+        encryptFromUserId: 'user-A',
+        encryptToUserId: 'user-B',
+        time: new Date().toISOString(),
+        type: 'text', style: 'sent', text: '你好'
+      },
+      {
+        encryptFromUserId: 'user-B',
+        encryptToUserId: 'user-A',
+        time: new Date().toISOString(),
+        type: 'text', style: 'received', text: '你好！'
+      }
+    ]
+    const { status } = await http('POST', '/api/records/chat-messages', { records })
+    expect([200, 201]).toContain(status)
+  })
+})
+
+// ─── llm-usage 批量写入 ────────────────────────────────────────────
+
+describe('POST /api/records/llm-usage', () => {
+  it('批量写入 LLM 用量记录（所有 NOT NULL 字段都要给）', async () => {
+    const records = [{
+      providerCompleteApiUrl: 'https://api.test.com/v1',
+      model: 'test-model',
+      requestStartTime: new Date().toISOString(),
+      totalTokens: 150,
+      hasError: false,
+      errorMessage: ''
+    }]
+    const { status } = await http('POST', '/api/records/llm-usage', { records })
+    expect([200, 201]).toContain(status)
+  })
+})
+
+// ─── AccessGuard 鉴权 ──────────────────────────────────────────────
+
+describe('AccessGuard 拦截', () => {
+  it('无令牌 → 401', async () => {
+    const res = await fetch(`http://127.0.0.1:${port}/api/records/hire-status/job-x`)
+    expect(res.status).toBe(401)
+  })
+
+  it('错误令牌 → 401 或 403', async () => {
+    const res = await fetch(`http://127.0.0.1:${port}/api/records/hire-status/job-x`, {
+      headers: { Authorization: 'Bearer wrong-token' }
+    })
+    expect([401, 403]).toContain(res.status)
+  })
+})

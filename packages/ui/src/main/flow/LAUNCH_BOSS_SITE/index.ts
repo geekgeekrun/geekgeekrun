@@ -19,8 +19,6 @@ import {
   saveChatMessageRecord,
   saveJobHireStatusRecord
 } from '@geekgeekrun/sqlite-plugin/dist/handlers'
-import { initDb } from '@geekgeekrun/sqlite-plugin'
-import { getPublicDbFilePath } from '@geekgeekrun/geek-auto-start-chat-with-boss/runtime-file-utils.mjs'
 import {
   MarkAsNotSuitReason,
   JobSource,
@@ -53,8 +51,6 @@ async function closeOwnBrowser() {
 }
 
 
-const dbInitPromise = initDb(getPublicDbFilePath())
-
 const attachRequestsListener = async (page: Page) => {
   // FIXME: might not work
   async function handleJobDetailPage({ encryptJobId } = { encryptJobId: null }) {
@@ -83,7 +79,7 @@ const attachRequestsListener = async (page: Page) => {
             htmlContent.includes(`您访问的页面不存在`) ||
             location.href === `https://www.zhipin.com/`
           ) {
-            await saveJobHireStatusRecord(await dbInitPromise, {
+            await saveJobHireStatusRecord(null, {
               encryptJobId,
               hireStatus: JobHireStatus.DELETED,
               lastSeenDate: new Date()
@@ -94,13 +90,13 @@ const attachRequestsListener = async (page: Page) => {
           if (jobStatusTextEl) {
             const jobStatusText = $(jobStatusTextEl).text()?.trim() ?? ''
             if ([`职位已关闭`].includes(jobStatusText)) {
-              await saveJobHireStatusRecord(await dbInitPromise, {
+              await saveJobHireStatusRecord(null, {
                 encryptJobId,
                 hireStatus: JobHireStatus.CLOSED,
                 lastSeenDate: new Date()
               })
             } else {
-              await saveJobHireStatusRecord(await dbInitPromise, {
+              await saveJobHireStatusRecord(null, {
                 encryptJobId,
                 hireStatus: JobHireStatus.HIRING,
                 lastSeenDate: new Date()
@@ -178,8 +174,8 @@ const attachRequestsListener = async (page: Page) => {
 
       console.log(data)
       if (data.code === 0) {
-        await saveJobInfoFromRecommendPage(await dbInitPromise, data.zpData)
-        await saveJobHireStatusRecord(await dbInitPromise, {
+        await saveJobInfoFromRecommendPage(null, data.zpData)
+        await saveJobHireStatusRecord(null, {
           encryptJobId: data.zpData.jobInfo.encryptId,
           hireStatus: JobHireStatus.HIRING,
           lastSeenDate: new Date()
@@ -242,7 +238,7 @@ const attachRequestsListener = async (page: Page) => {
         markDetail.extInfo.bossActiveTimeDesc = currentJobData?.bossInfo.activeTimeDesc
       }
       await saveMarkAsNotSuitRecord(
-        await dbInitPromise,
+        null,
         currentJobData,
         {
           encryptUserId: currentUserInfo.encryptUserId
@@ -278,7 +274,7 @@ const attachRequestsListener = async (page: Page) => {
         jobSource: JobSource[jobSource]
       })
       await saveChatStartupRecord(
-        await dbInitPromise,
+        null,
         currentJobData,
         {
           encryptUserId: currentUserInfo.encryptUserId
@@ -308,7 +304,7 @@ const attachRequestsListener = async (page: Page) => {
         console.warn('cannot find boss info on page.')
         return
       }
-      const ds = await dbInitPromise
+      const ds = null
       // save boss info
       const bossInfoRepository = ds.getRepository(BossInfo)
       let targetBossInfo = await bossInfoRepository.findOneBy({

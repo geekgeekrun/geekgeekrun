@@ -25,10 +25,9 @@
   "dependencies": {
     "@electron-toolkit/preload": "^3.0.0",
     "@electron-toolkit/utils": "^3.0.0",
-    "@geekgeekrun/launch-bosszhipin-login-page-with-preload-extension": "workspace:*",
     "@geekgeekrun/client-sdk": "workspace:*",
     "@geekgeekrun/daemon": "workspace:*",
-    "@geekgeekrun/pm": "workspace:*",
+    "@geekgeekrun/launch-bosszhipin-login-page-with-preload-extension": "workspace:*",
     "@geekgeekrun/protocol": "workspace:*",
     "@geekgeekrun/puppeteer-extra-plugin-laodeng": "workspace:*",
     "@geekgeekrun/sqlite-plugin": "workspace:*",
@@ -46,7 +45,8 @@
     "puppeteer": "24.19.0",
     "puppeteer-extra-plugin-stealth": "2.11.2",
     "uuid": "^11.1.0",
-    "vuedraggable": "^4.1.0"
+    "vuedraggable": "^4.1.0",
+    "ws": "^8.21.3"
   },
   "devDependencies": {
     "@electron-toolkit/eslint-config": "^1.0.2",

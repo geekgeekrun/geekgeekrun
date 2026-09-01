@@ -9,11 +9,7 @@ import {
   requestBrowserAssistant,
   requestCookieAssistant
 } from '../../features/ui-request-client.js'
-import { initDb } from '@geekgeekrun/sqlite-plugin'
-import {
-  getPublicDbFilePath,
-  readConfigFile
-} from '@geekgeekrun/geek-auto-start-chat-with-boss/runtime-file-utils.mjs'
+import { readConfigFile } from '@geekgeekrun/geek-auto-start-chat-with-boss/runtime-file-utils.mjs'
 import { ChatMessageRecord } from '@geekgeekrun/sqlite-plugin/dist/entity/ChatMessageRecord'
 import {
   saveChatMessageRecord,
@@ -107,8 +103,6 @@ const constantOpenContent = (() => {
   return constantOpenContent
 })()
 
-const dbInitPromise = initDb(getPublicDbFilePath())
-
 export const pageMapByName: {
   boss?: Page | null
 } = {}
@@ -145,7 +139,7 @@ async function saveCurrentChatRecord(page) {
     'document.querySelector(".chat-conversation .chat-record")?.__vue__?.boss'
   )
 
-  const ds = await dbInitPromise
+  const ds = null
   // save boss info
   const bossInfoRepository = ds.getRepository(BossInfo)
   let targetBossInfo = await bossInfoRepository.findOneBy({
@@ -208,7 +202,7 @@ async function checkJobIsClosed() {
     return false
   }
   let isJobClosed = false
-  let record = await getJobHireStatusRecord(await dbInitPromise, encryptJobId)
+  let record = await getJobHireStatusRecord(null, encryptJobId)
   // not seen before, or last seen more than 6 hours ago
   // fetch new status
   if (
@@ -252,7 +246,7 @@ async function checkJobIsClosed() {
             htmlContent.includes(`您访问的页面不存在`) ||
             location.href === `https://www.zhipin.com/`
           ) {
-            await saveJobHireStatusRecord(await dbInitPromise, {
+            await saveJobHireStatusRecord(null, {
               encryptJobId,
               hireStatus: JobHireStatus.DELETED,
               lastSeenDate: new Date()
@@ -263,13 +257,13 @@ async function checkJobIsClosed() {
           if (jobStatusTextEl) {
             const jobStatusText = $(jobStatusTextEl).text()?.trim() ?? ''
             if ([`职位已关闭`].includes(jobStatusText)) {
-              await saveJobHireStatusRecord(await dbInitPromise, {
+              await saveJobHireStatusRecord(null, {
                 encryptJobId,
                 hireStatus: JobHireStatus.CLOSED,
                 lastSeenDate: new Date()
               })
             } else {
-              await saveJobHireStatusRecord(await dbInitPromise, {
+              await saveJobHireStatusRecord(null, {
                 encryptJobId,
                 hireStatus: JobHireStatus.HIRING,
                 lastSeenDate: new Date()
@@ -282,7 +276,7 @@ async function checkJobIsClosed() {
     } catch (err) {
       console.log(`checkJobIsClosed error: ${err}`)
     }
-    record = await getJobHireStatusRecord(await dbInitPromise, encryptJobId)
+    record = await getJobHireStatusRecord(null, encryptJobId)
   }
   if (record.hireStatus !== JobHireStatus.HIRING) {
     isJobClosed = true

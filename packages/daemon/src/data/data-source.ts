@@ -1,18 +1,18 @@
 import path from 'node:path'
 import type { DataSource } from 'typeorm'
-import { initDb } from '@geekgeekrun/sqlite-plugin'
+import { initDb } from './init-db.js'
 import { getRuntimeFolderPath } from '@geekgeekrun/utils/runtime-dir.mjs'
 
 /**
  * 守护进程侧的数据库连接。
  *
- * 这里第一次打破了 P1 立下的「守护进程不依赖原生模块」——`better-sqlite3` 非
- * N-API，Electron 与 Node 需要各自 ABI 的二进制（见 `CLAUDE.md`）。这是本阶段
- * 有意为之的取舍：把界面的读路径收归守护进程，是让 UI 能搬进浏览器的前提。
+ * 守护进程 SHALL 是数据库文件的**唯一打开方**（P9 sqlite-plugin 端点化后达成）。
+ * `better-sqlite3` 非 N-API，Electron 与 Node 需要各自 ABI 的二进制——这是架构级取舍：
+ * 把持久化收归守护进程，是 UI 能搬进浏览器、worker 能彻底去原生依赖的前提。
  *
- * **懒加载**：只有真正有人查数据时才打开库。守护进程被拉起后可能一次数据都没人查
- * （比如只是跑任务），此时不该白白持有一个连接、也不该在启动路径上多一次可能失败
- * 的 I/O。
+ * **懒加载**：只有真正有人查数据或落库时才打开库。守护进程被拉起后可能一次数据
+ * 都没人碰（比如只是跑纯自动化任务），此时不该白白持有一个连接、也不该在启动
+ * 路径上多一次可能失败的 I/O。
  */
 
 let dataSourcePromise: Promise<DataSource> | null = null
@@ -27,11 +27,6 @@ export async function getDataSource(): Promise<DataSource> {
   if (!dataSourcePromise) {
     dataSourcePromise = (async () => {
       const dataSource = (await initDb(getPublicDbFilePath())) as DataSource
-      // WAL：让「一个写入方 + 多个读取方」并发而不相互阻塞。
-      //
-      // 本阶段之后，界面的读与那一处写归守护进程，而**尚未迁移的任务进程仍直接
-      // 打开该文件写入**（它们经插件 hook 被动落库，改造会牵动 hook 契约与命令行
-      // 链路）。这是一个有明确终点的中间态，收敛在 P8。
       await dataSource.query('PRAGMA journal_mode = WAL;')
       return dataSource
     })()

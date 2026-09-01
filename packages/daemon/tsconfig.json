@@ -1,5 +1,6 @@
 {
   "compilerOptions": {
+    "allowJs": true,
     "lib": ["ES2022"],
     "target": "ES2022",
     "module": "Node16",
@@ -9,6 +10,7 @@
     "declaration": true,
     "sourceMap": false,
     "strict": true,
+    "strictPropertyInitialization": false,
     "skipLibCheck": true,
     "esModuleInterop": true,
     "rootDir": "src",

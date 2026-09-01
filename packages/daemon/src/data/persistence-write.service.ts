@@ -1,0 +1,275 @@
+/**
+ * 守护进程侧的数据库写入逻辑。
+ *
+ * 从 `@geekgeekrun/sqlite-plugin/src/handlers.ts` 迁入（P9 sqlite-plugin 端点化）。
+ * 默认内部通过 `getDataSource()` 获取连接，测试场景可通过 `ds?` 参数注入。
+ */
+import { DataSource, Raw } from 'typeorm'
+import { getDataSource } from './data-source.js'
+import { BossActiveStatusRecord } from '../entities/BossActiveStatusRecord.js'
+import { BossInfo } from '../entities/BossInfo.js'
+import { CompanyInfo } from '../entities/CompanyInfo.js'
+import { JobInfo } from '../entities/JobInfo.js'
+import { parseCompanyScale, parseSalary } from '../utils/parser.js'
+import { ChatStartupLog } from '../entities/ChatStartupLog.js'
+import { BossInfoChangeLog } from '../entities/BossInfoChangeLog.js'
+import { CompanyInfoChangeLog } from '../entities/CompanyInfoChangeLog.js'
+import { JobInfoChangeLog } from '../entities/JobInfoChangeLog.js'
+import { MarkAsNotSuitLog } from '../entities/MarkAsNotSuitLog.js'
+import { ChatMessageRecord } from '../entities/ChatMessageRecord.js'
+import { LlmModelUsageRecord } from '../entities/LlmModelUsageRecord.js'
+import { JobHireStatusRecord } from '../entities/JobHireStatusRecord.js'
+
+function getBossInfoIfIsEqual(savedOne: any, currentOne: any): boolean {
+  if (savedOne === currentOne) return true
+  if ((savedOne !== null && currentOne === null) || (savedOne === null && currentOne !== null)) return false
+  if (['__ggr_encryptBrandId', 'brandName', 'title', 'name'].some(key => savedOne[key] !== currentOne[key])) return false
+  return true
+}
+
+function getCompanyInfoIfIsEqual(savedOne: any, currentOne: any): boolean {
+  if (savedOne === currentOne) return true
+  if ((savedOne !== null && currentOne === null) || (savedOne === null && currentOne !== null)) return false
+  if (['brandName', 'stage', 'scale', 'industry', 'introduce'].some(key => savedOne[key] !== currentOne[key])) return false
+  if ([...(currentOne.labels ?? [])].sort().join('-') !== [...(savedOne.labels ?? [])].sort().join('-')) return false
+  return true
+}
+
+function cleanMultiLineTextForCompare(input: string): string {
+  return input
+    .replace(/\n\s*\n+/g, '\n')
+    .replace(/\s+/g, ' ')
+    .replace(/^\s+|\s+$/gm, '')
+}
+
+function getJobInfoIfIsEqual(savedOne: any, currentOne: any): boolean {
+  if (savedOne === currentOne) return true
+  if ((savedOne !== null && currentOne === null) || (savedOne === null && currentOne !== null)) return false
+  if ([
+    'encryptUserId', 'invalidStatus', 'jobName', 'positionName',
+    'locationName', 'experienceName', 'degreeName', 'salaryDesc',
+    'payTypeDesc', 'address', 'jobStatusDesc'
+  ].some(key => savedOne[key] !== currentOne[key])) return false
+  if (cleanMultiLineTextForCompare(savedOne.postDescription?.trim() ?? '') !==
+      cleanMultiLineTextForCompare(currentOne.postDescription?.trim() ?? '')) return false
+  if ([...(currentOne.showSkills ?? [])].sort().join('-') !== [...(savedOne.showSkills ?? [])].sort().join('-')) return false
+  return true
+}
+
+async function resolveDs(ds?: DataSource): Promise<DataSource> {
+  return ds ?? (await getDataSource())
+}
+
+// ========== 写入函数 ==========
+
+export async function saveJobInfoFromRecommendPage(
+  _jobInfo: any,
+  ds?: DataSource
+): Promise<void> {
+  const _ds = await resolveDs(ds)
+  const { bossInfo, brandComInfo, jobInfo } = _jobInfo
+
+  bossInfo['__ggr_encryptBrandId'] = brandComInfo.encryptBrandId
+  bossInfo['__ggr_encryptBossId'] = jobInfo.encryptUserId
+
+  // BossInfo + change log
+  const bossLogRepo = _ds.getRepository(BossInfoChangeLog)
+  let lastBoss: any = null
+  try {
+    lastBoss = JSON.parse((await bossLogRepo.findOne({
+      where: { encryptBossId: jobInfo.encryptUserId }, order: { updateTime: 'DESC' }
+    }))!.dataAsJson)
+  } catch { /* 无变化 */ }
+
+  if (!getBossInfoIfIsEqual(lastBoss, bossInfo)) {
+    const log = new BossInfoChangeLog()
+    log.dataAsJson = JSON.stringify(bossInfo)
+    log.encryptBossId = jobInfo.encryptUserId
+    log.updateTime = new Date()
+    await bossLogRepo.save(log)
+  }
+
+  const boss = new BossInfo()
+  boss.encryptBossId = jobInfo.encryptUserId
+  boss.encryptCompanyId = brandComInfo.encryptBrandId
+  boss.name = bossInfo.name
+  boss.title = bossInfo.title
+  boss.date = new Date()
+  await _ds.getRepository(BossInfo).save(boss)
+
+  // CompanyInfo + change log
+  const companyLogRepo = _ds.getRepository(CompanyInfoChangeLog)
+  let lastCompany: any = null
+  try {
+    lastCompany = JSON.parse((await companyLogRepo.findOne({
+      where: { encryptCompanyId: brandComInfo.encryptBrandId }, order: { updateTime: 'DESC' }
+    }))!.dataAsJson)
+  } catch { /* 无变化 */ }
+
+  if (!getCompanyInfoIfIsEqual(lastCompany, brandComInfo)) {
+    const log = new CompanyInfoChangeLog()
+    log.dataAsJson = JSON.stringify(brandComInfo)
+    log.encryptCompanyId = brandComInfo.encryptBrandId
+    log.updateTime = new Date()
+    await companyLogRepo.save(log)
+  }
+
+  const company = new CompanyInfo()
+  company.encryptCompanyId = brandComInfo.encryptBrandId
+  company.brandName = brandComInfo.brandName
+  company.name = brandComInfo.customerBrandName
+  company.industryName = brandComInfo.industryName
+  company.stageName = brandComInfo.stageName
+  const [scaleLow, scaleHigh] = parseCompanyScale(brandComInfo.scaleName)
+  company.scaleLow = scaleLow ?? undefined
+  company.scaleHigh = scaleHigh ?? undefined
+  await _ds.getRepository(CompanyInfo).save(company)
+
+  // JobInfo + change log
+  const jobLogRepo = _ds.getRepository(JobInfoChangeLog)
+  let lastJob: any = null
+  try {
+    lastJob = JSON.parse((await jobLogRepo.findOne({
+      where: { encryptJobId: jobInfo.encryptId }, order: { updateTime: 'DESC' }
+    }))!.dataAsJson)
+  } catch { /* 无变化 */ }
+
+  if (!getJobInfoIfIsEqual(lastJob, jobInfo)) {
+    const log = new JobInfoChangeLog()
+    log.dataAsJson = JSON.stringify(jobInfo)
+    log.encryptJobId = jobInfo.encryptId
+    log.updateTime = new Date()
+    await jobLogRepo.save(log)
+  }
+
+  const job = new JobInfo()
+  const salary = parseSalary(jobInfo.salaryDesc)
+  Object.assign(job, {
+    address: jobInfo.address,
+    degreeName: jobInfo.degreeName,
+    description: jobInfo.postDescription,
+    encryptBossId: jobInfo.encryptUserId,
+    encryptCompanyId: brandComInfo.encryptBrandId,
+    encryptJobId: jobInfo.encryptId,
+    jobName: jobInfo.jobName,
+    positionName: jobInfo.positionName,
+    experienceName: jobInfo.experienceName,
+    salaryHigh: salary.high,
+    salaryLow: salary.low,
+    salaryMonth: salary.month
+  })
+  await _ds.getRepository(JobInfo).save(job)
+
+  // BossActiveStatusRecord
+  const statusRepo = _ds.getRepository(BossActiveStatusRecord)
+  const newest = await statusRepo.findOne({
+    where: { encryptBossId: boss.encryptBossId }, order: { updateTime: 'DESC' }
+  })
+  const rec = new BossActiveStatusRecord()
+  rec.encryptBossId = boss.encryptBossId
+  rec.updateTime = new Date()
+  rec.lastActiveStatus = bossInfo.activeTimeDesc
+  if (newest && newest.lastActiveStatus === bossInfo.activeTimeDesc) {
+    rec.id = newest.id
+  }
+  await statusRepo.save(rec)
+}
+
+export async function saveChatStartupRecord(
+  _jobInfo: any,
+  ctx: { encryptUserId: string },
+  opts: { autoStartupChatRecordId?: number; chatStartupFrom?: any; jobSource?: any } = {},
+  ds?: DataSource
+): Promise<void> {
+  const _ds = await resolveDs(ds)
+  const { jobInfo } = _jobInfo
+  const log = new ChatStartupLog()
+  Object.assign(log, {
+    date: new Date(),
+    encryptCurrentUserId: ctx.encryptUserId,
+    encryptJobId: jobInfo.encryptId,
+    ...opts
+  })
+  await _ds.getRepository(ChatStartupLog).save(log)
+}
+
+export async function saveMarkAsNotSuitRecord(
+  _jobInfo: any,
+  ctx: { encryptUserId: string },
+  opts: {
+    autoStartupChatRecordId?: number; markFrom?: any; extInfo?: any;
+    markReason?: string; markOp?: string; jobSource?: any
+  } = {},
+  ds?: DataSource
+): Promise<void> {
+  const _ds = await resolveDs(ds)
+  const { jobInfo } = _jobInfo
+  const log = new MarkAsNotSuitLog()
+  Object.assign(log, {
+    date: new Date(),
+    encryptCurrentUserId: ctx.encryptUserId,
+    encryptJobId: jobInfo.encryptId,
+    autoStartupChatRecordId: opts.autoStartupChatRecordId,
+    markFrom: opts.markFrom,
+    markReason: opts.markReason,
+    extInfo: opts.extInfo ? JSON.stringify(opts.extInfo) : undefined,
+    markOp: opts.markOp,
+    jobSource: opts.jobSource
+  })
+  await _ds.getRepository(MarkAsNotSuitLog).save(log)
+}
+
+export async function saveChatMessageRecord(
+  records: ChatMessageRecord[],
+  ds?: DataSource
+): Promise<void> {
+  const _ds = await resolveDs(ds)
+  const list = records.map(it => Object.assign(new ChatMessageRecord(), it))
+  await _ds.getRepository(ChatMessageRecord).save(list)
+}
+
+export async function saveGptCompletionRequestRecord(
+  records: LlmModelUsageRecord[],
+  ds?: DataSource
+): Promise<void> {
+  const _ds = await resolveDs(ds)
+  const list = records.map(it => Object.assign(new LlmModelUsageRecord(), it))
+  await _ds.getRepository(LlmModelUsageRecord).save(list)
+}
+
+export async function saveJobHireStatusRecord(
+  record: JobHireStatusRecord,
+  ds?: DataSource
+): Promise<void> {
+  const _ds = await resolveDs(ds)
+  await _ds.getRepository(JobHireStatusRecord).save(record)
+}
+
+// ========== 查询函数 ==========
+
+export async function getNotSuitMarkRecordsInLastSomeDays(days = 0, ds?: DataSource) {
+  const _ds = await resolveDs(ds)
+  const repo = _ds.getRepository(MarkAsNotSuitLog)
+  return repo.findBy({
+    date: Raw(alias => `DATE(${alias}) >= DATE('${new Date(Date.now() - days * 86400_000).toISOString()}')`)
+  })
+}
+
+export async function getChatStartupRecordsInLastSomeDays(days = 0, ds?: DataSource) {
+  const _ds = await resolveDs(ds)
+  const repo = _ds.getRepository(ChatStartupLog)
+  return repo.findBy({
+    date: Raw(alias => `DATE(${alias}) >= DATE('${new Date(Date.now() - days * 86400_000).toISOString()}')`)
+  })
+}
+
+export async function getBossIdsByJobIds(jobIds: string[] = [], ds?: DataSource) {
+  const _ds = await resolveDs(ds)
+  const repo = _ds.getRepository(JobInfo)
+  return repo.find({ where: jobIds.map(id => ({ encryptJobId: id })) })
+}
+
+export async function getJobHireStatusRecord(encryptJobId: string, ds?: DataSource) {
+  const _ds = await resolveDs(ds)
+  return _ds.getRepository(JobHireStatusRecord).findOne({ where: { encryptJobId } })
+}

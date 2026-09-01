@@ -7,55 +7,27 @@ TBD - created by archiving change baseline-project-state. Update Purpose after a
 
 ### Requirement: Electron 三进程模型（UI / 守护 / worker）
 
-系统在 Electron 形态下 SHALL 通过同一可执行文件（`process.argv[0]`）按 `--mode` 参数反复自我 spawn，形成三种进程角色：默认分支为 UI 进程（`GEEKGEEKRUN_PROCESS_ROLE = 'ui'`），`--mode=launchDaemon` 为守护进程（加载 `@geekgeekrun/pm/daemon.js`），`--mode=geekAutoStartWithBossMain` / `readNoReplyAutoReminderMain` 等内部模式为承载 Puppeteer 自动化的 worker 进程。UI 进程 SHALL 先 `launchDaemon()` 再 `openSettingWindow()`；worker 进程 MUST 通过守护进程把状态回传 UI。
+系统在 Electron 形态下 SHALL 通过同一可执行文件（`process.argv[0]`）按 `--mode` 参数反复自我 spawn，形成三种进程角色：默认分支为 UI 进程（`GEEKGEEKRUN_PROCESS_ROLE = 'ui'`），`--mode=launchDaemon` 为守护进程（加载守护进程入口），`--mode=geekAutoStartWithBossMain` / `readNoReplyAutoReminderMain` 等内部模式为承载 Puppeteer 自动化的 worker 进程。UI 进程 SHALL 先 `launchDaemon()` 再 `openSettingWindow()`；worker 进程 MUST 通过守护进程把状态回传 UI。
 
 #### Scenario: UI 进程启动时拉起守护进程
 
 - **WHEN** UI 进程调用 `launchDaemon()`，先确保一个持久化管道名 `ipc-pipe-name`（存于 storage 文件）并尝试 `connectToDaemon()`
-- **THEN** 若连接失败，系统 SHALL `spawn(process.argv[0], ['--mode=launchDaemon'], { detached, stdio: [...,'pipe'] })` 拉起守护进程，并通过 fd 3 上的 `DAEMON_READY` / `DAEMON_FATAL` 握手确认；端口/管道冲突时换名重试一次
+- **THEN** 若连接失败，系统 SHALL `spawn(process.argv[0], ['--mode=launchDaemon'], { detached, stdio: [...,'pipe'] })` 拉起守护进程，并通过 `/healthz` 探活轮询确认就绪；端口/管道冲突时换名重试一次
 
 #### Scenario: 用户点击开始自动开聊触发 worker spawn
 
 - **WHEN** 用户点击「开始自动开聊」，UI 侧 `runCommon({ mode })` 向守护进程发送 `start-worker`
 - **THEN** 守护进程 SHALL 以 `spawn(process.argv[0], ['--mode=...Main', '--run-record-id', ...])` 启动独立 Electron worker 子进程，worker 反向 `connectToDaemon()` 并发 `ping`
 
-### Requirement: 守护进程 IPC 传输层与连接分类记账
-
-守护进程 SHALL 作为一个不带 GUI 的 Electron 进程运行，内部起一个 `net` 服务器监听平台相关端点：Windows 用命名管道 `\\.\pipe\<name>`，其它平台用 `os.tmpdir()` 下的 `<name>.sock` Unix 套接字；管道名取自环境变量 `GEEKGEEKRUND_PIPE_NAME`，缺省时生成 `geekgeekrun-d_<randomUUID()>` 并写回同名环境变量。所有客户端消息 MUST 为 JSONL（每行一个 JSON），用 `split2` 按行切分以规避 TCP 分包。守护进程 SHALL 用 `workers`（Map）、`userProcessClients`（Set）、`stoppedWorkers`（Set）、`pidToProcessInfoMap`（Map）、`socketToWorkerIdSetMap`（WeakMap）几组结构把不同角色连接分开记账。
-
-自本变更起，同一个守护进程 SHALL **同时**监听第二个端点：一个绑定回环地址的 HTTP + WebSocket 服务端（契约见 `daemon-service`）。两条通道同进程、共生共死，但 MUST 各自独立记账——新服务端 MUST NOT 读写上述任何一组 JSONL 侧结构，JSONL 侧的消息格式、连接分类与行为 SHALL 一字不变。新服务端启动失败 MUST NOT 影响 JSONL 通道可用。
-
-#### Scenario: fd 3 带外通道同步守护就绪
-
-- **WHEN** 守护进程服务器 `listen` 成功或失败
-- **THEN** 系统 SHALL 向 `fs.createWriteStream(null, { fd: 3 })` 写 `{ type: 'DAEMON_READY' }`（成功）或 `{ type: 'DAEMON_FATAL', error }`（失败），拉起方靠读 `daemonProcess.stdio[3]` 判定就绪，收到 `DAEMON_READY` 才 resolve
-
-#### Scenario: GUI 连接断开时连带停止其所属 worker
-
-- **WHEN** 某个发起过 `start-worker` 的 socket 连接 `close`
-- **THEN** 守护进程 SHALL 把它从 `userProcessClients` 移除，并取出该 socket 在 `socketToWorkerIdSetMap` 名下的 workerId 集合，逐个 `stopWorker()`，以避免留下孤儿任务
-
-#### Scenario: 两个端点在同一进程内并存
-
-- **WHEN** 守护进程启动完成
-- **THEN** 命名管道/Unix 套接字端点与回环 HTTP/WebSocket 端点 SHALL 同时可用，且 `DAEMON_READY` 的语义 SHALL 仍以 JSONL 端点 `listen` 成功为准（拉起方的就绪判定不变）
-
-#### Scenario: 新端点上的连接不进入 JSONL 侧记账
-
-- **WHEN** 客户端连上 WebSocket 端点
-- **THEN** 该连接 MUST NOT 出现在 `userProcessClients` 中，也 MUST NOT 影响 `workers` / `stoppedWorkers` 的任何条目
-
 ### Requirement: worker 生命周期管理与基于退出原因的自动重启
 
-守护进程 SHALL 管理每个 worker 从启动、意外退出后自动重启、到被主动停止的完整状态机。启动请求 MUST 先按**幂等键**去重（已有同键任务在运行则返回既有任务，不派生新进程），随后派生进程并注入其身份与重启计数环境变量。派生 MUST 使 task 自成一个可整体终止的进程组，停止 MUST 作用于整个进程组（见 `daemon-lifecycle`）。
+守护进程 SHALL 管理每个任务从启动、意外退出后自动重启、到被主动停止的完整状态机。启动请求 MUST 先按幂等键去重，随后派生进程（使其自成可整体终止的进程组，见 `daemon-lifecycle`）并注入其身份与重启计数。
 
-自本变更起，**是否重启 SHALL 由退出原因决定，而非退出码**：守护进程取本次退出的原因（来自任务上报或守护进程合成，见 `daemon-service`），以「该原因是否可重启」为判据（判定规则见 `shared-protocol`，**未登记的原因一律视为可重启**）。
-
-任务退出时 SHALL 使用统一的退出码——成功为 0、失败为 1，MUST NOT 再以退出码承载失败原因。`GEEKGEEKRUND_NO_AUTO_RESTART_EXIT_CODE` 与「按数字退出码反查原因」保留为**兼容路径**，仅用于尚未改造完的调用方，标记为待移除。
+是否重启 SHALL **仅**由退出原因决定（见 `daemon-service` 与 `shared-protocol`）。自本变更起，按数字退出码判定或反查的兼容路径整条移除：`GEEKGEEKRUND_NO_AUTO_RESTART_EXIT_CODE` 环境变量不再被注入也不再被解析，任务的退出码只表达成功或失败两种状态，MUST NOT 再承载任何原因信息。
 
 #### Scenario: 终态退出码不触发重启
 
-- **WHEN** 任务上报了一个不可重启的原因（如登录状态失效、找不到可用浏览器、无可用模型）后退出
+- **WHEN** 任务上报了一个不可重启的原因后退出
 - **THEN** 守护进程 SHALL 不重启该任务
 
 #### Scenario: 未登记的原因触发重启
@@ -75,13 +47,13 @@ TBD - created by archiving change baseline-project-state. Update Purpose after a
 
 #### Scenario: 注入集合的来源改为派生后结果不变
 
-- **WHEN** 任务派生时不再注入 `GEEKGEEKRUND_NO_AUTO_RESTART_EXIT_CODE`（重启判据已改为退出原因）
-- **THEN** 守护进程对该变量的解析 SHALL 保留为兼容路径：若外部仍注入，其解析结果与本变更前一致；未注入时该路径不生效，重启判定完全由退出原因决定
+- **WHEN** 检查任务派生时注入的环境变量
+- **THEN** 其中 MUST NOT 再出现 `GEEKGEEKRUND_NO_AUTO_RESTART_EXIT_CODE`——该变量的注入与解析已随数字退出码兼容层一并移除，重启判定完全由退出原因决定
 
-#### Scenario: 兼容路径——未上报且以旧数字码退出
+#### Scenario: 退出码不再表达原因
 
-- **WHEN** 一个尚未改造的任务未上报原因、以旧数字退出码退出
-- **THEN** 守护进程 SHALL 按旧数字码反查原因并据此判定重启，行为与本变更前一致
+- **WHEN** 任务以非零退出码退出但未上报任何原因
+- **THEN** 守护进程 SHALL 按未上报崩溃处置，MUST NOT 尝试从退出码反查原因
 
 ### Requirement: stoppedWorkers 停止/重启竞态防护
 
@@ -103,20 +75,6 @@ TBD - created by archiving change baseline-project-state. Update Purpose after a
 
 - **WHEN** 某任务被停止后，用户以同一幂等键重新启动了一个新实例
 - **THEN** 旧实例的停止标记 MUST NOT 压制新实例的自动重启
-
-### Requirement: 客户端连接与 _callbackUuid 请求-响应配对
-
-UI 主进程与 worker 进程 SHALL 复用 `connect-to-daemon.ts` 连接同一守护进程，并在面向流的单向 JSONL 之上实现基于 `_callbackUuid` 的请求—响应配对。`sendToDaemon(message, { needCallback, timeout })` MUST 为每条消息生成 `_callbackUuid = randomUUID()` 并随消息体写出；当 `needCallback` 为真时把 `{resolve, reject}` 以该 UUID 为键存入模块级 `waitForCallbackTaskMap` 并返回 Promise。守护进程主动广播（`broadcastToGUI`）的消息 SHALL 使用 `_callbackUuid = null`，从而不会误触发任何等待中的 Promise。
-
-#### Scenario: 守护进程响应回填 UUID 触发 resolve
-
-- **WHEN** 守护进程 `sendResponse` 把原样的 `_callbackUuid` 回填到响应里发回客户端
-- **THEN** 客户端 SHALL 据此在 `waitForCallbackTaskMap` 中命中条目并 `resolve`/`reject`，然后删除该条目
-
-#### Scenario: 广播消息不匹配任何挂起 Promise
-
-- **WHEN** 客户端收到 `_callbackUuid` 为 `null` 的广播消息（如 `worker-to-gui-message`、`worker-exited`、`status`）
-- **THEN** 系统 SHALL 仅经 `daemonEE.emit('message')` 派发给监听者，不匹配 `waitForCallbackTaskMap` 中任何条目
 
 ### Requirement: worker 侧回路——启动握手、退出探测、截图与孤儿自杀
 
@@ -165,9 +123,9 @@ UI 主进程与 worker 进程 SHALL 复用 `connect-to-daemon.ts` 连接同一�
 - **WHEN** 渲染层需要展示开聊记录、职位库等数据
 - **THEN** 它 SHALL 经客户端 SDK 直接请求守护进程，主进程 MUST NOT 出现在该调用链上
 
-### Requirement: CLI 链路的守护重启策略（独立于 UI pm 守护进程）
+### Requirement: CLI 链路的守护重启策略（独立于 UI 守护进程）
 
-纯 CLI 链路 SHALL 由 `daemon-main.mjs` 守护 `main.mjs`，且这是一套独立于 UI 体系 `packages/pm/daemon.js` 的实现。
+纯 CLI 链路 SHALL 由 `daemon-main.mjs` 守护 `main.mjs`，且这是一套独立于 UI 守护进程的实现。
 
 自本变更起，CLI 守护同样 SHALL 以**退出原因**而非退出码作为判据：子进程以**有意退出**的原因结束时不重启、直接以统一退出码结束；否则视为未捕获的内部错误，等待 `MAIN_BOSSGEEKGO_RERUN_INTERVAL`（默认 5000ms）后重启。「是否为有意退出」以共享协议包的注册表为准（见 `shared-protocol`）。
 
@@ -180,8 +138,8 @@ CLI 与 UI 两条链路对同一个原因的处置**本就不同、且继续不�
 
 #### Scenario: 两个守护实现的重启间隔各自独立
 
-- **WHEN** UI 体系的 pm 守护进程与 CLI 的 `daemon-main.mjs` 分别决定重启延迟
-- **THEN** pm 守护进程 SHALL 使用硬编码的 2000ms，CLI 守护脚本 SHALL 使用 `MAIN_BOSSGEEKGO_RERUN_INTERVAL`（默认 5000ms），二者互不影响
+- **WHEN** UI 体系的守护进程与 CLI 的 `daemon-main.mjs` 分别决定重启延迟
+- **THEN** UI 守护进程 SHALL 使用硬编码的 2000ms，CLI 守护脚本 SHALL 使用 `MAIN_BOSSGEEKGO_RERUN_INTERVAL`（默认 5000ms），二者互不影响
 
 #### Scenario: CLI 已知码集合补齐 86 后行为不变
 

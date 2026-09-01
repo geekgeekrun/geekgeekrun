@@ -23,14 +23,9 @@
 
 ### Requirement: 退出原因注册表
 
-协议包 SHALL 提供一份退出原因注册表，以**字符串 code** 为主键（如 `LOGIN_STATUS_INVALID`），每条 MUST 携带：`legacyExitCode`（该原因对应的旧数字退出码）、`restartable`（该原因下是否应当重启）、以及面向用户的说明文本。
+协议包 SHALL 提供一份退出原因注册表，以**字符串 code** 为主键（如 `LOGIN_STATUS_INVALID`），每条 MUST 携带 `restartable`（该原因下是否应当重启）以及面向用户的说明文本。
 
-注册表 MUST 覆盖当前两份枚举的并集，且各 `legacyExitCode` 取值 SHALL 与既有数值逐一保持不变：`NORMAL=0`、`COOKIE_INVALID=81`、`LOGIN_STATUS_INVALID=82`、`ERR_INTERNET_DISCONNECTED=83`、`ACCESS_IS_DENIED=84`、`PUPPETEER_IS_NOT_EXECUTABLE=85`、`LLM_UNAVAILABLE=86`。
-
-#### Scenario: 旧数字码取值不变
-
-- **WHEN** 读取注册表中任一原因的 `legacyExitCode`
-- **THEN** 其取值 SHALL 与本变更前两份枚举中的同名成员完全一致
+注册表 MUST 覆盖当前两份枚举的并集。
 
 #### Scenario: 覆盖两份枚举的并集
 
@@ -41,7 +36,7 @@
 
 协议包 SHALL 把两个此前被混作一谈的问题分开表达，并各提供一个判定入口：
 
-- **是否有意退出**：给定一个数字退出码，判断它是否为注册表中已登记的、程序有意产生的退出。守护方据此决定「透传而非视为崩溃」。
+- **是否有意退出**：给定一个退出原因 code，判断它是否为注册表中已登记的、程序有意产生的退出。守护方据此决定「透传而非视为崩溃」。
 - **是否应当重启**：给定一个退出原因 code，判断该原因下是否应当重启。
 
 「是否应当重启」的判定 MUST 遵循**未登记即可重启**的默认规则：注册表中查不到的 code SHALL 一律判定为可重启。这保证新增的失败原因在未及登记时倾向于恢复运行，而不是静默地终止任务。
@@ -51,9 +46,9 @@
 - **WHEN** 以一个注册表中不存在的 code 询问是否应当重启
 - **THEN** 判定结果 SHALL 为「可重启」
 
-#### Scenario: 未登记的数字码不算有意退出
+#### Scenario: 未登记的 code 不算有意退出
 
-- **WHEN** 以一个不在注册表中的数字退出码询问是否为有意退出
+- **WHEN** 以一个不在注册表中的退出原因 code 询问是否为有意退出
 - **THEN** 判定结果 SHALL 为否（调用方据此按未捕获的内部错误处理）
 
 #### Scenario: 两个判定互不推导
@@ -61,30 +56,11 @@
 - **WHEN** 某原因既是有意退出、又被标注为可重启（如 `COOKIE_INVALID`）
 - **THEN** 两个判定 SHALL 各自独立返回其结果，MUST NOT 由其中一个推导另一个
 
-### Requirement: 旧数字退出码的双向映射与派生视图
+### Requirement: 不可重启原因集合由注册表派生
 
-协议包 SHALL 提供旧数字退出码与字符串 code 之间的双向映射，使迁移期内两种表示可以互换。既有的 `AUTO_CHAT_ERROR_EXIT_CODE` 枚举 SHALL 由该注册表派生，而非各自独立维护；派生视图 MUST 保持既有的双向映射结构（名 → 码、码 → 名）与全部取值不变，其调用方 MUST NOT 因本变更而需要改动。
-
-#### Scenario: 派生视图与旧枚举逐字段等价
-
-- **WHEN** 比较派生出的 `AUTO_CHAT_ERROR_EXIT_CODE` 与迁移前手写枚举的每一个键值对
-- **THEN** 名 → 码与码 → 名两个方向 SHALL 全部一致
-
-#### Scenario: 调用点无需改动
-
-- **WHEN** 现有代码以 `AUTO_CHAT_ERROR_EXIT_CODE.LOGIN_STATUS_INVALID` 或 `AUTO_CHAT_ERROR_EXIT_CODE[81]` 的形式取值
-- **THEN** 取值结果 SHALL 与迁移前完全相同，且该代码 MUST NOT 需要修改
-
-### Requirement: 不重启退出码集合由注册表派生
-
-向守护进程注入的「不自动重启的退出码集合」SHALL 由注册表按 `restartable === false` 过滤得出，MUST NOT 由调用方手写列举。注入的传输格式（逗号分隔的数字码字符串）与集合内容 SHALL 与迁移前保持一致。
-
-#### Scenario: 派生结果与手写列表一致
-
-- **WHEN** 从注册表派生「不重启」的旧数字码集合（排除表示正常退出的 `0`）
-- **THEN** 结果 SHALL 恰为 `{82, 85, 86}`，与迁移前 `run-common.ts` 中手写的三项一致
+守护进程判定重启时使用的「不可重启原因集合」SHALL 由注册表按 `restartable === false` 过滤得出，MUST NOT 由调用方手写列举。
 
 #### Scenario: 新增终态原因自动纳入
 
 - **WHEN** 注册表中新增一条 `restartable === false` 的原因
-- **THEN** 该原因的数字码 SHALL 自动出现在注入的集合中，无需修改任何调用方
+- **THEN** 守护进程的重启判定 SHALL 自动将该原因视为不可重启，无需修改任何调用方

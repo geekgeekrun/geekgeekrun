@@ -6,17 +6,7 @@ export enum RequestSceneEnum {
   geekAutoStartChatWithBoss = 3
 }
 
-let dbInitPromise
 export const recordGptCompletionRequest = async (payload) => {
-  const { getPublicDbFilePath } = await import(
-    '@geekgeekrun/geek-auto-start-chat-with-boss/runtime-file-utils.mjs'
-  )
-  const { initDb } = await import('@geekgeekrun/sqlite-plugin')
-
-  if (!dbInitPromise) {
-    dbInitPromise = initDb(getPublicDbFilePath())
-  }
-  const ds = await dbInitPromise
   const o = { ...payload }
-  await saveGptCompletionRequestRecord(ds, [o])
+  await saveGptCompletionRequestRecord(null, [o])
 }

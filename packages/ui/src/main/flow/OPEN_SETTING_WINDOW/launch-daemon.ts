@@ -7,6 +7,7 @@ import {
 import { randomUUID } from 'node:crypto'
 import { connectToDaemon } from './connect-to-daemon'
 import { getReLaunchEntryArgs } from '../../utils/relaunch-args'
+import { readDaemonEndpoint } from '../../features/daemon-endpoint'
 
 export async function ensureIpcPipeName({ isReset } = {}) {
   if (isReset) {
@@ -22,16 +23,52 @@ export async function ensureIpcPipeName({ isReset } = {}) {
   return ipcPipeName
 }
 
+/**
+ * 轮询 /healthz 直到守护进程就绪，或超时。
+ *
+ * 替代旧 fd 3 上 `DAEMON_READY` 的做法：P8 删除旧 JSONL 协议后，daemon 的
+ * 就绪判定与「已在运行」的判定统一到 /healthz——daemon 单例仲裁也用同一个。
+ *
+ * 总时限 10s，指数退避从 100ms 起。
+ */
+async function waitForDaemonReady(timeoutMs = 10_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs
+  let delay = 100
+  while (Date.now() < deadline) {
+    const endpoint = readDaemonEndpoint()
+    if (endpoint) {
+      try {
+        const controller = new AbortController()
+        const timer = setTimeout(() => controller.abort(), 800)
+        try {
+          const res = await fetch(`${endpoint.endpoint}/healthz`, {
+            signal: controller.signal
+          })
+          if (res.ok) {
+            return
+          }
+        } finally {
+          clearTimeout(timer)
+        }
+      } catch {
+        // 锁文件存在但 daemon 还没起来（刚写完锁），继续等
+      }
+    }
+    await new Promise((r) => setTimeout(r, delay))
+    delay = Math.min(delay * 2, 1_000)
+  }
+  throw new Error('等待守护进程就绪超时')
+}
+
 export async function launchDaemon() {
-  let daemonProcess
+  let daemonProcess: ReturnType<typeof spawn> | null = null
   async function startDaemon() {
     console.log('启动守护进程...')
-    // 添加参数使守护进程在后台运行，不显示 UI
     daemonProcess = spawn(
       process.argv[0],
       [...getReLaunchEntryArgs(), `--mode=launchDaemon`],
       {
-        stdio: ['ignore', 'pipe', 'pipe', 'pipe'],
+        stdio: ['ignore', 'pipe', 'pipe'],
         detached: true,
         env: {
           ...process.env
@@ -39,29 +76,16 @@ export async function launchDaemon() {
       }
     )
 
-    daemonProcess.stdout.on('data', (data) => {
+    daemonProcess.stdout?.on('data', (data) => {
       console.log(`守护进程输出: ${data}`)
     })
 
-    daemonProcess.stderr.on('data', (data) => {
+    daemonProcess.stderr?.on('data', (data) => {
       console.error(`守护进程错误: ${data}`)
     })
 
-    return new Promise((resolve, reject) => {
-      daemonProcess.stdio[3].on('data', (rawData) => {
-        let data
-        try {
-          data = JSON.parse(rawData.toString())
-          if (data.type === 'DAEMON_READY') {
-            resolve(true)
-          } else if (data.type === 'DAEMON_FATAL') {
-            reject(new Error(data.error))
-          }
-        } catch (err) {
-          console.error('', err)
-        }
-      })
-    })
+    // P8：不再等 fd3 的 DAEMON_READY，改等 /healthz 轮询
+    await waitForDaemonReady()
   }
   await ensureIpcPipeName()
   try {

@@ -3,21 +3,27 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { DataSource } from 'typeorm'
-import { initDb } from '@geekgeekrun/sqlite-plugin'
-import { getJobHistoryByEncryptId, queryRecords, saveAndGetCurrentRunRecord } from './queries.js'
+import { initDb } from './init-db.js'
+import {
+  getJobHistoryByEncryptId,
+  isRecordQueryName,
+  queryRecords,
+  saveAndGetCurrentRunRecord
+} from './queries.js'
+import {
+  saveChatStartupRecord,
+  saveMarkAsNotSuitRecord
+} from './persistence-write.service.js'
 
 /**
- * **新旧两条通道的等价性比对**——本变更最要紧的一条验收。
+ * **新旧两条通道的等价性比对**——P9 验收用例。
  *
- * 8 个查询的分页默认值、排序字段、空值处理都没有文档，唯一的事实来源是此前
- * `utils/db/worker/index.ts` 里那份 TypeORM 实现。下面把它**逐字照抄**为
- * `legacy*` 系列，与新实现跑在同一个 DataSource 上比对。
+ * 造数据用 daemon 本地 persistence-write.service（直接注入 DataSource，不走 HTTP）；
+ * 读路径比对：legacy 按实体名字符串取仓库、新实现 queryRecords —— 两条都跑在同一个
+ * DataSource 上，验证分页默认值、排序字段、空值处理完全一致。
  *
  * 顺序上必须先比对、后删除旧通道：反过来做，每一处差异都会变成「界面上数据不对」
  * 这种极难归因的报障。
- *
- * 实体取自 `dist/`（tsc 产物），因此不需要 sqlite-plugin 测试里那套
- * `patchColumnMetadataForEsbuild` —— 那是给直接测 `src/` 的用例准备的。
  */
 
 let dataSource: DataSource
@@ -55,19 +61,18 @@ beforeAll(async () => {
   dataSource = (await initDb(path.join(dbDir, 'public.db'))) as DataSource
 
   // 造够跨页的数据：25 条开聊记录 + 25 条标记记录，日期各不相同以便排序可判别
-  const handlers = await import('@geekgeekrun/sqlite-plugin/dist/handlers.js')
   for (let i = 0; i < 25; i += 1) {
-    await handlers.saveChatStartupRecord(
-      dataSource,
+    await saveChatStartupRecord(
       { jobInfo: { encryptId: `job-${i}` } },
       { encryptUserId: 'me' },
-      { chatStartupFrom: 1, jobSource: 1 }
+      { chatStartupFrom: 1, jobSource: 1 },
+      dataSource
     )
-    await handlers.saveMarkAsNotSuitRecord(
-      dataSource,
+    await saveMarkAsNotSuitRecord(
       { jobInfo: { encryptId: `job-${i}` } },
       { encryptUserId: 'me' },
-      { markFrom: 1, jobSource: 1 }
+      { markFrom: 1, jobSource: 1 },
+      dataSource
     )
     // 让 date 互不相同，否则倒序在同值上是不稳定的，比对会变成随机通过
     await new Promise((r) => setTimeout(r, 2))
@@ -112,6 +117,13 @@ describe('新旧通道逐字段一致', () => {
     const before = await legacyJobHistory('job-3')
     const after = await getJobHistoryByEncryptId(dataSource, 'job-3')
     expect(JSON.parse(JSON.stringify(after))).toEqual(JSON.parse(JSON.stringify(before)))
+  })
+
+  it('isRecordQueryName 覆盖全部 5 个查询名', () => {
+    for (const n of QUERY_NAMES) {
+      expect(isRecordQueryName(n)).toBe(true)
+    }
+    expect(isRecordQueryName('nonexistent')).toBe(false)
   })
 })
 

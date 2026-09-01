@@ -9,6 +9,7 @@ import { AppModule } from './app.module.js'
 import { attachEventsServer, EVENTS_PATH } from './events/events-server.js'
 import { SessionRegistry } from './sessions/session-registry.js'
 import { UiRequestsService } from './ui/ui-requests.service.js'
+import { TaskManagerService } from './tasks/task-manager.service.js'
 import { DaemonContext } from './runtime/daemon-context.js'
 import {
   getLockFilePath,
@@ -18,7 +19,6 @@ import {
 } from './runtime/lock-file.js'
 import { IdleSupervisor, type IdleCounts } from './lifecycle/idle-supervisor.js'
 import { acquireSingletonLock } from './runtime/singleton.js'
-import type { ExitReportRecorder } from './tasks/exit-report.controller.js'
 import { readScheduleCount } from './lifecycle/schedules.js'
 
 export { EVENTS_PATH }
@@ -28,7 +28,6 @@ export { isAllowedHost, isAllowedOrigin, authorizeRequest } from './auth/authori
 export { IdleSupervisor, isIdle, GRACE_STARTUP_MS, GRACE_IDLE_MS } from './lifecycle/idle-supervisor.js'
 export { readScheduleCount, getScheduleFilePath } from './lifecycle/schedules.js'
 export { acquireSingletonLock, classifyExistingLock } from './runtime/singleton.js'
-export type { ExitReportRecorder } from './tasks/exit-report.controller.js'
 export { isProcessAlive, readProcessStartTime } from './runtime/process-identity.js'
 
 const require_ = createRequire(import.meta.url)
@@ -61,27 +60,12 @@ export interface BootstrapOptions {
   lockFilePath?: string
   /** 显式常驻，不做空转退出（开发 / 服务化） */
   keepAlive?: boolean
-  /**
-   * 旧 JSONL 通道的会话数与任务数。
-   *
-   * 空转判定要看的是**整个守护进程**闲不闲，而两扇门各管一半：新通道的 WS 会话
-   * 在本包内，旧通道的客户端连接与 worker 在 `@geekgeekrun/pm` 里。由调用方
-   * （同时持有两者的那一处）注入，本包因此不必依赖注定要被删除的旧包。
-   */
-  getLegacyCounts?: () => { sessions: number; tasks: number }
   /** 判定空转后的动作。缺省为关闭服务并以 0 退出进程。 */
   onIdleExit?: (reason: string) => void
   /** 覆盖空转判定的时间参数，仅测试用 */
   idleTimings?: { startupGraceMs?: number; idleGraceMs?: number; tickMs?: number }
   /** 覆盖 WS 心跳间隔，仅测试用 */
   heartbeatIntervalMs?: number
-  /**
-   * 记录一条退出原因上报，返回是否接受（taskId 不属于当前实例即拒绝）。
-   *
-   * 由调用方注入：任务表在旧通道那一侧，本包不依赖注定要被删除的旧包
-   * （与 `getLegacyCounts` 同一套理由）。
-   */
-  recordExitReport?: ExitReportRecorder
 }
 
 /**
@@ -90,9 +74,8 @@ export interface BootstrapOptions {
  * 绑定 `127.0.0.1:0`——回环是硬约束，随机端口既避开与用户机器上其它服务撞车，
  * 也因为端口占用状态不足以判断「服务是否在运行」（P2 的单例仲裁走锁文件而非端口）。
  *
- * 注意：本函数**不参与守护进程的就绪判定**。fd 3 上的 `DAEMON_READY` 仍由既有
- * JSONL 端点 `listen` 成功时写出——现有拉起方与其测试都在依赖那个时序，本变更
- * 的定位是零行为变更，就绪判定是最不该动的一处。
+ * P8：守护进程已自包含所有运行态（worker 表、会话、退出原因），不再需要外部
+ * 注入 legacy 状态或退出记录器。拉起方只需调用本函数即可。
  */
 export async function bootstrapDaemonService(
   options: BootstrapOptions = {}
@@ -103,7 +86,7 @@ export async function bootstrapDaemonService(
   })
 
   const app: INestApplication = await NestFactory.create(
-    AppModule.register(ctx, options.recordExitReport ?? null),
+    AppModule.register(ctx),
     {
       // 守护进程本身没有终端可看，Nest 的启动横幅只会污染日志
       logger: ['error', 'warn']
@@ -127,6 +110,7 @@ export async function bootstrapDaemonService(
   ctx.setPort(address.port)
 
   const sessions = app.get(SessionRegistry)
+  const taskManager = app.get(TaskManagerService)
   const events = attachEventsServer({
     httpServer,
     sessions,
@@ -134,9 +118,10 @@ export async function bootstrapDaemonService(
     heartbeatIntervalMs: options.heartbeatIntervalMs
   })
 
-  // 4.7：把事件通道广播函数注入 UiRequestsService
+  // 把事件通道广播函数注入各 service
   const uiRequests = app.get(UiRequestsService)
   uiRequests.setBroadcast(events.broadcast)
+  taskManager.setBroadcast(events.broadcast)
 
   const lockFilePath = options.lockFilePath ?? getLockFilePath()
   const lockContent: DaemonLockFileContent = {
@@ -154,14 +139,11 @@ export async function bootstrapDaemonService(
   }
   process.once('exit', onExit)
 
-  const getCounts = (): IdleCounts => {
-    const legacy = options.getLegacyCounts?.() ?? { sessions: 0, tasks: 0 }
-    return {
-      sessions: sessions.size + legacy.sessions,
-      tasks: legacy.tasks,
-      schedules: readScheduleCount()
-    }
-  }
+  const getCounts = (): IdleCounts => ({
+    sessions: sessions.size,
+    tasks: taskManager.listTasks().length,
+    schedules: readScheduleCount()
+  })
 
   // 先声明后赋值：close() 会引用它，而它的 onExit 又要引用 close()
   let idleSupervisor: IdleSupervisor | null = null

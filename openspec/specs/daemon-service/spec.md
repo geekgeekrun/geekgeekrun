@@ -1,13 +1,13 @@
 # daemon-service Specification
 
 ## Purpose
-定义守护进程对外的本地服务端契约：它以什么地址对外、谁有资格连、连的人怎么找到它、怎么确认它还活着，以及在新旧两套传输通道并存期间二者之间的隔离边界。它使守护进程从「只有同宿主进程能敲的一根管道」变成「一个有边界、可被浏览器与外部客户端访问的本地服务」。
+定义守护进程对外的本地服务端契约：它以什么地址对外、谁有资格连、连的人怎么找到它、怎么确认它还活着。它使守护进程从「只有同宿主进程能敲的一根管道」变成「一个有边界、可被浏览器与外部客户端访问的本地服务」。
 
 ## Requirements
 
 ### Requirement: 仅回环绑定与随机端口
 
-守护进程 SHALL 在既有的 JSONL 端点之外，额外提供一个本地 HTTP + WebSocket 服务端。该服务端 MUST 绑定回环地址 `127.0.0.1`，MUST NOT 绑定 `0.0.0.0` 或任何对外可达的地址。
+守护进程 SHALL 提供一个本地 HTTP + WebSocket 服务端。该服务端 MUST 绑定回环地址 `127.0.0.1`，MUST NOT 绑定 `0.0.0.0` 或任何对外可达的地址。
 
 监听端口 SHALL 由操作系统分配（绑定端口 `0`），MUST NOT 使用固定端口。选择随机端口是为了避免与用户机器上的其它服务冲突，也因为端口占用状态在 Windows 上不足以作为「服务是否在运行」的判据。
 
@@ -106,27 +106,6 @@
 - **WHEN** 一个会话断开，系统中同时存在归属于其它会话与声明为常驻的 task
 - **THEN** 仅归属于该会话的 task SHALL 被停止，其余 SHALL 不受影响
 
-### Requirement: 新旧两扇门同进程并存且互不干扰
-
-在新传输通道与既有 JSONL 通道并存期间，两者 SHALL 运行在同一个守护进程内、共生共死，但 MUST 各自独立记账：新服务端 MUST NOT 读取或修改 JSONL 侧的 worker 与客户端连接状态，JSONL 侧的行为、消息格式与连接分类 SHALL 一字不变。
-
-新服务端启动失败 MUST NOT 导致 JSONL 通道不可用——既有调用方在本阶段完全不依赖新通道，不应因它的故障而受影响。
-
-#### Scenario: 既有调用方不受影响
-
-- **WHEN** 新服务端已启动，既有客户端经 JSONL 通道执行启动/停止/查询 worker
-- **THEN** 其行为 SHALL 与新服务端引入前完全一致
-
-#### Scenario: 新服务端启动失败时旧通道仍可用
-
-- **WHEN** 新服务端因端口或依赖问题启动失败
-- **THEN** 守护进程 SHALL 记录该失败，且 JSONL 通道 SHALL 仍可正常接受连接与消息
-
-#### Scenario: 进程退出时两扇门一同关闭
-
-- **WHEN** 守护进程退出
-- **THEN** JSONL 端点与 HTTP/WebSocket 端点 SHALL 一并停止监听，锁文件 SHALL 被清理
-
 ### Requirement: 退出原因上报与合成
 
 守护进程 SHALL 提供一个端点接收任务的退出原因上报。任务在自行退出前 MUST 先上报，上报载荷至少包含**退出原因的字符串 code**，并可携带面向用户的说明与结构化上下文（如卡在哪一步、已处理多少条）。
@@ -164,6 +143,50 @@
 
 - **WHEN** 一次任务退出的原因确定（无论来自上报还是合成）
 - **THEN** 守护进程 SHALL 经事件通道广播该原因及其上下文，使界面可直接呈现而无需查表
+
+### Requirement: 持久化写入端点
+
+守护进程 SHALL 在 `/api/records/` 下提供 8 个写入端点，覆盖 sqlite-plugin 全部 8 类 hook 落库行为。每个端点 MUST 接受 JSON 格式的写入载荷并返回写入结果的摘要（如 upsert 的实体 id）。全部写入端点 SHALL 与读取端点共享同一套鉴权规则：bearer token + Origin/Host 校验。
+
+端点列表：
+
+| 方法 | 路径 | 对应的 sqlite-plugin 写入函数 |
+|------|------|-----------------------------|
+| POST | `/api/records/job-info` | `saveJobInfoFromRecommendPage`（BossInfo + CompanyInfo + JobInfo + 三份 ChangeLog） |
+| POST | `/api/records/chat-startup` | `saveChatStartupRecord` |
+| POST | `/api/records/mark-not-suit` | `saveMarkAsNotSuitRecord` |
+| POST | `/api/records/boss-active` | `saveBossActiveStatusRecord` |
+| POST | `/api/records/user-info` | `saveUserInfo`（upsert UserInfo） |
+| POST | `/api/records/job-hire-status` | `saveJobHireStatusRecord` |
+| POST | `/api/records/chat-message` | `saveChatMessage` |
+| POST | `/api/records/llm-usage` | `saveLlmUsage` |
+
+每个端点的请求体 SHALL 包含：
+- **workerId**（必需）：发起写入的 worker 标识，用于守护进程归属追踪
+- **taskId**（可选）：关联的任务 id，若可确定
+- **data**（必需）：实际要写入的业务数据，结构与对应的实体一致
+
+端点 MUST 执行写入时的数据比对逻辑（ChangeLog 去重、关键字段比对），这些逻辑此前在 sqlite-plugin 里实现，现在迁入守护进程的 service 层。
+
+#### Scenario: job-info 端点完整写入 + ChangeLog 比对
+
+- **WHEN** 收到 `POST /api/records/job-info`，请求体包含 `encryptBossId`、`brandName`、`encryptCompanyId`、`companyName`、`encryptJobId`、`jobTitle` 等字段
+- **THEN** 守护进程 SHALL 依次 upsert BossInfo、CompanyInfo、JobInfo 主记录，并按 ChangeLog 比对规则决定是否追加 BossInfoChangeLog、CompanyInfoChangeLog、JobInfoChangeLog 行
+
+#### Scenario: chat-startup 端点写入关联 runRecordId
+
+- **WHEN** 收到 `POST /api/records/chat-startup`，请求体包含 `runRecordId` 与开聊上下文
+- **THEN** 守护进程 SHALL 把 `runRecordId` 写入 `chat_startup_log.auto_start_chat_run_record_id` 列
+
+#### Scenario: 写入端点拒绝伪造身份
+
+- **WHEN** 一个已通过鉴权的客户端尝试以不属于自己的 `workerId` 发起写入
+- **THEN** 守护进程 SHALL 校验 workerId 是否属于当前会话，不属于时返回 403
+
+#### Scenario: 写入端点的数据比对沿用既有逻辑
+
+- **WHEN** 某实体的关键字段比对函数判定"未变更"
+- **THEN** 守护进程 SHALL 跳过该实体的 ChangeLog 追加，但 MUST 仍 upsert 一次刷新快照表主记录
 
 ### Requirement: 数据查询端点
 

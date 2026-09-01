@@ -6,6 +6,7 @@ import net from 'node:net'
 import { WebSocket } from 'ws'
 import { bootstrapDaemonService, type DaemonServiceHandle } from './index.js'
 import { readLockFile } from './runtime/lock-file.js'
+import * as state from './shared/state.js'
 
 /**
  * 起真实服务进程内的真实 Nest 应用 + 真实 ws 服务端。
@@ -279,27 +280,29 @@ describe('空转退出', () => {
     })
   })
 
-  it('旧通道还有任务在跑时不退——空转看的是整个守护进程闲不闲', async () => {
+  it('有任务在跑时不退——空转看的是守护进程自管的 worker 表', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ggr-daemon-idle3-'))
     tempDirs.push(dir)
     let exitReason: string | null = null
-    let legacyTasks = 1
     const handle = await bootstrapDaemonService({
       version: '0.0.0-test',
       lockFilePath: path.join(dir, 'run', 'daemon.lock'),
       idleTimings: FAST,
-      getLegacyCounts: () => ({ sessions: 0, tasks: legacyTasks }),
       onIdleExit: (reason) => {
         exitReason = reason
       }
     })
     started.push(handle)
 
+    // P8 后 worker 表完全由 daemon 自管，直接往 state.workers 塞一个假 worker
+    // 让 idle supervisor 看见"有任务在跑"
+    state.workers.set('test-worker', { taskId: 'fake-task' } as { taskId: string })
+
     await new Promise((r) => setTimeout(r, 500))
     expect(exitReason).toBeNull()
     expect(handle.getCounts().tasks).toBe(1)
 
-    legacyTasks = 0
+    state.workers.delete('test-worker')
     await vi.waitFor(() => {
       expect(exitReason).toBe('IDLE')
     })
@@ -389,24 +392,21 @@ describe('心跳：僵尸连接不得骗过空转判定', () => {
 })
 
 describe('退出原因上报端点', () => {
-  async function bootWithRecorder(known: Set<string>) {
+  async function bootWithKnownWorkers(taskIds: Set<string>) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ggr-daemon-report-'))
     tempDirs.push(dir)
-    const recorded: Array<{ taskId: string; code: string }> = []
     const handle = await bootstrapDaemonService({
       version: '0.0.0-test',
       lockFilePath: path.join(dir, 'run', 'daemon.lock'),
-      keepAlive: true,
-      recordExitReport: (report) => {
-        if (!known.has(report.taskId)) {
-          return false
-        }
-        recorded.push({ taskId: report.taskId, code: report.code })
-        return true
-      }
+      keepAlive: true
     })
     started.push(handle)
-    return { handle, recorded }
+    // P8 后 exit-report controller 直接读 shared state.workers，测试需手动注入假条目
+    // 让它认为这些 taskId 属于当前实例。这是 task-manager.startTask 的副作用替代。
+    for (const taskId of taskIds) {
+      state.workers.set(`fake-worker-${taskId}`, { taskId } as { taskId: string })
+    }
+    return { handle }
   }
 
   const post = (h: DaemonServiceHandle, taskId: string, body: unknown, withToken = true) =>
@@ -420,35 +420,34 @@ describe('退出原因上报端点', () => {
     })
 
   it('接受当前实例管的任务，并回带重启判定', async () => {
-    const { handle, recorded } = await bootWithRecorder(new Set(['t1']))
+    const { handle } = await bootWithKnownWorkers(new Set(['t1']))
     const res = await post(handle, 't1', { code: 'LOGIN_STATUS_INVALID' })
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({ accepted: true, restartable: false })
-    expect(recorded).toEqual([{ taskId: 't1', code: 'LOGIN_STATUS_INVALID' }])
+    // P8 后直接查共享 state.exitReports
+    expect(state.exitReports.get('t1')).toMatchObject({ code: 'LOGIN_STATUS_INVALID' })
   })
 
   it('未登记的原因回带「可重启」', async () => {
-    const { handle } = await bootWithRecorder(new Set(['t1']))
+    const { handle } = await bootWithKnownWorkers(new Set(['t1']))
     const res = await post(handle, 't1', { code: 'SOMETHING_NEW' })
     expect(await res.json()).toEqual({ accepted: true, restartable: true })
   })
 
   // 明确拒绝，而不是默默收下一条没人会读的记录
   it('不是当前实例管的任务 → 404', async () => {
-    const { handle, recorded } = await bootWithRecorder(new Set(['t1']))
+    const { handle } = await bootWithKnownWorkers(new Set(['t1']))
     const res = await post(handle, '别人的任务', { code: 'X' })
     expect(res.status).toBe(404)
-    expect(recorded).toHaveLength(0)
   })
 
   it('缺 code → 404', async () => {
-    const { handle } = await bootWithRecorder(new Set(['t1']))
+    const { handle } = await bootWithKnownWorkers(new Set(['t1']))
     expect((await post(handle, 't1', { message: '只有说明' })).status).toBe(404)
   })
 
   it('上报同样要过令牌校验', async () => {
-    const { handle, recorded } = await bootWithRecorder(new Set(['t1']))
+    const { handle } = await bootWithKnownWorkers(new Set(['t1']))
     expect((await post(handle, 't1', { code: 'X' }, false)).status).toBe(401)
-    expect(recorded).toHaveLength(0)
   })
 })

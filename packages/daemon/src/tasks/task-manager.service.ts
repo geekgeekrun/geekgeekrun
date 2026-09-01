@@ -1,0 +1,421 @@
+/**
+ * TaskManagerService —— worker 进程管理（HTTP 通道侧）
+ *
+ * 与旧 `pm/daemon.js` 的核心管理逻辑**同进程、共享同一份 state**：
+ * `workers` / `stoppedWorkers` / `stoppedTaskIds` / `pidToProcessInfoMap` /
+ * `ownership` / `exitReports` 这些集合由 `pm/state.js` 导出，两扇门共同读写。
+ *
+ * 旧 JSONL 通道的 `start-worker` / `stop-worker` / `get-status` /
+ * `worker-screenshot` 四条命令，与本 service 的 start/stop/get 方法操作的是
+ * 同一批 worker。差异只在**广播通道**：旧通道经 JSONL socket，本 service 经
+ * WebSocket 事件流。
+ *
+ * 迁移自旧 daemon.js 的核心函数时，保持了以下行为不变：
+ *   - start 的幂等去重（同类任务已在运行则返回既有实例）
+ *   - 停止先于启动到达的抢跑竞态防护
+ *   - owner 三选一分派 + 自动回收（P2 owner 模型）
+ *   - exit 处理器的退出原因判定 + 自动重启
+ *   - P6 runtime.json 非默认 kind 时的 command/args 覆盖
+ *   - 进程组级终止（stopWithEscalation → killTree → killProcessesMatching）
+ */
+import { Injectable, Logger } from '@nestjs/common'
+import path from 'node:path'
+import os from 'node:os'
+import fs from 'node:fs'
+import {
+  resolveRuntimeSync,
+  type RuntimeSpec
+} from '../runtime/runtime.js'
+import * as shared from '../shared/state.js'
+import { createTaskId, parseOwner } from '../shared/task-model.js'
+import {
+  spawnInOwnGroup,
+  stopWithEscalation,
+  killProcessesMatching
+} from '../shared/process-group.js'
+
+// 类型断言：shared 的形状由 state.js 的 export 决定
+const sharedTyped = shared as unknown as {
+  workers: Map<string, WorkerInfo>
+  stoppedWorkers: Set<string>
+  stoppedTaskIds: Set<string>
+  pidToProcessInfoMap: Map<number, WorkerInfo>
+  ownership: {
+    assign: (taskId: string, owner: string) => void
+    release: (taskId: string) => void
+  }
+  exitReports: Map<string, { code: string; message: string; detail?: string; source: string }>
+}
+
+// protocol 是 ESM，动态 import
+let protocolReady: Promise<any> | null = null
+function getProtocol() {
+  if (!protocolReady) {
+    protocolReady = import('@geekgeekrun/protocol/exit-reasons.mjs')
+  }
+  return protocolReady
+}
+
+// ── 类型 ────────────────────────────────────────────────────────────────────
+
+export interface WorkerInfo {
+  process: ReturnType<typeof import('node:child_process')['spawn']>
+  status: 'running' | 'stopped' | 'exited'
+  startTime: number
+  restartCount: number
+  runtimeStorage: { stepStatusMapByStepId: Record<string, unknown> }
+  command: string
+  args: string[]
+  env?: Record<string, string>
+  workerId: string
+  taskId: string
+  owner: string
+  /** 是否常驻——为 true 时不随 owner 会话退出而停 */
+  persistent: boolean
+  latestScreenshot?: string | null
+  latestScreenshotAt?: number | null
+  socket?: unknown // JSONL socket 引用，HTTP 侧不关心
+}
+
+export interface StartTaskRequest {
+  workerId: string
+  command: string
+  args: string[]
+  env?: Record<string, string>
+  /** owner 缺省为 detached（HTTP 侧没有 socket→session 的自动映射） */
+  owner?: string
+  /** 是否常驻——为 true 时不随 owner 会话退出而停；默认 false */
+  persistent?: boolean
+}
+
+export interface StartTaskResult {
+  success: boolean
+  workerId: string
+  taskId?: string
+  isAlreadyRunning?: boolean
+  message?: string
+}
+
+export interface TaskStatusItem {
+  workerId: string
+  taskId: string
+  owner: string
+  status: string
+  uptime: number
+  restartCount: number
+  command: string
+  args: string[]
+  pid: number | undefined
+  screenshot: string | null
+  screenshotAt: number | null
+  /** 是否常驻（true=不随 owner 会话退出而停） */
+  persistent: boolean
+}
+
+// ── Service ─────────────────────────────────────────────────────────────────
+
+@Injectable()
+export class TaskManagerService {
+  private readonly logger = new Logger(TaskManagerService.name)
+  private broadcastFn: ((msg: unknown) => void) | null = null
+
+  /** 从外部注入 WS 广播函数（bootstrapDaemonService 后调用） */
+  setBroadcast(fn: (msg: unknown) => void): void {
+    this.broadcastFn = fn
+  }
+
+  private broadcast(message: unknown): void {
+    this.broadcastFn?.(message)
+  }
+
+  // ─── 派生 ──────────────────────────────────────────────────────────────
+
+  async startTask(req: StartTaskRequest): Promise<StartTaskResult> {
+    const { workerId, command, args, env, owner = 'detached', persistent = false } = req
+
+    // 幂等：同类任务已在运行则返回既有实例
+    const existing = sharedTyped.workers.get(workerId)
+    if (existing) {
+      return {
+        success: true,
+        workerId,
+        taskId: existing.taskId,
+        isAlreadyRunning: true,
+        message: `worker ${workerId} already running (task ${existing.taskId})`
+      }
+    }
+
+    // 抢跑竞态防护：stop 先于 start 到达
+    if (sharedTyped.stoppedWorkers.has(workerId)) {
+      sharedTyped.stoppedWorkers.delete(workerId)
+      this.broadcast({ type: 'worker-exited', workerId, code: 0, signal: null, restarting: false, restartCount: 0 })
+      return { success: true, workerId, message: `worker ${workerId} cancelled (stop arrived before start)` }
+    }
+
+    // owner 合法性校验
+    const parsed = parseOwner(owner)
+    if (parsed.kind === 'detached' && owner !== 'detached') {
+      this.logger.warn(`Invalid owner "${owner}", falling back to detached`)
+    }
+
+    // persistent=true → owner 强制为 detached（归属系统，不随任何会话退出而停）
+    const effectiveOwner = persistent ? 'detached' : owner
+
+    const taskId = await this._spawnAndRegister({ workerId, command, args, env, owner: effectiveOwner, persistent }, 0)
+    return { success: true, workerId, taskId }
+  }
+
+  // startWorker 的核心——spawn + 注册 + exit 处理。与旧 daemon.js 同逻辑，
+  // 区别在于 runtime 覆盖复用 daemon 包自己的 resolveRuntimeSync。
+  private async _spawnAndRegister(
+    { workerId, command, args, env, owner, persistent }: StartTaskRequest,
+    restartCount: number
+  ): Promise<string> {
+    const protocol = await getProtocol()
+    const taskId = createTaskId()
+    const resolvedOwner = owner ?? 'detached'
+    const resolvedPersistent = persistent ?? false
+    this.logger.debug(`spawning worker ${workerId} (task ${taskId})${restartCount > 0 ? ` restart #${restartCount}` : ''}`)
+
+    // P6 runtime 覆盖：复用 daemon 包自己的 resolveRuntimeSync（已经过 13 单测）
+    const runtimeSpec = resolveRuntimeSync()
+    let finalCommand = command
+    let finalArgs = args
+    let finalEnv = env ?? {}
+
+    if (runtimeSpec.kind !== 'electron' || runtimeSpec.execPath !== command) {
+      // 非默认配置：覆盖 command/args/env
+      finalCommand = runtimeSpec.execPath
+      finalArgs = [...(runtimeSpec.args ?? []), ...args]
+      finalEnv = { ...finalEnv, ...(runtimeSpec.env ?? {}) }
+      this.logger.log(`[runtime] ${runtimeSpec.kind}: ${runtimeSpec.execPath}`)
+    }
+
+    const workerProcess = spawnInOwnGroup(finalCommand, finalArgs, {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: {
+        ...process.env,
+        ...finalEnv,
+        GEEKGEEKRUND_WORKER_ID: workerId,
+        GEEKGEEKRUND_TASK_ID: taskId,
+        GEEKGEEKRUND_RESTART_COUNT: String(restartCount)
+      }
+    })
+
+    workerProcess.stdout?.on('data', (d: Buffer) => {
+      this.logger.debug(`[${workerId}] ${d.toString().trim()}`)
+    })
+    workerProcess.stderr?.on('data', (d: Buffer) => {
+      this.logger.warn(`[${workerId}] ${d.toString().trim()}`)
+    })
+
+    // exit handler —— 与旧 daemon.js 同逻辑
+    workerProcess.on('exit', (code, signal) => {
+      const workerInfo = sharedTyped.pidToProcessInfoMap.get(workerProcess.pid!)
+      if (workerInfo) {
+        sharedTyped.pidToProcessInfoMap.delete(workerProcess.pid!)
+
+        const isStopped = sharedTyped.stoppedTaskIds.has(taskId) || sharedTyped.stoppedWorkers.has(workerId)
+
+        const reason = protocol.resolveExitReason({
+          taskId,
+          exitCode: code,
+          wasStoppedByUser: isStopped,
+          report: sharedTyped.exitReports.get(taskId) ?? null
+        })
+
+        const noAutoRestartSet = new Set<number>([0])
+        ;((env ?? {}).GEEKGEEKRUND_NO_AUTO_RESTART_EXIT_CODE ?? '')
+          .split(',')
+          .map((n: string) => parseInt(n))
+          .forEach((n: number) => noAutoRestartSet.add(n))
+        const shouldRestart = reason.restartable && !noAutoRestartSet.has(code ?? 0)
+
+        const nextRestartCount = (workerInfo.restartCount || 0) + 1
+        sharedTyped.stoppedTaskIds.delete(taskId)
+        sharedTyped.exitReports.delete(taskId)
+        sharedTyped.ownership.release(taskId)
+
+        // 只退出当前实例（避免旧实例的退出把新实例抹掉）
+        const isCurrentInstance = sharedTyped.workers.get(workerId) === workerInfo
+        if (isCurrentInstance) {
+          sharedTyped.workers.delete(workerId)
+        }
+
+        this.broadcast({
+          type: 'worker-exited',
+          workerId,
+          taskId,
+          code,
+          signal,
+          reason: { code: reason.code, message: reason.message, detail: reason.detail, source: reason.source },
+          restarting: shouldRestart && !isStopped,
+          restartCount: nextRestartCount
+        })
+
+        // 自动重启（2s 延迟）
+        if (shouldRestart && !isStopped && isCurrentInstance) {
+          setTimeout(() => {
+            if (!sharedTyped.workers.has(workerId) && !sharedTyped.stoppedWorkers.has(workerId)) {
+              void this._spawnAndRegister(
+                { workerId, command, args, env, owner, persistent: workerInfo.persistent },
+                nextRestartCount
+              )
+            } else if (sharedTyped.stoppedWorkers.has(workerId)) {
+              sharedTyped.stoppedWorkers.delete(workerId)
+              this.broadcast({ type: 'worker-exited', workerId, code, signal, restarting: false, restartCount: nextRestartCount })
+            }
+          }, 2000)
+        } else if (sharedTyped.stoppedWorkers.has(workerId)) {
+          sharedTyped.stoppedWorkers.delete(workerId)
+        }
+      } else {
+        if (sharedTyped.stoppedWorkers.has(workerId)) {
+          sharedTyped.stoppedWorkers.delete(workerId)
+        }
+      }
+    })
+
+    workerProcess.on('error', (err) => {
+      this.logger.error(`worker ${workerId} spawn error: ${err.message}`)
+    })
+
+    const workerInfo: WorkerInfo = {
+      process: workerProcess as unknown as WorkerInfo['process'],
+      status: 'running',
+      startTime: Date.now(),
+      restartCount,
+      runtimeStorage: { stepStatusMapByStepId: {} },
+      command: finalCommand,
+      args: finalArgs,
+      env: finalEnv,
+       workerId,
+       taskId,
+       owner: resolvedOwner,
+       persistent: resolvedPersistent
+     }
+    sharedTyped.workers.set(workerId, workerInfo)
+    sharedTyped.pidToProcessInfoMap.set(workerProcess.pid!, workerInfo)
+    sharedTyped.ownership.assign(taskId, resolvedOwner)
+    this.broadcastStatus()
+
+    return taskId
+  }
+
+  // ─── 停止 ──────────────────────────────────────────────────────────────
+
+  stopTask(workerId: string): { stopped: boolean; reason: string; taskId?: string } {
+    const workerInfo = sharedTyped.workers.get(workerId)
+
+    if (workerInfo) {
+      sharedTyped.stoppedTaskIds.add(workerInfo.taskId)
+      this.logger.log(`stopping worker ${workerId} (task ${workerInfo.taskId})`)
+    } else {
+      // 抢跑竞态：worker 还没起来就被请求停止
+      sharedTyped.stoppedWorkers.add(workerId)
+      this.logger.log(`worker ${workerId} not running, recorded as stop-pending`)
+      this.broadcast({ type: 'worker-disconnected', workerId, message: `worker ${workerId} stop-pending` })
+      setTimeout(() => this.broadcastStatus(), 500)
+      return { stopped: true, reason: 'recorded as stop-pending' }
+    }
+
+    // 先礼后兵：SIGTERM → 8s 宽限期 → 强杀整树
+    stopWithEscalation(workerInfo.process as never, {
+      onEscalate: (path: string) => {
+        this.logger.warn(`worker ${workerId} escalated to ${path}`)
+        const swept = killProcessesMatching(workerInfo.taskId)
+        if (swept.length) {
+          this.logger.warn(`worker ${workerId} residue cleaned by taskId marker: ${swept.join(', ')}`)
+        }
+      }
+    })
+    sharedTyped.workers.delete(workerId)
+
+    this.broadcast({ type: 'worker-disconnected', workerId, message: `worker ${workerId} stopping` })
+    setTimeout(() => this.broadcastStatus(), 500)
+    return { stopped: true, reason: 'sent SIGTERM', taskId: workerInfo.taskId }
+  }
+
+  // ─── 状态查询 ───────────────────────────────────────────────────────────
+
+  listTasks(): TaskStatusItem[] {
+    const items: TaskStatusItem[] = []
+    for (const [workerId, info] of sharedTyped.workers.entries()) {
+      items.push({
+        workerId,
+        taskId: info.taskId,
+        owner: info.owner,
+        persistent: info.persistent,
+        status: info.status,
+        uptime: Date.now() - info.startTime,
+        restartCount: info.restartCount ?? 0,
+        command: info.command,
+        args: info.args,
+        pid: info.process?.pid,
+        screenshot: info.latestScreenshot ?? null,
+        screenshotAt: info.latestScreenshotAt ?? null
+      })
+    }
+    return items
+  }
+
+  getTask(workerId: string): TaskStatusItem | null {
+    const info = sharedTyped.workers.get(workerId)
+    if (!info) return null
+    return {
+      workerId,
+      taskId: info.taskId,
+      owner: info.owner,
+      persistent: info.persistent,
+      status: info.status,
+      uptime: Date.now() - info.startTime,
+      restartCount: info.restartCount ?? 0,
+      command: info.command,
+      args: info.args,
+      pid: info.process?.pid,
+      screenshot: info.latestScreenshot ?? null,
+      screenshotAt: info.latestScreenshotAt ?? null
+    }
+  }
+
+  /** 被 worker-screenshot 事件调用——缓存最新截图 */
+  cacheScreenshot(workerId: string, screenshot: string): boolean {
+    const info = sharedTyped.workers.get(workerId)
+    if (info) {
+      info.latestScreenshot = screenshot
+      info.latestScreenshotAt = Date.now()
+      this.broadcastStatus()
+      return true
+    }
+    return false
+  }
+
+  /**
+   * 转发 worker 给 GUI 的消息（前置检查步骤状态等）。
+   * 走 HTTP 进入 daemon → daemon 通过 WebSocket broadcast 给所有 GUI 客户端。
+   * 返回是否接受（worker 已不存在即拒绝）。
+   */
+  relayGuiMessage(workerId: string, data: unknown): boolean {
+    const info = sharedTyped.workers.get(workerId)
+    if (!info) {
+      return false
+    }
+    this.broadcast({ type: 'worker-to-gui-message', workerId, data })
+    return true
+  }
+
+  /**
+   * worker 协作式退出询问。
+   * 当前实现：只有当 worker 还在任务表里就回 false（"不应该退出"）——
+   * 真正的退出由 owner 模型/进程组清理触发。保留接口是为了跟旧 JSONL 协议行为对齐。
+   */
+  checkShouldExit(workerId: string): boolean {
+    return !sharedTyped.workers.has(workerId)
+  }
+
+  // ─── 内部 ──────────────────────────────────────────────────────────────
+
+  private broadcastStatus(): void {
+    this.broadcast({ type: 'status', workers: this.listTasks() })
+  }
+}
