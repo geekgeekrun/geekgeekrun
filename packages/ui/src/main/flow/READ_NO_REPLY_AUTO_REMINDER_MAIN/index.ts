@@ -1,9 +1,10 @@
 import { bootstrap, launchBoss } from './bootstrap'
 import { MsgStatus, type ChatListItem } from './types'
-import { Browser, Page } from 'puppeteer'
+import type { Browser, BrowserContext, Page } from 'playwright'
 import { getGptContent, sendLookForwardReplyEmotion, sendMessage } from './boss-operation'
 import { sleep, sleepWithRandomDelay } from '@geekgeekrun/utils/sleep.mjs'
-import { waitForPage } from '@geekgeekrun/utils/puppeteer/wait.mjs'
+import { waitForPage } from '@geekgeekrun/utils/playwright/wait.mjs'
+import { toAppCookieList } from '@geekgeekrun/utils/playwright/cookie.mjs'
 import {
   requestMessageBox,
   requestBrowserAssistant,
@@ -284,23 +285,28 @@ async function checkJobIsClosed() {
   return isJobClosed
 }
 
-let browser: null | Browser = null
-const mainLoop = async () => {
-  if (browser) {
-    try {
-      const cp = browser.process()
-      cp?.kill('SIGKILL')
-    } catch {
-      //
-    } finally {
-      browser = null
-    }
+let browser: Browser | null = null
+let context: BrowserContext | null = null
+
+/** Playwright 不暴露 browser.process()，关闭靠 browser.close()——context 会一并关闭。 */
+async function closeBrowserPair() {
+  try { await context?.close() } catch { /* 已关闭 */ }
+  try { await browser?.close() } catch { /* 已关闭 */ }
+  browser = null
+  context = null
+}
+
+const mainLoop = async (executablePath: string) => {
+  // Playwright 不暴露进程句柄；用上一轮的 closeBrowserPair 已收干净，
+  // 这里兜底清空引用，避免残留 browser/context 指针误操作
+  if (browser || context) {
+    await closeBrowserPair()
   }
   let bossCookies = readStorageFile('boss-cookies.json')
   let cookieCheckResult = checkCookieListFormat(bossCookies)
   while (!cookieCheckResult) {
     try {
-      browser && (await browser.close())
+      await closeBrowserPair()
     } catch (err) {
       console.log(`close browser failed`, err)
     }
@@ -356,8 +362,8 @@ const mainLoop = async () => {
     '附件简历还没准备好',
     '设置合适的期望薪资范围'
   ].map((it) => new RegExp(it))
-  browser = await bootstrap()
-  await Promise.all([launchBoss(browser)])
+  ;({ browser, context } = await bootstrap(executablePath))
+  await launchBoss(context!)
 
   await sleep(1000)
   pageMapByName.boss!.bringToFront()
@@ -368,7 +374,7 @@ const mainLoop = async () => {
   if (currentPageUrl.startsWith('https://www.zhipin.com/web/user/')) {
     writeStorageFile('boss-cookies.json', [])
     try {
-      browser && (await browser.close())
+      await closeBrowserPair()
     } catch (err) {
       console.log(`close browser failed`, err)
     }
@@ -441,7 +447,7 @@ const mainLoop = async () => {
         return res.json()
       })
     if (validateRes.code === 0) {
-      await storeStorage(pageMapByName.boss)
+      await storeStorage(context!)
       sendToDaemon({
         type: 'worker-to-gui-message',
         workerId: process.env.GEEKGEEKRUND_WORKER_ID,
@@ -758,10 +764,10 @@ export async function runEntry() {
       runRecordId
     }
   })
-  process.env.PUPPETEER_EXECUTABLE_PATH = puppeteerExecutable.executablePath
+  const executablePath = puppeteerExecutable.executablePath
   while (true) {
     try {
-      await mainLoop()
+      await mainLoop(executablePath)
     } catch (err) {
       console.error(err)
       try {
@@ -834,14 +840,16 @@ process.once('disconnect', () => {
   process.exit(0)
 })
 
-async function storeStorage(page) {
+async function storeStorage(ctx: BrowserContext) {
+  // Playwright 的 cookies 是 context 级；localStorage 仍从第一个 page 拿
+  const firstPage = ctx.pages()[0]
   const [cookies, localStorage] = await Promise.all([
-    page.cookies(),
-    page
-      .evaluate(() => {
+    ctx.cookies().then(toAppCookieList),
+    firstPage
+      ?.evaluate(() => {
         return JSON.stringify(window.localStorage)
       })
-      .then((res) => JSON.parse(res))
+      .then((res) => (res ? JSON.parse(res) : {}))
   ])
   return Promise.all([
     writeStorageFile('boss-cookies.json', cookies),
