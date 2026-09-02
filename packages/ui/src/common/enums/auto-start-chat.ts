@@ -1,30 +1,31 @@
-import { buildLegacyExitCodeEnum } from '@geekgeekrun/protocol/exit-reasons.mjs'
+/**
+ * UI 层运行状态 / 内容来源等枚举。
+ *
+ * 注意：AUTO_CHAT_ERROR_EXIT_CODE 原来是**旧数字码**的双向映射（由
+ * `buildLegacyExitCodeEnum()` 派生），P8 已删 legacy 层后改成纯
+ * **字符串 code** 枚举。数字码 81/82/... 不再出现。
+ */
 
 /**
- * 名 -> 码 且 码 -> 名 的双向映射，形状与迁移前的 `enum` 一致。
+ * 退出原因 code 枚举（字符串值，与 @geekgeekrun/protocol 的 EXIT_REASON.code 对齐）。
  *
- * 自 P0 起由 @geekgeekrun/protocol 的退出原因注册表派生，与 CLI 侧共用同一份
- * 定义——此前两处各自手写、靠人工同步。取值与调用方式均不变。
- *
- * 这里不再用 `enum` 关键字：数字枚举的计算成员要求初始化器类型为 `number`，
- * 而在 `moduleResolution: "node"` 下从 `.mjs` 导入的值可能解析为 `any`；即便
- * 通过编译，`enum` 的字面量类型也已退化，保留关键字只剩形式意义。全仓对本枚举
- * 的引用均在值位置（无一处当类型用），故不受影响。
+ * 此前为了兼容旧代码，这个对象里存的是**数字码**（81/82/...），并带有反向键（[81] -> 'COOKIE_INVALID'）。
+ * 现在 daemon 退出原因已全部是字符串 code，且 UI 渲染层也按字符串处理，
+ * 这里统一成字符串值——消费方把 AUTO_CHAT_ERROR_EXIT_CODE[数字] 的用法改成
+ * AUTO_CHAT_ERROR_EXIT_CODE[code 字符串] 或直接用 EXIT_REASON 即可。
  */
-type LegacyExitCodeEnum = {
-  readonly NORMAL: number
-  readonly COOKIE_INVALID: number
-  readonly LOGIN_STATUS_INVALID: number
-  readonly ERR_INTERNET_DISCONNECTED: number
-  readonly ACCESS_IS_DENIED: number
-  readonly BROWSER_NOT_FOUND: number
-  readonly LLM_UNAVAILABLE: number
-  /** 数字码反查名，如 `AUTO_CHAT_ERROR_EXIT_CODE[81] === 'COOKIE_INVALID'` */
-  readonly [legacyExitCode: number]: string
-}
-
-export const AUTO_CHAT_ERROR_EXIT_CODE =
-  buildLegacyExitCodeEnum() as unknown as LegacyExitCodeEnum
+export const AUTO_CHAT_ERROR_EXIT_CODE = Object.freeze({
+  NORMAL: 'NORMAL',
+  COOKIE_INVALID: 'COOKIE_INVALID',
+  LOGIN_STATUS_INVALID: 'LOGIN_STATUS_INVALID',
+  ERR_INTERNET_DISCONNECTED: 'ERR_INTERNET_DISCONNECTED',
+  ACCESS_IS_DENIED: 'ACCESS_IS_DENIED',
+  BROWSER_NOT_FOUND: 'BROWSER_NOT_FOUND',
+  LLM_UNAVAILABLE: 'LLM_UNAVAILABLE',
+  UNREPORTED_CRASH: 'UNREPORTED_CRASH',
+  USER_STOPPED: 'USER_STOPPED',
+  USER_REFUSED_CONTINUE: 'USER_REFUSED_CONTINUE'
+})
 
 export enum RECHAT_CONTENT_SOURCE {
   LOOK_FORWARD_EMOTION = 1,

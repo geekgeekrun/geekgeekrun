@@ -6,7 +6,7 @@
   "module": "./main/index.mjs",
   "type": "module",
   "scripts": {
-    "start": "pnpm run rebuild:better-sqlite3:node && node ./packages/run-core-of-geek-auto-start-chat-with-boss/daemon-main.mjs",
+    "start": "pnpm --filter @geekgeekrun/daemon build && node ./packages/daemon/dist/index.js",
     "clean": "node scripts/clean-node-modules.mjs",
     "clean:trash": "node scripts/clean-node-modules.mjs --purge-trash",
     "rebuild:better-sqlite3:node": "node scripts/rebuild-better-sqlite3-node.mjs",

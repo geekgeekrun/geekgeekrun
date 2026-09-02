@@ -1,71 +1,66 @@
 /**
  * 退出原因注册表 —— 「某个退出意味着什么、该不该重启」的唯一事实来源。
  *
- * 此前 CLI（run-core/enums.mjs）与 UI（ui/src/common/enums/auto-start-chat.ts）
- * 各维护一份退出码枚举，靠人工同步；重启白名单则由 run-common.ts 手写三项经
- * 环境变量注入。本文件把三处收敛成一处。
+ * 旧数字退出码兼容层：
+ *   - CODE_BY_LEGACY_EXIT_CODE 是**内部**反查表，resolveExitReason 的第 3 条兜底
+ *     路径靠它把未知数字码反查成字符串 code
+ *   - reason 对象上**不再挂 legacyExitCode 字段**——守护进程合成的原因没有，
+ *     迁移期里程序自己也不该再 exit(数字码)
+ *   - 外部函数（toLegacyExitCode / fromLegacyExitCode / buildLegacyExitCode /
+ *     getNoAutoRestartLegacyExitCodes / isKnownLegacyExitCode）P8 已删
  *
- * 注意本文件导出的是**两个互不推导的判定**，详见 README：
- *   - isKnownLegacyExitCode(n)：这个数字码是不是程序有意退出的？（CLI 守护用）
- *   - isRestartable(code)：这个原因该不该重启？（UI 守护与后续的退出原因上报用）
+ * 本文件只导出三个判定：
+ *   - EXIT_REASON：完整注册表
+ *   - isRestartable(code)：这个原因该不该重启
+ *   - resolveExitReason({ taskId, exitCode, wasStoppedByUser, report })：一次退出到底算什么原因
  */
 
 /**
  * @typedef {object} ExitReason
- * @property {string} code             字符串主键，如 'LOGIN_STATUS_INVALID'
- * @property {number} [legacyExitCode] 迁移期内对应的旧数字退出码。**守护进程合成的
- *                                     原因没有这一项**——它们不是任务产生的退出码，
- *                                     给它们编号会诱导别人去 `process.exit(那个号)`。
- * @property {boolean} restartable     该原因下是否应当重启
- * @property {string} message          面向用户的说明
+ * @property {string} code          字符串主键，如 'LOGIN_STATUS_INVALID'
+ * @property {boolean} restartable  该原因下是否应当重启
+ * @property {string} message       面向用户的说明
  */
 
 /** @type {Readonly<Record<string, ExitReason>>} */
 export const EXIT_REASON = Object.freeze({
   NORMAL: Object.freeze({
     code: 'NORMAL',
-    legacyExitCode: 0,
     restartable: false,
     message: '正常退出'
   }),
   COOKIE_INVALID: Object.freeze({
     code: 'COOKIE_INVALID',
-    legacyExitCode: 81,
     restartable: true,
     message: 'BOSS 直聘登录凭据无效'
   }),
   LOGIN_STATUS_INVALID: Object.freeze({
     code: 'LOGIN_STATUS_INVALID',
-    legacyExitCode: 82,
     restartable: false,
     message: '登录状态无效，请重新登录 BOSS 直聘'
   }),
   ERR_INTERNET_DISCONNECTED: Object.freeze({
     code: 'ERR_INTERNET_DISCONNECTED',
-    legacyExitCode: 83,
     restartable: true,
     message: '网络连接中断'
   }),
   ACCESS_IS_DENIED: Object.freeze({
     code: 'ACCESS_IS_DENIED',
-    legacyExitCode: 84,
     restartable: true,
     message: '访问被拒绝'
   }),
   BROWSER_NOT_FOUND: Object.freeze({
     code: 'BROWSER_NOT_FOUND',
-    legacyExitCode: 85,
     restartable: false,
     message: '未找到可用的浏览器'
   }),
   LLM_UNAVAILABLE: Object.freeze({
     code: 'LLM_UNAVAILABLE',
-    legacyExitCode: 86,
     restartable: false,
     message: '没有可用的大语言模型'
   }),
 
-  // —— 以下两条由**守护进程合成**，任务不会主动上报它们，因此没有 legacyExitCode ——
+  // —— 以下三条由**守护进程合成**，任务不会主动上报它们 ——
 
   /**
    * 任务没来得及上报就没了：崩溃、被强制终止、或上报本身失败。
@@ -97,8 +92,6 @@ export const EXIT_REASON = Object.freeze({
    *
    * 与 USER_STOPPED 区分开：用户主动点停止是「我不要这个任务了」；熔断后的停止
    * 是「我知道它在反复失败，先别重启了」——两者语义不同，统计与呈现也不该混。
-   *
-   * 同样不配 legacyExitCode——这是守护进程的结论，不是任务产生的退出码。
    */
   USER_REFUSED_CONTINUE: Object.freeze({
     code: 'USER_REFUSED_CONTINUE',
@@ -107,30 +100,23 @@ export const EXIT_REASON = Object.freeze({
   })
 })
 
-const REASON_LIST = Object.values(EXIT_REASON)
-
-/** 有旧数字退出码的那些原因（合成原因不在其中） */
-const REASON_LIST_WITH_LEGACY_CODE = REASON_LIST.filter(
-  (it) => typeof it.legacyExitCode === 'number'
-)
-
-/** 旧数字退出码 -> 原因 code 的反查表 */
-const CODE_BY_LEGACY_EXIT_CODE = new Map(
-  REASON_LIST_WITH_LEGACY_CODE.map((it) => [it.legacyExitCode, it.code])
-)
-
 /**
- * 这个数字退出码是不是注册表中已登记的、程序有意产生的退出？
+ * 旧数字退出码 -> 原因 code 的内部反查表。
  *
- * CLI 守护（daemon-main.mjs）据此决定「透传退出码而非视为崩溃」。
- * 它回答的**不是**「该不该重启」——见 isRestartable。
+ * **只在 resolveExitReason 的兜底路径里用**：收到未知数字退出码时，用它反查成
+ * 字符串 code。这张表是**硬编码**的——reason 对象不再挂 legacyExitCode 字段。
  *
- * @param {unknown} legacyExitCode
- * @returns {boolean} 未登记的一律为 false
+ * 外部调用方一律用字符串 code，不再需要这张表的导出函数。
  */
-export function isKnownLegacyExitCode(legacyExitCode) {
-  return CODE_BY_LEGACY_EXIT_CODE.has(legacyExitCode)
-}
+const CODE_BY_LEGACY_EXIT_CODE = new Map([
+  [0, 'NORMAL'],
+  [81, 'COOKIE_INVALID'],
+  [82, 'LOGIN_STATUS_INVALID'],
+  [83, 'ERR_INTERNET_DISCONNECTED'],
+  [84, 'ACCESS_IS_DENIED'],
+  [85, 'BROWSER_NOT_FOUND'],
+  [86, 'LLM_UNAVAILABLE']
+])
 
 /**
  * 这个原因下是否应当重启？
@@ -149,58 +135,6 @@ export function isRestartable(code) {
   return reason.restartable
 }
 
-/**
- * 原因 code -> 旧数字退出码
- * @param {unknown} code
- * @returns {number | undefined} 未登记时为 undefined
- */
-export function toLegacyExitCode(code) {
-  const reason = typeof code === 'string' ? EXIT_REASON[code] : undefined
-  return reason ? reason.legacyExitCode : undefined
-}
-
-/**
- * 旧数字退出码 -> 原因 code
- * @param {unknown} legacyExitCode
- * @returns {string | undefined} 未登记时为 undefined
- */
-export function fromLegacyExitCode(legacyExitCode) {
-  return CODE_BY_LEGACY_EXIT_CODE.get(legacyExitCode)
-}
-
-/**
- * 「不自动重启」的旧数字退出码集合。
- *
- * @deprecated 自 P3 起**已无生产消费方**——是否重启由退出原因决定，不再由调用方
- * 预先注入一份「哪些码不重启」的清单。保留它只为兼容期内可能仍在注入该环境变量的
- * 外部调用方，随 P8 删除旧数字码兼容层时一并移除。
- *
- * @returns {number[]}
- */
-export function getNoAutoRestartLegacyExitCodes() {
-  return REASON_LIST_WITH_LEGACY_CODE.filter(
-    (it) => !it.restartable && it.legacyExitCode !== 0
-  ).map((it) => it.legacyExitCode)
-}
-
-/**
- * 构造与迁移前手写枚举同构的双向映射对象：名 -> 码，且 码 -> 名。
- *
- * CLI 的 enums.mjs 与 UI 的 auto-start-chat.ts 都以此为唯一来源，调用点无需改动。
- *
- * @returns {Record<string, string | number>}
- */
-export function buildLegacyExitCodeEnum() {
-  /** @type {Record<string, string | number>} */
-  const result = {}
-  // 合成原因不进这个视图：它是旧枚举的等价物，而旧枚举里从来没有它们
-  for (const reason of REASON_LIST_WITH_LEGACY_CODE) {
-    result[reason.code] = reason.legacyExitCode
-    result[reason.legacyExitCode] = reason.code
-  }
-  return result
-}
-
 
 /**
  * 一次任务退出，到底算什么原因？
@@ -213,11 +147,10 @@ export function buildLegacyExitCodeEnum() {
  *     「点了停止，任务却自己又起来了」。
  *  2. **任务上报**：正常路径。
  *  3. **旧数字退出码**（兼容期）：尚未改造的调用方仍以数字码退出，按注册表反查。
- *     兼容逻辑只此一处，P8 删的时候只删这一处。
+ *     兼容逻辑只此一处，反查表为内部常量 CODE_BY_LEGACY_EXIT_CODE。
  *  4. **兜底**：没上报、也不是已知数字码 → 未上报的崩溃，判定可重启。
  *
- * 放在协议包里而不是某个守护实现里，是因为**两条链路都要用它**：UI 侧的
- * `pm/daemon.js` 与纯 CLI 的 `daemon-main.mjs`。判据只该有一份。
+ * 放在协议包里而不是某个守护实现里，是因为**两条链路都要用它**。判据只该有一份。
  */
 /**
  * @param {object} params
@@ -253,8 +186,8 @@ export function resolveExitReason({ taskId, exitCode, wasStoppedByUser, report }
     }
   }
 
-  if (isKnownLegacyExitCode(exitCode)) {
-    const code = fromLegacyExitCode(exitCode)
+  if (CODE_BY_LEGACY_EXIT_CODE.has(exitCode)) {
+    const code = CODE_BY_LEGACY_EXIT_CODE.get(exitCode)
     const known = EXIT_REASON[code]
     return {
       code,
@@ -273,4 +206,3 @@ export function resolveExitReason({ taskId, exitCode, wasStoppedByUser, report }
     restartable: fallback.restartable
   }
 }
-

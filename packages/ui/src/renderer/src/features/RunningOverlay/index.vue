@@ -64,7 +64,6 @@ import { useTaskManagerStore } from '@renderer/store'
 import { getAutoStartChatSteps } from '../../../../common/prerequisite-step-by-step-check'
 import { computed, onUnmounted, ref, watch } from 'vue'
 import {
-  AUTO_CHAT_ERROR_EXIT_CODE,
   RUNNING_STATUS_ENUM
 } from '../../../../common/enums/auto-start-chat'
 import { gtagRenderer } from '@renderer/utils/gtag'
@@ -213,7 +212,8 @@ ipcRenderer.on('worker-exited', (ev, payload) => {
   } else {
     exitReasonText.value = ''
   }
-  if (code !== AUTO_CHAT_ERROR_EXIT_CODE.NORMAL) {
+  const isNormalExit = reason?.code === 'NORMAL' || code === 0;
+  if (!isNormalExit) {
     currentRunningStatus.value = RUNNING_STATUS_ENUM.ERROR_EXITED
     gtagRenderer('running_overlay_error_exited', {
       exitCode: code,
