@@ -17,7 +17,7 @@ type LegacyExitCodeEnum = {
   readonly LOGIN_STATUS_INVALID: number
   readonly ERR_INTERNET_DISCONNECTED: number
   readonly ACCESS_IS_DENIED: number
-  readonly PUPPETEER_IS_NOT_EXECUTABLE: number
+  readonly BROWSER_NOT_FOUND: number
   readonly LLM_UNAVAILABLE: number
   /** 数字码反查名，如 `AUTO_CHAT_ERROR_EXIT_CODE[81] === 'COOKIE_INVALID'` */
   readonly [legacyExitCode: number]: string

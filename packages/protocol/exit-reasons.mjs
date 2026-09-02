@@ -52,8 +52,8 @@ export const EXIT_REASON = Object.freeze({
     restartable: true,
     message: '访问被拒绝'
   }),
-  PUPPETEER_IS_NOT_EXECUTABLE: Object.freeze({
-    code: 'PUPPETEER_IS_NOT_EXECUTABLE',
+  BROWSER_NOT_FOUND: Object.freeze({
+    code: 'BROWSER_NOT_FOUND',
     legacyExitCode: 85,
     restartable: false,
     message: '未找到可用的浏览器'

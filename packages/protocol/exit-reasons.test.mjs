@@ -18,7 +18,7 @@ const EXPECTED_LEGACY = {
   LOGIN_STATUS_INVALID: 82,
   ERR_INTERNET_DISCONNECTED: 83,
   ACCESS_IS_DENIED: 84,
-  PUPPETEER_IS_NOT_EXECUTABLE: 85,
+  BROWSER_NOT_FOUND: 85,
   LLM_UNAVAILABLE: 86
 }
 
@@ -75,7 +75,7 @@ describe('两个判定互不推导', () => {
   it('终态原因不可重启', () => {
     expect(isRestartable('NORMAL')).toBe(false)
     expect(isRestartable('LOGIN_STATUS_INVALID')).toBe(false)
-    expect(isRestartable('PUPPETEER_IS_NOT_EXECUTABLE')).toBe(false)
+    expect(isRestartable('BROWSER_NOT_FOUND')).toBe(false)
     expect(isRestartable('LLM_UNAVAILABLE')).toBe(false)
   })
 
@@ -211,3 +211,4 @@ describe('包的形态约束', () => {
     expect(Object.isFrozen(EXIT_REASON.NORMAL)).toBe(true)
   })
 })
+

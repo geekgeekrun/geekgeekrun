@@ -75,7 +75,7 @@ describe('兼容期：旧数字退出码', () => {
     [82, 'LOGIN_STATUS_INVALID', false],
     [83, 'ERR_INTERNET_DISCONNECTED', true],
     [84, 'ACCESS_IS_DENIED', true],
-    [85, 'PUPPETEER_IS_NOT_EXECUTABLE', false],
+    [85, 'BROWSER_NOT_FOUND', false],
     [86, 'LLM_UNAVAILABLE', false]
   ])('未上报但以 %i 退出 → %s（可重启=%s）', (exitCode, code, restartable) => {
     const r = resolveExitReason({ ...base, exitCode })
@@ -103,3 +103,4 @@ describe('兜底：没上报、也不是已知数字码', () => {
     expect(r.restartable).toBe(true)
   })
 })
+

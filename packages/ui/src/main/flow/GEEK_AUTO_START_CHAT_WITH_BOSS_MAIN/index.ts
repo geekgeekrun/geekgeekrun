@@ -83,7 +83,7 @@ const runAutoChat = async () => {
         runRecordId
       }
     })
-    await exitWithReason('PUPPETEER_IS_NOT_EXECUTABLE', { exit: (n) => process.exit(n) })
+    await exitWithReason('BROWSER_NOT_FOUND', { exit: (n) => process.exit(n) })
     return
   }
   sendToDaemon({
@@ -162,7 +162,7 @@ const runAutoChat = async () => {
           break
         }
         if (err.message.includes(`Could not find Chrome`) || err.message.includes(`no executable was found`)) {
-          await exitWithReason('PUPPETEER_IS_NOT_EXECUTABLE')
+          await exitWithReason('BROWSER_NOT_FOUND')
           break
         }
       }

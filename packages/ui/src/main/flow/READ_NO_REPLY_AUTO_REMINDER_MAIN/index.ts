@@ -750,7 +750,7 @@ export async function runEntry() {
         runRecordId
       }
     })
-    throw new Error(`PUPPETEER_IS_NOT_EXECUTABLE`)
+    throw new Error(`BROWSER_NOT_FOUND`)
   }
   sendToDaemon({
     type: 'worker-to-gui-message',
@@ -795,11 +795,11 @@ export async function runEntry() {
           break
         }
         if (
-          err.message.includes(`PUPPETEER_IS_NOT_EXECUTABLE`) ||
+          err.message.includes(`BROWSER_NOT_FOUND`) ||
           err.message.includes(`Could not find Chrome`) ||
           err.message.includes(`no executable was found`)
         ) {
-          await exitWithReason('PUPPETEER_IS_NOT_EXECUTABLE')
+          await exitWithReason('BROWSER_NOT_FOUND')
           break
         }
         if (err.message === 'CANNOT_FIND_A_USABLE_MODEL') {
