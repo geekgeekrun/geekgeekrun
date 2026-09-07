@@ -25,7 +25,8 @@
 |---|---|
 | 重构区间跨度 | 177 commits · 528 files · +49881 / −3923 |
 | 其中生产源码文件（去测试/e2e/lock） | **186** |
-| 本次逐行或抽段读过的 | **19**（约 10%，清单见下） |
+| 首轮（§三）逐行或抽段读过的 | **19**（约 10%） |
+| 追加的 diff-scoped 审查（§五，三个批次） | 覆盖全部 12 个 `D`/`R` 文件、64 个 `M` 文件中的高风险项、以及 115 个 `A` 文件中 daemon 侧全部核心模块 |
 
 两个直接后果，看本文时要记住：
 
@@ -35,8 +36,9 @@
 2. 未读的 167 个变更文件（`ui` 68 · `daemon` 48 · `sqlite-plugin` 23 · `utils` 9 …）
    只被覆盖率报表扫过「有没有测试」，**没有被扫过逻辑对不对**。
 
-若需要「这轮重构究竟改坏了什么」这个角度的答案，得另做一次 diff-scoped 评审
-（见待办 F-CR3）。
+「这轮重构究竟改坏了什么」这个角度的答案见 **§五**（已补做，三个批次，产出 D1–D15）——
+其中 D10（UI 构建失败）与 D1（自动开聊脚本无法加载）都是 §三 的状态审查**看不到**的，
+因为前者只在编译时暴露、后者所在文件被 `coverage.exclude` 排除。这两种方法互补，缺一不可。
 
 **已逐行读过并据此下判断的文件**
 
@@ -136,7 +138,18 @@ HTTP + WebSocket 单一底座**，且 `pm` / `run-core-*` 两个旧脚手架包�
 | `openspec validate --strict` | 未跑（三个在途变更尚在计划期） | — |
 | `pnpm test:unit` | ✅ **99 文件 / 911 用例全绿**，17.5s | 输出里有 `UiRequestsService` 的大量 DEBUG 日志噪音（含一条 `child error: spawn ENOENT`，属预期用例） |
 | `pnpm test:coverage` | ❌ **红** | 行覆盖 **73.23%**，门槛 80%，`exit 1` |
-| `pnpm test:e2e` | 未跑 | 需 `build:unpack` + 桌面环境 |
+| `pnpm test:e2e` | ❌ **跑不了** | 前置的 `build:unpack` 必然失败——见下 |
+
+**门槛之外、但同属 CLAUDE.md「常用命令」的两条，也是红的**（由 §五 批次二的 D10 引起）：
+
+| 命令 | 结果 | 说明 |
+|----|----|----|
+| `pnpm --filter geekgeekrun-ui typecheck` | ❌ `Exit status 2` | `READ_NO_REPLY_AUTO_REMINDER_MAIN/index.ts` 有 **语法错误**（TS1472 ×2 + TS1005） |
+| `pnpm --filter geekgeekrun-ui build` | ❌ `Exit status 1` | 同一处，esbuild `Expected "finally" but found "sendToDaemon"` |
+
+也就是说 **四条验收门槛里只有一条是绿的**（`test:unit`），一条红（`test:coverage`），
+一条跑不了（`test:e2e`，因为构建就过不去），一条未跑（`openspec validate`）。
+`test:unit` 之所以能全绿，是因为它碰不到那个编译不过的文件——详见 D10。
 
 覆盖率明细（低于 50% 的 include 范围内文件）：
 
@@ -343,6 +356,10 @@ KI-2（block-set 键身份不一致，🟠 去重可能失效）、KI-3、KI-4�
 
 > 分组即建议的提交/变更边界。每组独立可回滚，符合 CLAUDE.md 的「纯搬运与行为变更分开提交」。
 
+> **执行顺序：G 组必须最先。** 现在 `pnpm --filter geekgeekrun-ui build` 是失败的（D10），
+> 在修好它之前，A/B/C/I 各组的任何改动都无法用 `typecheck` / `build` / `e2e` 验证 ——
+> 那等于继续盲改。顺序建议：**G → H → A → I → B → C → D/E/J → F**。
+
 ### A · 立刻修：主流程阻断（建议新变更 `fix-session-register-and-owner-wiring`）
 
 - [ ] **A1** 定夺 `user-process-register` 的归宿：daemon 补 `POST /api/sessions` 建会话并
@@ -401,6 +418,58 @@ KI-2（block-set 键身份不一致，🟠 去重可能失效）、KI-3、KI-4�
 - [ ] **E7** 删 `packages/` 下三个空目录及其 stale `node_modules`。（F10-g）
 - [ ] **E8** 统一 Node 版本（本机切回 v20.16.0，或评估把 volta 钉子升到 v24 并同步 CI/打包）。（F10-h）
 
+### G · diff 审查新增：先修这一组，它挡着所有验证（建议新变更 `restore-buildability`）
+
+> **执行顺序很重要**：G1 之前做别的都是盲改 —— 现在 `build` 过不去，
+> 任何改动都没法用 `typecheck` / `build` / `e2e` 验证。
+
+- [ ] **G1** 修 `READ_NO_REPLY_AUTO_REMINDER_MAIN/index.ts:313` 与 `:376` 两处未闭合的内层
+      `try`（只补闭合，**不要**把原 `finally` 里的 `app.dock` 调用加回来 —— 那是有意删的），
+      然后确认 `pnpm --filter geekgeekrun-ui typecheck` 与 `build` 均绿。（D10）
+- [ ] **G2** 修 D1：`geek-auto-start-chat-with-boss/index.mjs:12` 指向已删除的
+      `@geekgeekrun/utils/puppeteer/local-storage.mjs`。二选一：恢复 Puppeteer 版 helper，
+      或改用 Playwright 版 —— 后者需同步把 `:1723` 的 `browser` 实参改成 `context`，
+      不是改 import 就完事。（D1）
+- [ ] **G3** 修 D11：`READ_NO_REPLY_AUTO_REMINDER_MAIN/index.ts:223` 把
+      `pageMapByName.boss!.browser()` 改成该文件 `:289` 的 `context`
+      （`Browser` 没有 `pages()`，helper 要的是 `BrowserContext`）。（D11）
+- [ ] **G4** 给 `packages/utils/playwright/` 补类型（`.d.mts` 或改写为 `.ts`）——
+      这组 helper 是 Puppeteer→Playwright 迁移的公共承重件，无类型就等于把迁移风险
+      全押在人工核对上，G3 就是这么漏的。（D11）
+
+### H · 把这次逃逸的三道口子焊上（建议新变更 `close-verification-gaps`）
+
+- [ ] **H1** `typecheck` + `build` 接进 CI / pre-push。**这轮最贵的教训**：D10 从 `c2db60a`
+      起断了 13 个提交、跨 8 个已归档变更，而门槛里只有 `test:unit` 被实跑，
+      它恰好碰不到那个文件。（D10）
+- [ ] **H2** 加「全部包入口可被 `import()`」冒烟测试 —— 遍历各包 entry 逐个动态导入。
+      本轮实测 13 个入口只有 1 个失败，成本极低；它本可以在 `1439ff0` 当天拦住 D1。（D1/D14）
+- [ ] **H3** 把 `scripts/verify-p5-worker-clean.mjs` 一并接进同一条流水线（与 §四 D2 合并）。
+
+### I · diff 审查发现的行为回归（建议新变更 `fix-migration-regressions`）
+
+- [ ] **I1** `saveChatStartupRecord` 恢复字段白名单（现为 `...opts` 且 `opts` 直通 HTTP body，
+      `opts.id` 可让 `save()` 变成改写任意行）；与 §三 F10-d 的 DTO/ValidationPipe 一起做。（D2）
+- [ ] **I2** 定夺 `code ?? 0` 的语义：恢复旧行为（信号致死可重启），或保留现状但把
+      「与旧 daemon.js 同逻辑」这句注释改掉并补单测锁定。**不要留着代码与注释矛盾的现状。**（D3）
+- [ ] **I3** UserInfo 持久化：补写端点，或明确作废并从两个 view 里摘掉 `userName`。
+      现在「留着列、不再写值」是最坏的中间态。（D4）
+- [ ] **I4** daemon 挂 `SIGTERM` / `SIGINT` → `close()` + 停掉非 detached 任务 → 退出。（D5）
+- [ ] **I5** 把「上报了未登记的退出原因」告警补回 exit handler。（D6）
+- [ ] **I6** 删掉 `ensureIpcPipeName` / `GEEKGEEKRUND_PIPE_NAME` 全套；
+      重试路径换成真的会改变结果的变量；两次失败后向调用方抛错而不是静默返回。（D12）
+
+### J · diff 审查发现的整洁度（可并入 §四 E 组）
+
+- [ ] **J1** `parser.ts` 去重（留一份，另一份改 re-export）。（D7）
+- [ ] **J2** worker stderr 日志等级 warn → error。（D8）
+- [ ] **J3** 删 `GEEKGEEKRUND_NO_AUTO_RESTART_EXIT_CODE` 兼容解析（P8 说要删、未删）。（D9）
+- [ ] **J4** 删零消费方的 `AUTO_CHAT_ERROR_EXIT_CODE` 及其误导性迁移注释。（D13）
+- [ ] **J5** `geek-auto-start-chat-with-boss/package.json` 补齐六项幽灵依赖。（D14）
+- [ ] **J6** 更新 `openspec/KNOWN-ISSUES.md`：KI-7 / KI-9 改 `FIXED` 并注明依据。（D15）
+
+
+
 ### F · 待排期（原有 backlog）
 
 - [ ] **F-KI2** KI-2 block-set 键身份统一为 `encryptBossId`（唯一有用户可见后果的历史缺陷）
@@ -410,13 +479,359 @@ KI-2（block-set 键身份不一致，🟠 去重可能失效）、KI-3、KI-4�
 - [ ] **F-CR2** 第二轮评审：按 §〇 的「未审阅」表推进，建议顺序为
       `daemon/src/auth/authorize.ts`（安全边界）→ `daemon/src/ui/ui-requests.service.ts`
       → `daemon/src/runtime/**` → RestartPolicy 熔断状态机 → `geek-auto-start-chat-with-boss/index.mjs`
-- [ ] **F-CR3** diff-scoped 评审：逐包过 `c4ebdb0..c6edbfc` 的 186 个变更源码文件，
-      回答本文回答不了的问题——「哪些问题是这轮重构引入的」。建议按包切分多次进行
-      （ui 68 / daemon 48 / sqlite-plugin 23 为大头），不要一次做完
+- [x] **F-CR3** diff-scoped 评审 —— **已完成**，见 §五（三批次，产出 D1–D15；
+      最重的是 D10「UI 当前构建不出来」与 D1「自动开聊脚本无法加载」）
+---
+
+## 五 · diff-scoped 评审（`c4ebdb0..c6edbfc`）
+
+> 与 §三 的区别：§三 问「现在什么是坏的」，本节问「**这轮重构改坏了什么**」。
+> 方法是逐文件比对区间 diff，并对声称「纯搬运」的改动做等价性核对。
+> 编号 `D*` 与 §三 的 `F*` 独立。
+
+### 批次一 · daemon + 数据面 + 删除面（已完成）
+
+#### 🔴 D1 · 删除 `utils/puppeteer/` 时漏了消费方，自动开聊核心脚本已无法加载
+
+- **位置**：`packages/geek-auto-start-chat-with-boss/index.mjs:12`
+  `import { setDomainLocalStorage } from '@geekgeekrun/utils/puppeteer/local-storage.mjs'`
+- **引入提交**：`1439ff0 chore: delete utils/puppeteer/ — 零消费方` ——「零消费方」的判断只覆盖了
+  已迁到 Playwright 的 `packages/ui/`，漏掉了这个仍在用 Puppeteer 的独立包。
+- **实测证据**：
+
+  ```
+  $ node --input-type=module -e "await import('./packages/geek-auto-start-chat-with-boss/index.mjs')"
+  Error [ERR_MODULE_NOT_FOUND]: Cannot find module
+    '.../packages/geek-auto-start-chat-with-boss/node_modules/@geekgeekrun/utils/puppeteer/local-storage.mjs'
+    imported from .../packages/geek-auto-start-chat-with-boss/index.mjs
+  ```
+- **影响**：这是 `mainLoop` / `initPuppeteer` 所在的文件。
+  `flow/GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN/index.ts:102` 用 `await import()` 动态加载它，
+  且该包在 `electron.vite.config.ts` 的 `externalizeDepsPlugin.exclude` **之外**（保持 external，
+  运行时从 node_modules 解析）——所以**构建能过，运行时炸**：自动开聊任务一启动即 reject。
+- **为什么三道防线都没拦住**：`index.mjs` 在 `coverage.exclude` 里（「无法脱站测试」），
+  单测不加载它；E2E 的 `auto-start-chat.spec.ts` 不触达真实 BOSS，也不会走到 `mainLoop`；
+  `verify-p5-worker-clean.mjs` 只查 Electron API，不查模块可解析性。
+- **修复方向**：
+  - 立刻：把 `local-storage.mjs` 的 Puppeteer 版本恢复（或让 `index.mjs` 改用 Playwright 版
+    并同步 `browser` → `context` 的调用差异 —— 注意这不是改个 import 就完事，
+    Playwright 版签名收的是 `context`）。
+  - 防回归：加一条「**所有 worker 入口可被 `import()` 成功**」的冒烟测试（见待办 G1）。
+    这类「删依赖漏消费方」只靠人工 grep 必然会再犯。
+
+#### 🟠 D2 · 写入路径的字段白名单在迁移中丢失，`opts` 直通 HTTP body
+
+- **位置**：`packages/daemon/src/data/persistence-write.service.ts:187-192`（`saveChatStartupRecord`）
+- **旧实现**（`sqlite-plugin/src/handlers.ts`，已删）用解构**枚举**了允许的三个字段：
+
+  ```ts
+  { autoStartupChatRecordId = undefined, chatStartupFrom = undefined, jobSource = undefined } = {}
+  ```
+- **新实现**改成 `Object.assign(log, { date, encryptCurrentUserId, encryptJobId, ...opts })`，
+  而 `opts` 来自 `records.controller.ts` 的 `@Post('chat-startup')` → `body.opts ?? {}`，
+  且该端点是 `@Body() body: any`、无 DTO / ValidationPipe。
+- **影响**：任意 JSON 键被 `Object.assign` 到 TypeORM 实体上。其中 `opts.id` 最要紧 ——
+  主键被设上后 `repository.save()` 从 INSERT 变成对**既有行的 UPDATE**，
+  即可改写任意一条开聊记录。触发前提是能到达 daemon（回环 + 令牌），
+  所以不是远程可利用，但它是**这轮迁移把进程内调用改成 HTTP 端点时丢掉的一道校验**。
+- **佐证这是笔误而非设计**：同一文件的 `saveMarkAsNotSuitRecord:208-218` 仍在逐字段枚举，
+  两者写法不一致。
+- **修复方向**：`saveChatStartupRecord` 恢复逐字段枚举（与邻居对齐）；
+  顺带给 6 个写端点上 DTO + ValidationPipe（与 §三 F10-d 合并处理）。
+
+#### 🟠 D3 · 「与旧 daemon.js 同逻辑」不成立：`code ?? 0` 改变了信号致死的重启语义
+
+- **位置**：`packages/daemon/src/tasks/task-manager.service.ts:250` 附近
+
+  | | 旧 `pm/daemon.js:415` | 新 `task-manager.service.ts` |
+  |---|---|---|
+  | 判定 | `!noAutoRestartExitCodeSet.has(code)` | `!noAutoRestartSet.has(code ?? 0)` |
+  | 集合初值 | `new Set([0])` | `new Set([0])` |
+  | 信号致死（`code === null`） | `has(null)` = false ⇒ **按 `reason.restartable` 决定，可重启** | `has(0)` = true ⇒ **永不重启** |
+- **影响**：被信号杀死的 worker 不再自动重启。最现实的场景是 Chromium 把 worker 拖到 OOM
+  被内核 SIGKILL —— 旧行为会拉起来接着跑，新行为就此停摆，且用户侧只看到任务无声消失。
+  （用户主动「停止」那条路径不受影响：它走 `stoppedTaskIds`，`isStopped` 已为 true。）
+- **注意**：这段代码的紧邻注释写的是「exit handler —— 与旧 daemon.js 同逻辑」，
+  与实际不符。CLAUDE.md 的实施纪律要求「删除旧实现之前先做等价性比对……逐字段 diff；
+  全绿才允许删」——这一条没有执行。
+- **修复方向**：确认期望语义后二选一：恢复 `has(code)`（回到旧行为），
+  或保留现行为但把注释改成「有意收紧」并补一条单测锁定。**不要留着现在这个状态**——
+  代码和注释互相矛盾，下一个读者必然按注释理解。
+
+#### 🟡 D4 · UserInfo 持久化被静默移除
+
+- **位置**：`packages/sqlite-plugin/src/index.ts:67`
+  `// UserInfo 持久化暂未通过 daemon 端点暴露——这里只存到内存`
+- **旧实现**在 `userInfoResponse` hook 里 `userInfoRepository.save({ encryptUserId, name })`。
+- **影响**：`user_info` 表自迁移后不再有新行。`VChatStartupLog` 与 `VMarkAsNotSuitLog`
+  都 `LEFT JOIN user_info` 并 `SELECT user_info.name as userName` ⇒ 新数据的 `userName` 恒为 NULL。
+  当前 `MainLayout/*.vue` 没有渲染 `userName`，所以 app 界面暂时看不出来；
+  但 MCP 的 `query_chat_records`（修好 F2 之后）会返回空账号名，且多账号场景下这列本该是关键区分字段。
+- **修复方向**：补一个 UserInfo 写端点，或明确记录「本字段作废」并从 view 里摘掉 ——
+  现在这个「留着列、不再写值」的中间态最坏。
+
+#### 🟡 D5 · daemon 没有任何信号处理器，SIGTERM 会留下陈旧锁 + 孤儿任务
+
+- **位置**：`packages/daemon/src/index.ts:137-140` 只挂了 `process.once('exit', onExit)`；
+  全包 grep 无 `SIGTERM` / `SIGINT` 监听。
+- **问题**：Node 在无监听时对 SIGTERM 的默认处理是直接终止进程，**不触发 `'exit'` 事件** ⇒
+  `removeLockFile` 不执行、`close()` 不执行。代码注释只承认了 SIGKILL
+  （「那是 P2 的陈旧锁接管要解决的」），漏掉了 SIGTERM —— 而 SIGTERM 恰恰是「优雅停止」
+  的常规信号（服务化托管、`kill <pid>` 默认、以及这套代码自己对子进程用的信号）。
+- **另外**：`close()` 本身也不停止运行中的任务。空转退出那条路不受影响（`isIdle` 要求
+  `tasks === 0`），但任何其它关闭路径都会留下孤儿，只能靠任务自己的失联自杀兜底。
+- **修复方向**：挂 `SIGTERM` / `SIGINT` → `close()` + 停止全部非 detached 任务 → `process.exit`。
+
+#### 🟡 D6 · 「未登记的退出原因」告警在迁移中丢失
+
+- **旧实现**（`pm/daemon.js:416-421`）在 `reason.source === 'reported'` 且原因码不在
+  `protocol.EXIT_REASON` 里时 `console.warn`，注释写明它的用途：
+  「若这是拼写错误，它会导致反复重启」。
+- **新实现**没有这段。`task-manager.service.ts` 里的 `logger.warn` 全部属于别的场景
+  （invalid owner / stderr / 熔断 / 升级强杀 / 残骸清理）。
+- **影响**：拼错的 `exitReason` 会静默退化为「可重启」，从而进入重启循环，
+  而这条本该第一时间提示的告警没了。熔断状态机（`restart-policy.ts`）会兜住循环不失控，
+  但归因线索丢失。
+- **修复方向**：把这段告警补回 exit handler。
+
+#### 🟢 D7 · `parser.ts` 现存两份活副本
+
+- `packages/sqlite-plugin/src/utils/parser.ts` 与 `packages/daemon/src/utils/parser.ts`
+  去空白后仅差一处类型注解（`formatCompanyScale` 的参数类型），逻辑相同。
+- 两份都有活消费方：`CompanyLibrary.vue:59` 从 sqlite-plugin 深路径导入，
+  `persistence-write.service.ts:13` 从 daemon 本地导入，且 `sqlite-plugin/src/index.ts:135`
+  仍 `export * from './utils/parser.js'`。
+- **风险**：薪资/规模解析规则改一处忘另一处，表现为「列表页显示与入库值不一致」。
+- **修复方向**：留一份（放 `@geekgeekrun/utils` 或 protocol），另一份改为 re-export。
+
+#### 🟢 D8 · worker stderr 的日志等级从 error 降为 warn
+
+- 旧：`console.error('工具进程 ${workerId} 错误:', ...)`；
+  新：`task-manager.service.ts:223` `this.logger.warn(...)`。
+- 与 KI-5（error 被误标 warn）同类问题，只是这次发生在 daemon 侧。
+  排障时按 error 过滤会漏掉 worker 的全部 stderr。
+
+#### 🟢 D9 · P8 声明要删的兼容路径没删
+
+- `task-manager.service.ts` 仍解析 `GEEKGEEKRUND_NO_AUTO_RESTART_EXIT_CODE`，
+  而 `run-common.ts:44` 的注释写「守护进程侧对该变量的解析保留为兼容路径……随 P8 一并删除」。
+  P8 已归档，这段仍在。顺带一提：`''.split(',').map(parseInt)` 会往集合里塞一个 `NaN`
+  （旧代码同样如此，不是新引入）。
+
+### 批次一的「已核对，确认无问题」清单
+
+记录下来，避免下一轮重复审计：
+
+| 核对项 | 结论 |
+|---|---|
+| 19 个 TypeORM 实体从 sqlite-plugin 移到 daemon | ✅ 字段 1:1，无增减 |
+| 5 个 View 的 SQL 表达式 | ✅ 去空白后逐字一致 |
+| 10 个写入/查询函数 inventory | ✅ 全部保留，无遗漏 |
+| 被删的 `utils/puppeteer/{block-navigation,wait}.mjs` | ✅ 已正确迁到 Playwright 版，无悬挂消费方 |
+| 移除 `PUPPETEER_EXECUTABLE_PATH` 注入 | ✅ 只在已迁 Playwright 的路径移除；Puppeteer 的自动开聊 worker 仍在 `GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN/index.ts:101` 设置 |
+| 6 个被删的 db IPC 通道 | ✅ 渲染层已无调用 |
+| 渲染层 invoke 的全部通道 vs 主进程注册 | ✅ 无悬挂（10 个疑似悬挂经复核均在 `features/*/ipc.ts` 注册） |
+| `auth/authorize.ts` 安全边界 | ✅ Host 强制回环挡 DNS rebinding、Origin 白名单合理、令牌恒定时间比较；无 Origin 放行是非浏览器客户端所必需，令牌仍是屏障 |
+| `lifecycle/idle-supervisor.ts` | ✅ `isIdle` 要求 `tasks === 0`，不会杀掉运行中的任务；两级宽限期设计正确、可取消 |
+| `lifecycle/schedules.ts` | ✅ 读不到一律返回 0，失败方向选得对（宁可早退也不要永不退） |
+| `daemon/src/utils/parser.ts` 逻辑 | ✅ 与旧实现等价（另见 D7 的重复副本问题） |
+
+
+### 批次二 · UI 侧（已完成）
+
+#### 🔴🔴 D10 · `READ_NO_REPLY_AUTO_REMINDER_MAIN/index.ts` 语法错误，UI **当前构建不出来**
+
+这是整轮评审最重的一条，它同时解释了为什么其它几条（D1、D11）能长期潜伏。
+
+- **位置**：`packages/ui/src/main/flow/READ_NO_REPLY_AUTO_REMINDER_MAIN/index.ts:313` 与 `:376`
+  两处 —— 内层 `try {` 从未闭合。
+- **引入提交**：`c2db60a refactor(worker): migrate all worker flows from Electron to pure Node + --mode routing`。
+  该提交把
+
+  ```ts
+  try {
+    try {
+      await app.dock?.show()
+      await loginWithCookieAssistant()
+    } finally {              // ← 这个 finally 块闭合了内层 try
+      await app.dock?.hide()
+    }
+    bossCookies = readStorageFile('boss-cookies.json')
+  } catch (err) {
+  ```
+
+  改成
+
+  ```ts
+  try {
+    try {
+      const { exitCode } = await requestCookieAssistant()
+      if (exitCode === 1) {
+        throw new Error('USER_CANCELLED_LOGIN')
+      }
+    bossCookies = readStorageFile('boss-cookies.json')   // ← 内层 try 的闭合花括号随 finally 块一起被删掉了
+  } catch (err) {
+  ```
+
+  删 `app.dock` 是对的（worker 去 Electron 化），但删除时把内层 `try` 的闭合一并带走了。
+- **实测证据**：
+
+  ```
+  $ pnpm --filter geekgeekrun-ui typecheck
+  index.ts(346,3): error TS1472: 'catch' or 'finally' expected.
+  index.ts(413,3): error TS1472: 'catch' or 'finally' expected.
+  index.ts(859,1): error TS1005: '}' expected.
+  Exit status 2
+
+  $ pnpm --filter geekgeekrun-ui build
+  Error: [vite:esbuild] Transform failed with 1 error:
+  .../READ_NO_REPLY_AUTO_REMINDER_MAIN/index.ts:346:2: ERROR: Expected "finally" but found "sendToDaemon"
+  Exit status 1
+  ```
+- **影响链条**：
+  1. `pnpm --filter geekgeekrun-ui typecheck` 失败（CLAUDE.md 列出的常用命令之一）；
+  2. `pnpm --filter geekgeekrun-ui build` 失败 ⇒ **UI 打不出包**；
+  3. `build:unpack` 同样失败 ⇒ **`pnpm test:e2e` 不是「没跑」，而是「跑不了」**。
+     §二 里那条门槛必须从「未跑」改判为「不可运行」。
+  4. 自 `c2db60a` 之后，`standalone-assistant-modes`、`pluggable-runner-runtime`、
+     `mcp-server-and-skill`、`retire-legacy-jsonl-protocol`、`migrate-read-no-reply-reminder`、
+     `pause-and-confirm-on-restart-loop`、`sqlite-plugin-via-daemon-endpoints`、
+     `retire-run-core-and-legacy-layer` 陆续归档，其间**所有「全部完成 / 全绿」的判断都只依据
+     `pnpm test:unit`** —— 而单测碰不到这个文件（`main/flow/**` 在 `coverage.exclude`，
+     也没有任何测试导入它）。这正是 §二 那张门槛表里「4 条只实跑了 2 条」的代价。
+- **修复方向**：
+  - 立刻：补回两处内层 `try` 的闭合（注意原 `finally` 里的 `app.dock` 收尾逻辑是**有意删除**的，
+    只需闭合，不要把 dock 调用加回来）；
+  - 然后重跑 `typecheck` + `build`，再重新评估 D11 与 D1 —— 它们都在这个文件能编译之后才可能被 E2E 触达；
+  - 防回归：把 `typecheck` 和 `build` 接进 CI / pre-push（见待办 G2）。**只跑单测的门槛挡不住语法错误。**
+
+#### 🟠 D11 · Playwright 迁移把 `Browser` 当 `BrowserContext` 传给 `waitForPage`
+
+- **位置**：`packages/ui/src/main/flow/READ_NO_REPLY_AUTO_REMINDER_MAIN/index.ts:222-223`
+
+  ```ts
+  const targetPage = await waitForPage(
+    pageMapByName.boss!.browser(),   // ← 返回 Browser | null
+  ```
+- **helper 的期望**：`packages/utils/playwright/wait.mjs` 的第一个参数被用作
+  `context.pages()` 与 `context.on('page', ...)`。
+- **Playwright 的 API 事实**（从 `playwright-core/types/types.d.ts` 核对）：
+
+  | | `pages()` | 说明 |
+  |---|---|---|
+  | `Browser` | ❌ 无 | 只有 `contexts()`；`'page'` 也不是它的事件 |
+  | `BrowserContext` | ✅ 有 | `'page'` 是它的事件 |
+- **后果**：`check()` 第一行 `context.pages()` 抛 `TypeError`。该异常在 `try/catch` **之外**
+  （catch 只包住 predicate），而 `check()` 是以 `void check()` 浮空调用的 ⇒ 变成 unhandled rejection；
+  外层 Promise 无人 resolve，10 秒后以 `waitForPage timeout after 10000 ms` reject。
+  即「点开职位标题、等详情页」这一步**必然超时失败**。
+- **为什么 typecheck 没拦住**：`packages/utils/playwright/*.mjs` 是**无类型声明**的 `.mjs`，
+  参数隐式 `any`。同目录只有 `*.test.mjs`，没有 `.d.ts`。
+- **修复方向**：调用点改传 context（该文件 `:289` 已有模块级 `context` 变量）；
+  并给 `packages/utils/playwright/` 补 `.d.ts` 或改写为 `.ts` —— 这组 helper 是
+  Puppeteer→Playwright 迁移的公共承重件，无类型等于把迁移风险全押在人工核对上。
+
+#### 🟠 D12 · 命名管道遗留使守护进程的「换端口重试」变成空转
+
+- **位置**：`packages/ui/src/main/flow/OPEN_SETTING_WINDOW/launch-daemon.ts:12-23`
+- **事实**：`GEEKGEEKRUND_PIPE_NAME` 与 storage 文件 `ipc-pipe-name` 在 P8 之后**只有写、没有读**
+  ——唯一的读取方 `pm/daemon.js:36` 与旧 `connect-to-daemon.ts:25` 都已删除/重写。
+  全仓 grep 只剩 `launch-daemon.ts` 自己那 4 处写入。
+- **后果**（这才是重点，不只是死代码）：失败重试路径是
+
+  ```ts
+  console.log('cannot launch to daemon, try to change port', err)
+  daemonProcess?.kill('SIGKILL')
+  await ensureIpcPipeName({ isReset: true })   // ← 重置一个没人读的文件
+  await startDaemon()                          // ← 输入与上一次完全相同
+  ```
+
+  端口现在由 daemon 自己 bind 决定，与管道名毫无关系。所以第二次尝试与第一次**输入相同**，
+  会以相同原因确定性失败；日志里那句「try to change port」是错的。
+- **附带**：两次都失败后 `launchDaemon()` 只打日志、正常返回，调用方
+  （`main/index.ts` 的 default 分支 → `openSettingWindow()`）会当作守护进程已就绪继续往下走
+  —— 与 §三 F1 叠加，用户看到的是一连串莫名其妙的失败。
+- **修复方向**：删掉 `ensureIpcPipeName` 全部相关代码；重试若要保留，得换一个**真的会改变结果**的
+  变量（例如显式指定候选端口、或先清理陈旧锁文件）；两次失败后要向调用方抛错。
+
+#### 🟢 D13 · `AUTO_CHAT_ERROR_EXIT_CODE` 零消费方，却被重写并附了迁移说明
+
+- **位置**：`packages/ui/src/common/enums/auto-start-chat.ts`
+- 该导出从数字枚举改成字符串常量对象，并写了一段「消费方把
+  `AUTO_CHAT_ERROR_EXIT_CODE[数字]` 的用法改成 `[code 字符串]`」的迁移说明。
+  但全仓 grep：**消费方 0 处**（同文件另外 4 个导出分别有 15 / 8 / 13 / 13 处消费）。
+  唯一曾经的消费方 `RunningOverlay/index.vue` 在同一轮里改成直接用 `reason.code` 了。
+- **影响**：无功能影响，但那段注释会让读者以为有活消费方需要照它迁移。删掉即可。
+
+#### 批次二的「已核对，确认无问题」清单
+
+| 核对项 | 结论 |
+|---|---|
+| 5 个库页面从 worker_threads 通道迁到 daemon HTTP | ✅ 旧通道 resolve 的是 `{data: PagedRes}`（`createWorkerPromise` 剥掉 `_uuid` 后的形状），新 client 直接返回 `PagedRes`，渲染层的解包改动与之匹配，无形状错位 |
+| 6 个被删的 db IPC 通道 | ✅ 渲染层已无调用（另见批次一） |
+| `preload/index.ts` 新增 `getDaemonEndpoint` / `getMessageBoxParams` | ✅ 设计正确（每次现取 endpoint，不做一次性注入；messageBox 参数用 `handleOnce` 取后即销毁） |
+| `RunningOverlay/index.vue` 退出原因呈现 | ✅ 正确改为读 `reason.message/detail`，`isNormalExit` 同时兼容 `code === 0` |
+| Playwright helper 其余调用点 | ✅ `setDomainLocalStorage(context, ...)` ×2、`blockNavigation(page, ...)` ×1 参数类型均正确（唯一错的是 D11） |
+| KI-7（`waitForPage` 命中后未 break） | ✅ **已随 Playwright 重写修掉**（新版有 `settled` 守卫 + 命中即 `return`）。原缺陷所在的 `utils/puppeteer/wait.mjs` 已删除。**但 `openspec/KNOWN-ISSUES.md` 仍记 `OPEN`，状态陈旧，应改 FIXED** |
+
+### 批次三 · 其余包与依赖声明（已完成）
+
+#### 🟡 D14 · `geek-auto-start-chat-with-boss` 的幽灵依赖远超 KI-9 的记载
+
+- `packages/geek-auto-start-chat-with-boss/package.json` 只声明两项
+  （`@geekgeekrun/sqlite-plugin`、`@geekgeekrun/utils`），而源码实际 import：
+
+  ```
+  puppeteer, puppeteer-extra, puppeteer-extra-plugin-stealth,
+  puppeteer-extra-plugin-anonymize-ua, @geekgeekrun/puppeteer-extra-plugin-laodeng, json5
+  ```
+- 当前能跑，是因为这些都在**根** `package.json` 声明且 `.npmrc` 用 `node-linker=hoisted`
+  提升到根 `node_modules`（已核实六项全部实装）。
+- **风险**：严格 / 隔离 linker 下模块解析断裂 —— 与 KI-3 同类，但 KI-9 只记了
+  「隐式依赖 sqlite-plugin」这一项，实际面大得多。而且 `ui` 已迁 Playwright、
+  `run-core-*` 已删除，**这个包现在是仓库里唯一的 Puppeteer 消费方**，
+  它的依赖声明比以前更重要，不再有别的包替它兜着。
+- **修复方向**：把六项显式声明进本包 `package.json`（与 D1 一并处理最省事，都是这个包的问题）。
+
+#### 🟢 D15 · `openspec/KNOWN-ISSUES.md` 的状态列已陈旧，两条实际已修
+
+diff 审查顺带核出的状态偏差 —— 这份清单是「按需转成变更逐个修复」的输入，
+状态错了会导致重复立项：
+
+| ID | 清单记载 | 实际 | 依据 |
+|----|----|----|----|
+| KI-7 | `OPEN` | **已修** | Playwright 版 `waitForPage` 有 `settled` 守卫 + 命中即 `return`；缺陷所在的 `utils/puppeteer/wait.mjs` 已删除 |
+| KI-9 | `OPEN` | **已修** | `geek-auto-start-chat-with-boss/package.json` 已声明 `@geekgeekrun/sqlite-plugin`（但见 D14：还缺六项） |
+| KI-3 | `OPEN` | 仍 OPEN ✔ | `dingtalk-plugin` 依旧 import `dayjs` 而不声明（幽灵依赖扫描已复核） |
+
+#### 模块可解析性冒烟（这轮新增的检查手段）
+
+对 13 个包入口逐个 `await import()`：
+
+```
+❌ packages/geek-auto-start-chat-with-boss/index.mjs        ERR_MODULE_NOT_FOUND   ← 即 D1
+✅ 其余 12 个（protocol ×2 / client-sdk / utils ×2 / utils-playwright ×4 /
+              dingtalk / launch-* ×2 / geek-auto 的 runtime-file-utils）
+```
+
+**只有 D1 一处失败**。这说明待办 G1（把这条冒烟固化成测试）成本极低而收益确定
+——它本可以在 `1439ff0` 当天就拦住 D1。
+
+#### 批次三的「已核对，确认无问题」清单
+
+| 核对项 | 结论 |
+|---|---|
+| `sqlite-plugin/package.json` 移除 `typeorm` / `better-sqlite3` / `reflect-metadata` / `lodash` / `cli-highlight` | ✅ 正确 —— 源码只剩 `import type`，无任何运行期使用（已 grep 核实） |
+| `ui/package.json` 删掉 `postinstall: electron-builder install-app-deps` | ✅ 未断链 —— 该步骤移到 `ui/scripts/steps/build-sqlite-plugin.mjs:39`，与 CLAUDE.md 记载的 ABI 自愈机制一致 |
+| `daemon` / `mcp-server` / `client-sdk` / `protocol` 四个新包的依赖声明 | ✅ 完整（含 workspace 内部依赖），无幽灵依赖 |
+| `packages/protocol` 无 `main`/`exports` | ✅ 不是问题 —— 消费方一律走深路径（`@geekgeekrun/protocol/exit-reasons.mjs`），全仓无裸包名导入 |
+| `pm` / `run-core-*` 的 `package.json` 删除 | ✅ 无残留引用（`@geekgeekrun/pm` 仅剩 `LAUNCH_DAEMON.ts:4` 的一句注释） |
+| 6 份 TypeORM migration 从 sqlite-plugin 移到 daemon | ✅ git 识别为 R100/R085/R082 重命名，内容等价 |
+
 
 ---
 
-## 五 · 复现附录
+## 六 · 复现附录
 
 ```bash
 # 单测（当前全绿）
@@ -455,3 +870,27 @@ const os=require('os'),fs=require('fs'),path=require('path');
 > 注：探测 `/api/records/<合法名>` 时若返回 500 且报 `NODE_MODULE_VERSION` 不匹配，
 > 那是本机 better-sqlite3 的 ABI 与当前 Node 不一致（见 F10-h / CLAUDE.md 的 ABI 说明），
 > **不是** 代码缺陷；先跑 `pnpm rebuild:better-sqlite3:node`。
+
+### diff-scoped 审查（§五）的复现命令
+
+```bash
+# D10：UI 语法错误 —— 这两条现在都是红的
+pnpm --filter geekgeekrun-ui typecheck
+pnpm --filter geekgeekrun-ui build
+```
+
+```bash
+# D1：包入口模块可解析性冒烟（H2 待办就是把它固化成测试）
+node --input-type=module -e "await import('./packages/geek-auto-start-chat-with-boss/index.mjs')"
+```
+
+```bash
+# D11：核对 Playwright 的 Browser 到底有没有 pages()
+node -e "const s=require('fs').readFileSync('node_modules/playwright-core/types/types.d.ts','utf8');for(const n of ['Browser','BrowserContext']){const m=s.match(new RegExp('\\\\ninterface '+n+' extends EventEmitter \\\\{([\\\\s\\\\S]*?)\\\\n\\\\}'));console.log(n, /^  pages\(/m.test(m[1]))}"
+```
+
+```bash
+# 变更面统计（§〇 的数字来源）
+git diff --shortstat c4ebdb0..c6edbfc
+git diff --name-status c4ebdb0..c6edbfc -- 'packages/**' | grep -vE '\.(test|spec)\.' | grep -vE '/(dist|node_modules)/'
+```
