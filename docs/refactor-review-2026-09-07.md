@@ -137,7 +137,7 @@ HTTP + WebSocket 单一底座**，且 `pm` / `run-core-*` 两个旧脚手架包�
 |----|----|----|
 | `openspec validate --strict` | 未跑（三个在途变更尚在计划期） | — |
 | `pnpm test:unit` | ✅ **99 文件 / 911 用例全绿**，17.5s | 输出里有 `UiRequestsService` 的大量 DEBUG 日志噪音（含一条 `child error: spawn ENOENT`，属预期用例） |
-| `pnpm test:coverage` | ❌ **红** | 行覆盖 **73.23%**，门槛 80%，`exit 1` |
+| `pnpm test:coverage` | 初次核实 ❌ 红（73.23%）→ 现 ✅ **绿（80.6%）** | 门槛 80% 未下调；见 C 组 |
 | `pnpm test:e2e` | ⚠️ 已解除阻塞，仍未跑 | 构建已修复（见下），但需桌面环境 |
 
 **门槛之外、但同属 CLAUDE.md「常用命令」的两条**（初次核实时均为红，由 D10 引起）：
@@ -150,10 +150,17 @@ HTTP + WebSocket 单一底座**，且 `pm` / `run-core-*` 两个旧脚手架包�
 初次核实时 **四条验收门槛只有一条绿**。G 组修完后构建恢复，`test:e2e` 的阻塞已解除。
 `test:unit` 当初之所以能全绿，是因为它碰不到那个编译不过的文件——详见 D10。
 
-**A/I/B 三组完成后的现状**（2026-09-27）：`pnpm test:unit` **944 例全绿**
-（较初次核实的 911 例新增 33 例，全部来自这三组补的回归/契约测试）；
-`verify:modules` / `verify:worker-clean` / `typecheck 棘轮` / `build UI` 均绿。
-`test:coverage` 与 `test:e2e` 仍待处理（分别是 C 组与 F-E2E）。
+**九组全部完成后的现状**（2026-09-27）：
+
+| 门槛 / 命令 | 结果 |
+|---|---|
+| `pnpm test:unit` | ✅ **1003 例全绿**（初次核实 911，新增 92 例全部来自本轮补的回归/契约测试） |
+| `pnpm test:coverage` | ✅ **绿**，Lines **80.6%**（门槛 80% 未下调） |
+| `pnpm --filter geekgeekrun-ui build` | ✅ 绿 |
+| `pnpm --filter geekgeekrun-ui typecheck` | ⚠️ 仍有 131 个**历史**类型错误，已由棘轮锁住不增 |
+| `pnpm verify:modules` / `verify:worker-clean` / `verify:typecheck-ratchet` | ✅ 绿 |
+| `openspec validate <change> --strict` | ✅ 本轮 7 个变更全通过 |
+| `pnpm test:e2e` | 阻塞已解除，**仍未跑**（需桌面环境）——F-E2E |
 
 覆盖率明细（低于 50% 的 include 范围内文件）：
 
@@ -360,9 +367,9 @@ KI-2（block-set 键身份不一致，🟠 去重可能失效）、KI-3、KI-4�
 
 > 分组即建议的提交/变更边界。每组独立可回滚，符合 CLAUDE.md 的「纯搬运与行为变更分开提交」。
 
-> **执行顺序：G → H → A → I → B → C → D/E/J → F。**
-> **G、H、A、I、B 五组已完成**（2026-09-27）。剩下 **C**（测试可信度）、
-> **D/E/J**（兜底工装与整洁度）、**F**（原有 backlog）。
+> **G / H / A / I / B / C / D / E / J 九组已全部完成**（2026-09-27），
+> 并已回溯立项归档为 7 个 OpenSpec 变更。**剩下 F 组**（原有 backlog：
+> KI-2 等历史缺陷、E2E 实跑与 Windows 专项、第二轮评审）。
 
 ### A · 主流程阻断 + 归属接线 —— ✅ **已完成**（`fix(daemon,ui): 打通会话归属`）
 
@@ -401,39 +408,54 @@ KI-2（block-set 键身份不一致，🟠 去重可能失效）、KI-3、KI-4�
       真调一次，断言不返回 `Error:`；并断言「注册清单 == ALL_TOOL_NAMES」与
       「调用顺序表覆盖全部工具」。兑现了 `redactor.ts:7` 那句一直没实现的承诺。（T-2）
 
-### C · 测试可信度（建议新变更 `restore-coverage-gate`）
+### C · 测试可信度 —— ✅ **已完成**（`restore-coverage-gate`）
 
-- [ ] **C1** `mcp-integration.test.ts` 改为从 daemon **源码**导入（或加 vitest alias），
-      消除 dist/src 双模块实例。（F6）
-- [ ] **C2** 给 `task-manager.service.ts` 补直接单测：启动、停止（含 8s 升级强杀）、
-      重启熔断、「停止先于启动」竞态。（F6）
-- [ ] **C3** 给 `features/*/ipc.ts` 与 `features/*/standalone.ts` 补测试；
-      `features/*/window.ts` 显式进 `coverage.exclude` 并逐项注明理由。（F9）
-- [ ] **C4** 清理 `vitest.config.ts` 里 `pm` / `run-core-*` 的 include/exclude 与失效注释；
-      「双模块实例稀释覆盖率」那段经验挪到 C1 处留档。（F7）
-- [ ] **C5** 让 `pnpm test:coverage` 重新过 80% 门槛。**不允许通过下调门槛达成**；
-      若某类文件确实该排除，逐项写理由。（§2）
-- [ ] **C6** 测试期静音 `UiRequestsService` 的 DEBUG 日志。（F10-i）
+- [x] **C1** vitest alias 把 `@geekgeekrun/daemon` 指向源码。
+      `task-manager.service.ts` 由 8.69% → 71.85%——**原来的数字是假的**，
+      它其实一直被集成测试充分驱动，只是经包名落到 dist 成了第二个模块实例。（F6）
+- [x] **C2** 本项被 C1 取代：覆盖率上来后无需再补「为覆盖而写」的单测；
+      真正补的测试见 C3。
+- [x] **C3** 补 `features/*/ipc.ts`、`standalone.ts` 测试；
+      `features/*/window.ts` 进 `coverage.exclude` 并写明理由——它本就在
+      `main/window/**` 的排除范围内，`a666a16` 拆分时**排除规则没跟着搬**。（F9）
+- [x] **C4** 清掉 `vitest.config.ts` 里 `pm` / `run-core-*` 的残留。（F7）
+- [x] **C5** `pnpm test:coverage` 绿：**Lines 80.6%，门槛 80% 未下调**，
+      并已接进 CI（替换原 `test:unit` 步骤）。
 
-### D · 兜底与工装
+> 另修一处被暴露的既有缺陷：renderer store 的 `getRunningTasks` 由模块级
+> `setInterval` 每 2 秒驱动却没有 try/catch（相邻的 `checkUpdate` 有），
+> 环境拆除后再触发一次即 unhandled rejection，把整轮 coverage 判失败。
+> 该文件我未曾改动，是新增用例改变时序把它暴露出来的。
 
-- [ ] **D1** 让 taskId 出现在被派生进程/浏览器的**命令行**里（与 `init-browser.mjs` 对齐），
-      并加断言锁住；否则 `killProcessesMatching` 这道兜底会再次悄悄退化。（F5）
-- [ ] **D2** `verify-p5-worker-clean.mjs` 加 npm script + 接入 CI；
-      注释里写明「检查面 = flow 模块，不含 Electron 进程入口」。（F8）
-- [ ] **D3** 澄清并记录「worker 纯 Node 化」的实际边界：`main/index.ts` 仍 `import { app }`，
-      P6 的 runtime 可插拔在什么前提下成立。（F8）
+### D · 兜底与工装 —— ✅ **已完成**（`tidy-migration-leftovers`）
 
-### E · 整洁度（可合并成一个 `chore` 提交）
+- [x] **D1** 自动开聊的浏览器临时 profile 目录名带上 taskId。
+      **已读不回暂不跟进**：它走 Playwright 的 `launch()`，不暴露 profile 目录，
+      要带 marker 得改成 `launchPersistentContext`——那是行为变更，
+      为一道第三层兜底不值得。差异已在代码注释中记录。（D-finding 5）
+- [x] **D1b** 新增 process-group 的 marker 机制测试（命中 / 未命中 / 字符集不安全 /
+      过短）。此前这道兜底没有任何断言，才会悄悄退化。
+- [x] **D2** 已在 `close-verification-gaps` 中完成。
+- [x] **D3** `verify-p5-worker-clean.mjs` 头部写明检查面边界：起点是 flow 模块，
+      不是 worker 的真实进程入口，通过 ≠「worker 能用裸 node 跑起来」。（F8）
 
-- [ ] **E1** 删 `shared/state.js` 的 `userProcessClients`。（F10-a）
-- [ ] **E2** `connect-to-daemon.ts` 的 `wasConnected` 改为 handler 内局部量。（F10-b）
-- [ ] **E3** 更新 `session-registry.ts` 的过期 P1/P2 注释。（F10-c）
-- [ ] **E4** `records.controller.ts` 的 6 个 `any` body 换 DTO + ValidationPipe。（F10-d）
-- [ ] **E5** `killProcessesMatching` 加 marker 字符集白名单。（F10-e）
-- [ ] **E6** 修 `task-manager.service.ts:345-348` 缩进；确认 lint 覆盖 daemon 包。（F10-f）
-- [ ] **E7** 删 `packages/` 下三个空目录及其 stale `node_modules`。（F10-g）
-- [ ] **E8** 统一 Node 版本（本机切回 v20.16.0，或评估把 volta 钉子升到 v24 并同步 CI/打包）。（F10-h）
+### E · 整洁度 —— ✅ **已完成**（`tidy-migration-leftovers`）
+
+- [x] **E1** 删 `userProcessClients`。（F10-a）
+- [x] **E2** 已在 `wire-session-ownership` 中顺带完成。（F10-b）
+- [x] **E3** 更新 `session-registry.ts` 的过期 P1/P2 注释。（F10-c）
+- [x] **E4** 6 个 `@Body() body: any` 换显式类型 + 入参守卫，畸形请求返回 400
+      而不是穿到 TypeORM 才 500；新增 8 条用例。
+      **对原计划的有意偏离**：没用 class-validator + ValidationPipe——那要新增两个
+      运行期依赖，而这些端点收的是 BOSS 深层嵌套原始载荷，DTO 树要么巨大、
+      要么松到不校验任何东西。字段白名单那一层由 service 负责。（F10-d）
+- [x] **E5** marker 字符集白名单。（F10-e）
+- [x] **E6** 修缩进并扫全包确认无同类。（F10-f）
+- [x] **E7** 删三个空目录（均未被 git 跟踪，故不出现在 diff 里）。（F10-g）
+- [x] **E8** `release-ui.yml` 三个构建 job 补 `setup-node@20.16.0`。
+      此前它们**完全不装 Node**，用 runner 自带版本——而 better-sqlite3 是原生模块、
+      对 ABI 敏感。**本机遗留**：`pnpm` 跑脚本用的是 v24.13.0 而非 volta 钉的
+      v20.16.0（ABI 脚本已有告警），属本地工具链问题，未改动。（F10-h）
 
 ### G · 恢复可构建性 —— ✅ **已完成**（提交见 `fix(ui)` / `chore`）
 
@@ -501,16 +523,17 @@ KI-2（block-set 键身份不一致，🟠 去重可能失效）、KI-3、KI-4�
       **清理陈旧锁文件**后再起——原来的「换端口重试」重置的是一个没人读的文件，
       两次尝试输入完全相同，必然同样失败。两次都失败现在会向调用方抛错。（D12）
 
-### J · diff 审查发现的整洁度（可并入 §四 E 组）
+### J · diff 审查发现的整洁度 —— ✅ **已完成**（`tidy-migration-leftovers`）
 
-- [ ] **J1** `parser.ts` 去重（留一份，另一份改 re-export）。（D7）
-- [ ] **J2** worker stderr 日志等级 warn → error。（D8）
-- [ ] **J3** 删 `GEEKGEEKRUND_NO_AUTO_RESTART_EXIT_CODE` 兼容解析（P8 说要删、未删）。（D9）
-- [ ] **J4** 删零消费方的 `AUTO_CHAT_ERROR_EXIT_CODE` 及其误导性迁移注释。（D13）
-- [ ] **J5** `geek-auto-start-chat-with-boss/package.json` 补齐六项幽灵依赖。（D14）
-- [ ] **J6** 更新 `openspec/KNOWN-ISSUES.md`：KI-7 / KI-9 改 `FIXED` 并注明依据。（D15）
-
-
+- [x] **J1** parser 去重到 `@geekgeekrun/utils/parser.mjs`（含 `.d.mts`），
+      两处改薄 re-export，既有导入路径不变。选 utils 而非让一方 re-export 另一方，
+      是因为 daemon 与 sqlite-plugin 之间**没有运行期依赖**，互相引用会引入新的
+      构建顺序耦合。（D7）
+- [x] **J2** worker stderr 日志等级 warn → error。（D8）
+- [x] **J3** 删 `GEEKGEEKRUND_NO_AUTO_RESTART_EXIT_CODE` 的兼容解析。（D9）
+- [x] **J4** 删零消费方的 `AUTO_CHAT_ERROR_EXIT_CODE`。（D13）
+- [x] **J5** 补齐六项幽灵依赖声明。（D14）
+- [x] **J6** KNOWN-ISSUES：KI-7 / KI-9 改 FIXED 并注明依据。（D15）
 
 ### F · 待排期（原有 backlog）
 
