@@ -60,8 +60,11 @@ jobs:
       - name: Typecheck ratchet
         run: pnpm run verify:typecheck-ratchet
 
-      - name: Unit tests
-        run: pnpm run test:unit
+      # test:coverage 已包含 test:unit 的全部用例，并额外校验覆盖率门槛。
+      # 它在 close-verification-gaps 当时是红的（73.23% < 80%），故未纳入；
+      # restore-coverage-gate 把它修绿之后接进来。
+      - name: Unit tests + coverage gate
+        run: pnpm run test:coverage
 
       # —— 终审：UI 必须真的能构建出来 ——
       - name: Build UI

@@ -20,6 +20,19 @@ export default defineConfig({
     // Vitest 4：以 projects 取代已弃用的 vitest.workspace.ts
     projects: [
       {
+        resolve: {
+          alias: {
+            // 测试一律解析到 daemon 的**源码**，不要经包名落到 dist。
+            //
+            // 两个后果，第二个更严重：
+            //  1) 经包名导入会把同一份代码加载成第二个模块实例，src 的覆盖率被稀释
+            //     ——task-manager.service.ts 曾因此显示 8.69%，而它其实被集成测试
+            //     充分驱动过；
+            //  2) `pnpm test:unit` **不会**重建 daemon（只有 pnpm start 里有 build），
+            //     所以改完 src 直接跑单测，测的是**旧 dist**。绿灯不代表新代码对。
+            '@geekgeekrun/daemon': path.resolve(import.meta.dirname, 'packages/daemon/src/index.ts')
+          }
+        },
         test: {
           name: 'node',
           environment: 'node',
@@ -30,13 +43,11 @@ export default defineConfig({
             'packages/protocol/**/*.{test,spec}.{ts,mjs,js}',
             'packages/utils/**/*.{test,spec}.{ts,mjs,js}',
             'packages/sqlite-plugin/**/*.{test,spec}.{ts,mjs,js}',
-            'packages/pm/**/*.{test,spec}.{ts,mjs,js}',
             'packages/mcp-server/**/*.{test,spec}.{ts,mjs,js}',
             'packages/dingtalk-plugin/**/*.{test,spec}.{ts,mjs,js}',
             'packages/laodeng/**/*.{test,spec}.{ts,mjs,js}',
             'packages/geek-auto-start-chat-with-boss/**/*.{test,spec}.{ts,mjs,js}',
             'packages/launch-bosszhipin-login-page-with-preload-extension/**/*.{test,spec}.{ts,mjs,js}',
-            'packages/run-core-of-geek-auto-start-chat-with-boss/**/*.{test,spec}.{ts,mjs,js}',
             'packages/ui/src/main/**/*.{test,spec}.{ts,mjs,js}',
             'packages/ui/src/preload/**/*.{test,spec}.{ts,mjs,js}',
             'packages/ui/src/common/**/*.{test,spec}.{ts,mjs,js}'
@@ -71,7 +82,6 @@ export default defineConfig({
       include: [
         'packages/client-sdk/**/*.mjs',
         'packages/daemon/src/**/*.ts',
-        'packages/pm/**/*.js',
         'packages/protocol/**/*.{mjs,js,ts}',
         'packages/utils/**/*.{mjs,js,ts}',
         'packages/sqlite-plugin/src/**/*.ts',
@@ -79,20 +89,13 @@ export default defineConfig({
         'packages/laodeng/**/*.js',
         'packages/geek-auto-start-chat-with-boss/**/*.mjs',
         'packages/launch-bosszhipin-login-page-with-preload-extension/**/*.mjs',
-        'packages/run-core-of-geek-auto-start-chat-with-boss/**/*.mjs',
         'packages/ui/src/**/*.{ts,vue,js}'
       ],
       exclude: [
-        // —— JSONL 传输层 + 进程编排入口：由 packages/pm/daemon.test.js 起**真实子进程**
-        //    驱动覆盖（ping / start / get-status / stop / 竞态 / 崩溃重启），而子进程的
-        //    执行不计入 v8 覆盖率，故与其它编排入口同列排除。其余 pm 下的纯逻辑
-        //    （state.js / task-model.js）已纳入统计。——
-        'packages/pm/daemon.js',
-        // —— state.js 只是两扇门共同依赖的集合声明，没有可执行逻辑；它由守护进程
-        //    **子进程**加载，不计入 v8 覆盖。给它写导入型测试反而有害：它经 CJS
-        //    require 拉进 task-model.js 的第二个模块实例，会把后者的覆盖率从 94%
-        //    稀释到 61%（同一份代码被算成两份）。其契约由 pm 的集成测试覆盖。——
-        'packages/pm/state.js',
+        // —— 「同一份代码被加载成两个模块实例、覆盖率被稀释成两半」这个坑，
+        //    此前记在已删除的 packages/pm 条目下。它现在发生在 daemon 上，
+        //    处理方式见下方 resolve.alias 的 `@geekgeekrun/daemon`：
+        //    测试一律解析到 src，不要经包名落到 dist。——
         // —— 完全依赖 BOSS 直聘、无法脱站测试的主脚本（提案明确排除）——
         'packages/geek-auto-start-chat-with-boss/index.mjs',
         // —— Playwright 迁移试点：BOSS 登录主脚本 / 浏览器基座 / 自检 / 运行入口（浏览器+BOSS
@@ -116,7 +119,13 @@ export default defineConfig({
         'packages/ui/src/main/features/first-launch-notice-window.ts', // 纯开窗+IPC 装配
         'packages/ui/src/main/features/open-browser-download-window.ts', // 纯开窗+IPC 装配
         'packages/ui/src/main/features/login-with-cookie-assistant.ts', // 纯开窗+IPC 装配
-        'packages/ui/src/main/window/**', // BrowserWindow 工厂，纯 Electron API 装配
+        'packages/ui/src/main/window/**', // 现仅剩 1-2 行的 re-export 垫片，实现已移至 features/*/window.ts
+        // —— 助手窗口工厂：纯 BrowserWindow 装配（建窗、loadURL、show/focus），交 E2E ——
+        //    这些文件原本就在上面那条 `main/window/**` 的排除范围内，a666a16 把它们
+        //    拆到 features/<name>/window.ts 之后，**排除规则没跟着搬**，于是 6 个文件
+        //    以 0% 覆盖进入分母。这里是把排除跟到新路径，不是为了凑数字放宽标准：
+        //    同目录下有真实逻辑的 ipc.ts / standalone.ts **不在**排除之列。
+        'packages/ui/src/main/features/*/window.ts',
         'packages/ui/src/main/utils/gtag/**', // GA4 埋点装配（网络/electron 环境）
         'packages/ui/src/main/utils/worker.ts', // Electron worker 引导
         'packages/ui/src/preload/**', // contextBridge 桥接装配
