@@ -32,8 +32,13 @@
 - [x] 4.7 重跑全量 E2E：**53 passed / 0 failed / 3 skipped**
 - [x] 4.8 试跑 3 个被 skip 的 daemon 集成用例：仍失败，但症状与代码注释记载的原因
       不一致（注释说沙箱 ECONNRESET，实际是 `fetch failed`）。已还原 skip 并记录
-- [ ] 4.9 **Windows 专项未验证**（`taskkill /T`、锁文件竞态）——本机为 macOS，
-      按 CLAUDE.md「跨平台专项没跑通就不算完成」，此项明确未完成
+- [ ] 4.9 **Windows 专项未验证 —— 本变更据此「不具备合并条件」**
+      （`taskkill /T` 的整树终止、锁文件竞态）。本机为 macOS，做不了；
+      按 CLAUDE.md「跨平台专项没跑通就不算完成」，**本变更暂不归档**，
+      留在 `changes/` 里等有 Windows 环境时补完。
+      续作入口：`packages/daemon/src/shared/process-group.js` 的 Windows 分支
+      （`taskkill /PID <pid> /T /F`）与 `runtime/singleton.ts` 的陈旧锁接管；
+      E2E 侧跑 `pnpm test:e2e`，重点看 run-stop-lifecycle 与 daemon-lifecycle。
 
 ## 5. CR2 顺带修复
 
