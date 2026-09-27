@@ -150,6 +150,11 @@ HTTP + WebSocket 单一底座**，且 `pm` / `run-core-*` 两个旧脚手架包�
 初次核实时 **四条验收门槛只有一条绿**。G 组修完后构建恢复，`test:e2e` 的阻塞已解除。
 `test:unit` 当初之所以能全绿，是因为它碰不到那个编译不过的文件——详见 D10。
 
+**A/I/B 三组完成后的现状**（2026-09-27）：`pnpm test:unit` **944 例全绿**
+（较初次核实的 911 例新增 33 例，全部来自这三组补的回归/契约测试）；
+`verify:modules` / `verify:worker-clean` / `typecheck 棘轮` / `build UI` 均绿。
+`test:coverage` 与 `test:e2e` 仍待处理（分别是 C 组与 F-E2E）。
+
 覆盖率明细（低于 50% 的 include 范围内文件）：
 
 | 文件 | 行覆盖 |
@@ -356,32 +361,45 @@ KI-2（block-set 键身份不一致，🟠 去重可能失效）、KI-3、KI-4�
 > 分组即建议的提交/变更边界。每组独立可回滚，符合 CLAUDE.md 的「纯搬运与行为变更分开提交」。
 
 > **执行顺序：G → H → A → I → B → C → D/E/J → F。**
-> **G、H 两组已完成**（2026-09-27）：构建已恢复、CI 门槛已建立，后续各组现在可以
-> 用 `build` / `test:unit` / `verify` 真正验证了。剩下从 **A 组**接着做。
+> **G、H、A、I、B 五组已完成**（2026-09-27）。剩下 **C**（测试可信度）、
+> **D/E/J**（兜底工装与整洁度）、**F**（原有 backlog）。
 
-### A · 立刻修：主流程阻断（建议新变更 `fix-session-register-and-owner-wiring`）
+### A · 主流程阻断 + 归属接线 —— ✅ **已完成**（`fix(daemon,ui): 打通会话归属`）
 
-- [ ] **A1** 定夺 `user-process-register` 的归宿：daemon 补 `POST /api/sessions` 建会话并
-      返回 sessionId，**或**删除该消息类型与两个调用点。（F1）
-- [ ] **A2** 给 `runCommon()` 与 `OPEN_SETTING_WINDOW/index.ts:98` 的 `.then` 加错误处理 ——
-      守护进程不可达时要有明确的用户可见反馈，不能变成 unhandled rejection。（F1）
-- [ ] **A3** `connect-to-daemon` 的 `start-worker` 映射带上 `owner` / `persistent`。（F4）
-- [ ] **A4** `events-server.ts` 的 `close` **与**心跳判死 `terminate()` 两处，
-      都调用 `takeAllOwnedBy(sessionOwner(sessionId))` 并逐个 `stopTask`。（F3）
-- [ ] **A5** 集成测试：断开 WS ⇒ 该会话的非 persistent 任务在 N 秒内消失、detached 任务存活。（F3/F4）
-- [ ] **A6** 契约测试 **T-1**：不 mock 传输层，起真实 daemon 跑一遍
-      `connect-to-daemon` 的**全部** 8 条 type 映射，断言无 4xx/5xx。这是 F1 逃逸的直接原因。
+- [x] **A1** `user-process-register` 的归宿定了：**删除**，不补 `POST /api/sessions`。
+      理由——会话身份在新架构里本来就是 WS 连接（events-server 每条连接生成一个
+      sessionId）。再加一个 HTTP 注册端点会造出**第二种**会话概念，且与 WS 生命周期
+      脱钩。改为服务端在建连时以 `session-established` 把 sessionId 下发给客户端。（F1）
+- [x] **A2** 补齐三处 unhandled rejection：`main/index.ts` 的入口 async IIFE、
+      `OPEN_SETTING_WINDOW` 的 `whenReady.then`。（F1）
+- [x] **A3** `start-worker` 带上 `owner: session:<id>` 与 `persistent`。（F4）
+- [x] **A4** `events-server` 新增幂等 `forget()`，**close / error / 心跳判死三条路径**
+      收口到它，经注入的 `onSessionGone` 触发 `stopTasksOwnedBy()`。（F3）
+- [x] **A5** `session-ownership.test.ts`（5 例）覆盖规范三个 Scenario。（F3/F4）
+- [x] **A6** `connect-to-daemon.contract.test.ts`（10 例）**不 mock 传输层**，
+      逐条打通全部 7 条映射；另导出 `MAPPED_MESSAGE_TYPES` 并断言「映射表每条都被
+      覆盖」，防止新增映射漏测。（T-1）
 
-### B · 立刻修：MCP 面（建议新变更 `fix-mcp-tool-endpoint-contract`）
+> **归属语义不是新决定，是恢复原行为。** `c4ebdb0` 的 `pm/daemon.js:208` 每次
+> `start-worker` 都无条件登记 `socket → workerId`，`:86` 的 socket close 里逐个
+> `stopWorker`。「谁启动的、谁断开就停」本来就是默认，旧实现里根本没有 detached。
+>
+> **修复过程中自己踩了一次同类问题**：`connectToDaemon()` 原在 WS `open` 就 resolve，
+> 而 `session-established` 是之后的一帧，调用方紧接着发 `start-worker` 时 sessionId
+> 可能还是 null——任务照样落到 detached。改为**等握手帧到手才算连上**（3s 兜底）。
+> 这是压测中暴露的，不是想出来的。
 
-- [ ] **B1** `daemon-client.ts:158` 的查询名改为 `autoStartChatRecord` / `jobLibrary`
-      （并顺带确认工具语义要的到底是哪个视图）。（F2）
-- [ ] **B2** `daemon-client.ts:162` 的 `/api/records/job/:id` → `/api/records/job-history/:encryptJobId`。（F2）
-- [ ] **B3** 把依赖未落地端点的 5 个工具（`get_config` / `update_config` / `list_schedules`
-      / `upsert_schedule` / `tail_logs`）从工具注册里摘出，用特性开关挂起，
-      等 `daemon-config-api` / `schedules-engine` 落地再挂回。（F2）
-- [ ] **B4** 回归测试 **T-2**：遍历 `ALL_TOOL_NAMES`，对真实 daemon 逐个调用，
-      断言返回不以 `Error:` 开头 —— 兑现 `redactor.ts:7` 里那句一直没实现的承诺。（F2）
+### B · MCP 工具契约 —— ✅ **已完成**（`fix(mcp)`）
+
+- [x] **B1** 查询名改为 `autoStartChatRecord` / `jobLibrary`，并集中声明为
+      `DaemonClient.RECORD_QUERY_NAMES`。（F2）
+- [x] **B2** `/api/records/job/:id` → `/api/records/job-history/:encryptJobId`。（F2）
+- [x] **B3** 5 个依赖未落地端点的工具改为 `pendingEndpointsReady` 开关控制，
+      默认**不注册**。宁可少一个工具，不要留一个会骗人的——LLM 客户端会反复重试
+      并据此编造结论。名字单列 `PENDING_*_TOOL_NAMES`，对端就绪时并回去即可。（F2）
+- [x] **B4** `tool-contract.test.ts`（10 例）：起真实 daemon，把每个注册的 handler
+      真调一次，断言不返回 `Error:`；并断言「注册清单 == ALL_TOOL_NAMES」与
+      「调用顺序表覆盖全部工具」。兑现了 `redactor.ts:7` 那句一直没实现的承诺。（T-2）
 
 ### C · 测试可信度（建议新变更 `restore-coverage-gate`）
 
@@ -466,18 +484,22 @@ KI-2（block-set 键身份不一致，🟠 去重可能失效）、KI-3、KI-4�
       语法错误单独计数是必要的 —— 实测制造一个语法错误时，**总错误数反而从 131 掉到 2**
       （语义检查被抑制），只看总数的棘轮会放行。已验证它能抓住 D10 的原始形态。
 
-### I · diff 审查发现的行为回归（建议新变更 `fix-migration-regressions`）
+### I · 迁移期引入的行为回归 —— ✅ **已完成**（`fix(daemon,ui): 修掉迁移期引入的六处行为回归`）
 
-- [ ] **I1** `saveChatStartupRecord` 恢复字段白名单（现为 `...opts` 且 `opts` 直通 HTTP body，
-      `opts.id` 可让 `save()` 变成改写任意行）；与 §三 F10-d 的 DTO/ValidationPipe 一起做。（D2）
-- [ ] **I2** 定夺 `code ?? 0` 的语义：恢复旧行为（信号致死可重启），或保留现状但把
-      「与旧 daemon.js 同逻辑」这句注释改掉并补单测锁定。**不要留着代码与注释矛盾的现状。**（D3）
-- [ ] **I3** UserInfo 持久化：补写端点，或明确作废并从两个 view 里摘掉 `userName`。
-      现在「留着列、不再写值」是最坏的中间态。（D4）
-- [ ] **I4** daemon 挂 `SIGTERM` / `SIGINT` → `close()` + 停掉非 detached 任务 → 退出。（D5）
-- [ ] **I5** 把「上报了未登记的退出原因」告警补回 exit handler。（D6）
-- [ ] **I6** 删掉 `ensureIpcPipeName` / `GEEKGEEKRUND_PIPE_NAME` 全套；
-      重试路径换成真的会改变结果的变量；两次失败后向调用方抛错而不是静默返回。（D12）
+- [x] **I1** `saveChatStartupRecord` 恢复逐字段枚举。新增
+      `write-field-whitelist.test.ts`，其中「`opts.id` 不能改写既有行」一例
+      已验证能看见失败。（D2）
+- [x] **I2** 恢复旧语义：信号致死（`code === null`）交由 `reason.restartable` 决定，
+      不再被 `?? 0` 折成「永不重启」。（D3）
+- [x] **I3** 补 `POST /api/records/user-info` + service + plugin 包装，hook 接回去。
+      `user-info-persistence.test.ts` 断言的是**视图里真的读得到 userName**，
+      而不是「函数没报错」。（D4）
+- [x] **I4** daemon 挂 `SIGTERM` / `SIGINT`：先停可回收任务（detached 不受影响），
+      再 `close()` 清锁。（D5）
+- [x] **I5** 「上报了未登记的退出原因」告警补回 exit handler。（D6）
+- [x] **I6** 删掉 `ensureIpcPipeName` / `GEEKGEEKRUND_PIPE_NAME` 全套；重试改为
+      **清理陈旧锁文件**后再起——原来的「换端口重试」重置的是一个没人读的文件，
+      两次尝试输入完全相同，必然同样失败。两次都失败现在会向调用方抛错。（D12）
 
 ### J · diff 审查发现的整洁度（可并入 §四 E 组）
 
