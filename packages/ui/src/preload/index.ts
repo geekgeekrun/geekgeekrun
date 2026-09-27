@@ -4,6 +4,25 @@ import { electronAPI } from '@electron-toolkit/preload'
 // Custom APIs for renderer
 const api = {
   /**
+   * 开机自启的读写。
+   *
+   * 两个方法都返回**实际状态**（含 available / unavailableReason），
+   * 而不是回显入参——开发态与受管设备上系统可能根本不允许设置，
+   * 界面必须能如实显示"设不了，因为 X"。
+   */
+  autostart: {
+    get: (): Promise<{
+      enabled: boolean
+      available: boolean
+      unavailableReason: string | null
+    }> => ipcRenderer.invoke('get-autostart'),
+    set: (
+      enabled: boolean
+    ): Promise<{ enabled: boolean; available: boolean; unavailableReason: string | null }> =>
+      ipcRenderer.invoke('set-autostart', enabled)
+  },
+
+  /**
    * 向主进程查询守护进程的 endpoint + token。
    *
    * 每次需要用守护进程前调用一次——因为守护进程重启后端口和令牌都会变，

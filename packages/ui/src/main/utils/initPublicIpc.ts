@@ -1,5 +1,6 @@
 import { BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import gtag from './gtag'
+import { getAutostart, setAutostart } from './autostart'
 import buildInfo from '../../common/build-info.json'
 import os from 'node:os'
 import fs from 'node:fs'
@@ -12,6 +13,10 @@ import {
 } from '@geekgeekrun/geek-auto-start-chat-with-boss/runtime-file-utils.mjs'
 
 export default function initPublicIpc() {
+  // 开机自启：读写都返回**实际**状态，由渲染层据此显示可用性与原因
+  ipcMain.handle('get-autostart', () => getAutostart())
+  ipcMain.handle('set-autostart', (_ev, enabled: boolean) => setAutostart(Boolean(enabled)))
+
   ipcMain.on(
     'update-window-size',
     (

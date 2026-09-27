@@ -42,14 +42,72 @@
           <TopRight w-1em h-1em mr10px />
         </div>
       </a>
+      <!-- 开机自启：不可用时禁用而不是隐藏——用户需要知道"这里有这个功能，
+           只是当前环境设不了"，以及为什么 -->
+      <el-tooltip
+        placement="right"
+        :disabled="autostart.available"
+        :content="autostart.unavailableReason ?? ''"
+      >
+        <a
+          href="javascript:void(0)"
+          :class="{ 'is-disabled': !autostart.available }"
+          @click="handleToggleAutostart"
+        >
+          开机自动启动
+          <el-switch
+            :model-value="autostart.enabled"
+            :disabled="!autostart.available"
+            size="small"
+            @click.stop="handleToggleAutostart"
+          />
+        </a>
+      </el-tooltip>
     </div>
   </div>
 </template>
 
 <script lang="ts" setup>
+import { onMounted, ref } from 'vue'
 import { gtagRenderer } from '@renderer/utils/gtag'
 import { ElMessage } from 'element-plus'
 import { TopRight, QuestionFilled } from '@element-plus/icons-vue'
+
+/**
+ * 开机自启。
+ *
+ * 状态一律以主进程回读的**系统实际状态**为准，不做乐观更新——开发态与受管设备上
+ * 系统可能根本不允许设置，乐观更新会让界面显示"已开启"而实际没有。
+ */
+const autostart = ref<{ enabled: boolean; available: boolean; unavailableReason: string | null }>({
+  enabled: false,
+  available: false,
+  unavailableReason: null
+})
+
+onMounted(async () => {
+  try {
+    autostart.value = await api.autostart.get()
+  } catch (err) {
+    console.log(err)
+  }
+})
+
+const handleToggleAutostart = async () => {
+  if (!autostart.value.available) return
+  const next = !autostart.value.enabled
+  gtagRenderer('autostart_toggled', { enabled: String(next) })
+  try {
+    autostart.value = await api.autostart.set(next)
+    if (autostart.value.enabled === next) {
+      ElMessage({ type: 'success', message: next ? '已设为开机自动启动' : '已取消开机自动启动' })
+    } else {
+      ElMessage({ type: 'warning', message: autostart.value.unavailableReason ?? '系统未接受该设置' })
+    }
+  } catch (err) {
+    console.log(err)
+  }
+}
 
 const handleClickBrowserSetting = async () => {
   gtagRenderer('browser_setting_clicked')
