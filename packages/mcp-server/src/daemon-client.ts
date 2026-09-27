@@ -177,18 +177,24 @@ export class DaemonClient {
     return this._fetch('GET', `/api/records/job-history/${encodeURIComponent(encryptJobId)}`)
   }
 
-  // ─── Config / Schedule / Logs ──────────────────────────────────────
+  // ─── Config / Schedule ─────────────────────────────────────────────
   //
-  // ⚠️ 以下端点在守护进程侧**尚未实现**（等 daemon-config-api 与 schedules-engine
-  // 两个变更落地）。对应的工具当前不注册，见 tools/index.ts 的 FEATURE_READY。
-  // 保留这些方法是为了对端就绪时能直接挂回去。
+  // 这两组的对端已于 2026-09-27 落地（daemon-config-api / schedules-engine）。
+  // `tail_logs` 仍无对端，见下。
 
+  /** 配置文件清单及其修改时间——不含文件内容，故天然不带凭据 */
   async getConfig(): Promise<unknown> {
     return this._fetch('GET', '/api/config')
   }
 
-  async updateConfig(patch: Record<string, unknown>): Promise<unknown> {
-    return this._fetch('POST', '/api/config', patch)
+  /** 读单个配置文件的内容 */
+  async getConfigFile(name: string): Promise<unknown> {
+    return this._fetch('GET', `/api/config/${encodeURIComponent(name)}`)
+  }
+
+  /** 整份覆盖写入某个配置文件（端点语义即 PUT，不是 patch 合并） */
+  async updateConfig(name: string, data: unknown): Promise<unknown> {
+    return this._fetch('PUT', `/api/config/${encodeURIComponent(name)}`, { data })
   }
 
   async listSchedules(): Promise<unknown> {
@@ -199,6 +205,7 @@ export class DaemonClient {
     return this._fetch('POST', '/api/schedules', schedule)
   }
 
+  // ⚠️ 守护进程侧**尚无** /api/logs/tail，对应工具仍不注册
   async tailLogs(lines = 100): Promise<unknown> {
     return this._fetch('GET', `/api/logs/tail?lines=${lines}`)
   }

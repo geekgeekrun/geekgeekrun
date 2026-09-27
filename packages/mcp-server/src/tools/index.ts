@@ -62,13 +62,22 @@ const stopTaskSchema = z.object({
 })
 
 const updateConfigSchema = z.object({
-  patch: z.record(z.unknown()).describe('要合并写入的配置项（凭据字段被守护进程拒绝）')
+  name: z.string().describe('配置文件名，如 llm.json（须在守护进程白名单内）'),
+  data: z.unknown().describe('整份写入的内容——端点语义是覆盖，不是合并')
 })
 
+/**
+ * 定时任务的形状**是固定间隔，不是 cron**。
+ *
+ * 原 schema 写的是 `{ id, name, cron }`——那是提案初稿的设想。实际拍板时明确
+ * 「固定间隔（小时/天），不做 cron 表达式（对普通用户太复杂，且要引依赖）」，
+ * 守护进程实现的也是 `{ taskName, intervalMinutes }`。两者错配会让每次调用都 400，
+ * 契约测试正是在此处发现的。
+ */
 const upsertScheduleSchema = z.object({
-  id: z.string(),
-  name: z.string(),
-  cron: z.string().describe('cron 表达式，如 "0 9 * * 1-5"'),
+  id: z.string().describe('定时任务标识，已存在则更新'),
+  taskName: z.string().describe('要启动的任务名，如 geekAutoStartWithBossMain'),
+  intervalMinutes: z.number().int().positive().describe('间隔分钟数'),
   enabled: z.boolean().optional().default(true)
 })
 
@@ -94,14 +103,22 @@ export const READ_TOOL_NAMES = [
   'list_tasks',
   'get_task_status',
   'query_chat_records',
-  'query_job_library'
+  'query_job_library',
+  // 2026-09-27 解封：对端已由 daemon-config-api / schedules-engine 落地
+  'get_config',
+  'list_schedules'
 ] as const
 
-export const WRITE_TOOL_NAMES = ['start_task', 'stop_task'] as const
+export const WRITE_TOOL_NAMES = [
+  'start_task',
+  'stop_task',
+  'update_config',
+  'upsert_schedule'
+] as const
 
 /** 对端端点尚未实现，默认不注册（见 RegisterOptions.pendingEndpointsReady） */
-export const PENDING_READ_TOOL_NAMES = ['get_config', 'list_schedules', 'tail_logs'] as const
-export const PENDING_WRITE_TOOL_NAMES = ['update_config', 'upsert_schedule'] as const
+export const PENDING_READ_TOOL_NAMES = ['tail_logs'] as const
+export const PENDING_WRITE_TOOL_NAMES = [] as const
 
 export const ALL_TOOL_NAMES = [...READ_TOOL_NAMES, ...WRITE_TOOL_NAMES] as const
 export const ALL_PENDING_TOOL_NAMES = [
@@ -153,21 +170,20 @@ export function registerTools({
     } catch (e) { return fail((e as Error).message) }
   })
 
-  // —— 以下三个依赖尚未落地的 daemon 端点（/api/config、/api/schedules、
-  //    /api/logs/tail），默认不注册 ——
+  mcp.tool('get_config', '列出配置文件及其修改时间。只返回清单，不含文件内容，因此不会带出凭据。', getConfigSchema.shape, async () => {
+    try {
+      return ok(await client.getConfig())
+    } catch (e) { return fail((e as Error).message) }
+  })
+
+  mcp.tool('list_schedules', '列出所有定时任务及其执行状态（含 nextRunAt / lastRunAt / lastError）。', listSchedulesSchema.shape, async () => {
+    try {
+      return ok(await client.listSchedules())
+    } catch (e) { return fail((e as Error).message) }
+  })
+
+  // —— 依赖尚未落地的 /api/logs/tail，默认不注册 ——
   if (pendingEndpointsReady) {
-    mcp.tool('get_config', '读取当前配置摘要。返回值不含凭据内容（cookie、简历原文等字段已被脱敏）。', getConfigSchema.shape, async () => {
-      try {
-        return ok(await client.getConfig())
-      } catch (e) { return fail((e as Error).message) }
-    })
-
-    mcp.tool('list_schedules', '列出所有定时任务及其执行状态。', listSchedulesSchema.shape, async () => {
-      try {
-        return ok(await client.listSchedules())
-      } catch (e) { return fail((e as Error).message) }
-    })
-
     mcp.tool('tail_logs', '读取守护进程日志尾部。返回内容已脱敏，不含凭据片段。', tailLogsSchema.shape, async ({ lines }) => {
       try {
         return ok(await client.tailLogs(lines))
@@ -201,28 +217,24 @@ export function registerTools({
     }
   )
 
-  if (!pendingEndpointsReady) {
-    return
-  }
-
   mcp.tool(
     'update_config',
-    '修改配置。patch 只包含允许写入的字段，凭据字段（cookie、简历原文等）被守护进程拒绝。',
+    '整份覆盖写入一个配置文件。name 必须是守护进程白名单内的配置文件；凭据类文件不在白名单内，会被拒绝。',
     updateConfigSchema.shape,
-    async ({ patch }) => {
+    async ({ name, data }) => {
       try {
-        return ok(await client.updateConfig(patch))
+        return ok(await client.updateConfig(name, data))
       } catch (e) { return fail((e as Error).message) }
     }
   )
 
   mcp.tool(
     'upsert_schedule',
-    '新增或更新一条定时任务。id 已存在则更新，不存在则创建。',
+    '新增或更新一条定时任务（固定间隔触发，不是 cron）。id 已存在则更新，不存在则创建。',
     upsertScheduleSchema.shape,
-    async ({ id, name, cron, enabled }) => {
+    async ({ id, taskName, intervalMinutes, enabled }) => {
       try {
-        return ok(await client.upsertSchedule({ id, name, cron, enabled }))
+        return ok(await client.upsertSchedule({ id, taskName, intervalMinutes, enabled }))
       } catch (e) { return fail((e as Error).message) }
     }
   )

@@ -66,10 +66,15 @@ describe('write-gate', () => {
   it('写类工具名清单固定不变（避免未来偷偷加新的写类工具却忘了 gate）', () => {
     // 这是一个保护性测试：如果有人加了新的写类工具，
     // 必须同时更新 WRITE_TOOL_NAMES 数组——否则 writeEnabled=false 时它也会被注册
-    expect(WRITE_TOOL_NAMES).toEqual(['start_task', 'stop_task'])
-    // update_config / upsert_schedule 依赖尚未落地的 daemon 端点，另列一份，
-    // 由 pendingEndpointsReady 控制；对端就绪时把它们并回 WRITE_TOOL_NAMES。
-    expect(PENDING_WRITE_TOOL_NAMES).toEqual(['update_config', 'upsert_schedule'])
+    expect(WRITE_TOOL_NAMES).toEqual([
+      'start_task',
+      'stop_task',
+      // 2026-09-27 并回：对端已由 daemon-config-api / schedules-engine 落地
+      'update_config',
+      'upsert_schedule'
+    ])
+    // 只剩 tail_logs 仍无对端（/api/logs/tail 未实现）
+    expect(PENDING_WRITE_TOOL_NAMES).toEqual([])
   })
 
   it('默认不注册依赖未落地端点的工具——宁可少一个，也不要留一个会骗人的', () => {

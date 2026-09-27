@@ -120,16 +120,38 @@ importers:
         specifier: ^5.3.3
         version: 5.3.3
 
-  packages/dingtalk-plugin: {}
+  packages/dingtalk-plugin:
+    dependencies:
+      dayjs:
+        specifier: ^1.11.10
+        version: 1.11.19
 
   packages/geek-auto-start-chat-with-boss:
     dependencies:
+      '@geekgeekrun/puppeteer-extra-plugin-laodeng':
+        specifier: workspace:*
+        version: link:../laodeng
       '@geekgeekrun/sqlite-plugin':
         specifier: workspace:*
         version: link:../sqlite-plugin
       '@geekgeekrun/utils':
         specifier: workspace:*
         version: link:../utils
+      json5:
+        specifier: ^2.2.3
+        version: 2.2.3
+      puppeteer:
+        specifier: 24.19.0
+        version: 24.19.0(typescript@5.3.3)
+      puppeteer-extra:
+        specifier: 3.3.6
+        version: 3.3.6(puppeteer@24.19.0)
+      puppeteer-extra-plugin-anonymize-ua:
+        specifier: 2.4.6
+        version: 2.4.6(patch_hash=5bafoxpvwneq2ywcyjznkii37m)(puppeteer-extra@3.3.6)
+      puppeteer-extra-plugin-stealth:
+        specifier: 2.11.2
+        version: 2.11.2(playwright-extra@4.3.6)(puppeteer-extra@3.3.6)
 
   packages/laodeng:
     dependencies:
@@ -188,6 +210,9 @@ importers:
       '@geekgeekrun/daemon':
         specifier: workspace:*
         version: link:../daemon
+      '@geekgeekrun/utils':
+        specifier: workspace:*
+        version: link:../utils
       '@types/node':
         specifier: ^20.14.8
         version: 20.19.43
@@ -3961,13 +3986,8 @@ packages:
     resolution: {integrity: sha512-vjAczensTgRcqDERK0SR2XMwsF/tSvnvlv6VcF2GIhg6Sx4yOIt/irsr1RDJsKiIyBzJDpCoXiWWq28MqH2cnQ==}
     dev: false
 
-  /dayjs@1.11.13:
-    resolution: {integrity: sha512-oaMBel6gjolK862uaPQOVTA7q3TZhuSvuMQAAglQDOWYO9A91IrAOUJEyKVlqJlHE0vq5p5UXxzdPfMH/x6xNg==}
-    dev: true
-
   /dayjs@1.11.19:
     resolution: {integrity: sha512-t5EcLVS6QPBNqM2z8fakk/NKel+Xzshgt8FFKAn+qwlD1pzZWxh0nVCrvFK7ZDb6XucZeF9z8C7CBWTRIVApAw==}
-    dev: false
 
   /de-indent@1.0.2:
     resolution: {integrity: sha512-e/1zu3xH5MQryN2zdVaF0OrdNLUbvWxzMbi+iNA6Bky7l1RoP8a2fIbRocyHclXt/arDrrR6lL3TqFD9pMQTsg==}
@@ -4340,7 +4360,7 @@ packages:
       '@types/lodash-es': 4.17.12
       '@vueuse/core': 9.13.0(vue@3.4.15)
       async-validator: 4.2.5
-      dayjs: 1.11.13
+      dayjs: 1.11.19
       escape-html: 1.0.3
       lodash: 4.17.21
       lodash-es: 4.17.21

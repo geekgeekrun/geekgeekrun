@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { bootstrapDaemonService, type DaemonServiceHandle } from '@geekgeekrun/daemon'
+import { RUNTIME_DIR_ENV_KEY } from '@geekgeekrun/utils/runtime-dir.mjs'
 import { DaemonClient } from './daemon-client.js'
 import { registerTools, ALL_TOOL_NAMES } from './tools/index.js'
 
@@ -21,6 +22,7 @@ import { registerTools, ALL_TOOL_NAMES } from './tools/index.js'
 
 let daemon: DaemonServiceHandle
 let tempDir: string
+let prevRuntimeDir: string | undefined
 let client: DaemonClient
 /** name -> handler，由 registerTools 经 mock McpServer 收集 */
 const handlers = new Map<string, (args: Record<string, unknown>) => Promise<ToolResult>>()
@@ -29,6 +31,12 @@ type ToolResult = { content: Array<{ type: string; text: string }> }
 
 beforeAll(async () => {
   tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ggr-mcp-contract-'))
+  // 本文件独占运行时目录：这里的 update_config / upsert_schedule 会**真的写文件**，
+  // 只隔离锁文件路径不够——配置与 schedules 走的是 getRuntimeFolderPath()。
+  // 不隔离的话会把 schedules.json 落进共享测试 HOME，导致别的用例里
+  // readScheduleCount() > 0、守护进程不再空转退出（实际踩过）。
+  prevRuntimeDir = process.env[RUNTIME_DIR_ENV_KEY]
+  process.env[RUNTIME_DIR_ENV_KEY] = tempDir
   const lockFilePath = path.join(tempDir, 'run', 'daemon.lock')
   daemon = await bootstrapDaemonService({
     version: '0.0.0-tool-contract',
@@ -57,6 +65,8 @@ afterAll(async () => {
   } catch {
     /* 已关 */
   }
+  if (prevRuntimeDir === undefined) delete process.env[RUNTIME_DIR_ENV_KEY]
+  else process.env[RUNTIME_DIR_ENV_KEY] = prevRuntimeDir
   fs.rmSync(tempDir, { recursive: true, force: true })
 })
 
@@ -81,7 +91,11 @@ describe('每个已注册工具都打得通真实 daemon', () => {
       args: ['-e', 'setInterval(() => {}, 1000)'],
       persistent: true
     },
-    stop_task: { workerId: 'contract-probe' }
+    stop_task: { workerId: 'contract-probe' },
+    get_config: {},
+    list_schedules: {},
+    update_config: { name: 'llm.json', data: { model: 'contract-test' } },
+    upsert_schedule: { id: 'contract-sched', taskName: 'contract-task', intervalMinutes: 60, enabled: true }
   }
 
   // start_task 要先跑，stop_task 最后跑；其余顺序无所谓
@@ -91,6 +105,10 @@ describe('每个已注册工具都打得通真实 daemon', () => {
     'get_task_status',
     'query_chat_records',
     'query_job_library',
+    'get_config',
+    'update_config',
+    'list_schedules',
+    'upsert_schedule',
     'stop_task'
   ]
 

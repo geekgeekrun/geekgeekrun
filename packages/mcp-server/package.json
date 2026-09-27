@@ -20,6 +20,7 @@
   },
   "devDependencies": {
     "@geekgeekrun/daemon": "workspace:*",
+    "@geekgeekrun/utils": "workspace:*",
     "@types/node": "^20.14.8",
     "rimraf": "^5.0.5",
     "typescript": "^5.3.3"

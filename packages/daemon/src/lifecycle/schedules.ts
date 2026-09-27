@@ -33,3 +33,91 @@ export function readScheduleCount(filePath = getScheduleFilePath()): number {
     return 0
   }
 }
+
+// ─── 完整的 schedule 表读写（schedules-engine） ─────────────────────────────
+
+/**
+ * 一条定时任务。
+ *
+ * `nextRunAt` 是**持久化的**下次触发时刻（毫秒时间戳）——不是从 intervalMinutes
+ * 现算的。这样守护进程重启后不会把「刚跑过」的任务再跑一遍：重启只是重新读表，
+ * nextRunAt 还在未来就不触发。
+ */
+export interface Schedule {
+  id: string
+  /** 要启动的任务名（= workerId / singletonKey） */
+  taskName: string
+  intervalMinutes: number
+  /** 下次触发的毫秒时间戳 */
+  nextRunAt: number
+  enabled: boolean
+  lastRunAt?: number
+  lastTaskId?: string
+  lastError?: string
+}
+
+/** 读全表。文件不存在/损坏一律当空表——与 readScheduleCount 的失败方向一致。 */
+export function readAllSchedules(filePath = getScheduleFilePath()): Schedule[] {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8')) as unknown
+    const list = Array.isArray(parsed)
+      ? parsed
+      : ((parsed as { schedules?: unknown })?.schedules ?? [])
+    return Array.isArray(list) ? (list as Schedule[]) : []
+  } catch {
+    return []
+  }
+}
+
+/**
+ * 原子写入。
+ *
+ * 与 ConfigService 同理：直接覆写会在「写了一半就崩」时留下半截 JSON，
+ * 而这张表一旦坏掉，所有定时任务就此静默失效——最糟的失败方式。
+ */
+export function writeAllSchedules(list: Schedule[], filePath = getScheduleFilePath()): void {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true })
+  const tmp = `${filePath}.${process.pid}.tmp`
+  fs.writeFileSync(tmp, JSON.stringify(list, null, 2), 'utf-8')
+  fs.renameSync(tmp, filePath)
+}
+
+export function findScheduleById(id: string, filePath = getScheduleFilePath()): Schedule | null {
+  return readAllSchedules(filePath).find((it) => it.id === id) ?? null
+}
+
+/** 新增或就地合并。返回写入后的那一条。 */
+export function upsertSchedule(
+  id: string,
+  patch: Partial<Schedule>,
+  filePath = getScheduleFilePath()
+): Schedule {
+  const list = readAllSchedules(filePath)
+  const idx = list.findIndex((it) => it.id === id)
+  const base: Schedule =
+    idx >= 0
+      ? list[idx]
+      : {
+          id,
+          taskName: '',
+          intervalMinutes: 60,
+          // 新建时默认「一个间隔之后」再跑，而不是立刻跑——
+          // 用户刚点完保存就被启动一个任务是很意外的行为
+          nextRunAt: Date.now() + (patch.intervalMinutes ?? 60) * 60_000,
+          enabled: true
+        }
+  const merged: Schedule = { ...base, ...patch, id }
+  if (idx >= 0) list[idx] = merged
+  else list.push(merged)
+  writeAllSchedules(list, filePath)
+  return merged
+}
+
+/** 删除。返回是否真的删掉了一条。 */
+export function deleteScheduleById(id: string, filePath = getScheduleFilePath()): boolean {
+  const list = readAllSchedules(filePath)
+  const next = list.filter((it) => it.id !== id)
+  if (next.length === list.length) return false
+  writeAllSchedules(next, filePath)
+  return true
+}
