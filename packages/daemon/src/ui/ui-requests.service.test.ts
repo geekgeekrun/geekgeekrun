@@ -124,7 +124,9 @@ describe('UiRequestsService integration', () => {
     ;(svc as any).spawnFn = () => fake
 
     const pending = svc.spawnUiAndWait({ mode: 'messageBox' })
-    await FLUSH()
+    // 等到请求真的登记上再 emit——用固定 10ms 睡眠在整轮并发跑时不够，
+    // exit 事件会早于 handler 挂载，pending 永远不 resolve（表现为 5s 超时）
+    await waitForPending(svc, 1)
     fake.emit('exit', null, 'SIGTERM')
     expect(await pending).toEqual({ exitCode: null, signal: 'SIGTERM' })
     expect(svc.pendingCount()).toBe(0)

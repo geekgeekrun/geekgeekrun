@@ -160,7 +160,7 @@ HTTP + WebSocket 单一底座**，且 `pm` / `run-core-*` 两个旧脚手架包�
 | `pnpm --filter geekgeekrun-ui typecheck` | ⚠️ 仍有 131 个**历史**类型错误，已由棘轮锁住不增 |
 | `pnpm verify:modules` / `verify:worker-clean` / `verify:typecheck-ratchet` | ✅ 绿 |
 | `openspec validate <change> --strict` | ✅ 本轮 7 个变更全通过 |
-| `pnpm test:e2e` | 阻塞已解除，**仍未跑**（需桌面环境）——F-E2E |
+| `pnpm test:e2e` | ✅ **53 passed / 0 failed / 3 skipped**（首次跑通时为 42/9/3，9 个失败同一根因已修）。Windows 专项仍未验证 |
 
 覆盖率明细（低于 50% 的 include 范围内文件）：
 
@@ -367,9 +367,11 @@ KI-2（block-set 键身份不一致，🟠 去重可能失效）、KI-3、KI-4�
 
 > 分组即建议的提交/变更边界。每组独立可回滚，符合 CLAUDE.md 的「纯搬运与行为变更分开提交」。
 
-> **G / H / A / I / B / C / D / E / J 九组已全部完成**（2026-09-27），
-> 并已回溯立项归档为 7 个 OpenSpec 变更。**剩下 F 组**（原有 backlog：
-> KI-2 等历史缺陷、E2E 实跑与 Windows 专项、第二轮评审）。
+> **十组（G/H/A/I/B/C/D/E/J/F）已全部处理完毕**（2026-09-27），
+> 回溯立项为 8 个 OpenSpec 变更——其中 7 个已归档，`fix-block-set-dedup`
+> 因 **Windows 专项无法在 macOS 验证**而标注「不具备合并条件」，暂留 `changes/`。
+>
+> 整份清单只剩 **1 项未完成**：Windows 专项（`taskkill /T` 整树终止、锁文件竞态）。
 
 ### A · 主流程阻断 + 归属接线 —— ✅ **已完成**（`fix(daemon,ui): 打通会话归属`）
 
@@ -535,17 +537,47 @@ KI-2（block-set 键身份不一致，🟠 去重可能失效）、KI-3、KI-4�
 - [x] **J5** 补齐六项幽灵依赖声明。（D14）
 - [x] **J6** KNOWN-ISSUES：KI-7 / KI-9 改 FIXED 并注明依据。（D15）
 
-### F · 待排期（原有 backlog）
+### F · 原有 backlog —— ✅ **基本完成**（`fix-block-set-dedup`，Windows 专项除外）
 
-- [ ] **F-KI2** KI-2 block-set 键身份统一为 `encryptBossId`（唯一有用户可见后果的历史缺陷）
-- [ ] **F-KI3..9** 其余 KNOWN-ISSUES 条目按需转变更
-- [ ] **F-E2E** 在具备桌面环境的机器上跑一遍 `pnpm test:e2e`，并在 Windows 上验证
-      `taskkill /T` 与锁文件竞态 —— 这两项在 macOS 上无法验证，不跑不算完成
-- [ ] **F-CR2** 第二轮评审：按 §〇 的「未审阅」表推进，建议顺序为
-      `daemon/src/auth/authorize.ts`（安全边界）→ `daemon/src/ui/ui-requests.service.ts`
-      → `daemon/src/runtime/**` → RestartPolicy 熔断状态机 → `geek-auto-start-chat-with-boss/index.mjs`
-- [x] **F-CR3** diff-scoped 评审 —— **已完成**，见 §五（三批次，产出 D1–D15；
-      最重的是 D10「UI 当前构建不出来」与 D1「自动开聊脚本无法加载」）
+- [x] **F-KI2** —— **原记载一半是误报，已更正**。
+      「读写键身份不一致」不成立：`encryptBossId`（推荐列表项）与
+      `encryptUserId`（岗位详情）是**同一个 boss 身份**的两个字段名，
+      证据是持久层 `persistence-write.service.ts:74/94/152` 的
+      `boss.encryptBossId = jobInfo.encryptUserId`；且岗位详情载荷上根本没有
+      `encryptBossId`，按原「修复方向」改会写入 `undefined`，**把本来能用的去重改坏**。
+      第二条主张（`:1484` 跨键域 `.includes`）成立且已修。
+- [x] **F-KI3..9** KI-3 / KI-5 / KI-6 / KI-8 已修；KI-4 只消歧不改行为
+      （`30*30*1000` 与 `15*60*1000` 相等，是否应为 30 分钟属产品取舍）。
+      KI-6/7/8 那些「锁定现状」的断言已一并改为断言修复后的行为——否则它们会把
+      缺陷永久钉住。
+- [x] **F-E2E（桌面部分）** 首次跑通：42 passed / 9 failed / 3 skipped → 修复后
+      **53 / 0 / 3**。
+- [ ] **F-E2E（Windows 专项）** 未验证，**据此「不具备合并条件」**，
+      `fix-block-set-dedup` 暂不归档。续作入口已写进该变更的 tasks.md。
+- [x] **F-CR2** 第二轮评审已做（见下）。
+
+#### F 组挖出的两件 backlog 没记、但更严重的事
+
+**① 跨轮次去重整个失效。** `sqlite-plugin` 的 `mainFlowWillLaunch` 在 P9 端点化时
+被改成 stub（只打一句「历史记录查询 stub 返回空」就返回），注释写着「正确做法是让
+daemon 暴露 GET 端点」——那些端点后来确实落地了，但这段没跟着恢复。
+于是规范 `data-persistence` 的「持久层作为跨轮次记忆回灌屏蔽集合」完全不成立：
+**每一轮都从空屏蔽集合开始，对 30 天内已聊过的 boss 重复开聊**。
+这正是 KI-2 描述的那类用户可见危害，但范围大得多。已按规范恢复。
+
+**② 六个助手窗口在打包产物里加载不到渲染页。** 路径写成 `../../`，正确是 `../`
+（electron-vite 把主进程全部打进 `out/main/`，`__dirname` 与源码层级无关）。
+可用的 `mainWindow.ts` 写的正是 `../`，所以冒烟用例一直是过的。
+开发态走 `ELECTRON_RENDERER_URL`，**只在打包产物上暴露**。
+E2E 那 9 个失败全部源于此。
+
+> **时间线值得记下来**：`c2db60a`（打断构建）→ `02bb75a`（新增这批 standalone E2E
+> 用例）。也就是说**这些用例是在构建已经坏掉之后写的，从未跑绿过**——
+> 它们「存在」了近一个月，却从未验证过任何东西。
+
+---
+
+
 ---
 
 ## 五 · diff-scoped 评审（`c4ebdb0..c6edbfc`）
@@ -941,7 +973,50 @@ diff 审查顺带核出的状态偏差 —— 这份清单是「按需转成变�
 
 ---
 
-## 六 · 复现附录
+## 六 · 第二轮评审（CR2）
+
+针对 §〇 列出的「未审阅」区域。方法以**定向扫描**为主：按前几轮反复出现的缺陷类型
+去找同类，而不是逐行通读。
+
+### 🟡 C1 · P6 的 `deriveSpawnArgs` 生产侧无人调用，argv 切片是硬编码的
+
+- `daemon/src/runtime/runtime.ts` 的 `deriveSpawnArgs` 计算
+  `entryScriptIndex` / `bizArgsStartIndex`，**全仓只被单测调用**
+  （`567ec44` 还专门为它写了「跨 runtime argv 布局对齐验证」）。
+- 生产侧两头都没用它：`task-manager.service.ts` 内联拼
+  `[...(runtimeSpec.args ?? []), ...args]`；而 worker 侧**每一个** argv 解析点
+  （`main/index.ts` 与 6 个 `standalone.ts`）都是硬编码的
+  `minimist(isUiDev ? process.argv.slice(2) : process.argv.slice(1))`，
+  与 runtime spec 无关。
+- **后果**：配置非默认 runtime 且带 `spec.args`（如 `node --experimental-x entry.js`）
+  时，worker 的 argv 切片位置就不对了。`--mode=` 这类具名 flag 仍能被 minimist 认出，
+  但 `spec.args` 里的 flag 会混进 `commandlineArgs`，位置参数也会错位。
+- 与 §三 F3（ownership）、F8（静态断言）**同一家族**：辅助件写好了、测试也齐，
+  就是没接到生产路径上。当前默认 runtime 是 electron，所以这是**潜伏**问题——
+  第一个真正使用该特性的人会踩到。
+- **修复方向**：要么让两侧都经 `deriveSpawnArgs`（需要把 runtime spec 透到 worker，
+  例如经环境变量传 `bizArgsStartIndex`），要么明确「runtime.args 不支持」
+  并删掉这个未被使用的抽象。**别留着现在这个状态**。
+
+### 🟢 C2 · 熔断事件里的计数恒为 0（已随本轮修复）
+
+`RestartPolicy.onExit` 在熔断分支里先把计数清零、再把已归零的字段读进返回值，
+于是 `decision.sameCauseCount` / `anyCauseCount` 恒为 0——而它们会随
+`circuit-breaker` 事件广播给界面，用来告诉用户「连续失败了几次」。
+既有单测只断言 `getSnapshot()`（清零后的状态），恰好绕开了这个字段。已修并补断言。
+
+### CR2 的「已核对，确认无问题」清单
+
+| 核对项 | 结论 |
+|---|---|
+| `auth/access.guard.ts` 与全局守卫装配 | ✅ `APP_GUARD` 全局生效，新增端点自动继承；`@Public` 只放宽**令牌**，Host/Origin 仍强制校验；全仓只有 `/healthz` 标了 Public |
+| 无生产消费方的导出（daemon / protocol / client-sdk / utils / mcp-server 全扫） | ✅ 仅 8 个，全部是显式的测试辅助（`resetDataSourceForTest` / `clearProbeCache` / `__test__` / `ALL_*_TOOL_NAMES`）或历史工具函数——**没有第二个 ownership 式的「写好了没接上」** |
+| `ui-requests.service.ts` 的 abort 监听生命周期 | ✅ `{ once: true }` + resolve/reject 两条路径都显式 `removeEventListener`，无泄漏 |
+| `ui-requests.service.ts` 的 leader/follower 连带 resolve/reject | ✅ 逻辑自洽；其超时型 flake 已随本轮改为条件等待 |
+| `restart-policy.ts` 的恢复路径（健康运行 / 静默期） | ✅ 每次 exit 都检查，不是只在熔断后；阈值与退避封顶符合注释描述 |
+---
+
+## 七 · 复现附录
 
 ```bash
 # 单测（当前全绿）
@@ -1024,4 +1099,23 @@ mv /tmp/held.mjs packages/utils/puppeteer/local-storage.mjs
 ```bash
 # 修掉一批类型错误后，下调棘轮基线
 pnpm run verify:typecheck-ratchet --update
+```
+
+### F 组与 CR2 的复现命令
+
+```bash
+# E2E 全量（需桌面环境；先打包）
+pnpm --filter geekgeekrun-ui build:unpack && pnpm test:e2e
+```
+
+```bash
+# 复现「助手窗口在打包产物里加载不到渲染页」（修复前会打印 ERR_FILE_NOT_FOUND）
+packages/ui/dist/mac-arm64/GeekGeekRun.app/Contents/MacOS/GeekGeekRun \
+  --mode=messageBox --params-json='{"message":"diag"}'
+```
+
+```bash
+# 核对 asar 里的产物布局与代码里拼的路径是否对得上
+npx asar list packages/ui/dist/mac-arm64/GeekGeekRun.app/Contents/Resources/app.asar | grep -E "^/out/(main|preload|renderer)$"
+grep -rn "renderer/index.html" packages/ui/src/main/features/*/window.ts packages/ui/src/main/window/mainWindow.ts
 ```
