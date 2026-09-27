@@ -6,7 +6,14 @@
  */
 import { describe, it, expect } from 'vitest'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
-import { registerTools, READ_TOOL_NAMES, WRITE_TOOL_NAMES, ALL_TOOL_NAMES } from './tools/index.js'
+import {
+  registerTools,
+  READ_TOOL_NAMES,
+  WRITE_TOOL_NAMES,
+  ALL_TOOL_NAMES,
+  PENDING_WRITE_TOOL_NAMES,
+  ALL_PENDING_TOOL_NAMES
+} from './tools/index.js'
 import { DaemonClient } from './daemon-client.js'
 
 /** Mock McpServer 只记录被注册的工具名 */
@@ -59,12 +66,31 @@ describe('write-gate', () => {
   it('写类工具名清单固定不变（避免未来偷偷加新的写类工具却忘了 gate）', () => {
     // 这是一个保护性测试：如果有人加了新的写类工具，
     // 必须同时更新 WRITE_TOOL_NAMES 数组——否则 writeEnabled=false 时它也会被注册
-    expect(WRITE_TOOL_NAMES).toEqual([
-      'start_task',
-      'stop_task',
-      'update_config',
-      'upsert_schedule'
-    ])
+    expect(WRITE_TOOL_NAMES).toEqual(['start_task', 'stop_task'])
+    // update_config / upsert_schedule 依赖尚未落地的 daemon 端点，另列一份，
+    // 由 pendingEndpointsReady 控制；对端就绪时把它们并回 WRITE_TOOL_NAMES。
+    expect(PENDING_WRITE_TOOL_NAMES).toEqual(['update_config', 'upsert_schedule'])
+  })
+
+  it('默认不注册依赖未落地端点的工具——宁可少一个，也不要留一个会骗人的', () => {
+    const mcp = createMockMcp()
+    registerTools({ mcp, client: createMockClient(), writeEnabled: true })
+    for (const name of ALL_PENDING_TOOL_NAMES) {
+      expect(mcp._registered).not.toContain(name)
+    }
+  })
+
+  it('打开开关后，待落地工具才注册', () => {
+    const mcp = createMockMcp()
+    registerTools({
+      mcp,
+      client: createMockClient(),
+      writeEnabled: true,
+      pendingEndpointsReady: true
+    })
+    for (const name of [...ALL_TOOL_NAMES, ...ALL_PENDING_TOOL_NAMES]) {
+      expect(mcp._registered).toContain(name)
+    }
   })
 
   it('只读工具名清单与写类不重叠', () => {

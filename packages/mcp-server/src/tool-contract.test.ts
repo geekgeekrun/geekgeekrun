@@ -1,0 +1,128 @@
+import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { bootstrapDaemonService, type DaemonServiceHandle } from '@geekgeekrun/daemon'
+import { DaemonClient } from './daemon-client.js'
+import { registerTools, ALL_TOOL_NAMES } from './tools/index.js'
+
+/**
+ * 工具契约：**每一个被注册的工具，都要能打通真实守护进程**。
+ *
+ * `redactor.ts` 的注释里写着「回归测试将遍历全部工具输出」——那个测试一直没写。
+ * 代价是 11 个工具里 7 个打不通，而且是两类不同的错：
+ *   - 5 个指向压根不存在的端点（/api/config、/api/schedules、/api/logs/tail）
+ *   - 2 个查询名写错（chat_records / job_library，daemon 认的是
+ *     autoStartChatRecord / jobLibrary）
+ * 两类都只在真正发出请求时才暴露，mock 掉 client 的测试永远看不见。
+ *
+ * 所以这里起真实 daemon，逐个工具真调一次，断言输出不是 `Error:` 开头。
+ */
+
+let daemon: DaemonServiceHandle
+let tempDir: string
+let client: DaemonClient
+/** name -> handler，由 registerTools 经 mock McpServer 收集 */
+const handlers = new Map<string, (args: Record<string, unknown>) => Promise<ToolResult>>()
+
+type ToolResult = { content: Array<{ type: string; text: string }> }
+
+beforeAll(async () => {
+  tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ggr-mcp-contract-'))
+  const lockFilePath = path.join(tempDir, 'run', 'daemon.lock')
+  daemon = await bootstrapDaemonService({
+    version: '0.0.0-tool-contract',
+    lockFilePath,
+    keepAlive: true
+  })
+  client = new DaemonClient({ lockFilePath })
+
+  const mcp = {
+    tool: (
+      name: string,
+      _desc: string,
+      _schema: unknown,
+      handler: (args: Record<string, unknown>) => Promise<ToolResult>
+    ) => {
+      handlers.set(name, handler)
+      return {}
+    }
+  } as never
+  registerTools({ mcp, client, writeEnabled: true })
+})
+
+afterAll(async () => {
+  try {
+    await daemon.close()
+  } catch {
+    /* 已关 */
+  }
+  fs.rmSync(tempDir, { recursive: true, force: true })
+})
+
+const textOf = (r: ToolResult) => r.content.map((c) => c.text).join('\n')
+
+describe('注册清单', () => {
+  it('registerTools 注册的就是 ALL_TOOL_NAMES，不多不少', () => {
+    expect([...handlers.keys()].sort()).toEqual([...ALL_TOOL_NAMES].sort())
+  })
+})
+
+describe('每个已注册工具都打得通真实 daemon', () => {
+  /** 各工具的最小可用入参 */
+  const ARGS: Record<string, Record<string, unknown>> = {
+    list_tasks: {},
+    get_task_status: { workerId: 'contract-probe' },
+    query_chat_records: { pageNo: 1, pageSize: 5 },
+    query_job_library: { pageNo: 1, pageSize: 5 },
+    start_task: {
+      workerId: 'contract-probe',
+      command: process.execPath,
+      args: ['-e', 'setInterval(() => {}, 1000)'],
+      persistent: true
+    },
+    stop_task: { workerId: 'contract-probe' }
+  }
+
+  // start_task 要先跑，stop_task 最后跑；其余顺序无所谓
+  const ORDER = [
+    'start_task',
+    'list_tasks',
+    'get_task_status',
+    'query_chat_records',
+    'query_job_library',
+    'stop_task'
+  ]
+
+  it('ORDER 覆盖了全部已注册工具（新增工具不会被漏掉）', () => {
+    expect([...ORDER].sort()).toEqual([...ALL_TOOL_NAMES].sort())
+  })
+
+  for (const name of ORDER) {
+    it(`${name} 不返回 Error`, async () => {
+      const handler = handlers.get(name)
+      expect(handler, `${name} 应当已注册`).toBeDefined()
+      const out = textOf(await handler!(ARGS[name] ?? {}))
+      expect(out.startsWith('Error:'), `${name} 返回了错误：${out.slice(0, 200)}`).toBe(false)
+    })
+  }
+})
+
+describe('记录查询名与 daemon 侧一致', () => {
+  it('DaemonClient.RECORD_QUERY_NAMES 里的每个名字都被 daemon 接受', async () => {
+    for (const name of DaemonClient.RECORD_QUERY_NAMES) {
+      const res = await fetch(
+        `http://127.0.0.1:${daemon.port}/api/records/${name}?pageNo=1&pageSize=1`,
+        { headers: { authorization: `Bearer ${daemon.token}` } }
+      )
+      expect(res.status, `查询名 ${name} 应当被 daemon 接受`).not.toBe(404)
+    }
+  })
+
+  it('写错的查询名会被 daemon 拒绝——证明上面那条断言是有效的', async () => {
+    const res = await fetch(`http://127.0.0.1:${daemon.port}/api/records/chat_records`, {
+      headers: { authorization: `Bearer ${daemon.token}` }
+    })
+    expect(res.status).toBe(404)
+  })
+})

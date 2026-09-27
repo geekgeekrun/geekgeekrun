@@ -53,9 +53,7 @@ export class DaemonClient {
         if (!this.connect())
             return false;
         try {
-            const res = await fetch(`${this.baseUrl}/api/health`, {
-                headers: { Authorization: `Bearer ${this.token}` }
-            });
+            const res = await fetch(`${this.baseUrl}/healthz`);
             return res.ok;
         }
         catch {
@@ -84,13 +82,32 @@ export class DaemonClient {
     async stopTask(workerId) {
         return this._fetch('POST', `/api/tasks/${encodeURIComponent(workerId)}/stop`);
     }
-    // ─── Records / Config / Schedule / Logs（P1/P4 端点，后面会补） ────
+    // ─── Records ───────────────────────────────────────────────────────
+    /**
+     * 合法的查询名 —— 必须与 daemon 侧 `data/queries.ts` 的 `QUERY_SPECS` 键一致。
+     *
+     * 此前工具层传的是 `chat_records` / `job_library`，而 daemon 认的是
+     * `autoStartChatRecord` / `jobLibrary`，一调就 404（UNKNOWN_RECORD_QUERY）。
+     */
+    static RECORD_QUERY_NAMES = [
+        'autoStartChatRecord',
+        'markAsNotSuitRecord',
+        'jobLibrary',
+        'companyLibrary',
+        'bossLibrary'
+    ];
     async queryRecords(name, pageNo = 1, pageSize = 50) {
         return this._fetch('GET', `/api/records/${encodeURIComponent(name)}?pageNo=${pageNo}&pageSize=${pageSize}`);
     }
+    /** daemon 侧路由是 `job-history/:encryptJobId`，不是 `job/:id` */
     async getJobHistory(encryptJobId) {
-        return this._fetch('GET', `/api/records/job/${encodeURIComponent(encryptJobId)}`);
+        return this._fetch('GET', `/api/records/job-history/${encodeURIComponent(encryptJobId)}`);
     }
+    // ─── Config / Schedule / Logs ──────────────────────────────────────
+    //
+    // ⚠️ 以下端点在守护进程侧**尚未实现**（等 daemon-config-api 与 schedules-engine
+    // 两个变更落地）。对应的工具当前不注册，见 tools/index.ts 的 FEATURE_READY。
+    // 保留这些方法是为了对端就绪时能直接挂回去。
     async getConfig() {
         return this._fetch('GET', '/api/config');
     }
