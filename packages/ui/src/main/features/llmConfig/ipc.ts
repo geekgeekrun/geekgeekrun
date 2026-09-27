@@ -1,5 +1,5 @@
 import { BrowserWindow, ipcMain } from 'electron'
-import { writeConfigFile } from '@geekgeekrun/geek-auto-start-chat-with-boss/runtime-file-utils.mjs'
+import { writeConfig } from '../config-store'
 
 const saveChannel = 'save-llm-config'
 const closeChannel = 'close-llm-config'
@@ -19,7 +19,7 @@ export function registerLlmConfigIpc(
   opts: LlmConfigIpcDeps
 ): () => void {
   const onSave = async (_: unknown, configToSave: unknown) => {
-    await writeConfigFile('llm.json', configToSave)
+    await writeConfig('llm.json', configToSave)
     opts.onSaved?.()
     win.close()
   }

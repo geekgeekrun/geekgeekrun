@@ -4,7 +4,6 @@ import path from 'path'
 import * as childProcess from 'node:child_process'
 import {
   readConfigFile,
-  writeConfigFile,
   readStorageFile,
   storageFilePath
 } from '@geekgeekrun/geek-auto-start-chat-with-boss/runtime-file-utils.mjs'
@@ -43,6 +42,7 @@ import {
 import { getLastUsedAndAvailableBrowser } from '../../DOWNLOAD_DEPENDENCIES/utils/browser-history'
 import { waitForCommonJobConditionDone } from '../../../features/common-job-condition'
 import { ensureConfigFileExist } from '@geekgeekrun/geek-auto-start-chat-with-boss/runtime-file-utils.mjs'
+import { writeConfig } from '../../../features/config-store'
 
 export default function initIpc() {
   ipcMain.handle('save-config-file-from-ui', async (ev, payload) => {
@@ -55,7 +55,7 @@ export default function initIpc() {
     if (hasOwn(payload, 'dingtalkRobotAccessToken')) {
       dingtalkConfig.groupRobotAccessToken = payload.dingtalkRobotAccessToken
     }
-    promiseArr.push(writeConfigFile('dingtalk.json', dingtalkConfig))
+    promiseArr.push(writeConfig('dingtalk.json', dingtalkConfig))
 
     const bossConfig = readConfigFile('boss.json')
     if (hasOwn(payload, 'anyCombineRecommendJobFilter')) {
@@ -161,11 +161,11 @@ export default function initIpc() {
       bossConfig.fieldsForUseCommonConfig = payload.fieldsForUseCommonConfig
     }
 
-    promiseArr.push(writeConfigFile('boss.json', bossConfig))
+    promiseArr.push(writeConfig('boss.json', bossConfig))
 
     if (hasOwn(payload, 'expectCompanies')) {
       promiseArr.push(
-        writeConfigFile('target-company-list.json', payload.expectCompanies?.split(',') ?? [])
+        writeConfig('target-company-list.json', payload.expectCompanies?.split(',') ?? [])
       )
     }
 

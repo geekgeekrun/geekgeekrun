@@ -1,8 +1,6 @@
 import { BrowserWindow, ipcMain } from 'electron'
-import {
-  readConfigFile,
-  writeConfigFile
-} from '@geekgeekrun/geek-auto-start-chat-with-boss/runtime-file-utils.mjs'
+import { readConfigFile } from '@geekgeekrun/geek-auto-start-chat-with-boss/runtime-file-utils.mjs'
+import { writeConfig } from '../config-store'
 
 const saveChannel = 'save-resume-content'
 const closeChannel = 'close-resume-editor'
@@ -23,7 +21,7 @@ export function registerResumeEditorIpc(
   opts: ResumeEditorIpcDeps
 ): () => void {
   const onSave = async (_: unknown, resumeContent: unknown) => {
-    await writeConfigFile('resumes.json', [
+    await writeConfig('resumes.json', [
       {
         name: '默认简历',
         updateTime: Number(new Date()),

@@ -9,6 +9,7 @@ import { AppModule } from './app.module.js'
 import { attachEventsServer, EVENTS_PATH } from './events/events-server.js'
 import { SessionRegistry } from './sessions/session-registry.js'
 import { UiRequestsService } from './ui/ui-requests.service.js'
+import { ConfigController } from './config/config.controller.js'
 import { TaskManagerService } from './tasks/task-manager.service.js'
 import { DaemonContext } from './runtime/daemon-context.js'
 import {
@@ -130,6 +131,8 @@ export async function bootstrapDaemonService(
   const uiRequests = app.get(UiRequestsService)
   uiRequests.setBroadcast(events.broadcast)
   taskManager.setBroadcast(events.broadcast)
+  // 配置变更也要广播——界面与 worker 据此感知热更新
+  app.get(ConfigController).setBroadcast(events.broadcast)
 
   const lockFilePath = options.lockFilePath ?? getLockFilePath()
   const lockContent: DaemonLockFileContent = {

@@ -5,6 +5,8 @@ import { HealthController } from './health/health.controller.js'
 import { SessionRegistry } from './sessions/session-registry.js'
 import { SessionsController } from './sessions/sessions.controller.js'
 import { RecordsController } from './data/records.controller.js'
+import { ConfigController } from './config/config.controller.js'
+import { ConfigService } from './config/config.service.js'
 import { ExitReportController } from './tasks/exit-report.controller.js'
 import { DAEMON_CONTEXT, DaemonContext } from './runtime/daemon-context.js'
 import { UiRequestsController } from './ui/ui-requests.controller.js'
@@ -18,8 +20,9 @@ export class AppModule {
   static register(ctx: DaemonContext): DynamicModule {
     return {
       module: AppModule,
-      controllers: [HealthController, SessionsController, ExitReportController, RecordsController, UiRequestsController, RuntimesController, TasksController],
+      controllers: [HealthController, SessionsController, ExitReportController, RecordsController, ConfigController, UiRequestsController, RuntimesController, TasksController],
       providers: [
+        ConfigService,
         { provide: DAEMON_CONTEXT, useValue: ctx },
         SessionRegistry,
         TaskManagerService,
