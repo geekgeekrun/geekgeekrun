@@ -43,7 +43,7 @@ export function createReadNoReplyReminderLlmMockWindow(
     autoHideMenuBar: true,
     frame: true,
     webPreferences: {
-      preload: path.join(__dirname, '../../preload/index.js'),
+      preload: path.join(__dirname, '../preload/index.js'),
       sandbox: false
     },
     ...opts
@@ -59,7 +59,7 @@ export function createReadNoReplyReminderLlmMockWindow(
     urlObj = new URL(process.env['ELECTRON_RENDERER_URL'] + '#/readNoReplyReminderLlmMock')
   } else {
     urlObj = new URL(
-      'file://' + path.join(__dirname, '../../renderer/index.html') + '#/readNoReplyReminderLlmMock'
+      'file://' + path.join(__dirname, '../renderer/index.html') + '#/readNoReplyReminderLlmMock'
     )
   }
 

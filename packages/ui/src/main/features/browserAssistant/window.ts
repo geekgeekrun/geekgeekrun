@@ -37,7 +37,7 @@ export function createBrowserAssistantWindow(
     show: false,
     autoHideMenuBar: true,
     webPreferences: {
-      preload: path.join(__dirname, '../../preload/index.js'),
+      preload: path.join(__dirname, '../preload/index.js'),
       sandbox: false
     },
     ...opts
@@ -59,7 +59,7 @@ export function createBrowserAssistantWindow(
     browserAssistantWindow.loadURL(process.env['ELECTRON_RENDERER_URL'] + routePath)
   } else {
     browserAssistantWindow.loadURL(
-      'file://' + path.join(__dirname, '../../renderer/index.html') + routePath
+      'file://' + path.join(__dirname, '../renderer/index.html') + routePath
     )
   }
 

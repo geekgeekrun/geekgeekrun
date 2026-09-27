@@ -247,3 +247,35 @@ describe('RestartPolicy — 边界 & 稳定性', () => {
     expect(d.shouldBlock).toBe(false)
   })
 })
+
+// ─── 熔断决策的载荷 ────────────────────────────────────────────────────
+
+describe('熔断决策携带触发时的计数（而不是清零后的 0）', () => {
+  /**
+   * `decision.sameCauseCount` / `anyCauseCount` 会随 `circuit-breaker` 事件广播给
+   * 界面，用来告诉用户「连续失败了几次」。原实现先清零再读，于是恒为 0——
+   * 而既有用例只断言 getSnapshot()（清零后的状态），恰好绕开了这个字段。
+   */
+  it('same-cause 触发时报出触发阈值，而不是 0', () => {
+    const p = new RestartPolicy()
+    let decision = p.onExit({ uptimeMs: 100, reasonCode: 'COOKIE_INVALID', restartable: true })
+    expect(decision.shouldBlock).toBe(false)
+    decision = p.onExit({ uptimeMs: 100, reasonCode: 'COOKIE_INVALID', restartable: true })
+    expect(decision.shouldBlock).toBe(false)
+    decision = p.onExit({ uptimeMs: 100, reasonCode: 'COOKIE_INVALID', restartable: true })
+
+    expect(decision.shouldBlock).toBe(true)
+    expect(decision.trigger).toBe('same-cause')
+    expect(decision.sameCauseCount, '应当是触发熔断的那个次数').toBe(SAME_CAUSE_LIMIT)
+    expect(decision.anyCauseCount).toBe(SAME_CAUSE_LIMIT)
+  })
+
+  it('清零仍然发生——下一轮从 0 重新累积', () => {
+    const p = new RestartPolicy()
+    for (let i = 0; i < SAME_CAUSE_LIMIT; i += 1) {
+      p.onExit({ uptimeMs: 100, reasonCode: 'COOKIE_INVALID', restartable: true })
+    }
+    expect(p.getSnapshot().sameCauseCount).toBe(0)
+    expect(p.getSnapshot().anyCauseCount).toBe(0)
+  })
+})

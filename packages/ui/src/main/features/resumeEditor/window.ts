@@ -37,7 +37,7 @@ export function createResumeEditorWindow(opt?: ResumeEditorWindowOptions): Brows
     autoHideMenuBar: true,
     frame: true,
     webPreferences: {
-      preload: path.join(__dirname, '../../preload/index.js'),
+      preload: path.join(__dirname, '../preload/index.js'),
       sandbox: false
     },
     ...opts
@@ -52,7 +52,7 @@ export function createResumeEditorWindow(opt?: ResumeEditorWindowOptions): Brows
     resumeEditorWindow.loadURL(process.env['ELECTRON_RENDERER_URL'] + '#/resumeEditor')
   } else {
     resumeEditorWindow.loadURL(
-      'file://' + path.join(__dirname, '../../renderer/index.html') + '#/resumeEditor'
+      'file://' + path.join(__dirname, '../renderer/index.html') + '#/resumeEditor'
     )
   }
 

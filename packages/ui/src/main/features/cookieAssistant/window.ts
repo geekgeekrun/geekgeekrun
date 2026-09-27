@@ -31,7 +31,7 @@ export function createCookieAssistantWindow(
     autoHideMenuBar: true,
     frame: true,
     webPreferences: {
-      preload: path.join(__dirname, '../../preload/index.js'),
+      preload: path.join(__dirname, '../preload/index.js'),
       sandbox: false
     },
     ...opts
@@ -48,7 +48,7 @@ export function createCookieAssistantWindow(
     cookieAssistantWindow.loadURL(process.env['ELECTRON_RENDERER_URL'] + '#/cookieAssistant')
   } else {
     cookieAssistantWindow.loadURL(
-      'file://' + path.join(__dirname, '../../renderer/index.html') + '#/cookieAssistant'
+      'file://' + path.join(__dirname, '../renderer/index.html') + '#/cookieAssistant'
     )
   }
 

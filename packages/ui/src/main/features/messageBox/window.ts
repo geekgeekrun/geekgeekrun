@@ -37,7 +37,14 @@ export function createMessageBoxWindow(params: MessageBoxParams): BrowserWindow 
     frame: true,
     alwaysOnTop: true,
     webPreferences: {
-      preload: path.join(__dirname, '../../preload/index.js'),
+      // 注意是 `../` 而不是 `../../`：electron-vite 把主进程代码全部打进
+      // `out/main/`，无论源码原本在 `main/window/` 还是 `main/features/<name>/`，
+      // 运行时 __dirname 恒为 `out/main`。preload 在 `out/preload/`、渲染产物在
+      // `out/renderer/`，都只需上跳一层。
+      // 六个助手窗口此前一律写成 `../../`，多跳一层 → 打包后 loadURL 报
+      // ERR_FILE_NOT_FOUND，窗口开出来却是空白。开发态用 ELECTRON_RENDERER_URL，
+      // 所以只在打包产物上暴露——而 E2E 恰好从 2026-08-31 起就跑不了。
+      preload: path.join(__dirname, '../preload/index.js'),
       sandbox: false
     }
   })
@@ -54,7 +61,7 @@ export function createMessageBoxWindow(params: MessageBoxParams): BrowserWindow 
     messageBoxWindow.loadURL(process.env['ELECTRON_RENDERER_URL'] + '#/messageBox')
   } else {
     messageBoxWindow.loadURL(
-      'file://' + path.join(__dirname, '../../renderer/index.html') + '#/messageBox'
+      'file://' + path.join(__dirname, '../renderer/index.html') + '#/messageBox'
     )
   }
 

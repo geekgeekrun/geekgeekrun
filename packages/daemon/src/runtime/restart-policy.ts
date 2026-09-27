@@ -179,6 +179,15 @@ export class RestartPolicy {
       // 退避递增（不封顶逻辑在 nextWait 里）
       const thisWait = this.waitMs
       this.waitMs = this.nextWait()
+      // 先留住**触发本次熔断的**计数，再清零。
+      //
+      // 原实现是先清零、再把已经归零的字段读进返回值，于是 decision 里这两个数
+      // 恒为 0——而它们会随 `circuit-breaker` 事件广播给界面，用来告诉用户
+      // 「连续失败了几次」。永远显示 0 等于没说。
+      // 现有单测只断言 getSnapshot()（清零后的状态），没有断言 decision 的载荷，
+      // 所以一直没被发现。
+      const triggeredSameCause = this.sameCauseCount
+      const triggeredAnyCause = this.anyCauseCount
       // 熔断发生后清空计数 —— 下次重拉从 0 开始
       this.sameCauseCount = 0
       this.anyCauseCount = 0
@@ -187,8 +196,8 @@ export class RestartPolicy {
         shouldBlock: true,
         trigger,
         waitMs: thisWait,
-        sameCauseCount: this.sameCauseCount,
-        anyCauseCount: this.anyCauseCount,
+        sameCauseCount: triggeredSameCause,
+        anyCauseCount: triggeredAnyCause,
         reasonCode: input.reasonCode
       }
     }

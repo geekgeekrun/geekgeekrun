@@ -37,7 +37,7 @@ export function createLlmConfigWindow(opt?: LlmConfigWindowOptions): BrowserWind
     autoHideMenuBar: true,
     frame: true,
     webPreferences: {
-      preload: path.join(__dirname, '../../preload/index.js'),
+      preload: path.join(__dirname, '../preload/index.js'),
       sandbox: false
     },
     ...opts
@@ -52,7 +52,7 @@ export function createLlmConfigWindow(opt?: LlmConfigWindowOptions): BrowserWind
     llmConfigWindow.loadURL(process.env['ELECTRON_RENDERER_URL'] + '#/llmConfig')
   } else {
     llmConfigWindow.loadURL(
-      'file://' + path.join(__dirname, '../../renderer/index.html') + '#/llmConfig'
+      'file://' + path.join(__dirname, '../renderer/index.html') + '#/llmConfig'
     )
   }
 
