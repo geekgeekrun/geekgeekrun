@@ -16,7 +16,13 @@ export const useUpdateStore = defineStore('update', () => {
     availableNewRelease.value = result
   }
   checkUpdate()
-  setInterval(checkUpdate, 30 * 30 * 1000)
+  // 15 分钟。
+  //
+  // 原写法是 `30 * 30 * 1000`——算出来同样是 900000ms，但 `30 * 30` 这个写法反常，
+  // 让人无法判断作者是想写 15 分钟、还是把 `30 * 60 * 1000`（30 分钟）打错了（KI-4）。
+  // 这里**不改变行为**，只把它写成一眼能读懂的形式：若期望值确为 30 分钟，
+  // 把下面的 15 改成 30 即可，改动一目了然。
+  setInterval(checkUpdate, 15 * 60 * 1000)
   return { availableNewRelease }
 })
 

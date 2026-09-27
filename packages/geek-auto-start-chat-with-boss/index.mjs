@@ -1478,11 +1478,15 @@ async function toRecommendPage (hooks) {
                     enableCompanyAllowList && ![...expectCompanySet].find(
                       name => selectedJobData.brandName?.toLowerCase?.()?.includes(name.toLowerCase())
                     ) ||
-                    // check if job has been marked as not suit or not active
-                    [
-                      ...blockJobNotSuit,
-                      ...blockBossNotActive
-                    ].includes(targetJobData.jobInfo.encryptId)
+                    // check if job has been marked as not suit, or its boss is inactive
+                    //
+                    // 这两个集合**键域不同**：blockJobNotSuit 存岗位 id，
+                    // blockBossNotActive 存 boss id。原实现把两者摊平进一个数组，
+                    // 统一拿岗位 id 去 .includes —— boss 那半边永远不可能命中，
+                    // 「该 boss 不活跃」这条判定实际上从来没生效过（KI-2）。
+                    // 各自用各自的键分开判。
+                    blockJobNotSuit.has(targetJobData.jobInfo.encryptId) ||
+                    blockBossNotActive.has(targetJobData.jobInfo.encryptUserId)
                   ) {
                     // just skip
                     continue continueFind

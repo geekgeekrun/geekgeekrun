@@ -14,7 +14,10 @@ import {
   saveJobInfoFromRecommendPage,
   saveMarkAsNotSuitRecord,
   saveJobHireStatusRecord,
-  saveUserInfo
+  saveUserInfo,
+  getNotSuitMarkRecordsInLastSomeDays,
+  getChatStartupRecordsInLastSomeDays,
+  getBossIdsByJobIds
 } from './handlers.js'
 import { ChatStartupFrom } from './entity/ChatStartupLog.js'
 import { JobHireStatus, MarkAsNotSuitOp, MarkAsNotSuitReason } from './enums.js'
@@ -77,17 +80,60 @@ export default class SqlitePlugin {
         blockBossNotActive,
         blockBossNotNewChat
       }: any) => {
-        // 查询历史记录（not-suit / chat-startup / boss-ids）原来在 sqlite-plugin
-        // 内部直接查库，现在 stub 返回空数组——这意味着 filter 逻辑暂时不会生效。
-        // 正确做法是让 daemon 暴露 GET 端点，然后 sqlite-plugin 或 UI 主进程调用。
-        console.warn('[sqlite-plugin] mainFlowWillLaunch 历史记录查询 stub 返回空，过滤可能不生效')
+        // 跨轮次记忆回灌（规范 data-persistence「持久层作为跨轮次记忆回灌屏蔽集合」）。
+        //
+        // P9 端点化时这里被改成了 stub（只打一句 warn 就 return），注释写着
+        // 「正确做法是让 daemon 暴露 GET 端点」——那些端点后来确实落地了
+        // （/api/records/not-suit/recent、/chat-startup/recent、/boss-ids），
+        // 但这段没有跟着恢复。后果是**跨轮次去重整个失效**：每一轮都从空集合开始，
+        // 于是对 30 天内已经聊过的 boss 重复开聊、对已标记不合适的岗位重复处理。
+        if (
+          jobNotMatchStrategy !== MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_LOCAL &&
+          jobNotActiveStrategy !== MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_LOCAL &&
+          expectCityNotMatchStrategy !== MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_LOCAL
+        ) {
+          return
+        }
 
-        void jobNotMatchStrategy
-        void jobNotActiveStrategy
-        void expectCityNotMatchStrategy
-        void blockJobNotSuit
-        void blockBossNotActive
-        void blockBossNotNewChat
+        const last7DayMarkRecords = (await getNotSuitMarkRecordsInLastSomeDays(null, 7)) ?? []
+
+        /** 按策略把命中的 markReason 对应的岗位 id 灌进 blockJobNotSuit */
+        const seedByReasons = (strategy: unknown, reasons: unknown[]) => {
+          if (
+            strategy !== MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_LOCAL &&
+            strategy !== MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_BOSS
+          ) {
+            return
+          }
+          for (const it of last7DayMarkRecords) {
+            if (reasons.includes(it.markReason)) {
+              blockJobNotSuit.add(it.encryptJobId)
+            }
+          }
+        }
+
+        seedByReasons(jobNotMatchStrategy, [
+          MarkAsNotSuitReason.JOB_NOT_SUIT,
+          MarkAsNotSuitReason.USER_MANUAL_OPERATION_WITH_UNKNOWN_REASON
+        ])
+        seedByReasons(jobNotActiveStrategy, [MarkAsNotSuitReason.BOSS_INACTIVE])
+        seedByReasons(expectCityNotMatchStrategy, [MarkAsNotSuitReason.JOB_CITY_NOT_SUIT])
+
+        const last30DayChatStartupRecords =
+          (await getChatStartupRecordsInLastSomeDays(null, 30)) ?? []
+        const chattedJobIds = last30DayChatStartupRecords.map((it: any) => it.encryptJobId)
+        if (chattedJobIds.length === 0) {
+          return
+        }
+        // 每 200 个岗位 id 一批查其所属 Boss——一次性全塞进 query string 会超长。
+        // 原实现用 lodash/chunk；本包已不再依赖 lodash，改用等价的本地分片。
+        for (let i = 0; i < chattedJobIds.length; i += 200) {
+          const chunkIds = chattedJobIds.slice(i, i + 200)
+          const bossIds = ((await getBossIdsByJobIds(null, chunkIds)) ?? []) as any[]
+          for (const it of bossIds) {
+            blockBossNotNewChat.add(it.encryptBossId)
+          }
+        }
       }
     )
 

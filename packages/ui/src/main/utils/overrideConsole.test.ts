@@ -113,15 +113,14 @@ describe('overrideConsole —— 各级 console 覆写行为', () => {
     expect(line).toContain('"be careful"')
   })
 
-  it('console.error 写入 error.log —— 但行首标签为 [warn]（已知缺陷，按现状断言）', () => {
+  it('console.error 以 [error] 标签写入 error.log（KI-5 已修：此前误用 [warn]）', () => {
     const streams = makeStreams()
     overrideConsole()
     console.error('boom')
     expect(streams['error.log'].write).toHaveBeenCalledTimes(1)
     const line = streams['error.log'].write.mock.calls[0][0] as string
-    // 现状：error 覆写误用 [warn] 标签
-    expect(line).toContain(`[warn][PID=${process.pid}]`)
-    expect(line).not.toContain('[error]')
+    expect(line).toContain(`[error][PID=${process.pid}]`)
+    expect(line, 'error.log 里不该再出现 [warn] 标签').not.toContain(`[warn][PID=`)
     expect(line).toContain('"boom"')
   })
 

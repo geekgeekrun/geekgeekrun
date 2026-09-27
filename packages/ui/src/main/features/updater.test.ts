@@ -2,8 +2,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 // —— os 替身：用于控制 platform / arch，驱动资产筛选分支 ——
 const osMock = vi.hoisted(() => ({
-  platform: vi.fn<[], NodeJS.Platform>(() => 'win32' as NodeJS.Platform),
-  arch: vi.fn<[], string>(() => 'x64')
+  platform: vi.fn<() => NodeJS.Platform>(() => 'win32' as NodeJS.Platform),
+  arch: vi.fn<() => string>(() => 'x64')
 }))
 vi.mock('node:os', () => ({
   default: { platform: osMock.platform, arch: osMock.arch }
@@ -135,18 +135,47 @@ describe('checkUpdateForUi —— 资产筛选（findTargetAsset）', () => {
     expect(await checkUpdateForUi()).toBeNull()
   })
 
-  it('win32：存在多个 .exe 时无法唯一定位 → 返回 null', async () => {
-    // findTargetAsset 仅对 darwin 按 arch 消歧；win32 多资产时 targetAsset 为 undefined
+  it('win32：多个 .exe 且都不含 arch 时，按名字排序取第一个（KI-6 已修：此前静默返回 null）', async () => {
     osMock.platform.mockReturnValue('win32' as NodeJS.Platform)
     mockFetchJson([
       makeRelease({
         assets: [
-          { name: 'app-a.exe', browser_download_url: 'https://dl/a.exe' },
-          { name: 'app-b.exe', browser_download_url: 'https://dl/b.exe' }
+          { name: 'app-b.exe', browser_download_url: 'https://dl/b.exe' },
+          { name: 'app-a.exe', browser_download_url: 'https://dl/a.exe' }
         ]
       })
     ])
-    expect(await checkUpdateForUi()).toBeNull()
+    const res = await checkUpdateForUi()
+    expect(res, '有新版就该提示，不该因为消歧不了而静默').not.toBeNull()
+    expect(res?.assetName, '任意但稳定：按名字排序取第一个').toBe('app-a.exe')
+  })
+
+  it('win32：多个 .exe 时优先按 arch 精确匹配', async () => {
+    osMock.platform.mockReturnValue('win32' as NodeJS.Platform)
+    osMock.arch.mockReturnValue('x64')
+    mockFetchJson([
+      makeRelease({
+        assets: [
+          { name: 'app_arm64.exe', browser_download_url: 'https://dl/arm.exe' },
+          { name: 'app_x64.exe', browser_download_url: 'https://dl/x64.exe' }
+        ]
+      })
+    ])
+    expect((await checkUpdateForUi())?.assetName).toBe('app_x64.exe')
+  })
+
+  it('linux：多个 .deb 同样不再静默失效', async () => {
+    osMock.platform.mockReturnValue('linux' as NodeJS.Platform)
+    osMock.arch.mockReturnValue('x64')
+    mockFetchJson([
+      makeRelease({
+        assets: [
+          { name: 'app-b.deb', browser_download_url: 'https://dl/b.deb' },
+          { name: 'app-a.deb', browser_download_url: 'https://dl/a.deb' }
+        ]
+      })
+    ])
+    expect((await checkUpdateForUi())?.assetName).toBe('app-a.deb')
   })
 
   it('darwin：多个 .dmg 按当前 arch 消歧', async () => {

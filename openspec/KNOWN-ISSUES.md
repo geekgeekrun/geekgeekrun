@@ -18,16 +18,17 @@
 | ID | 严重度 | 摘要 | 状态 | 关联变更 |
 |----|--------|------|------|----------|
 | KI-1 | 🔴 高 | CLI `pnpm start` 插件注册即崩溃 | FIXED | `fix-cli-plugin-hook-registration`（archive/2026-07-18） |
-| KI-2 | 🟠 中高 | block-set 键身份不一致，去重可能失效 | OPEN | — |
-| KI-3 | 🟡 中低 | dingtalk-plugin 幽灵依赖 dayjs | OPEN | — |
-| KI-4 | 🟡 低 | 更新轮询间隔疑似笔误 | OPEN | — |
-| KI-5 | 🟢 低 | error 日志被误标为 `[warn]` | OPEN | — |
-| KI-6 | 🟡 低 | 更新检查在 win32/linux 多同后缀资产时静默不更新 | OPEN | — |
+| KI-2 | 🟠 中高 | block-set 键身份不一致，去重可能失效 | FIXED（部分为误报，见正文） | `fix-block-set-dedup`（archive/2026-09-27） |
+| KI-3 | 🟡 中低 | dingtalk-plugin 幽灵依赖 dayjs | FIXED | `fix-block-set-dedup`（archive/2026-09-27） |
+| KI-4 | 🟡 低 | 更新轮询间隔疑似笔误 | 已消歧（行为未变，待产品确认） | 见正文 |
+| KI-5 | 🟢 低 | error 日志被误标为 `[warn]` | FIXED | `fix-block-set-dedup`（archive/2026-09-27） |
+| KI-6 | 🟡 低 | 更新检查在 win32/linux 多同后缀资产时静默不更新 | FIXED | `fix-block-set-dedup`（archive/2026-09-27） |
 | KI-7 | 🟢 低 | `waitForPage` 命中后未 break，可能对更低索引页重复 resolve | FIXED | `migrate-read-no-reply-reminder`（archive/2026-09-02） |
-| KI-8 | 🟢 低 | `formatStaticCombineFilters(undefined)` 抛 `SyntaxError` | OPEN | — |
+| KI-8 | 🟢 低 | `formatStaticCombineFilters(undefined)` 抛 `SyntaxError` | FIXED | `fix-block-set-dedup`（archive/2026-09-27） |
 | KI-9 | 🟡 中低 | geek-auto 隐式依赖 `@geekgeekrun/sqlite-plugin`（未声明） | FIXED | 声明补齐；幽灵依赖全量补齐见 `2026-09-27` 的整洁度提交 |
 
-> KI-6 ~ KI-8 由 `add-testing-infrastructure` 变更编写单测时发现，并已用测试锁定现状（断言当前行为，未改产品源码）。KI-5 亦在该变更中被单测复现确认。
+> KI-6 ~ KI-8 由 `add-testing-infrastructure` 变更编写单测时发现，当时**用测试锁定现状**（断言当前行为，未改产品源码）。KI-5 亦在该变更中被单测复现确认。
+> 2026-09-27 修复这几条时，那些「锁定现状」的断言已一并改为断言修复后的行为——否则它们会把缺陷永久钉住。
 > KI-9 由 `pilot-playwright-migration` 试点独立运行登录采集时发现。
 
 ---
@@ -43,7 +44,27 @@
 - **⚠️ 触发条件（陈旧 dist 会掩盖）**：`sqlite-plugin` 消费的是编译产物 `dist/index.js`。若本地 `dist` 陈旧（早于源码移除守卫的版本），其 `apply()` 对每个 hook 都有 `if (hooks.X)` 防御守卫，缺 hook 也**不崩**——会掩盖本缺陷。但源码 `src/index.ts` 已移除全部守卫，**一旦重新编译 sqlite-plugin**（`postinstall` 的 build、UI 构建脚本 `run-build-workspace-deps.mjs`、或手动 `pnpm --filter @geekgeekrun/sqlite-plugin build`），dist 与源码一致后 KI-1 即真实触发。复现/验证前务必先重建 `dist`。
 - **修复**：已在 CLI `main.mjs` 的 `hooks` 中补齐这两个 `AsyncSeriesHook`（对齐 UI worker）。验证：以 CLI hooks 集调用真实 `SqlitePlugin.apply()`（基于重建后的 dist），修复前抛 `TypeError`、修复后正常。
 
-### KI-2 · block-set 键身份不一致，去重可能失效 🟠
+### KI-2 · block-set 键身份不一致，去重可能失效 🟠 · ✅ FIXED（**原记载一半是误报**）
+
+> **更正（2026-09-27 核实）**：本条原有两个主张，只有第二个成立。
+>
+> **主张一「读写键身份不一致」是误报。** 读侧的 `it.encryptBossId`（推荐列表项）
+> 与写侧的 `targetJobData.jobInfo.encryptUserId`（岗位详情）**是同一个 boss 身份**
+> 在两种载荷形状下的不同字段名——持久层 `persistence-write.service.ts:74,94,152`
+> 明确做 `boss.encryptBossId = jobInfo.encryptUserId`，这就是二者等价的证据。
+> 而且岗位详情载荷上**根本没有** `encryptBossId` 字段，按原「修复方向」把三处写入
+> 改成 `encryptBossId` 会写入 `undefined`，**把本来能用的去重改坏**。故不采纳。
+>
+> **主张二「`:1484` 跨键域 `.includes`」成立，已修。** 该处把存岗位 id 的
+> `blockJobNotSuit` 与存 boss id 的 `blockBossNotActive` 摊平进一个数组，
+> 统一拿岗位 id 去 `.includes`——boss 那半边永远不可能命中，
+> 「该 boss 不活跃」这条判定实际上从未生效。现已按各自键域分开判定。
+>
+> **另外修了一个比本条严重得多、且当时未被记录的问题**：跨轮次记忆回灌
+> （`sqlite-plugin` 的 `mainFlowWillLaunch`）在 P9 端点化时被改成了 stub，
+> 导致**每一轮都从空屏蔽集合开始**——对 30 天内已聊过的 boss 重复开聊。
+> 详见 `fix-block-set-dedup`。
+
 
 - **位置**：`packages/geek-auto-start-chat-with-boss/index.mjs`
   - 读侧（检查）：`:1013-1014` 用 `it.encryptBossId`
@@ -55,28 +76,45 @@
 - **佐证**：DB 播种与读侧的 canonical key 均为 `encryptBossId`，`openspec/specs` 的去重意图亦以此为准；写侧的 `encryptUserId` 应统一为 `encryptBossId`。
 - **修复方向**：将三处写入统一为 `encryptBossId`；厘清 `:1484` 处 block-set 与岗位 id 的键域，避免跨域 `.includes`。
 
-### KI-3 · dingtalk-plugin 幽灵依赖 dayjs 🟡
+### KI-3 · dingtalk-plugin 幽灵依赖 dayjs 🟡 · ✅ FIXED
+
+> 2026-09-27：已在 `packages/dingtalk-plugin/package.json` 显式声明 `dayjs`。
+
 
 - **位置**：`packages/dingtalk-plugin/index.mjs:2,17,27`（`import dayjs`）；`packages/dingtalk-plugin/package.json`（`dependencies: {}`）
 - **问题**：运行期使用 `dayjs` 却未在本包 `package.json` 声明，仅靠根依赖 `dayjs@^1.11.10` + `.npmrc` 的 `node-linker=hoisted` 提升才能解析。
 - **影响**：严格 / 隔离 linker（非 hoisted）下模块解析断裂。
 - **修复方向**：在 `packages/dingtalk-plugin/package.json` 显式声明 `dayjs` 依赖。
 
-### KI-4 · 更新轮询间隔疑似笔误 🟡
+### KI-4 · 更新轮询间隔疑似笔误 🟡 · ⚠️ 已消歧，行为未变
+
+> 2026-09-27：`30 * 30 * 1000` 已改写为 `15 * 60 * 1000`——**两者相等（900000ms）,
+> 行为完全没变**，只是把「看不出作者意图」的写法改成一眼能读懂的形式。
+> 是否应当改为 30 分钟属产品取舍，需要人来定；若确为 30 分钟，把 15 改成 30 即可。
+
 
 - **位置**：`packages/ui/src/renderer/src/store/index.ts:19`
 - **问题**：`setInterval(checkUpdate, 30 * 30 * 1000)` = 900000ms（15 分钟）；`30 * 30` 写法反常，疑似 `30 * 60 * 1000`（30 分钟）之误。
 - **影响**：更新检查频率与预期不符（行为偏差，非崩溃）。
 - **修复方向**：确认预期间隔后修正表达式；如确为 30 分钟则改 `30 * 60 * 1000`。
 
-### KI-5 · error 日志被误标为 `[warn]` 🟢
+### KI-5 · error 日志被误标为 `[warn]` 🟢 · ✅ FIXED
+
+> 2026-09-27：`overrideConsole.ts` 的 error 分支标签改为 `[error]`；
+> 原先锁定该缺陷现状的单测已改为断言修复后的行为。
+
 
 - **位置**：`packages/ui/src/main/utils/overrideConsole.ts:60`
 - **问题**：`console.error` 覆写的 `lineHead` 标签写成 `[warn]`（复制自 warn 分支未改），写入 `errorFileStream` 的每行都被标为 warn。
 - **影响**：`error.log` 行标签错误，误导排障（日志内容/去向正确，仅标签错）。
 - **修复方向**：把该行标签改为 `[error]`。
 
-### KI-6 · 更新检查在 win32/linux 多同后缀资产时静默不更新 🟡
+### KI-6 · 更新检查在 win32/linux 多同后缀资产时静默不更新 🟡 · ✅ FIXED
+
+> 2026-09-27：三个平台统一消歧规则——先按 `_<arch>` 精确匹配，匹配不到则
+> **按名字排序取第一个**（任意但稳定）。宁可提示一个可能不是最优的资产，
+> 也不要「有新版却静默什么都不做」。
+
 
 - **位置**：`packages/ui/src/main/features/updater.ts`（`findTargetAsset`，约 :47-51）
 - **问题**：`findTargetAsset` 仅对 darwin 按 arch 消歧；win32/linux 若某次 release 存在多个同后缀资产，`targetAsset` 会是 `undefined` → 返回 `null`，导致「明明有新版却不提示更新」。
@@ -96,7 +134,11 @@
 - **影响**：无实际危害（重复 resolve 为 no-op），属代码整洁性小瑕疵。
 - **修复方向**：命中后 `break`，并明确取「最高索引」还是「首个匹配」的语义。
 
-### KI-8 · `formatStaticCombineFilters(undefined)` 抛 SyntaxError 🟢
+### KI-8 · `formatStaticCombineFilters(undefined)` 抛 SyntaxError 🟢 · ✅ FIXED
+
+> 2026-09-27：入参前置 `?? []` 再深拷贝。此前 `null` 正常而 `undefined` 抛错，
+> 这种不对称没有道理，现已统一。
+
 
 - **位置**：`packages/geek-auto-start-chat-with-boss/combineCalculator.mjs`（`formatStaticCombineFilters`）
 - **问题**：实现用 `JSON.parse(JSON.stringify(x))` 深拷贝；传 `undefined` 时 `JSON.stringify(undefined)` 得 `undefined`，`JSON.parse` 抛 `SyntaxError`。传 `null` 则正常返回单个全空条件。

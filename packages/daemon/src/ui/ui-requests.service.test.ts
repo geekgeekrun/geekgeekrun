@@ -16,6 +16,27 @@ function setupElectron() {
 /** 等待 spawnUiAndWait 内部的 mkdtemp/writeFile 走完并注册 listener */
 const FLUSH = () => new Promise((r) => setTimeout(r, 10))
 
+/**
+ * 等到挂起请求数达到期望值。
+ *
+ * 用它替代「睡 10ms 然后假定注册已完成」——后者在整轮测试并发跑、机器有负载时
+ * 并不成立，表现为 leader/follower 这组用例偶发失败（本文件上一次改动的提交信息
+ * 里就写着「flaky test」）。按条件等待是确定性的，慢一点也只是多轮询几次。
+ */
+async function waitForPending(
+  svc: { pendingCount(): number },
+  expected: number,
+  timeoutMs = 2000
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs
+  while (svc.pendingCount() !== expected) {
+    if (Date.now() > deadline) {
+      throw new Error(`等待 pendingCount=${expected} 超时，实际 ${svc.pendingCount()}`)
+    }
+    await new Promise((r) => setTimeout(r, 5))
+  }
+}
+
 function makeFakeChildProcess() {
   const handlers: Record<string, Array<(args: unknown[]) => void>> = {}
   const stdinWrites: string[] = []
@@ -295,11 +316,11 @@ describe('UiRequestsService integration', () => {
     ;(svc as any).spawnFn = () => fake
 
     const leader = svc.spawnUiAndWait({ mode: 'm' })
-    await FLUSH()
+    await waitForPending(svc, 1)
 
     const followerCtrl = new AbortController()
     const follower = svc.spawnUiAndWait({ mode: 'm' }, followerCtrl.signal)
-    await FLUSH()
+    await waitForPending(svc, 2)
 
     // follower 自己断开 → 只 reject 自己，leader 不受影响
     followerCtrl.abort()

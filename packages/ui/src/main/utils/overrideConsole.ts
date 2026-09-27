@@ -57,7 +57,9 @@ export default function overrideConsole() {
     )
   }
   console.error = (...args: any[]) => {
-    const lineHead = `${dayjs().format('YYYY-MM-DD HH:mm:ss.SSS')} [warn][PID=${process.pid}]`
+    // 标签是 [error]——此处原为 [warn]（从上面的 warn 分支复制后忘了改），
+    // 导致 error.log 里每一行都自称 warn，按等级过滤排障时会看走眼（KI-5）。
+    const lineHead = `${dayjs().format('YYYY-MM-DD HH:mm:ss.SSS')} [error][PID=${process.pid}]`
     originConsoleError(lineHead, ...args)
     errorFileStream.write(
       [

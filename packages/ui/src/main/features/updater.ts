@@ -44,11 +44,19 @@ function findTargetAsset(
   if (assetsFilteredByPlatform.length === 1) {
     return assetsFilteredByPlatform[0]
   }
-  let targetAsset
-  if (os.platform() === 'darwin') {
-    targetAsset = assetsFilteredByPlatform.find((it) => it.name.includes(`_${os.arch()}`))
+  // 多个同后缀资产时的消歧。
+  //
+  // 此前只对 darwin 按 arch 消歧，win32 / linux 落到 `targetAsset === undefined`
+  // 直接返回——表现为「明明发了新版却永远不提示更新」，且不报错、无日志，
+  // 极难归因（KI-6）。现在三个平台用同一套确定性规则：
+  //   1. 先按 arch 精确匹配（资产名里含 `_<arch>`，与打包脚本的命名一致）；
+  //   2. arch 匹配不到时，退回**按名字排序取第一个**——任意但**稳定**，
+  //      至少能提示更新，而不是静默什么都不做。
+  const byArch = assetsFilteredByPlatform.find((it) => it.name.includes(`_${os.arch()}`))
+  if (byArch) {
+    return byArch
   }
-  return targetAsset
+  return [...assetsFilteredByPlatform].sort((a, b) => a.name.localeCompare(b.name))[0] ?? null
 }
 
 export const checkUpdateForUi = async (): Promise<NewReleaseInfo | null> => {

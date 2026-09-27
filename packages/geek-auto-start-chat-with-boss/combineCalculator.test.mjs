@@ -237,9 +237,15 @@ describe('formatStaticCombineFilters', () => {
     expect(formatStaticCombineFilters(null)[0].cityList).toEqual([])
   })
 
-  it('undefined 输入会抛错：JSON.stringify(undefined) 得 undefined，无法 JSON.parse（记录现状行为）', () => {
-    // 现状实现先做 JSON.parse(JSON.stringify(x))，x=undefined 时抛 SyntaxError。
-    expect(() => formatStaticCombineFilters(undefined)).toThrow()
+  it('undefined 输入与 null 一致地返回单个全空条件（KI-8 已修）', () => {
+    // 此前实现先 JSON.parse(JSON.stringify(x))，x=undefined 时抛 SyntaxError——
+    // 而 null 却正常返回。这种不对称没有道理，现已统一按空集合处理。
+    expect(() => formatStaticCombineFilters(undefined)).not.toThrow()
+    expect(formatStaticCombineFilters(undefined)).toEqual(formatStaticCombineFilters(null))
+  })
+
+  it('不传参数时同样不抛错', () => {
+    expect(() => formatStaticCombineFilters()).not.toThrow()
   })
 
   it('不修改入参（内部深拷贝）', () => {
