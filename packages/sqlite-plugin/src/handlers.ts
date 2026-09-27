@@ -29,6 +29,14 @@ export async function saveChatStartupRecord(
   await daemonPost('/api/records/chat-startup', { _jobInfo, ctx, opts })
 }
 
+/** 保存当前登录账号（user_info 表；开聊/标记两个视图的 userName 由它 JOIN 出来） */
+export async function saveUserInfo(
+  _ds: unknown,
+  userInfo: { encryptUserId?: string; name?: string }
+): Promise<void> {
+  await daemonPost('/api/records/user-info', { userInfo })
+}
+
 /** 保存「标记为不合适」记录 */
 export async function saveMarkAsNotSuitRecord(
   _ds: unknown,

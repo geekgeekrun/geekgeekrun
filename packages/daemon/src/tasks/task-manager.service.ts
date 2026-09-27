@@ -246,7 +246,28 @@ export class TaskManagerService {
           .split(',')
           .map((n: string) => parseInt(n))
           .forEach((n: number) => noAutoRestartSet.add(n))
-        const shouldRestart = reason.restartable && !noAutoRestartSet.has(code ?? 0)
+        // `code === null` 意味着**被信号杀死**（OOM 被内核 SIGKILL、外部 kill 等）。
+        //
+        // 旧实现是 `!noAutoRestartExitCodeSet.has(code)`：has(null) 为 false，
+        // 于是信号致死交由 `reason.restartable` 决定，是可以重启的。迁移时写成了
+        // `has(code ?? 0)`，null 被折成 0，而 0 恒在集合里 ⇒ 信号致死**永不重启**。
+        // 这与紧邻注释「与旧 daemon.js 同逻辑」不符，是一次无意的语义收紧：
+        // worker 被 Chromium 拖到 OOM 杀掉后就此停摆，用户只看到任务无声消失。
+        // 这里恢复旧语义。（用户主动「停止」不受影响：那条路径 isStopped 已为 true。）
+        const shouldRestart =
+          reason.restartable && (code === null || !noAutoRestartSet.has(code))
+
+        // 上报了未登记原因码时告警。
+        //
+        // 旧实现有这段，迁移时丢了。它的用途很具体：拼错的 code 反查不到，会按默认
+        // 规则当成「可重启」，从而进入反复重启——熔断状态机能兜住不失控，但归因
+        // 线索没了。宁可多打一行日志。
+        if (reason.source === 'reported' && !protocol.EXIT_REASON[reason.code]) {
+          this.logger.warn(
+            `任务 ${workerId} 上报了未登记的退出原因「${reason.code}」，` +
+              '按默认规则视为可重启。若这是拼写错误，它会导致反复重启。'
+          )
+        }
 
         const nextRestartCount = (workerInfo.restartCount || 0) + 1
         sharedTyped.stoppedTaskIds.delete(taskId)
@@ -424,6 +445,27 @@ export class TaskManagerService {
           stopped.push(workerId)
         }
         break
+      }
+    }
+    return stopped
+  }
+
+  /**
+   * 守护进程自身退出前：停掉所有**可回收**的任务。
+   *
+   * 「可回收」= 有 owner（session / schedule）。显式常驻（detached）的任务按定义
+   * 不随任何人消亡，守护进程退出也不该带走它们——它们本来就是为「脱离界面继续跑」
+   * 而声明的。
+   */
+  stopAllReclaimableTasks(): string[] {
+    const stopped: string[] = []
+    for (const [workerId, info] of [...sharedTyped.workers.entries()]) {
+      const owner = sharedTyped.ownership.ownerOf(info.taskId)
+      if (!owner || owner === 'detached') {
+        continue
+      }
+      if (this.stopTask(workerId).stopped) {
+        stopped.push(workerId)
       }
     }
     return stopped

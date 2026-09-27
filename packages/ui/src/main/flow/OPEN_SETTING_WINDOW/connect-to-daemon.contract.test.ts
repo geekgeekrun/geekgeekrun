@@ -1,8 +1,9 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { bootstrapDaemonService, type DaemonServiceHandle } from '@geekgeekrun/daemon'
-import { getRuntimeFolderPath } from '@geekgeekrun/utils/runtime-dir.mjs'
+import { getRuntimeFolderPath, RUNTIME_DIR_ENV_KEY } from '@geekgeekrun/utils/runtime-dir.mjs'
 import {
   connectToDaemon,
   sendToDaemon,
@@ -24,10 +25,23 @@ import {
  */
 
 let daemon: DaemonServiceHandle
-const lockFilePath = path.join(getRuntimeFolderPath(), 'run', 'daemon.lock')
+let runtimeDir: string
+let previousRuntimeDir: string | undefined
+let lockFilePath: string
 
 beforeAll(async () => {
-  // 落在隔离 HOME 下的默认锁路径——这样被测代码里的 readDaemonEndpoint() 无需改动就能发现它
+  // 本文件**独占**一个运行时目录。
+  //
+  // 被测代码里的 readDaemonEndpoint() 走 getRuntimeFolderPath() 读默认锁路径，
+  // 若沿用共享的隔离 HOME，同一 worker 内的其它 daemon 用例会跟它抢同一个锁文件
+  // （它们 close() 时会把锁删掉），表现为本文件偶发地读不到 endpoint、
+  // sendToDaemon 返回 undefined。getRuntimeFolderPath 是每次调用现读 env 的纯函数，
+  // 所以在这里改 env 即可生效。
+  previousRuntimeDir = process.env[RUNTIME_DIR_ENV_KEY]
+  runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ggr-contract-'))
+  process.env[RUNTIME_DIR_ENV_KEY] = runtimeDir
+
+  lockFilePath = path.join(getRuntimeFolderPath(), 'run', 'daemon.lock')
   fs.mkdirSync(path.dirname(lockFilePath), { recursive: true })
   daemon = await bootstrapDaemonService({
     version: '0.0.0-contract-test',
@@ -44,8 +58,13 @@ afterAll(async () => {
   } catch {
     /* 已关 */
   }
+  if (previousRuntimeDir === undefined) {
+    delete process.env[RUNTIME_DIR_ENV_KEY]
+  } else {
+    process.env[RUNTIME_DIR_ENV_KEY] = previousRuntimeDir
+  }
   try {
-    fs.rmSync(lockFilePath, { force: true })
+    fs.rmSync(runtimeDir, { recursive: true, force: true })
   } catch {
     /* ignore */
   }

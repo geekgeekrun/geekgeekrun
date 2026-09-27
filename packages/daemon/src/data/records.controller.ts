@@ -16,7 +16,8 @@ import {
   getNotSuitMarkRecordsInLastSomeDays,
   getChatStartupRecordsInLastSomeDays,
   getBossIdsByJobIds,
-  getJobHireStatusRecord
+  getJobHireStatusRecord,
+  saveUserInfo
 } from './persistence-write.service.js'
 import type { ChatMessageRecord } from '../entities/ChatMessageRecord.js'
 import type { LlmModelUsageRecord } from '../entities/LlmModelUsageRecord.js'
@@ -98,6 +99,12 @@ export class RecordsController {
   async saveNotSuit(@Body() body: any): Promise<{ ok: true }> {
     // body: { _jobInfo, ctx: { encryptUserId }, opts: { autoStartupChatRecordId, markFrom, markReason, extInfo, markOp, jobSource } }
     await saveMarkAsNotSuitRecord(body._jobInfo, body.ctx ?? {}, body.opts ?? {})
+    return { ok: true }
+  }
+
+  @Post('user-info')
+  async saveUser(@Body() body: { userInfo: { encryptUserId?: string; name?: string } }): Promise<{ ok: true }> {
+    await saveUserInfo(body?.userInfo ?? {})
     return { ok: true }
   }
 

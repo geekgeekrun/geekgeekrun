@@ -147,6 +147,41 @@ export async function bootstrapDaemonService(
   }
   process.once('exit', onExit)
 
+  /**
+   * 信号处理。
+   *
+   * 此前只挂了 `process.once('exit')`。Node 在**无监听**时对 SIGTERM / SIGINT 的
+   * 默认处理是直接终止进程，**不会**触发 `'exit'` 事件——于是锁文件残留、
+   * 运行中的任务成为孤儿。原注释只承认了 SIGKILL（那确实拦不住），漏掉了 SIGTERM，
+   * 而 SIGTERM 恰恰是「优雅停止」的常规信号：服务化托管、`kill <pid>` 默认值、
+   * 以及这套代码自己停子进程时用的，都是它。
+   *
+   * 收到信号时要做两件事：停掉非 detached 的任务（常驻任务按定义不受影响），
+   * 再走正常的 close() 清理锁文件与服务端。
+   */
+  const signalHandlers = new Map<NodeJS.Signals, () => void>()
+  const onSignal = (signal: NodeJS.Signals) => (): void => {
+    console.log(`[daemon] 收到 ${signal}，开始优雅退出`)
+    for (const [sig, handler] of signalHandlers) {
+      process.off(sig, handler)
+    }
+    try {
+      const stopped = taskManager.stopAllReclaimableTasks()
+      if (stopped.length) {
+        console.log(`[daemon] 退出前已停止任务: ${stopped.join(', ')}`)
+      }
+    } catch (err) {
+      console.error('[daemon] 退出前停止任务失败:', err)
+    }
+    const finish = () => process.exit(0)
+    void close().then(finish, finish)
+  }
+  for (const signal of ['SIGTERM', 'SIGINT'] as NodeJS.Signals[]) {
+    const handler = onSignal(signal)
+    signalHandlers.set(signal, handler)
+    process.on(signal, handler)
+  }
+
   const getCounts = (): IdleCounts => ({
     sessions: sessions.size,
     tasks: taskManager.listTasks().length,
@@ -164,6 +199,10 @@ export async function bootstrapDaemonService(
     idleSupervisor?.stop()
     // 显式摘除：同一进程内多次启停（测试、以及将来的重启路径）会累积监听器
     process.off('exit', onExit)
+    for (const [sig, handler] of signalHandlers) {
+      process.off(sig, handler)
+    }
+    signalHandlers.clear()
     removeLockFile(lockFilePath)
     await events.close()
     await app.close()

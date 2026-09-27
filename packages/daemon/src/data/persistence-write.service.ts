@@ -19,6 +19,7 @@ import { MarkAsNotSuitLog } from '../entities/MarkAsNotSuitLog.js'
 import { ChatMessageRecord } from '../entities/ChatMessageRecord.js'
 import { LlmModelUsageRecord } from '../entities/LlmModelUsageRecord.js'
 import { JobHireStatusRecord } from '../entities/JobHireStatusRecord.js'
+import { UserInfo } from '../entities/UserInfo.js'
 
 function getBossInfoIfIsEqual(savedOne: any, currentOne: any): boolean {
   if (savedOne === currentOne) return true
@@ -175,6 +176,29 @@ export async function saveJobInfoFromRecommendPage(
   await statusRepo.save(rec)
 }
 
+/**
+ * 保存当前登录账号。
+ *
+ * 迁移到 daemon 端点时这一段被漏掉了：旧实现在 `userInfoResponse` hook 里
+ * `userInfoRepository.save({ encryptUserId, name })`，新实现只留了一句
+ * 「暂未通过 daemon 端点暴露——这里只存到内存」。后果不是立刻可见的：
+ * `VChatStartupLog` / `VMarkAsNotSuitLog` 都 `LEFT JOIN user_info` 并取
+ * `user_info.name as userName`，`user_info` 不再写入 ⇒ 新数据的 userName 恒为 NULL。
+ */
+export async function saveUserInfo(
+  userInfo: { encryptUserId?: string; name?: string },
+  ds?: DataSource
+): Promise<void> {
+  if (!userInfo?.encryptUserId) {
+    return
+  }
+  const _ds = await resolveDs(ds)
+  const entity = new UserInfo()
+  entity.encryptUserId = userInfo.encryptUserId
+  entity.name = userInfo.name ?? ''
+  await _ds.getRepository(UserInfo).save(entity)
+}
+
 export async function saveChatStartupRecord(
   _jobInfo: any,
   ctx: { encryptUserId: string },
@@ -184,11 +208,20 @@ export async function saveChatStartupRecord(
   const _ds = await resolveDs(ds)
   const { jobInfo } = _jobInfo
   const log = new ChatStartupLog()
+  // 逐字段枚举，**不要**写成 `...opts`。
+  //
+  // 旧实现（sqlite-plugin/handlers.ts，已删）用解构默认值把允许的字段列死；迁成
+  // HTTP 端点时改成了展开整个 opts，而 opts 直接来自请求体（records.controller
+  // 的 `@Body() body: any`）。于是任意键都会被 Object.assign 到实体上——其中
+  // `id` 最要命：主键一旦被设上，`save()` 就从 INSERT 变成对既有行的 UPDATE。
+  // 同文件的 saveMarkAsNotSuitRecord 一直是逐字段写的，两者本就该一致。
   Object.assign(log, {
     date: new Date(),
     encryptCurrentUserId: ctx.encryptUserId,
     encryptJobId: jobInfo.encryptId,
-    ...opts
+    autoStartupChatRecordId: opts.autoStartupChatRecordId,
+    chatStartupFrom: opts.chatStartupFrom,
+    jobSource: opts.jobSource
   })
   await _ds.getRepository(ChatStartupLog).save(log)
 }

@@ -36,6 +36,9 @@ let isConnected = false
  */
 let sessionId: string | null = null
 
+/** 等待 `session-established` 的上限；超时则按无归属继续，不把界面卡死。 */
+const HANDSHAKE_TIMEOUT_MS = 3_000
+
 /** 当前会话 id；尚未建连或已断开时为 null。 */
 export function getSessionId(): string | null {
   return sessionId
@@ -76,13 +79,36 @@ export async function connectToDaemon(): Promise<void> {
       headers: { Authorization: `Bearer ${token}` }
     })
 
-    ws.on('open', () => {
+    /**
+     * 完成建连。
+     *
+     * 关键：**等到握手帧到手才算连上**，而不是 WS 'open' 就算。
+     *
+     * `session-established` 是 open 之后的一帧，若在 open 时就 resolve，调用方
+     * 紧接着发 start-worker 时 sessionId 可能还是 null——任务于是悄悄落到
+     * detached，归属失效。这正是本次要修的那类问题，不能在修它的过程中重新引入。
+     *
+     * 握手兜底：连上了但迟迟等不到握手帧（对端是旧版守护进程）时，
+     * 不要把界面卡死——照常 resolve，只是没有 sessionId（按 detached 处理）。
+     */
+    const finishConnect = (): void => {
       if (settled) return
       settled = true
       clearTimeout(connectTimeout)
+      clearTimeout(handshakeTimeout)
       isConnected = true
       daemonEE.emit('connect')
       resolve()
+    }
+
+    let handshakeTimeout: ReturnType<typeof setTimeout> | undefined
+
+    ws.on('open', () => {
+      handshakeTimeout = setTimeout(() => {
+        console.warn('[connect-to-daemon] 未收到 session-established，按无归属继续')
+        finishConnect()
+      }, HANDSHAKE_TIMEOUT_MS)
+      handshakeTimeout.unref?.()
     })
 
     ws.on('message', (raw) => {
@@ -90,6 +116,7 @@ export async function connectToDaemon(): Promise<void> {
         const message = JSON.parse(raw.toString())
         if (message?.type === 'session-established' && typeof message.sessionId === 'string') {
           sessionId = message.sessionId
+          finishConnect()
         }
         daemonEE.emit('message', message)
       } catch (err) {
@@ -102,6 +129,7 @@ export async function connectToDaemon(): Promise<void> {
       if (!settled) {
         settled = true
         clearTimeout(connectTimeout)
+        clearTimeout(handshakeTimeout)
         reject(err)
       }
     })

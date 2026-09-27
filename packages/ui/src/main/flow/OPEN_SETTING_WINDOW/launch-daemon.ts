@@ -1,27 +1,10 @@
 import { spawn } from 'child_process'
-import {
-  ensureStorageFileExist,
-  writeStorageFile,
-  readStorageFile
-} from '@geekgeekrun/geek-auto-start-chat-with-boss/runtime-file-utils.mjs'
-import { randomUUID } from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
+import { getRuntimeFolderPath } from '@geekgeekrun/utils/runtime-dir.mjs'
 import { connectToDaemon } from './connect-to-daemon'
 import { getReLaunchEntryArgs } from '../../utils/relaunch-args'
 import { readDaemonEndpoint } from '../../features/daemon-endpoint'
-
-export async function ensureIpcPipeName({ isReset } = {}) {
-  if (isReset) {
-    await writeStorageFile('ipc-pipe-name', '', { isJson: false })
-  }
-  let ipcPipeName = readStorageFile('ipc-pipe-name', { isJson: false })
-  if (!ipcPipeName) {
-    ipcPipeName = `geekgeekrun-d_${randomUUID()}`
-    ensureStorageFileExist()
-    await writeStorageFile('ipc-pipe-name', ipcPipeName, { isJson: false })
-  }
-  process.env.GEEKGEEKRUND_PIPE_NAME = ipcPipeName
-  return ipcPipeName
-}
 
 /**
  * 轮询 /healthz 直到守护进程就绪，或超时。
@@ -60,6 +43,11 @@ async function waitForDaemonReady(timeoutMs = 10_000): Promise<void> {
   throw new Error('等待守护进程就绪超时')
 }
 
+/** 守护进程锁文件路径（与 daemon 侧 getLockFilePath 同一约定） */
+function getLockFilePath(): string {
+  return path.join(getRuntimeFolderPath(), 'run', 'daemon.lock')
+}
+
 export async function launchDaemon() {
   let daemonProcess: ReturnType<typeof spawn> | null = null
   async function startDaemon() {
@@ -87,29 +75,33 @@ export async function launchDaemon() {
     // P8：不再等 fd3 的 DAEMON_READY，改等 /healthz 轮询
     await waitForDaemonReady()
   }
-  await ensureIpcPipeName()
   try {
     await connectToDaemon()
+    return
   } catch (err) {
-    let isDaemonLaunched = false
-    console.log('cannot connect to daemon, try to launch it', err)
-    // 启动守护进程
-    try {
-      await startDaemon()
-      isDaemonLaunched = true
-    } catch (err) {
-      console.log('cannot launch to daemon, try to change port', err)
-      daemonProcess?.kill('SIGKILL')
-      await ensureIpcPipeName({ isReset: true })
-      try {
-        await startDaemon()
-        isDaemonLaunched = true
-      } catch (err) {
-        console.log('cannot launch to daemon, try to change port failed', err)
-      }
-    }
-    if (isDaemonLaunched) {
-      await connectToDaemon()
-    }
+    console.log('连接守护进程失败，尝试拉起', err)
   }
+
+  // 重试一次。
+  //
+  // 原实现在第二次尝试前调 `ensureIpcPipeName({ isReset: true })`，日志写的是
+  // 「try to change port」——但那是命名管道时代的遗物：P8 之后端口由守护进程自己
+  // bind 决定，管道名没有任何读取方（`GEEKGEEKRUND_PIPE_NAME` 全仓只剩写入）。
+  // 于是重置它什么也没改变，第二次尝试与第一次**输入完全相同**，必然同样失败。
+  //
+  // 真正值得重试的是「陈旧锁」这一种：上一个实例被强杀、锁文件留在原地，
+  // 新实例要先清掉它才起得来。所以这里改成清锁后重试。
+  try {
+    await startDaemon()
+  } catch (firstErr) {
+    console.log('拉起守护进程失败，清理可能的陈旧锁后重试', firstErr)
+    daemonProcess?.kill('SIGKILL')
+    try {
+      fs.rmSync(getLockFilePath(), { force: true })
+    } catch {
+      // 锁文件本来就不在，继续
+    }
+    await startDaemon()
+  }
+  await connectToDaemon()
 }

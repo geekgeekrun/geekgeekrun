@@ -13,7 +13,8 @@ import {
   saveChatStartupRecord,
   saveJobInfoFromRecommendPage,
   saveMarkAsNotSuitRecord,
-  saveJobHireStatusRecord
+  saveJobHireStatusRecord,
+  saveUserInfo
 } from './handlers.js'
 import { ChatStartupFrom } from './entity/ChatStartupLog.js'
 import { JobHireStatus, MarkAsNotSuitOp, MarkAsNotSuitReason } from './enums.js'
@@ -63,8 +64,7 @@ export default class SqlitePlugin {
         if (!userInfoResponse || userInfoResponse.code !== 0) return
         const { zpData: userInfo } = userInfoResponse
         this.userInfo = userInfo
-        console.log(userInfo)
-        // UserInfo 持久化暂未通过 daemon 端点暴露——这里只存到内存
+        await saveUserInfo(null, userInfo)
       }
     )
     hooks.mainFlowWillLaunch.tapPromise(
