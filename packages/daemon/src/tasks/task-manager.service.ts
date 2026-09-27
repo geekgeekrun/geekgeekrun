@@ -223,7 +223,9 @@ export class TaskManagerService {
       this.logger.debug(`[${workerId}] ${d.toString().trim()}`)
     })
     workerProcess.stderr?.on('data', (d: Buffer) => {
-      this.logger.warn(`[${workerId}] ${d.toString().trim()}`)
+      // 旧实现用的是 console.error。迁移时降成了 warn，导致按 error 过滤排障时
+      // 会漏掉 worker 的全部 stderr（与 KI-5 同类）。改回 error。
+      this.logger.error(`[${workerId}] ${d.toString().trim()}`)
     })
 
     // exit handler —— 与旧 daemon.js 同逻辑
@@ -241,11 +243,13 @@ export class TaskManagerService {
           report: sharedTyped.exitReports.get(taskId) ?? null
         })
 
+        // 退出码 0 = 正常退出，不重启。
+        //
+        // 此处原先还解析 `GEEKGEEKRUND_NO_AUTO_RESTART_EXIT_CODE`——那是旧数字退出码
+        // 时代的兼容路径，P8 的说明里就写着「随 P8 一并删除」，但没删。注入方早已移除
+        // （见 run-common.ts），解析方留着只会让人以为它还有用；顺带它还有个老毛病：
+        // `''.split(',').map(parseInt)` 会往集合里塞一个 NaN。
         const noAutoRestartSet = new Set<number>([0])
-        ;((env ?? {}).GEEKGEEKRUND_NO_AUTO_RESTART_EXIT_CODE ?? '')
-          .split(',')
-          .map((n: string) => parseInt(n))
-          .forEach((n: number) => noAutoRestartSet.add(n))
         // `code === null` 意味着**被信号杀死**（OOM 被内核 SIGKILL、外部 kill 等）。
         //
         // 旧实现是 `!noAutoRestartExitCodeSet.has(code)`：has(null) 为 false，
@@ -367,11 +371,11 @@ export class TaskManagerService {
       command: finalCommand,
       args: finalArgs,
       env: finalEnv,
-       workerId,
-       taskId,
-       owner: resolvedOwner,
-       persistent: resolvedPersistent
-     }
+      workerId,
+      taskId,
+      owner: resolvedOwner,
+      persistent: resolvedPersistent
+    }
     sharedTyped.workers.set(workerId, workerInfo)
     sharedTyped.pidToProcessInfoMap.set(workerProcess.pid!, workerInfo)
     sharedTyped.ownership.assign(taskId, resolvedOwner)

@@ -12,6 +12,15 @@
  *   1. DFS 递归收集 4 个 worker 入口的**项目内**传递依赖（跳过 node_modules 和 @geekgeekrun 外部包）
  *   2. 对每个文件检查黑名单 Electron API（dialog / BrowserWindow / ipcMain 等 UI 创建类）
  *   3. 入口文件本身的 app import 暂时放行（仅允许 whenReady + dock），传递依赖一律禁
+ *
+ * ⚠️ 检查面的边界（不要高估它）：
+ *   本脚本的起点是 4 个 **flow 模块**，不是 worker 的**真实进程入口**。
+ *   进程入口是 `packages/ui/src/main/index.ts`——它第 8 行就 `import { app } from 'electron'`，
+ *   并由 electron-vite 打成 Electron 主进程包，靠 `--mode=xxx` 分发到各 flow。
+ *   所以本脚本通过 ≠「worker 能用裸 node 跑起来」，只等于
+ *   **「flow 层没有把 Electron UI 子系统拖进来」**。
+ *   P6 的 runtime 可插拔要真正兑现（用 node / bun 跑 worker），
+ *   前提是把进程入口也从 Electron 解耦，那不在本脚本的检查范围内。
  */
 import ts from 'typescript'
 import fs from 'node:fs'

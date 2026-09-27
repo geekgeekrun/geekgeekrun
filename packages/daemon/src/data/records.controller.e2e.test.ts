@@ -140,3 +140,31 @@ describe('AccessGuard 拦截', () => {
     expect([401, 403]).toContain(res.status)
   })
 })
+
+// ─── 入参校验 ──────────────────────────────────────────────────────
+
+/**
+ * 畸形请求体应当被端点以 400 拒绝，而不是一路穿到 TypeORM 再炸成 500。
+ *
+ * 这些端点此前一律是 `@Body() body: any`：缺字段、类型不对都要等到 ORM 层才失败，
+ * 对调用方而言只看到「Internal server error」，毫无指向。
+ */
+describe('写入端点的入参校验', () => {
+  const cases: Array<[string, string, unknown]> = [
+    ['jobs 缺 _jobInfo', '/api/records/jobs', {}],
+    ['jobs 的 _jobInfo 不是对象', '/api/records/jobs', { _jobInfo: 'nope' }],
+    ['chat-startup 缺 _jobInfo', '/api/records/chat-startup', { ctx: {} }],
+    ['not-suit 的 _jobInfo 是数组', '/api/records/not-suit', { _jobInfo: [] }],
+    ['user-info 缺 userInfo', '/api/records/user-info', {}],
+    ['chat-messages 的 records 不是数组', '/api/records/chat-messages', { records: {} }],
+    ['llm-usage 缺 records', '/api/records/llm-usage', {}],
+    ['hire-status 缺 record', '/api/records/hire-status', {}]
+  ]
+
+  for (const [name, url, body] of cases) {
+    it(`${name} → 400`, async () => {
+      const { status } = await http('POST', url, body)
+      expect(status).toBe(400)
+    })
+  }
+})

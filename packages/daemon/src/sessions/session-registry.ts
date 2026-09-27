@@ -3,8 +3,10 @@ import { Injectable } from '@nestjs/common'
 /**
  * 会话登记表：一条 WebSocket 连接即一个会话。
  *
- * 本阶段（P1）会话的建立与注销 **MUST NOT 产生任何副作用**——它不启动、不停止、
- * 不影响任何 worker。会话与任务的归属关系属于 P2。
+ * 会话同时是**归属主体**：会话消失时，归属于它的 task 会被回收（见
+ * `events-server` 的 `forget()` → `onSessionGone` → `TaskManagerService
+ * .stopTasksOwnedBy`）。登记表本身仍只管「有哪些会话」，回收动作在外面做——
+ * 它不该知道「任务」这件事。
  */
 @Injectable()
 export class SessionRegistry {

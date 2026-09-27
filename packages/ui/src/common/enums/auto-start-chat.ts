@@ -1,31 +1,11 @@
 /**
  * UI 层运行状态 / 内容来源等枚举。
  *
- * 注意：AUTO_CHAT_ERROR_EXIT_CODE 原来是**旧数字码**的双向映射（由
- * `buildLegacyExitCodeEnum()` 派生），P8 已删 legacy 层后改成纯
- * **字符串 code** 枚举。数字码 81/82/... 不再出现。
+ * 曾经这里还有一个 `AUTO_CHAT_ERROR_EXIT_CODE`（先是数字码双向映射，P8 后改成字符串
+ * 常量）。它已被删除：全仓**零消费方**——退出原因现在一律走
+ * `@geekgeekrun/protocol` 的 `EXIT_REASON`，界面侧直接读 `reason.code`
+ * （见 RunningOverlay）。
  */
-
-/**
- * 退出原因 code 枚举（字符串值，与 @geekgeekrun/protocol 的 EXIT_REASON.code 对齐）。
- *
- * 此前为了兼容旧代码，这个对象里存的是**数字码**（81/82/...），并带有反向键（[81] -> 'COOKIE_INVALID'）。
- * 现在 daemon 退出原因已全部是字符串 code，且 UI 渲染层也按字符串处理，
- * 这里统一成字符串值——消费方把 AUTO_CHAT_ERROR_EXIT_CODE[数字] 的用法改成
- * AUTO_CHAT_ERROR_EXIT_CODE[code 字符串] 或直接用 EXIT_REASON 即可。
- */
-export const AUTO_CHAT_ERROR_EXIT_CODE = Object.freeze({
-  NORMAL: 'NORMAL',
-  COOKIE_INVALID: 'COOKIE_INVALID',
-  LOGIN_STATUS_INVALID: 'LOGIN_STATUS_INVALID',
-  ERR_INTERNET_DISCONNECTED: 'ERR_INTERNET_DISCONNECTED',
-  ACCESS_IS_DENIED: 'ACCESS_IS_DENIED',
-  BROWSER_NOT_FOUND: 'BROWSER_NOT_FOUND',
-  LLM_UNAVAILABLE: 'LLM_UNAVAILABLE',
-  UNREPORTED_CRASH: 'UNREPORTED_CRASH',
-  USER_STOPPED: 'USER_STOPPED',
-  USER_REFUSED_CONTINUE: 'USER_REFUSED_CONTINUE'
-})
 
 export enum RECHAT_CONTENT_SOURCE {
   LOOK_FORWARD_EMOTION = 1,

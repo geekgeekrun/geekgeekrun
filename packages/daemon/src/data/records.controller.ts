@@ -1,4 +1,13 @@
-import { Body, Controller, Get, NotFoundException, Param, Post, Query } from '@nestjs/common'
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Get,
+  NotFoundException,
+  Param,
+  Post,
+  Query
+} from '@nestjs/common'
 import { getDataSource } from './data-source.js'
 import {
   getJobHistoryByEncryptId,
@@ -27,6 +36,44 @@ import type { JobHireStatusRecord } from '../entities/JobHireStatusRecord.js'
 function toPositiveInt(value: unknown): number | undefined {
   const parsed = Number.parseInt(String(value ?? ''), 10)
   return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined
+}
+
+/**
+ * 写入端点的入参形状。
+ *
+ * 此前这些端点一律是 `@Body() body: any`：畸形请求体会一路穿到 TypeORM 才炸，
+ * 报 500 而不是 400，且错误信息毫无指向。
+ *
+ * **为什么不用 class-validator + ValidationPipe**：那需要新增两个运行期依赖，
+ * 而这些端点收的是 BOSS 站点的深层嵌套原始载荷（`_jobInfo` 里套
+ * bossInfo / brandComInfo / jobInfo）——要么写一棵巨大的 DTO 树，
+ * 要么写得很松而实际不校验任何东西。这里真正需要的校验是浅层的：
+ * 顶层必填字段在不在、类型对不对。用显式守卫更合身，也不引入依赖。
+ *
+ * 字段白名单（防止请求体里的多余键落到实体上）由 service 层负责，
+ * 见 `persistence-write.service.ts`。
+ */
+interface JobInfoPayload {
+  _jobInfo: unknown
+}
+interface RecordContext {
+  encryptUserId?: string
+}
+
+/** 取一个必须存在的对象字段；缺失或类型不对时以 400 拒绝，而不是让它穿到 ORM */
+function requireObject<T>(value: unknown, field: string): T {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    throw new BadRequestException(`\`${field}\` 必须是对象`)
+  }
+  return value as T
+}
+
+/** 取一个必须存在的数组字段 */
+function requireArray<T>(value: unknown, field: string): T[] {
+  if (!Array.isArray(value)) {
+    throw new BadRequestException(`\`${field}\` 必须是数组`)
+  }
+  return value as T[]
 }
 
 @Controller('api/records')
@@ -81,48 +128,62 @@ export class RecordsController {
   }
 
   // ---- 新增写入端点（sqlite-plugin 端点化）----
+  /** body: `{ _jobInfo: { bossInfo, brandComInfo, jobInfo } }` */
   @Post('jobs')
-  async saveJobs(@Body() body: any): Promise<{ ok: true }> {
-    // body: { _jobInfo: { bossInfo, brandComInfo, jobInfo } }
-    await saveJobInfoFromRecommendPage(body._jobInfo)
+  async saveJobs(@Body() body: JobInfoPayload): Promise<{ ok: true }> {
+    await saveJobInfoFromRecommendPage(requireObject(body?._jobInfo, '_jobInfo'))
     return { ok: true }
   }
 
+  /** body: `{ _jobInfo, ctx: { encryptUserId }, opts: { autoStartupChatRecordId, chatStartupFrom, jobSource } }` */
   @Post('chat-startup')
-  async saveChatStartup(@Body() body: any): Promise<{ ok: true }> {
-    // body: { _jobInfo, ctx: { encryptUserId }, opts: { autoStartupChatRecordId, chatStartupFrom, jobSource } }
-    await saveChatStartupRecord(body._jobInfo, body.ctx ?? {}, body.opts ?? {})
+  async saveChatStartup(
+    @Body() body: JobInfoPayload & { ctx?: RecordContext; opts?: Record<string, unknown> }
+  ): Promise<{ ok: true }> {
+    await saveChatStartupRecord(
+      requireObject(body?._jobInfo, '_jobInfo'),
+      (body?.ctx ?? {}) as { encryptUserId: string },
+      body?.opts ?? {}
+    )
     return { ok: true }
   }
 
+  /** body: `{ _jobInfo, ctx: { encryptUserId }, opts: { autoStartupChatRecordId, markFrom, markReason, extInfo, markOp, jobSource } }` */
   @Post('not-suit')
-  async saveNotSuit(@Body() body: any): Promise<{ ok: true }> {
-    // body: { _jobInfo, ctx: { encryptUserId }, opts: { autoStartupChatRecordId, markFrom, markReason, extInfo, markOp, jobSource } }
-    await saveMarkAsNotSuitRecord(body._jobInfo, body.ctx ?? {}, body.opts ?? {})
+  async saveNotSuit(
+    @Body() body: JobInfoPayload & { ctx?: RecordContext; opts?: Record<string, unknown> }
+  ): Promise<{ ok: true }> {
+    await saveMarkAsNotSuitRecord(
+      requireObject(body?._jobInfo, '_jobInfo'),
+      (body?.ctx ?? {}) as { encryptUserId: string },
+      body?.opts ?? {}
+    )
     return { ok: true }
   }
 
   @Post('user-info')
-  async saveUser(@Body() body: { userInfo: { encryptUserId?: string; name?: string } }): Promise<{ ok: true }> {
-    await saveUserInfo(body?.userInfo ?? {})
+  async saveUser(
+    @Body() body: { userInfo?: { encryptUserId?: string; name?: string } }
+  ): Promise<{ ok: true }> {
+    await saveUserInfo(requireObject(body?.userInfo, 'userInfo'))
     return { ok: true }
   }
 
   @Post('chat-messages')
-  async saveChatMessages(@Body() body: { records: ChatMessageRecord[] }): Promise<{ ok: true }> {
-    await saveChatMessageRecord(body.records ?? [])
+  async saveChatMessages(@Body() body: { records?: unknown }): Promise<{ ok: true }> {
+    await saveChatMessageRecord(requireArray<ChatMessageRecord>(body?.records, 'records'))
     return { ok: true }
   }
 
   @Post('llm-usage')
-  async saveLlmUsage(@Body() body: { records: LlmModelUsageRecord[] }): Promise<{ ok: true }> {
-    await saveGptCompletionRequestRecord(body.records ?? [])
+  async saveLlmUsage(@Body() body: { records?: unknown }): Promise<{ ok: true }> {
+    await saveGptCompletionRequestRecord(requireArray<LlmModelUsageRecord>(body?.records, 'records'))
     return { ok: true }
   }
 
   @Post('hire-status')
-  async saveHireStatus(@Body() body: { record: JobHireStatusRecord }): Promise<{ ok: true }> {
-    await saveJobHireStatusRecord(body.record)
+  async saveHireStatus(@Body() body: { record?: unknown }): Promise<{ ok: true }> {
+    await saveJobHireStatusRecord(requireObject<JobHireStatusRecord>(body?.record, 'record'))
     return { ok: true }
   }
 }

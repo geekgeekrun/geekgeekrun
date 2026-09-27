@@ -12,7 +12,6 @@
  * 各集合的含义（沿用提取前的注释）：
  *  - workers              workerId -> { process, status, restartCount, socket,
  *                         latestScreenshot, latestScreenshotAt, ... }
- *  - userProcessClients   GUI 客户端连接集合
  *  - stoppedWorkers       被用户主动停止的 workerId 集合，用于防止竞态条件
  *  - pidToProcessInfoMap  pid -> workerInfo，worker exit 时反查用
  *  - ownership            owner -> 其名下 taskId 集合（取代此前的
@@ -28,7 +27,6 @@
 import { OwnershipRegistry } from './task-model.js'
 
 export const workers = new Map()
-export const userProcessClients = new Set()
 export const stoppedWorkers = new Set()
 export const pidToProcessInfoMap = new Map()
 export const ownership = new OwnershipRegistry()

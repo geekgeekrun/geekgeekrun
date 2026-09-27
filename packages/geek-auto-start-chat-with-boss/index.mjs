@@ -1699,9 +1699,21 @@ export async function mainLoop (hooks) {
     await initPuppeteer()
   }
   try {
+    // 临时 profile 目录名里带上 taskId —— 进程组之外的第三道兜底。
+    //
+    // 守护进程的 killProcessesMatching(taskId) 按**命令行**匹配残骸，而 taskId 此前
+    // 只以环境变量注入（`ps -o command=` 看不到 env），所以这道兜底对本流程一直是
+    // 落空的：全仓只有登录采集把 taskId 拼进了 --user-data-dir。
+    // 这里不改变任何持久化行为：此处原本就没有 userDataDir，Puppeteer 每次都新建
+    // 临时 profile，只是名字由它自己起（`puppeteer_dev_chrome_profile-*`）。
+    const taskMarker = process.env.GEEKGEEKRUND_TASK_ID
+      ? `${process.env.GEEKGEEKRUND_TASK_ID}-`
+      : ''
+    const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), `ggr-chat-${taskMarker}`))
     browser = await puppeteer.launch({
       headless: false,
       ignoreHTTPSErrors: true,
+      userDataDir,
       defaultViewport: {
         width: 1440,
         height: 900 - 140,

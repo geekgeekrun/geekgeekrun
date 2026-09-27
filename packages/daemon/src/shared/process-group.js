@@ -181,8 +181,16 @@ export function stopWithEscalation(child, { graceMs = STOP_GRACE_MS, onEscalate 
  * @param {string} marker 要匹配的标记（应当是 taskId 这类足够独特的串）
  * @returns {number[]} 被终止的 pid 列表
  */
+/**
+ * marker 的字符集白名单。
+ *
+ * marker 会被拼进 Windows 分支的 PowerShell 命令串。目前的调用方只传 taskId
+ * （uuid），但「目前只传 uuid」不是一道防线——限定字符集才是。
+ */
+const SAFE_MARKER = /^[A-Za-z0-9._-]+$/
+
 export function killProcessesMatching(marker) {
-  if (typeof marker !== 'string' || marker.length < 8) {
+  if (typeof marker !== 'string' || marker.length < 8 || !SAFE_MARKER.test(marker)) {
     return []
   }
   const pids = findProcessesMatching(marker)
@@ -200,6 +208,9 @@ export function killProcessesMatching(marker) {
 
 /** 列出命令行含指定标记的进程 pid（不含本进程）。 */
 export function findProcessesMatching(marker) {
+  if (typeof marker !== 'string' || !SAFE_MARKER.test(marker)) {
+    return []
+  }
   try {
     const result = isWindows
       ? spawnSync(

@@ -23,9 +23,9 @@
 | KI-4 | 🟡 低 | 更新轮询间隔疑似笔误 | OPEN | — |
 | KI-5 | 🟢 低 | error 日志被误标为 `[warn]` | OPEN | — |
 | KI-6 | 🟡 低 | 更新检查在 win32/linux 多同后缀资产时静默不更新 | OPEN | — |
-| KI-7 | 🟢 低 | `waitForPage` 命中后未 break，可能对更低索引页重复 resolve | OPEN | — |
+| KI-7 | 🟢 低 | `waitForPage` 命中后未 break，可能对更低索引页重复 resolve | FIXED | `migrate-read-no-reply-reminder`（archive/2026-09-02） |
 | KI-8 | 🟢 低 | `formatStaticCombineFilters(undefined)` 抛 `SyntaxError` | OPEN | — |
-| KI-9 | 🟡 中低 | geek-auto 隐式依赖 `@geekgeekrun/sqlite-plugin`（未声明） | OPEN | — |
+| KI-9 | 🟡 中低 | geek-auto 隐式依赖 `@geekgeekrun/sqlite-plugin`（未声明） | FIXED | 声明补齐；幽灵依赖全量补齐见 `2026-09-27` 的整洁度提交 |
 
 > KI-6 ~ KI-8 由 `add-testing-infrastructure` 变更编写单测时发现，并已用测试锁定现状（断言当前行为，未改产品源码）。KI-5 亦在该变更中被单测复现确认。
 > KI-9 由 `pilot-playwright-migration` 试点独立运行登录采集时发现。
@@ -83,7 +83,13 @@
 - **影响**：特定 release 资产布局下自动更新静默失效（不报错、不提示）。
 - **修复方向**：为 win32/linux 增加确定性的资产选择（按文件名/arch 精确匹配），或在多候选时给出稳定优先级。
 
-### KI-7 · `waitForPage` 命中后未 break，可能重复 resolve 🟢
+### KI-7 · `waitForPage` 命中后未 break，可能重复 resolve 🟢 · ✅ FIXED
+
+> 已修复：随 `migrate-read-no-reply-reminder`（archive/2026-09-02）的 Puppeteer →
+> Playwright 重写一并解决。Playwright 版 `packages/utils/playwright/wait.mjs` 有
+> `settled` 守卫且命中即 `return`；缺陷所在的 `utils/puppeteer/wait.mjs` 已删除
+> （该文件无其它消费方，与 KI-3 无关）。2026-09-27 的 diff 审查中核实。
+
 
 - **位置**：`packages/utils/puppeteer/wait.mjs`
 - **问题**：遍历页面命中后未 `break`，继续遍历时可能对更低索引页再次 `resolve`（Promise 已 settle，后续为 no-op）。当前实现「取最高索引页」的行为正因此成立。
@@ -99,7 +105,17 @@
 
 ---
 
-### KI-9 · geek-auto 隐式依赖 `@geekgeekrun/sqlite-plugin`（未声明） 🟡
+### KI-9 · geek-auto 隐式依赖 `@geekgeekrun/sqlite-plugin`（未声明） 🟡 · ✅ FIXED
+
+> 已修复：`packages/geek-auto-start-chat-with-boss/package.json` 现已声明
+> `@geekgeekrun/sqlite-plugin`。
+>
+> **另需注意**：2026-09-27 的 diff 审查发现该包的幽灵依赖远不止这一项——
+> `puppeteer`、`puppeteer-extra`、`puppeteer-extra-plugin-stealth`、
+> `puppeteer-extra-plugin-anonymize-ua`、`@geekgeekrun/puppeteer-extra-plugin-laodeng`、
+> `json5` 六项同样只靠根依赖 + `node-linker=hoisted` 才解析得到。
+> 这六项已在同日的整洁度提交中一并补齐声明。
+
 
 - **位置**：`packages/geek-auto-start-chat-with-boss/index.mjs`（import `@geekgeekrun/sqlite-plugin/dist/...`）与其 `package.json`（`dependencies` 未列 sqlite-plugin，仅 `@geekgeekrun/utils`）。
 - **问题**：该包 import 了 `@geekgeekrun/sqlite-plugin`，却未在 `package.json` 声明；现状靠宿主 app（`ui` / `run-core`，它们声明了 sqlite-plugin）的 node_modules 提供，属幽灵依赖。独立/新宿主下 import geek-auto 的 `index.mjs` 会 `Cannot find package '@geekgeekrun/sqlite-plugin'`。

@@ -21,6 +21,14 @@ jobs:
     - name: Checkout source
       uses: actions/checkout@v2
     
+    - name: Setup Node
+      uses: actions/setup-node@v4
+      with:
+        # 与 package.json 的 volta.node 一致。此前三个构建 job 都不装 Node，
+        # 用的是 runner 自带的版本——构建产物依赖的 Node 版本因此不可复现，
+        # 而 better-sqlite3 是原生模块、对 ABI 敏感。
+        node-version: '20.16.0'
+
     - name: Install pnpm
       run: |
         npm i pnpm@8.15.9 -g
@@ -77,6 +85,14 @@ jobs:
     - name: Checkout source
       uses: actions/checkout@v2
     
+    - name: Setup Node
+      uses: actions/setup-node@v4
+      with:
+        # 与 package.json 的 volta.node 一致。此前三个构建 job 都不装 Node，
+        # 用的是 runner 自带的版本——构建产物依赖的 Node 版本因此不可复现，
+        # 而 better-sqlite3 是原生模块、对 ABI 敏感。
+        node-version: '20.16.0'
+
     - name: Install dependencies
       run: |
         npm i pnpm@8.15.9 -g
@@ -110,6 +126,14 @@ jobs:
     - name: Checkout source
       uses: actions/checkout@v2
     
+    - name: Setup Node
+      uses: actions/setup-node@v4
+      with:
+        # 与 package.json 的 volta.node 一致。此前三个构建 job 都不装 Node，
+        # 用的是 runner 自带的版本——构建产物依赖的 Node 版本因此不可复现，
+        # 而 better-sqlite3 是原生模块、对 ABI 敏感。
+        node-version: '20.16.0'
+
     - name: Install dependencies
       run: |
         npm i pnpm@8.15.9 -g

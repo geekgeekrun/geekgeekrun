@@ -1,12 +1,17 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import childProcess from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import {
   spawnInOwnGroup,
   readProcessGroupId,
   resolveSafeGroupId,
   killTree,
-  stopWithEscalation
+  stopWithEscalation,
+  findProcessesMatching,
+  killProcessesMatching
 } from './process-group.js'
+
+const { spawn } = childProcess
 
 /**
  * 用真实进程测：这一组的价值全在「孙子进程有没有被带走」，mock 掉就什么都没验证。
@@ -191,5 +196,46 @@ describe('优雅停止 → 超时升级', () => {
     await waitUntil(() => child.exitCode !== null || child.signalCode !== null)
     await sleep(600)
     expect(escalated).toBe(false)
+  })
+})
+
+// ─── marker 兜底（第三道清理）──────────────────────────────────────
+
+describe('按命令行标记定位残骸', () => {
+  /**
+   * 这道兜底一直是「看起来有、实际捞不到」的状态：它按**命令行**匹配，
+   * 而 taskId 此前只以环境变量注入（`ps -o command=` 看不到 env），
+   * 全仓只有登录采集把 taskId 拼进了 `--user-data-dir`。
+   *
+   * 所以这里测的是**机制本身成立**：marker 出现在命令行里时能被找到、
+   * 不出现时找不到。至于各个流程有没有把 marker 放进命令行，
+   * 那是各自的责任（自动开聊已通过临时 profile 目录名带上）。
+   */
+  it('marker 出现在命令行里时能被找到', async () => {
+    const marker = `ggr-test-marker-${randomUUID()}`
+    const child = spawn(process.execPath, ['-e', `/*${marker}*/ setTimeout(()=>{}, 5000)`], {
+      stdio: 'ignore'
+    })
+    try {
+      await new Promise((r) => setTimeout(r, 300))
+      const pids = findProcessesMatching(marker)
+      expect(pids).toContain(child.pid)
+    } finally {
+      child.kill('SIGKILL')
+    }
+  })
+
+  it('marker 不在任何命令行里时返回空', () => {
+    expect(findProcessesMatching(`ggr-absent-${randomUUID()}`)).toEqual([])
+  })
+
+  it('拒绝字符集不安全的 marker——它会被拼进 PowerShell 命令串', () => {
+    // 长度够但含危险字符：必须一律拒绝，而不是「反正调用方只传 uuid」
+    expect(findProcessesMatching('abc; rm -rf /')).toEqual([])
+    expect(killProcessesMatching('$(whoami)-xxxxxxxx')).toEqual([])
+  })
+
+  it('过短的 marker 不参与匹配（避免误杀）', () => {
+    expect(killProcessesMatching('short')).toEqual([])
   })
 })
