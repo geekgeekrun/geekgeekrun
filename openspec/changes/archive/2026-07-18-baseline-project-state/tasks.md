@@ -27,4 +27,5 @@
 ## 4. 归档
 
 - [x] 4.1 运行 `/opsx:archive`，将 delta specs 同步进 `openspec/specs/**` 作为后续变更的 diff 基准（71 条 requirement 同步至 10 个能力，校验通过）
-- [ ] 4.2 提交（commit message 中注明基线对应 `5921a97`、来源 deepwiki）
+- [x] 4.2 提交（commit message 中注明基线对应 `5921a97`、来源 deepwiki）
+      —— 回填（2026-09-27）：本变更已提交并归档，依据即其归档目录本身

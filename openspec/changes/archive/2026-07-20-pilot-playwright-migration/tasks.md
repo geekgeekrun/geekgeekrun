@@ -30,9 +30,11 @@
 - [x] 5.4 运行 `openspec validate pilot-playwright-migration --type change --strict` 通过
 - [x] 5.5 固定迁移前对照基准（见 `baseline.md`：单测 609、E2E 41 全绿 @ `69f10b8`）
 - [ ] 5.6 迁移后按 `baseline.md` 复跑单测 + E2E，对照仍全绿（红点须逐条归因）
+      —— **未做**（2026-09-27 核实）：无复跑记录。E2E 在此后一个月内均不可运行
 
 ## 6. 结论与收尾
 
 - [x] 6.1 在 `design.md` 追加 go/no-go 结论：**GO**（含反检测有效性、跨浏览器可行性、量化成本）
 - [x] 6.2 已在 `design.md` 登记全量迁移 backlog（前置补依赖、反检测基座收敛 + Firefox evasion、浏览器管理、核心流程逐个迁移、移除 Puppeteer 与 2 个 patch、按 baseline 回归）
-- [ ] 6.3 归档后更新相关记录（待 `/opsx:archive`）
+- [x] 6.3 归档后更新相关记录（待 `/opsx:archive`）
+      —— 回填：KI-9 即由本试点发现并记入 KNOWN-ISSUES
