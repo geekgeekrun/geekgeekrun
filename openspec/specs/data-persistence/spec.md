@@ -2,7 +2,9 @@
 
 ## Purpose
 TBD - created by archiving change baseline-project-state. Update Purpose after archive.
+
 ## Requirements
+
 ### Requirement: TypeORM DataSource 初始化
 
 `@geekgeekrun/sqlite-plugin` SHALL 通过导出的 `initDb(dbFilePath)` 自由函数创建并初始化一个 TypeORM `DataSource`，返回 `initialize()` 的 Promise。该 DataSource MUST 使用 `type: "better-sqlite3"` 驱动，将数据落入调用方传入的单个数据库文件，并注册全部实体与迁移。该 DataSource MUST 设置 `synchronize: false`（全部 DDL 交由迁移完成）与 `migrationsRun: true`（初始化时按序自动执行未运行的迁移）。本包 MUST 先经 `tsc` 编译到 `dist/`，`main` 指向 `dist/index.js`；`index.ts` 首行 MUST `import "reflect-metadata"`，且 `tsconfig.json` MUST 开启 `experimentalDecorators` 与 `emitDecoratorMetadata`。
@@ -124,3 +126,39 @@ Boss/Company/Job 三类实体 SHALL 采用"快照表 + 变更日志表"双写模
 - **WHEN** 三个策略均不为 `MARK_AS_NOT_SUIT_ON_LOCAL`
 - **THEN** 回调 SHALL 不进入回灌主体，`blockJobNotSuit` 不被历史标记记录填充
 
+### Requirement: 持久化写入按字段白名单接受入参
+
+持久化写入函数 SHALL 只把**显式枚举的字段**写入实体，MUST NOT 将调用方传入的
+对象整体展开到实体上。
+
+该约束在写入能力经由 HTTP 端点暴露后成为必需：端点的请求体来自进程外，
+若整体展开，任意键都会落到 ORM 实体上。其中**主键**尤其危险——主键一旦被设上，
+保存操作会从「新增一行」变成「改写既有行」。
+
+#### Scenario: 请求体中的多余字段不落入实体
+
+- **WHEN** 写入请求的载荷中含有实体定义之外的字段
+- **THEN** 这些字段 MUST NOT 被写入实体
+
+#### Scenario: 请求体中的主键不能改写既有行
+
+- **WHEN** 写入请求的载荷中含有一个已存在记录的主键
+- **THEN** 该次写入 SHALL 新增一行，既有行 MUST NOT 被改写
+
+### Requirement: 当前登录账号的持久化
+
+系统 SHALL 在取得当前登录账号信息时将其持久化（账号标识与显示名），
+使依赖它的只读视图能够解析出账号名。
+
+此项不可省略：开聊记录与「标记不合适」两个只读视图均以左连接方式引用账号表并
+取其显示名；账号表停止写入不会产生任何错误，但会让这些视图的账号名字段恒为空。
+
+#### Scenario: 写入后视图可解析出账号名
+
+- **WHEN** 已持久化某账号，且存在归属于该账号的开聊记录
+- **THEN** 开聊记录视图中该行的账号名 SHALL 为该账号的显示名
+
+#### Scenario: 同一账号重复写入不产生重复行
+
+- **WHEN** 同一账号标识被多次写入
+- **THEN** 账号表中 SHALL 只保留一行，且显示名为最后一次写入的值
