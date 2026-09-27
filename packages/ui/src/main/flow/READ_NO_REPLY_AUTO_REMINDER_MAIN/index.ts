@@ -220,7 +220,12 @@ async function checkJobIsClosed() {
     positionNameElHandle.click()
     try {
       const targetPage = await waitForPage(
-        pageMapByName.boss!.browser(),
+        // waitForPage 要的是 BrowserContext：Playwright 的页面隶属 context，
+        // Browser 上既没有 pages() 也没有 'page' 事件。
+        // 此处原为 Puppeteer 时代直译过来的 `.browser()` —— 而 Playwright 的 Page
+        // 上**根本没有 browser() 方法**，一调就 TypeError。迁移时没被发现，是因为
+        // 那会儿 utils/playwright 还是无类型的 .mjs（现已补 .d.mts）。
+        pageMapByName.boss!.context(),
         async (page) => {
           const url = page.url()
           if (
@@ -311,11 +316,10 @@ const mainLoop = async (executablePath: string) => {
       console.log(`close browser failed`, err)
     }
     try {
-      try {
-        const { exitCode } = await requestCookieAssistant()
-        if (exitCode === 1) {
-          throw new Error('USER_CANCELLED_LOGIN')
-        }
+      const { exitCode } = await requestCookieAssistant()
+      if (exitCode === 1) {
+        throw new Error('USER_CANCELLED_LOGIN')
+      }
       bossCookies = readStorageFile('boss-cookies.json')
       cookieCheckResult = checkCookieListFormat(bossCookies)
     } catch (err) {
@@ -379,11 +383,10 @@ const mainLoop = async (executablePath: string) => {
       console.log(`close browser failed`, err)
     }
     try {
-      try {
-        const { exitCode } = await requestCookieAssistant()
-        if (exitCode === 1) {
-          throw new Error('USER_CANCELLED_LOGIN')
-        }
+      const { exitCode } = await requestCookieAssistant()
+      if (exitCode === 1) {
+        throw new Error('USER_CANCELLED_LOGIN')
+      }
     } catch (err) {
       try {
         await requestMessageBox({
