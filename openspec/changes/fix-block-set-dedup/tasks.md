@@ -1,0 +1,47 @@
+## 1. 跨轮次去重（backlog 未记载，影响最大）
+
+- [x] 1.1 恢复 `mainFlowWillLaunch` 的回灌（此前是 stub）
+- [x] 1.2 近 7 天标记记录按 markReason 分策略灌入 `blockJobNotSuit`
+- [x] 1.3 近 30 天开聊记录每 200 个一批查 boss，灌入 `blockBossNotNewChat`
+- [x] 1.4 用本地分片替代 lodash/chunk（本包已不依赖 lodash，行为一致）
+- [x] 1.5 `cross-run-block-seed.test.ts`（6 例），并验证改回 stub 时 3 例转红
+
+## 2. KI-2
+
+- [x] 2.1 **核实并推翻**「读写键身份不一致」这条记载（详见 design D1）
+- [x] 2.2 修 `:1484` 的跨键域 `.includes`，按各自键域分开判定
+- [x] 2.3 在 KNOWN-ISSUES 里更正记载，写明为何不采纳原修复方向
+
+## 3. 其余 KNOWN-ISSUES
+
+- [x] 3.1 KI-3 dingtalk-plugin 显式声明 dayjs
+- [x] 3.2 KI-4 表达式消歧（行为未变，是否改为 30 分钟留待产品确认）
+- [x] 3.3 KI-5 error 分支标签 `[warn]` → `[error]`
+- [x] 3.4 KI-6 三平台统一资产消歧（arch 精确匹配 → 排序取首个兜底）
+- [x] 3.5 KI-8 入参前置 `?? []` 再深拷贝
+- [x] 3.6 把 KI-5/6/8 那些「锁定现状」的断言改为断言修复后的行为
+
+## 4. E2E 实跑（F-E2E）
+
+- [x] 4.1 `build:unpack` 通过
+- [x] 4.2 首次跑通 E2E：42 passed / 9 failed / 3 skipped
+- [x] 4.3 定位 9 个失败的**同一个**根因：助手窗口路径多跳一层
+- [x] 4.4 手动以 `--mode=messageBox` 启动打包产物复现 ERR_FILE_NOT_FOUND
+- [x] 4.5 修六个 `window.ts` 的 renderer / preload 路径
+- [x] 4.6 重新打包，确认 ERR_FILE_NOT_FOUND 消失
+- [x] 4.7 重跑全量 E2E：**53 passed / 0 failed / 3 skipped**
+- [x] 4.8 试跑 3 个被 skip 的 daemon 集成用例：仍失败，但症状与代码注释记载的原因
+      不一致（注释说沙箱 ECONNRESET，实际是 `fetch failed`）。已还原 skip 并记录
+- [ ] 4.9 **Windows 专项未验证**（`taskkill /T`、锁文件竞态）——本机为 macOS，
+      按 CLAUDE.md「跨平台专项没跑通就不算完成」，此项明确未完成
+
+## 5. CR2 顺带修复
+
+- [x] 5.1 RestartPolicy 熔断决策的计数恒为 0（先清零再读），已修并补断言
+- [x] 5.2 稳定 `ui-requests.service.test.ts` 的 leader/follower flake
+      （固定 10ms 等待 → 按 pendingCount 条件等待）
+
+## 6. 验收
+
+- [x] 6.1 六条门槛全绿，Lines 81.16%
+- [x] 6.2 `pnpm test:e2e` 53/0/3
