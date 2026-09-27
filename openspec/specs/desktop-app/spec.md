@@ -2,7 +2,9 @@
 
 ## Purpose
 TBD - created by archiving change baseline-project-state. Update Purpose after archive.
+
 ## Requirements
+
 ### Requirement: 主进程窗口体系与桌面模式分发
 
 Electron 主进程 MUST 以 `packages/ui/src/main/index.ts` 为单一入口：先按开关覆写 `console`，再用 `minimist` 解析命令行 `--mode` 并分发到不同角色；对桌面 UI 而言走 `default` 分支，设置进程角色为 `'ui'`、拉起守护进程后动态调用 `openSettingWindow()`。主进程 MUST 定义 9 个 `BrowserWindow` 工厂（全部位于 `window/` 目录），其中除主窗口外的 8 个均为按需拉起的模态子窗口或置顶辅助窗口，各自持有模块级单例引用并在关闭时置回 `null`。所有窗口 MUST 使用一致的 `webPreferences`（同一 preload、`sandbox: false`），并遵循「开发用 `ELECTRON_RENDERER_URL`、生产用 `file://.../renderer/index.html` + hash」的统一页面加载逻辑。
@@ -151,3 +153,33 @@ Electron 主进程 MUST 以 `packages/ui/src/main/index.ts` 为单一入口：�
 
 - **WHEN** 用户打开开聊记录、职位库、公司库或 BOSS 库页面
 - **THEN** 该页 SHALL 经客户端 SDK 向守护进程发起查询，其分页与排序表现 SHALL 与本变更前一致
+
+### Requirement: 开机自启（登录项）
+
+桌面应用 SHALL 允许用户把自身设为系统登录项，并在全局设置中提供开关。守护进程无需改动——它由界面进程拉起，界面自启了它自然随之启动；这也是定时任务能在用户未手动开界面时触发的前提（见 `daemon-lifecycle`「定时任务的调度语义」）。
+
+该能力 SHALL 如实告知自己何时不可用，而不是假装设置成功：
+
+- **未打包运行时 MUST 报告不可用**。登录项注册的是当前可执行文件路径，未打包时那是运行时自带的二进制，注册进去只会在开机拉起一个空壳，既没用又难清理。
+- **系统拒绝查询或设置时 MUST 报告不可用**，并带上系统给出的原因（受管设备的策略、权限不足等）。
+
+不可用时，界面上的开关 SHALL 置为禁用并展示不可用原因。
+
+设置后 SHALL 回读系统的实际状态作为返回值与界面显示依据，MUST NOT 回显入参——系统可能拒绝，界面不该显示「已开启」而实际没有。
+
+开关状态 MUST NOT 另存一份到配置文件：系统登录项本身即为唯一事实来源，另存一份只会产生「配置说开着、系统其实没开」的不一致。
+
+#### Scenario: 开发态显式不可用
+
+- **WHEN** 应用未打包运行，用户查询或设置开机自启
+- **THEN** 系统 SHALL 报告不可用并给出原因，界面开关 SHALL 禁用，MUST NOT 真的去注册登录项
+
+#### Scenario: 以系统实际状态为准
+
+- **WHEN** 用户打开开关，而系统接受了设置调用却并未真正生效
+- **THEN** 回读得到的状态 SHALL 为未开启，界面 SHALL 据此显示未开启
+
+#### Scenario: 系统拒绝设置
+
+- **WHEN** 设置登录项时系统抛出错误（策略限制、权限不足等）
+- **THEN** 系统 SHALL 报告不可用并带上该错误原因，MUST NOT 把失败当成功

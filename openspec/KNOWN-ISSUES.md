@@ -26,11 +26,13 @@
 | KI-7 | 🟢 低 | `waitForPage` 命中后未 break，可能对更低索引页重复 resolve | FIXED | `migrate-read-no-reply-reminder`（archive/2026-09-02） |
 | KI-8 | 🟢 低 | `formatStaticCombineFilters(undefined)` 抛 `SyntaxError` | FIXED | `fix-block-set-dedup`（archive/2026-09-27） |
 | KI-9 | 🟡 中低 | geek-auto 隐式依赖 `@geekgeekrun/sqlite-plugin`（未声明） | FIXED | 声明补齐；幽灵依赖全量补齐见 `2026-09-27` 的整洁度提交 |
-| KI-10 | 🟠 中高 | 落库失败处置策略从未定过，客户端抛异常沿 hook 链冒泡 | OPEN | — |
-| KI-11 | 🟠 中高 | MCP 不是真会话（未接 WS），被 SIGKILL 时其任务无人回收 | OPEN | — |
-| KI-12 | 🟠 中高 | 熔断的「征询用户」整条链路未接通，实际是静默自动重启 | OPEN | — |
-| KI-13 | 🟡 中低 | 写入端点无 workerId 归属校验（设计要求，未实现且未记录） | OPEN | — |
-| KI-14 | 🟡 低 | 依赖下载仍用数字退出码 80，未转为退出原因上报 | OPEN | — |
+| KI-10 | 🟢 低 | find-chrome-bin 版本正则认不出 Chrome for Testing（POSIX） | 判定暂不修（职责边界） | 见正文 |
+| KI-11 | 🟠 中高 | 落库失败处置策略从未定过，客户端抛异常沿 hook 链冒泡 | OPEN | — |
+| KI-12 | 🟠 中高 | MCP 不是真会话（未接 WS），被 SIGKILL 时其任务无人回收 | OPEN | — |
+| KI-13 | 🟠 中高 | 熔断的「征询用户」整条链路未接通，实际是静默自动重启 | OPEN | — |
+| KI-14 | 🟡 中低 | 写入端点无 workerId 归属校验（设计要求，未实现且未记录） | OPEN | — |
+| KI-15 | 🟡 低 | 依赖下载仍用数字退出码 80，未转为退出原因上报 | OPEN | — |
+| KI-16 | 🟡 低 | 10 份主 spec 的 Purpose 仍是 baseline 归档时的 TBD 占位 | OPEN | — |
 
 > KI-6 ~ KI-8 由 `add-testing-infrastructure` 变更编写单测时发现，当时**用测试锁定现状**（断言当前行为，未改产品源码）。KI-5 亦在该变更中被单测复现确认。
 > 2026-09-27 修复这几条时，那些「锁定现状」的断言已一并改为断言修复后的行为——否则它们会把缺陷永久钉住。
@@ -192,7 +194,7 @@
 > 这五条来自对 10 个归档变更 tasks.md 的逐条核实（详见各变更的「回填说明」）。
 > 它们的共同点：**归档时被当作做完了，实际没有**。
 
-### KI-10 · 落库失败处置策略从未定过 🟠
+### KI-11 · 落库失败处置策略从未定过 🟠
 
 - **位置**：`packages/sqlite-plugin/src/daemon-client.ts:40/47/61`
 - **问题**：`sqlite-plugin-via-daemon-endpoints` 的 design 明写客户端「内含 3s 超时 +
@@ -205,7 +207,7 @@
 - **修复方向**：先定策略（丢弃并记录 / 本地缓冲补写 / 阻塞重试三选一），
   写进代码注释，再补「守护进程不可达」的用例。
 
-### KI-11 · MCP 不是真会话，硬杀时任务成孤儿 🟠
+### KI-12 · MCP 不是真会话，硬杀时任务成孤儿 🟠
 
 - **位置**：`packages/mcp-server/src/daemon-client.ts`（无 WS 连接）、`index.ts:125`（客户端自清理）
 - **问题**：规范 `mcp-integration`「Agent 会话的归属与回收」写的是
@@ -217,7 +219,7 @@
 - **修复方向**：让 MCP 接入 WS `/events`，用服务端下发的 sessionId 作 owner
   （该握手已于 2026-09-27 的 `wire-session-ownership` 建好，接上即可）。
 
-### KI-12 · 熔断的「征询用户」整条链路未接通 🟠
+### KI-13 · 熔断的「征询用户」整条链路未接通 🟠
 
 - **位置**：`packages/daemon/src/runtime/restart-policy.ts:209` 的 `onUserReply`
 - **问题**：变更名是 `pause-and-confirm-on-restart-loop`，但 **confirm 那一半没接**：
@@ -228,7 +230,7 @@
 - **修复方向**：接一条 daemon→renderer 的熔断提示与应答回传（转发桥已存在），
   或者——如果决定不做征询——把变更名与规范一并改成「熔断后退避重启」，不要留着半截。
 
-### KI-13 · 写入端点无 workerId 归属校验 🟡
+### KI-14 · 写入端点无 workerId 归属校验 🟡
 
 - **位置**：`packages/daemon/src/data/records.controller.ts`
 - **问题**：`sqlite-plugin-via-daemon-endpoints` 的 1.2 要求「每个 endpoint 接收
@@ -238,7 +240,7 @@
   风险可控，但这是一个**被设计要求、被悄悄放弃、且没有记录该决定**的安全边界。
 - **修复方向**：要么实现校验，要么在规范里明确「不做，理由是 X」。
 
-### KI-14 · 依赖下载仍用数字退出码 80 🟡
+### KI-15 · 依赖下载仍用数字退出码 80 🟡
 
 - **位置**：`packages/ui/src/main/flow/DOWNLOAD_DEPENDENCIES/index.ts:9`
 - **问题**：`DOWNLOAD_ERROR = 80`。`retire-legacy-jsonl-protocol` 的 2.2 要求把它
@@ -246,3 +248,21 @@
 - **影响**：数字退出码这条已被判死的通道在此处存活至今，与全局「退出原因取代退出码」
   的结论不一致。
 - **修复方向**：改走 `exitWithReason`，并补一条对应的退出原因。
+
+---
+
+## 规范工件自身的问题
+
+### KI-16 · 10 份主 spec 的 Purpose 仍是 TBD 占位 🟡
+
+- **位置**：`openspec/specs/{auto-chat-core,browser-automation,configuration,data-persistence,
+  desktop-app,dingtalk-notification,llm-integration,process-management,read-no-reply-reminder,
+  session-login}/spec.md` 的 `## Purpose`
+- **问题**：全都是 `TBD - created by archiving change baseline-project-state. Update Purpose after archive.`
+  ——`baseline-project-state` 归档时自动生成的占位句，此后没人回来写。
+- **影响**：`openspec validate --specs --strict` 因此 10/18 不过。不影响任何行为，
+  但它让「spec 全绿」这条信号失效：真出结构性错误时（如 2026-09-27 修掉的 delta 泄漏）
+  淹没在同样的红里，看不出来。
+- **修复方向**：逐份补写 Purpose（写「这个能力是干什么的、它守的是哪条线」，
+  参考已写好的 `daemon-service` / `runner-runtime` / `unit-testing` 三份）。
+  纯文档工作，可单独成一个 change。

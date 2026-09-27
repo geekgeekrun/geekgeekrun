@@ -56,9 +56,11 @@
   - 改成：`const { data } = await fetchDaemon('config/' + fileName)`
   - 错误转 IPC error 通道返回
 
-- [ ] 3.2 preload 里注入 `daemon.config` API（可选，渲染层直接用）
-      —— **未做**（原文即标注「可选」）。渲染层仍经既有 IPC 通道，未直连
-  - `daemon.config.read(name)` / `daemon.config.write(name, data)`
+> **决定不做（非任务）**：3.2 preload 里注入 `daemon.config` API
+> （`daemon.config.read(name)` / `write(name, data)`）。原文即标注「可选」。
+> 渲染层仍经既有 IPC 通道到主进程、再由主进程经 `config-store.ts` 到守护进程；
+> 让渲染层直连守护进程等于把令牌递给渲染层，收益（少一跳）远不抵这个代价。
+> ——原先它作为未勾选的任务留在这里，但「决定不做」不是「还没做」。
 
 ### 4. 验证
 

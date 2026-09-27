@@ -10,11 +10,12 @@
 - [x] schedules.ts 空壳已存在（readScheduleCount）
 - [x] 直接用文件系统读写 schedules.json
       —— 实现即如此（`lifecycle/schedules.ts` 原子写入），不算临时方案
-- [ ] ScheduleService 内部改调 ConfigService
-      —— **未做，且有意保持现状**：schedules.json 是**调度状态**（nextRunAt/lastRunAt 由
-      守护进程自己高频改写），与用户编辑的配置不是一类东西。经 ConfigService 走一圈
-      只会多一层、且会让每次 tick 都广播 config-updated。已加入 ConfigService 白名单
-      供界面读取，但调度自身直接读写。
+> **决定不做（非任务）**：ScheduleService 内部改调 ConfigService。
+> schedules.json 是**调度状态**（nextRunAt/lastRunAt 由守护进程自己高频改写），
+> 与用户编辑的配置不是一类东西。经 ConfigService 走一圈只会多一层、且会让每次 tick
+> 都广播 config-updated。已加入 ConfigService 白名单供界面读取，但调度自身直接读写。
+> ——原先它作为未勾选的任务留在这里，但「决定不做」不是「还没做」，
+> 留成空勾选框会让 `openspec validate --archived` 永远拦住这个变更。
 
 ## Tasks
 
