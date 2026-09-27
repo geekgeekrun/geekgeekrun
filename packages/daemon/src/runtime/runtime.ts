@@ -94,6 +94,32 @@ export function readRuntimeConfig(filePath = getRuntimeConfigFilePath()): Runtim
  * 把 RuntimeConfig 解析成可用于 spawn 的 RuntimeSpec。
  * 任何异常（配置缺省、kind 不识别、path 不存在）→ 回退 defaultRuntimeSpec()。
  */
+/**
+ * 任务运行时的兼容性判定。
+ *
+ * 规范 `runner-runtime`「运行时能力的如实告知」要求：不兼容时 **MUST NOT 让它表现为
+ * 任务启动后的莫名崩溃**，而要在选择时即告知。此前没有这道判定——配置
+ * `kind: "node"` 会被照单全收，然后 worker 一起来就死，daemon 只看到短命退出、
+ * 反复重启，最后熔断。用户完全无从知道原因。
+ *
+ * 当前**只有 electron 可用**，原因不是"没测过"，而是实测不通：
+ *   worker 的进程入口是 electron-vite 产出的 `out/main/index.js`（CJS），
+ *   其依赖链里有 ESM 包（如 `@geekgeekrun/client-sdk`）。Electron 自带的 Node
+ *   能加载，**原生 Node 20 直接 `ERR_REQUIRE_ESM`**——连 `import { app } from
+ *   'electron'` 那一步都到不了。
+ *
+ * 解除条件：worker 入口与 Electron 解耦（产出 ESM，或不再 import electron）。
+ * 在那之前放开任何非 electron 运行时都是给用户挖坑。
+ */
+export function getRuntimeIncompatibility(kind: RuntimeKind): string | null {
+  if (kind === 'electron') return null
+  return (
+    `当前任务入口只能在 Electron 运行时下启动：它是 CJS 产物但依赖链中含 ESM 包，` +
+    `原生 Node/Bun/Deno 会直接 ERR_REQUIRE_ESM。` +
+    `解除条件是 worker 入口与 Electron 解耦。`
+  )
+}
+
 export function resolveRuntimeSync(
   config: RuntimeConfig | null = readRuntimeConfig()
 ): RuntimeSpec {
@@ -110,6 +136,14 @@ export function resolveRuntimeSync(
     case 'bun':
     case 'deno':
     case 'custom': {
+      // 兼容性优先于路径校验：就算路径没问题，当前也跑不起来（见
+      // getRuntimeIncompatibility 的说明）。回退默认并**明确告知**，
+      // 而不是放行然后让 worker 起来就死。
+      const incompatible = getRuntimeIncompatibility(kind)
+      if (incompatible) {
+        console.warn(`[runtime] 已忽略配置的运行时 "${kind}"，回退到 electron：${incompatible}`)
+        return defaultRuntimeSpec()
+      }
       const execPath = config.path
       if (!execPath || !fs.existsSync(execPath)) {
         // 路径缺失或不存在 → 回退默认
@@ -151,33 +185,6 @@ export function buildNonElectronSpec(kind: RuntimeKind, execPath: string): Runti
  * 是否满足「任务代码用 indexOf 定位入口脚本再 slice 就能拿到同样的
  * 业务参数」这一等价性约束。
  */
-export interface DerivedSpawnArgs {
-  /** 要传给 spawn 的完整 argv 数组（不含 command） */
-  spawnArgs: string[]
-  /** 子进程内 process.argv 会看到的完整序列 */
-  processArgv: string[]
-  /** 入口脚本在 processArgv 中的索引（= spec.args.length + 1） */
-  entryScriptIndex: number
-  /** 业务参数在 processArgv 中的起始索引（= spec.args.length + 2） */
-  bizArgsStartIndex: number
-}
-
-export function deriveSpawnArgs(
-  spec: RuntimeSpec,
-  entryScriptPath: string,
-  bizArgs: string[] = []
-): DerivedSpawnArgs {
-  const spawnArgs = [...spec.args, entryScriptPath, ...bizArgs]
-  const processArgv = [spec.execPath, ...spawnArgs]
-  // spawn(command, [...args]) → process.argv[0]=command, [1..]=args
-  // entryScript 在 args 中的位置是 spec.args.length → 在 argv 中是 spec.args.length + 1
-  return {
-    spawnArgs,
-    processArgv,
-    entryScriptIndex: spec.args.length + 1,
-    bizArgsStartIndex: spec.args.length + 2
-  }
-}
 
 // ─── 探测 ────────────────────────────────────────────────────────────────
 

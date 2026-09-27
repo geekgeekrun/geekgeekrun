@@ -981,25 +981,32 @@ diff 审查顺带核出的状态偏差 —— 这份清单是「按需转成变�
 针对 §〇 列出的「未审阅」区域。方法以**定向扫描**为主：按前几轮反复出现的缺陷类型
 去找同类，而不是逐行通读。
 
-### 🟡 C1 · P6 的 `deriveSpawnArgs` 生产侧无人调用，argv 切片是硬编码的
+### 🟡 C1 · P6「runtime 可插拔」名义存在、实测完全跑不起来（**已修，且结论比初判严重**）
 
-- `daemon/src/runtime/runtime.ts` 的 `deriveSpawnArgs` 计算
-  `entryScriptIndex` / `bizArgsStartIndex`，**全仓只被单测调用**
-  （`567ec44` 还专门为它写了「跨 runtime argv 布局对齐验证」）。
-- 生产侧两头都没用它：`task-manager.service.ts` 内联拼
-  `[...(runtimeSpec.args ?? []), ...args]`；而 worker 侧**每一个** argv 解析点
-  （`main/index.ts` 与 6 个 `standalone.ts`）都是硬编码的
-  `minimist(isUiDev ? process.argv.slice(2) : process.argv.slice(1))`，
-  与 runtime spec 无关。
-- **后果**：配置非默认 runtime 且带 `spec.args`（如 `node --experimental-x entry.js`）
-  时，worker 的 argv 切片位置就不对了。`--mode=` 这类具名 flag 仍能被 minimist 认出，
-  但 `spec.args` 里的 flag 会混进 `commandlineArgs`，位置参数也会错位。
-- 与 §三 F3（ownership）、F8（静态断言）**同一家族**：辅助件写好了、测试也齐，
-  就是没接到生产路径上。当前默认 runtime 是 electron，所以这是**潜伏**问题——
-  第一个真正使用该特性的人会踩到。
-- **修复方向**：要么让两侧都经 `deriveSpawnArgs`（需要把 runtime spec 透到 worker，
-  例如经环境变量传 `bizArgsStartIndex`），要么明确「runtime.args 不支持」
-  并删掉这个未被使用的抽象。**别留着现在这个状态**。
+- **初判有误，需更正**：我最初写的是「worker 的 argv 切片硬编码，非默认 runtime 下
+  会错位」。实测后**这一条不成立**——minimist 对具名 flag 与位置无关，
+  `--mode` / `--run-record-id` 在 electron / node / bun / deno 四种 argv 布局下
+  **都能正确解析**，且全仓无人读位置参数 `_`。
+- **真正的问题更靠前**：worker 的进程入口是 electron-vite 产出的
+  `out/main/index.js`（CJS），依赖链里含 ESM 包。用原生 node 跑**立刻**：
+
+  ```
+  Error [ERR_REQUIRE_ESM]: require() of ES Module .../client-sdk/index.mjs not supported
+  ```
+
+  连 `import { app } from 'electron'` 那一步都到不了。也就是说配置
+  `runtime.json: {kind:"node"}` 会让**所有任务启动失败**，表现为反复短命退出
+  直至熔断，用户无从归因。
+- **这违反本变更自己的规范**：`runner-runtime`「运行时能力的如实告知」写着
+  **MUST NOT 让它表现为任务启动后的莫名崩溃**，要「在选择时即告知」。
+- **P6 的验收 5.3「手工验证：指定系统 Node 路径跑完一轮」从未做过**——做了就会发现。
+- **已修**（2026-09-27）：
+  - `resolveRuntimeSync` 对所有非 electron kind 回退默认并打印原因；
+  - `/api/runtimes` 新增 `candidates[]`，逐个给出 `compatible` 与
+    `incompatibleReason`（含**解除条件**，不是一句「不支持」）；
+  - 删除从未被生产调用的 `deriveSpawnArgs`，并把那条**同义反复**的测试
+    （断言 `entryScriptIndex === spec.args.length + 1`，即函数自己的公式）
+    换成对真正承载性质的断言：四种 runtime 布局下 worker 都能解析出 `--mode`。
 
 ### 🟢 C2 · 熔断事件里的计数恒为 0（已随本轮修复）
 

@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
+import minimist from 'minimist'
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
@@ -10,7 +11,7 @@ import {
   getRuntimeConfigFilePath,
   probeRuntime,
   clearProbeCache,
-  deriveSpawnArgs,
+  getRuntimeIncompatibility,
   buildNonElectronSpec
 } from './runtime'
 
@@ -98,23 +99,34 @@ describe('runtime 正常解析', () => {
     expect(spec.env?.ELECTRON_RUN_AS_NODE).toBe('1')
   })
 
-  it('node kind + 有效路径 → 返回 node spec，无额外 env', () => {
-    // 用当前 node 二进制
+  it('node kind + 有效路径 → **回退 electron**（当前 worker 入口跑不起非 Electron 运行时）', () => {
+    // 行为在 2026-09-27 变更：此前这里返回 node spec，于是 worker 被 `node out/main/index.js`
+    // 拉起——实测立刻 ERR_REQUIRE_ESM（CJS 产物 + 依赖链里有 ESM 包），
+    // 表现为反复短命退出直到熔断，用户无从归因。规范 runner-runtime
+    // 「运行时能力的如实告知」要求这种不兼容在**选择时**就说清楚，
+    // 所以现在一律回退默认，并由 /api/runtimes 的 candidates 告知原因。
     const nodePath = process.execPath
     writeConfig({ kind: 'node', path: nodePath })
     const spec = resolveRuntimeSync()
-    expect(spec.kind).toBe('node')
-    expect(spec.execPath).toBe(nodePath)
-    expect(spec.args).toEqual([])
-    expect(spec.env).toBeUndefined()
+    expect(spec.kind).toBe('electron')
+    expect(getRuntimeIncompatibility('node')).toMatch(/ERR_REQUIRE_ESM/)
   })
 
-  it('deno kind + 有效路径 → args 带 run --allow-all', () => {
+  it('deno kind + 有效路径 → 同样回退 electron；但 spec 构造本身仍保留正确形态', () => {
     const nodePath = process.execPath
     writeConfig({ kind: 'deno', path: nodePath })
-    const spec = resolveRuntimeSync()
-    expect(spec.kind).toBe('deno')
-    expect(spec.args).toEqual(['run', '--allow-all'])
+    expect(resolveRuntimeSync().kind).toBe('electron')
+    // 解析逻辑本身没删——worker 入口与 Electron 解耦之后放开即可
+    expect(buildNonElectronSpec('deno', nodePath).args).toEqual(['run', '--allow-all'])
+  })
+
+  it('所有非 electron kind 都给出同一条、可读的不可用原因', () => {
+    for (const kind of ['node', 'bun', 'deno', 'custom'] as const) {
+      const reason = getRuntimeIncompatibility(kind)
+      expect(reason, kind).toBeTruthy()
+      expect(reason, kind).toMatch(/Electron/)
+    }
+    expect(getRuntimeIncompatibility('electron')).toBeNull()
   })
 })
 
@@ -159,7 +171,7 @@ describe('runtime 探测', () => {
 describe('3.5 参数等价性——跨 runtime spawn 行为对齐', () => {
   // 固定测试值：一个假想入口脚本 + 固定业务参数
   const ENTRY = '/path/to/worker-entry.mjs'
-  const BIZ_ARGS = ['--task=abc', '--session=xyz', 'extra-arg']
+  const BIZ_ARGS = ['--mode=geekAutoStartWithBossMain', '--run-record-id=7']
 
   const specs = {
     electron: defaultRuntimeSpec(),
@@ -169,35 +181,34 @@ describe('3.5 参数等价性——跨 runtime spawn 行为对齐', () => {
     custom: buildNonElectronSpec('custom', process.execPath)
   }
 
-  it('3.5.1 纯函数：各 runtime 入口脚本在 processArgv 中位于 execPath+spec.args 之后', () => {
+  it('3.5.1 各 runtime 下 worker 都能从 argv 解析出 --mode（这才是真正承载的性质）', () => {
+    // 原用例断言 `entryScriptIndex === spec.args.length + 1`——那是 deriveSpawnArgs
+    // 自己的公式，测的是它跟自己一致，与生产行为无关；该函数也从未被生产代码调用，
+    // 已随本次清理删除。
+    //
+    // 真正承载的性质是：不管用哪个 runtime spawn，worker 侧那句
+    // `minimist(process.argv.slice(1))` 都要能解析出 --mode 与 --run-record-id。
+    // minimist 对具名 flag 与位置无关，所以它成立——但这要由测试钉住，
+    // 而不是靠"恰好如此"。
     for (const [kind, spec] of Object.entries(specs)) {
-      const derived = deriveSpawnArgs(spec, ENTRY, BIZ_ARGS)
-
-      // process.argv[0] = execPath, [1..spec.args.length] = spec.args
-      // entryScript 正好接在 spec.args 之后
-      expect(derived.entryScriptIndex, " entryScriptIndex").toBe(spec.args.length + 1)
-      expect(derived.processArgv[derived.entryScriptIndex], " entry at index").toBe(ENTRY)
-
-      // 业务参数接在入口脚本之后
-      expect(derived.bizArgsStartIndex, " bizArgsStartIndex").toBe(spec.args.length + 2)
-      expect(
-        derived.processArgv.slice(derived.bizArgsStartIndex),
-        " bizArgs slice"
-      ).toEqual(BIZ_ARGS)
+      const spawnArgs = [...spec.args, ENTRY, ...BIZ_ARGS]
+      const processArgv = [spec.execPath, ...spawnArgs]
+      const parsed = minimist(processArgv.slice(1))
+      expect(parsed.mode, `${kind}: --mode`).toBe('geekAutoStartWithBossMain')
+      expect(String(parsed['run-record-id']), `${kind}: --run-record-id`).toBe('7')
     }
   })
 
   it('3.5.2 任务代码用 indexOf 定位入口脚本再 slice——跨 runtime 拿到相同 bizArgs', () => {
     function readBizArgs(argv: string[], entry: string): string[] {
       const idx = argv.indexOf(entry)
-      expect(idx, "entry must be in argv").not.toBe(-1)
+      expect(idx, 'entry must be in argv').not.toBe(-1)
       return argv.slice(idx + 1)
     }
 
     for (const [kind, spec] of Object.entries(specs)) {
-      const derived = deriveSpawnArgs(spec, ENTRY, BIZ_ARGS)
-      const read = readBizArgs(derived.processArgv, ENTRY)
-      expect(read, " readBizArgs").toEqual(BIZ_ARGS)
+      const processArgv = [spec.execPath, ...spec.args, ENTRY, ...BIZ_ARGS]
+      expect(readBizArgs(processArgv, ENTRY), kind).toEqual(BIZ_ARGS)
     }
   })
 
@@ -230,9 +241,9 @@ describe('3.5 参数等价性——跨 runtime spawn 行为对齐', () => {
     )
 
     async function runWithSpec(spec: typeof specs.electron): Promise<string[]> {
-      const derived = deriveSpawnArgs(spec, entryScript, BIZ_ARGS)
+      const spawnArgs = [...spec.args, entryScript, ...BIZ_ARGS]
       return new Promise((resolve, reject) => {
-        const child = spawn(spec.execPath, derived.spawnArgs, {
+        const child = spawn(spec.execPath, spawnArgs, {
           env: { ...process.env, ...(spec.env ?? {}) },
           stdio: ['ignore', 'pipe', 'pipe']
         })

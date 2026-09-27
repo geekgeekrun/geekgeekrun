@@ -5,7 +5,9 @@ import {
   probeRuntime,
   defaultRuntimeSpec,
   getRuntimeConfigFilePath,
-  type ProbeResult
+  getRuntimeIncompatibility,
+  type ProbeResult,
+  type RuntimeKind
 } from './runtime.js'
 
 /**
@@ -33,8 +35,18 @@ export class RuntimesController {
       probeRuntime(def.execPath)
     ])
 
+    // 候选运行时及各自能不能用——规范「运行时能力的如实告知」要求列出
+    // 候选与**不可用原因**，让界面能在用户选择时就说清楚，而不是等任务崩了才知道
+    const candidates: RuntimeCandidate[] = (
+      ['electron', 'node', 'bun', 'deno', 'custom'] as RuntimeKind[]
+    ).map((kind) => {
+      const reason = getRuntimeIncompatibility(kind)
+      return { kind, compatible: reason === null, incompatibleReason: reason }
+    })
+
     return {
       configFilePath: getRuntimeConfigFilePath(),
+      candidates,
       config,
       resolved: {
         kind: resolved.kind,
@@ -59,9 +71,19 @@ export interface ResolvedRuntimeView {
   env: Record<string, string> | null
 }
 
+/** 一个候选运行时及其可用性判断 */
+export interface RuntimeCandidate {
+  kind: string
+  compatible: boolean
+  /** 不可用时的原因；可用时为 null */
+  incompatibleReason: string | null
+}
+
 export interface RuntimesResponse {
   /** runtime.json 的绝对路径（诊断用） */
   configFilePath: string
+  /** 候选运行时及其可用性——供界面在**选择时**就告知限制 */
+  candidates: RuntimeCandidate[]
   /** runtime.json 的原始解析结果；文件不存在或非法时为 null */
   config: ReturnType<typeof readRuntimeConfig>
   /** daemon 实际会用的 spawn 规格（经过回退） */
