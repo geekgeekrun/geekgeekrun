@@ -10,6 +10,13 @@
 > - **未覆盖**：`pnpm test:e2e`（需 `build:unpack` + 桌面环境）；Windows 专项（`taskkill`
 >   / 命名管道 / Job Object）在 macOS 上无法验证
 
+> ---
+>
+> **📌 当前状态（2026-09-27 收尾后）** —— 本文以下各节保留评审当时的原始判断，
+> 处理结果以各条目的 ✅ 标注与 **§八** 为准。一句话：
+> **待办清单十组全清、蓝图三项功能全部落地并归档、10 个归档变更的台账已逐条回填核实。
+> 整份文档只剩一项未完成——Windows 专项（需 Windows 机器）。**
+
 ---
 
 ## 〇 · 本次评审的覆盖面（重要：本文**不是**穷尽审计）
@@ -103,7 +110,9 @@
 `sqlite-plugin-via-daemon-endpoints`、`pause-and-confirm-on-restart-loop`、
 `configurable-runtime-dir-via-env`、`fix-test-tooling-portability`。
 
-### 1.2 剩余在途（均刚立项，几乎未动工）
+### 1.2 剩余在途（均刚立项，几乎未动工）—— ✅ **2026-09-27 已全部落地并归档**
+
+评审当时：
 
 ```
 daemon-config-api      3/17 tasks
@@ -113,6 +122,10 @@ autostart-on-login     1/9  tasks
 
 这三项由 `c6edbfc` 一次性立项，勾掉的都是「读现状 / 写 delta」这类计划性任务，
 **没有任何运行时代码落地**（已 grep 确认：daemon 无 config / schedules / logs 控制器）。
+
+**现在**：三项均已实现、补齐 delta、归档（见 §八 之 三）。顺带发现并修掉了一个
+它们自身的规范问题——三者建起来时都带 `skip_specs: true`，也就是**归档后主 spec 里
+查不到这三块能力**；补了 5 份 delta 才归档。
 
 ### 1.3 结论：进度是「骨架已换完，两块肉还没长上」
 
@@ -1129,3 +1142,107 @@ packages/ui/dist/mac-arm64/GeekGeekRun.app/Contents/MacOS/GeekGeekRun \
 npx asar list packages/ui/dist/mac-arm64/GeekGeekRun.app/Contents/Resources/app.asar | grep -E "^/out/(main|preload|renderer)$"
 grep -rn "renderer/index.html" packages/ui/src/main/features/*/window.ts packages/ui/src/main/window/mainWindow.ts
 ```
+
+---
+
+## 八 · 收尾（2026-09-27）
+
+§四 的十组待办清完之后，「这次重构还剩什么」按三条线收尾。三条都做完了，本节记录
+**做了什么、以及做的过程中发现了什么原先不知道的事**——后者才是这一节的价值。
+
+### 八.1 台账回填：10 个归档变更的 tasks 逐条核实（`9485c2a`）
+
+**问题**：归档时勾没勾、勾得对不对，此前没人验过。而 CLAUDE.md 明说
+「实施进度的唯一事实来源是 tasks.md 的勾选框」——台账不准，`openspec list` 的
+X/Y 就是假的，后续判断「哪些还没做」也就无从谈起。
+
+**做法**：对 10 个归档变更的 **159 个条目**逐条回到代码核实。
+
+**结果**：
+
+| | 条数 |
+|---|---|
+| 核实确实做完了 | **109** |
+| **确实没做，却被归档成做完了** | **50** |
+
+50 条里 5 条够格立成缺陷条目，记为 KI-11..KI-15（当时编号 KI-10..KI-14，
+本次因与既有 KI-10 撞号而整体后移）：落库失败处置策略从未定过、MCP 不是真会话、
+熔断的「征询用户」整条链路未接通、写入端点无 workerId 校验、依赖下载仍用退出码 80。
+
+**这件事本身的结论比那 50 条更重要**：`openspec validate --archived`
+（CLAUDE.md 建议挂 pre-commit 的那条）此刻仍有 **7 个归档变更不过**——
+它们就是「任务没做完就归档」的存量。这条校验没挂上，所以没人被拦住。
+
+### 八.2 P6 运行时可插拔：把「不兼容」挡在选择时（`ced6be0`）
+
+CR2 的 C1 已判定 P6「名义存在、实测完全跑不起来」。收尾时的处置不是硬修——
+非 electron 运行时跑 worker 会 `ERR_REQUIRE_ESM`，那是依赖链的问题，不是几行能解的。
+处置是**如实告知**：`getRuntimeIncompatibility(kind)` 对每种不兼容的运行时给出原因
+（含解除条件），选择时就拒绝，而不是让任务起来之后崩掉再去猜为什么。
+同时删掉了从未被调用的 `deriveSpawnArgs`。
+
+这条与 §八.4 的开机自启是同一个判断：**宁可说「不行，因为 X」，也不要假装行。**
+
+### 八.3 蓝图剩余三项功能（`2632154` / `6682bab` / `919f6cb` / `373c985`）
+
+| 变更 | 落点 | 刻意做小的地方 |
+|---|---|---|
+| `daemon-config-api` | 配置读写收敛到 daemon HTTP（白名单 + 路径穿越校验 + 原子写 + `config-updated` 广播） | 凭据类 storage 文件**刻意不进白名单**；守护进程不可达时界面**退化为直接落盘且不静默** |
+| `schedules-engine` | 60s 扫描、到点起任务、owner 为 `schedule:<id>`；配套解封 MCP 对应工具 | 固定间隔不做 cron；**错过不补跑**；**先顺延 nextRunAt 再 spawn**（反过来会变成连续启动） |
+| `autostart-on-login` | 登录项开关，落在左侧导航「全局设置」组 | 开发态**显式不可用**（注册的会是 Electron 自身二进制）；set 后**回读系统实际状态**，不回显入参；**不另存一份开关状态** |
+
+**过程中发现的三件事**（都不在原计划里）：
+
+1. **三个变更都带 `skip_specs: true`**——建起来时就被标成「没有规范增量」。
+   但它们是实打实的行为变更，这样归档等于**主 spec 里查不到这三块能力**，
+   后续变更重取 delta 时也看不见。补了 5 份 delta 才归档。
+2. **两条「决定不做」被留成了未勾选的任务**（preload 直连、调度改走 ConfigService）。
+   「决定不做」不是「还没做」——留着空勾选框会让 `validate --archived` 永远拦住它们。
+   改成非任务的说明块，理由原样保留。
+3. **KI 编号撞号**：台账回填新增的条目与既有 KI-10（find-chrome-bin）重号，
+   而后者被一个归档变更的 tasks 引用过。后移新条目，并把 find-chrome-bin
+   那条补进表格（它此前只有正文、没进索引表）。
+
+### 八.4 顺带修掉的规范缺陷：三份主 spec 的 delta 从未生效（`e7f6896`）
+
+归档前扫主 spec 时发现的，**不在任何清单里**：`9c3da17`（归档
+`standalone-assistant-modes`）把 delta **原样追加**到了三份主 spec 末尾，
+而不是就地替换同名 requirement。
+
+危害不是「重复了一段」。`openspec` 自己的校验说得很清楚：主 spec 只解析
+`## Requirements` 段内的内容，delta 头会**截断**解析——这三条 MODIFIED
+**从归档那天起就是不可见的**，validate / list / archive 一律看不到，
+后续变更基于主 spec 重取 delta 会拿到被替换掉的旧版本。
+
+修法是把泄漏段的 requirement 块（正文 + 全部 scenario）就地替换掉同名旧块。
+内容零丢失——新增的三条 scenario 现在才第一次真正进入主 spec。
+
+> **这是 CLAUDE.md 里「归档会让未落地的 delta 失效」那一节的反面案例**：
+> 那节讲的是归档**之后**要给别的变更做 rebase；这里是归档**本身**没做对。
+> 两者的共同根因是 delta 合并全靠手工，没有任何东西会在合错时告诉你。
+> 挂上 `openspec validate --specs --strict` 能拦住它——但见下面的 KI-16。
+
+### 八.5 收尾后的状态
+
+**已全部完成**：§四 待办十组（G/H/A/I/B/C/D/E/J/F）· 蓝图三项功能 · 台账回填 ·
+P6 处置 · 主 spec 结构修复。
+
+**仍未完成（1 项）**：`fix-block-set-dedup` 的 **4.9 Windows 专项**
+（`taskkill /T` 整树终止、锁文件竞态）。macOS 上做不了，该变更因此标注
+「不具备合并条件」，暂留 `changes/`。**这是唯一需要另一台机器的事。**
+
+**规范工件侧的两笔存量**（不影响行为，但让「全绿」这个信号失效）：
+
+- `openspec validate --archived`：**7 个归档变更不过**——存量的「任务没做完就归档」，
+  即 §八.1 那 50 条的载体。
+- `openspec validate --specs --strict`：**10/18 不过**——全部是 baseline 归档时留下的
+  `TBD` Purpose 占位（KI-16）。纯文档工作，可单独成一个 change。
+
+两条都建议挂进 CI 或 pre-commit——**不挂上，同类问题还会再发生一次**：
+§八.1 的 50 条、§八.4 的 delta 泄漏，都是「有校验能拦、但没人跑」造成的。
+
+**代码侧未修的缺陷**：KI-11..KI-15 五条（详见 `openspec/KNOWN-ISSUES.md`），
+其中 KI-13（熔断只有「熔断」没有「征询」，实际是静默自动重启）与 KI-12（MCP 不是真会话，
+硬杀时任务成孤儿）两条值得优先——它们都是「规范承诺了、代码只做了一半」，
+而不是单纯的小 bug。
+
