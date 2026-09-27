@@ -1,0 +1,68 @@
+# 推送与 PR 上的门槛。
+#
+# 为什么新增这条：在它之前，仓库里唯一的 workflow 是 `release-ui.yml`，只由
+# `ui-v*` tag 触发。也就是说**日常推送不跑任何检查**。后果是实测过的：
+# 一个 `try` 少了闭合花括号（`c2db60a`）让 UI 连续 13 个提交、跨 8 个已归档变更
+# 都构建不出来，而这期间每次都只跑了 `pnpm test:unit`——单测恰好不加载那个文件，
+# 于是一路全绿。门槛不进 CI，等于没有门槛。
+#
+# 各步骤的分工：
+#   verify:modules        删文件漏消费方（静态解析，不依赖构建）
+#   verify:worker-clean   worker 传递依赖里混进 Electron UI API
+#   typecheck 棘轮        语法错误零容忍 + 历史类型欠账只降不升
+#   test:unit             既有单测
+#   build                 真正把 UI 打出来——语法/解析类问题的终审
+name: CI
+
+on:
+  push:
+    branches:
+      - '**'
+    tags-ignore:
+      - '**'
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-22.04
+    env:
+      # CI 不需要下载 Chromium：这里只做静态校验、单测与构建，不跑真实浏览器
+      PUPPETEER_SKIP_DOWNLOAD: 'true'
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20.16.0'
+
+      - name: Install pnpm
+        run: npm i pnpm@8.15.9 -g
+
+      - name: Install dependencies
+        run: pnpm i --force
+
+      # —— 静态校验：不依赖构建产物，最快失败 ——
+      - name: Verify module resolution
+        run: pnpm run verify:modules
+
+      - name: Verify worker has no Electron UI deps
+        run: pnpm run verify:worker-clean
+
+      # —— 语法错误零容忍；历史类型欠账只降不升 ——
+      - name: Typecheck ratchet
+        run: pnpm run verify:typecheck-ratchet
+
+      - name: Unit tests
+        run: pnpm run test:unit
+
+      # —— 终审：UI 必须真的能构建出来 ——
+      - name: Build UI
+        run: pnpm --filter geekgeekrun-ui build
