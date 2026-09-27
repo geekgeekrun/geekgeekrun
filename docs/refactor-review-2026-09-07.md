@@ -138,18 +138,17 @@ HTTP + WebSocket 单一底座**，且 `pm` / `run-core-*` 两个旧脚手架包�
 | `openspec validate --strict` | 未跑（三个在途变更尚在计划期） | — |
 | `pnpm test:unit` | ✅ **99 文件 / 911 用例全绿**，17.5s | 输出里有 `UiRequestsService` 的大量 DEBUG 日志噪音（含一条 `child error: spawn ENOENT`，属预期用例） |
 | `pnpm test:coverage` | ❌ **红** | 行覆盖 **73.23%**，门槛 80%，`exit 1` |
-| `pnpm test:e2e` | ❌ **跑不了** | 前置的 `build:unpack` 必然失败——见下 |
+| `pnpm test:e2e` | ⚠️ 已解除阻塞，仍未跑 | 构建已修复（见下），但需桌面环境 |
 
-**门槛之外、但同属 CLAUDE.md「常用命令」的两条，也是红的**（由 §五 批次二的 D10 引起）：
+**门槛之外、但同属 CLAUDE.md「常用命令」的两条**（初次核实时均为红，由 D10 引起）：
 
-| 命令 | 结果 | 说明 |
-|----|----|----|
-| `pnpm --filter geekgeekrun-ui typecheck` | ❌ `Exit status 2` | `READ_NO_REPLY_AUTO_REMINDER_MAIN/index.ts` 有 **语法错误**（TS1472 ×2 + TS1005） |
-| `pnpm --filter geekgeekrun-ui build` | ❌ `Exit status 1` | 同一处，esbuild `Expected "finally" but found "sendToDaemon"` |
+| 命令 | 初次核实 | 修复后（G 组） | 说明 |
+|----|----|----|----|
+| `pnpm --filter geekgeekrun-ui build` | ❌ `Exit status 1` | ✅ **绿** | 见 G 组：D10 语法错误 + D1 缺失模块 + D16 文件被清空，三处都挡着构建 |
+| `pnpm --filter geekgeekrun-ui typecheck` | ❌ `Exit status 2`（语法错误） | ⚠️ 语法错误已清零，仍有 **131 个类型错误** | **经核实是历史遗留**：`tsconfig` 自 `c4ebdb0` 起未改，且其中 8 个报错文件与 `c4ebdb0` **逐字相同**（26 处）。不在本轮重构引入范围，已用棘轮锁住不再增加（见 H 组） |
 
-也就是说 **四条验收门槛里只有一条是绿的**（`test:unit`），一条红（`test:coverage`），
-一条跑不了（`test:e2e`，因为构建就过不去），一条未跑（`openspec validate`）。
-`test:unit` 之所以能全绿，是因为它碰不到那个编译不过的文件——详见 D10。
+初次核实时 **四条验收门槛只有一条绿**。G 组修完后构建恢复，`test:e2e` 的阻塞已解除。
+`test:unit` 当初之所以能全绿，是因为它碰不到那个编译不过的文件——详见 D10。
 
 覆盖率明细（低于 50% 的 include 范围内文件）：
 
@@ -356,9 +355,9 @@ KI-2（block-set 键身份不一致，🟠 去重可能失效）、KI-3、KI-4�
 
 > 分组即建议的提交/变更边界。每组独立可回滚，符合 CLAUDE.md 的「纯搬运与行为变更分开提交」。
 
-> **执行顺序：G 组必须最先。** 现在 `pnpm --filter geekgeekrun-ui build` 是失败的（D10），
-> 在修好它之前，A/B/C/I 各组的任何改动都无法用 `typecheck` / `build` / `e2e` 验证 ——
-> 那等于继续盲改。顺序建议：**G → H → A → I → B → C → D/E/J → F**。
+> **执行顺序：G → H → A → I → B → C → D/E/J → F。**
+> **G、H 两组已完成**（2026-09-27）：构建已恢复、CI 门槛已建立，后续各组现在可以
+> 用 `build` / `test:unit` / `verify` 真正验证了。剩下从 **A 组**接着做。
 
 ### A · 立刻修：主流程阻断（建议新变更 `fix-session-register-and-owner-wiring`）
 
@@ -418,33 +417,54 @@ KI-2（block-set 键身份不一致，🟠 去重可能失效）、KI-3、KI-4�
 - [ ] **E7** 删 `packages/` 下三个空目录及其 stale `node_modules`。（F10-g）
 - [ ] **E8** 统一 Node 版本（本机切回 v20.16.0，或评估把 volta 钉子升到 v24 并同步 CI/打包）。（F10-h）
 
-### G · diff 审查新增：先修这一组，它挡着所有验证（建议新变更 `restore-buildability`）
+### G · 恢复可构建性 —— ✅ **已完成**（提交见 `fix(ui)` / `chore`）
 
-> **执行顺序很重要**：G1 之前做别的都是盲改 —— 现在 `build` 过不去，
-> 任何改动都没法用 `typecheck` / `build` / `e2e` 验证。
+> 完成后：`pnpm --filter geekgeekrun-ui build` **绿**，`pnpm test:unit` 911/911 **绿**。
+> `typecheck` 的语法错误已清零，剩 131 个历史类型错误（已确认为遗留，见 §二）。
 
-- [ ] **G1** 修 `READ_NO_REPLY_AUTO_REMINDER_MAIN/index.ts:313` 与 `:376` 两处未闭合的内层
-      `try`（只补闭合，**不要**把原 `finally` 里的 `app.dock` 调用加回来 —— 那是有意删的），
-      然后确认 `pnpm --filter geekgeekrun-ui typecheck` 与 `build` 均绿。（D10）
-- [ ] **G2** 修 D1：`geek-auto-start-chat-with-boss/index.mjs:12` 指向已删除的
-      `@geekgeekrun/utils/puppeteer/local-storage.mjs`。二选一：恢复 Puppeteer 版 helper，
-      或改用 Playwright 版 —— 后者需同步把 `:1723` 的 `browser` 实参改成 `context`，
-      不是改 import 就完事。（D1）
-- [ ] **G3** 修 D11：`READ_NO_REPLY_AUTO_REMINDER_MAIN/index.ts:223` 把
-      `pageMapByName.boss!.browser()` 改成该文件 `:289` 的 `context`
-      （`Browser` 没有 `pages()`，helper 要的是 `BrowserContext`）。（D11）
-- [ ] **G4** 给 `packages/utils/playwright/` 补类型（`.d.mts` 或改写为 `.ts`）——
-      这组 helper 是 Puppeteer→Playwright 迁移的公共承重件，无类型就等于把迁移风险
-      全押在人工核对上，G3 就是这么漏的。（D11）
+- [x] **G1** 修两处未闭合的内层 `try`（`:313` / `:376`）。
+      **执行时修正了本条的写法**：原文说「只补闭合」是不可能的 —— 裸 `try {}` 无
+      `catch`/`finally` 本身就是非法语法。内层 `try` 原本只为承载
+      `finally { app.dock?.hide() }`，dock 调用既已有意删除，正确做法是**删掉这层
+      多余的 `try`**。已核对语义等价（异常照样落到外层 catch）。（D10）
+- [x] **G2** 恢复 `packages/utils/puppeteer/local-storage.mjs`。
+      选择「恢复 Puppeteer 版」而非「改用 Playwright 版」，因为
+      `geek-auto-start-chat-with-boss/index.mjs` 确实仍是 Puppeteer 流程
+      （`:1721` 用的是 `page.setCookie`，Playwright 对应的是 `context.addCookies`）。
+      已核对恢复内容与被删版本逐字等价（仅 prettier 风格差异）。
+      文件头写明了「什么前提下才可以再删它」。（D1）
+- [x] **G2b**（计划外，修 G2 时暴露）恢复 `boss-operation.ts` 的 289 行文件体与 7 个导出。（D16）
+- [x] **G3** `waitForPage` 的实参改为 `pageMapByName.boss!.context()`。
+      用 `Page.context()` 而非模块级 `context` 变量：它是局部的、不依赖模块状态，
+      也正好是原 `page.browser()` 的对应物。（D11）
+- [x] **G4** 给 `packages/utils/playwright/` 补 4 份 `.d.mts`
+      （`wait` / `local-storage` / `block-navigation` / `cookie`）。
+      **已验证声明真的起作用**：故意把 G3 改回 `.browser()`，`tsc` 报
+      `TS2339: Property 'browser' does not exist on type 'Page'`；改回 `.context()` 即消失。（D11）
 
-### H · 把这次逃逸的三道口子焊上（建议新变更 `close-verification-gaps`）
+### H · 焊上验证口子 —— ✅ **已完成**
 
-- [ ] **H1** `typecheck` + `build` 接进 CI / pre-push。**这轮最贵的教训**：D10 从 `c2db60a`
-      起断了 13 个提交、跨 8 个已归档变更，而门槛里只有 `test:unit` 被实跑，
-      它恰好碰不到那个文件。（D10）
-- [ ] **H2** 加「全部包入口可被 `import()`」冒烟测试 —— 遍历各包 entry 逐个动态导入。
-      本轮实测 13 个入口只有 1 个失败，成本极低；它本可以在 `1439ff0` 当天拦住 D1。（D1/D14）
-- [ ] **H3** 把 `scripts/verify-p5-worker-clean.mjs` 一并接进同一条流水线（与 §四 D2 合并）。
+> 背景：本仓库此前**没有任何 push / PR 上的 CI**，唯一的 workflow 是
+> `release-ui.yml`（只由 `ui-v*` tag 触发）。这就是 D10 能活 13 个提交的根因。
+
+- [x] **H1** 新增 `.github/workflows/ci.yml`，push（非 tag）与 PR 触发，顺序为
+      `verify:modules` → `verify:worker-clean` → `typecheck 棘轮` → `test:unit` → `build UI`
+      （静态检查在前、最快失败；构建在最后做终审）。整条流水线已在本地按同样顺序实跑通过。
+- [x] **H2** 新增 `scripts/verify-module-resolution.mjs` + `pnpm verify:modules`。
+      **设计上放弃了原方案**「逐个 `await import()`」：它会误报 —— 例如
+      `@geekgeekrun/sqlite-plugin/dist/entity/ChatStartupLog` 这类**无扩展名**说明符
+      在 Node ESM 下解析失败，但它走的是 vite/rollup 打包，打包器会补扩展名。
+      改为**按打包器与 TypeScript 的规则做静态解析**（含 `.js`→`.ts` 改写、
+      `/index.*`、`dist/`→`src/` 回退），范围只覆盖相对路径与 `@geekgeekrun/*`
+      （外部 npm 包交给 pnpm，重做只会误报）。
+      **已验证能看见失败**：把 D1 的文件临时移走，脚本准确报出那一条并 `exit 1`。
+- [x] **H3** `verify-p5-worker-clean.mjs` 接入同一条流水线（`pnpm verify:worker-clean`）。
+- [x] **H4**（计划外）新增 `scripts/verify-typecheck-ratchet.mjs` + 基线文件。
+      typecheck 有 131 个历史错误，要求一次清零等于让这条门槛无限期进不了 CI，
+      而「进不了 CI」正是问题的根源。棘轮的两条规则：
+      **语法错误零容忍**（TS1xxx，一个都不许有）+ **类型错误只降不升**。
+      语法错误单独计数是必要的 —— 实测制造一个语法错误时，**总错误数反而从 131 掉到 2**
+      （语义检查被抑制），只看总数的棘轮会放行。已验证它能抓住 D10 的原始形态。
 
 ### I · diff 审查发现的行为回归（建议新变更 `fix-migration-regressions`）
 
@@ -505,10 +525,19 @@ KI-2（block-set 键身份不一致，🟠 去重可能失效）、KI-3、KI-4�
     '.../packages/geek-auto-start-chat-with-boss/node_modules/@geekgeekrun/utils/puppeteer/local-storage.mjs'
     imported from .../packages/geek-auto-start-chat-with-boss/index.mjs
   ```
-- **影响**：这是 `mainLoop` / `initPuppeteer` 所在的文件。
-  `flow/GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN/index.ts:102` 用 `await import()` 动态加载它，
-  且该包在 `electron.vite.config.ts` 的 `externalizeDepsPlugin.exclude` **之外**（保持 external，
-  运行时从 node_modules 解析）——所以**构建能过，运行时炸**：自动开聊任务一启动即 reject。
+- **影响**：这是 `mainLoop` / `initPuppeteer` 所在的文件，
+  由 `flow/GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN/index.ts:102` 的 `await import()` 加载。
+- **⚠️ 本条的影响判断在修复时被订正**：初稿据 `externalizeDepsPlugin.exclude` 推断该包
+  「保持 external → 构建能过、运行时炸」。**推断错了**。修好 D10 让构建能往下走之后，
+  rollup 实测报的是
+
+  ```
+  [vite]: Rollup failed to resolve import "@geekgeekrun/utils/puppeteer/local-storage.mjs"
+    from ".../packages/geek-auto-start-chat-with-boss/index.mjs"
+  ```
+
+  ——该包是被**打进 bundle** 的，所以 D1 同样是**构建期**失败。教训是：涉及打包器行为的
+  结论要以实跑为准，不要从配置反推。
 - **为什么三道防线都没拦住**：`index.mjs` 在 `coverage.exclude` 里（「无法脱站测试」），
   单测不加载它；E2E 的 `auto-start-chat.spec.ts` 不触达真实 BOSS，也不会走到 `mainLoop`；
   `verify-p5-worker-clean.mjs` 只查 Electron API，不查模块可解析性。
@@ -705,6 +734,36 @@ KI-2（block-set 键身份不一致，🟠 去重可能失效）、KI-3、KI-4�
   - 然后重跑 `typecheck` + `build`，再重新评估 D11 与 D1 —— 它们都在这个文件能编译之后才可能被 E2E 触达；
   - 防回归：把 `typecheck` 和 `build` 接进 CI / pre-push（见待办 G2）。**只跑单测的门槛挡不住语法错误。**
 
+#### 🔴 D16 · `boss-operation.ts` 整个文件体被误删，7 个导出全没了（修 G 组时才暴露）
+
+这条是**修 D10 之后才浮出来的** —— 构建能往下走，才走到它。这本身说明一件事：
+构建断掉期间积累的问题不止一个，`build` 绿之前没人知道底下还埋着什么。
+
+- **位置**：`packages/ui/src/main/flow/READ_NO_REPLY_AUTO_REMINDER_MAIN/boss-operation.ts`
+- **引入提交**：`141ac2d refactor: READ_NO_REPLY_AUTO_REMINDER_MAIN Puppeteer → Playwright`
+- **提交信息里写的**：
+
+  > boss-operation.ts:
+  >   import { Page } from 'puppeteer' → import type { Page } from 'playwright'
+
+  **实际发生的**：292 行只剩 3 行（就是那 3 行 import），文件体 289 行连同全部导出被删。
+  该提交自己的 diffstat 就写着 `boss-operation.ts | 291 +--------------------`，没人看。
+- **丢失的 7 个导出与它们的活消费方**：
+
+  | 导出 | 消费方 |
+  |---|---|
+  | `sendMessage` / `getGptContent` / `sendLookForwardReplyEmotion` | `READ_NO_REPLY_AUTO_REMINDER_MAIN/index.ts`（发消息、取 LLM 回复、发「盼回复」表情——已读不回提醒的**全部**核心动作） |
+  | `getValidTemplate` / `writeDefaultAutoRemindPrompt` / `defaultPromptMap` | `OPEN_SETTING_WINDOW/ipc/index.ts`（提醒话术模板的读写 IPC） |
+  | `requestNewMessageContent` | `features/readNoReplyReminderLlmMock/ipc.ts`（LLM 测试助手） |
+- **为什么没被发现**：`c2db60a`（D10）已经让构建断了，`141ac2d` 之后再没有任何一次
+  成功构建能报出「`sendMessage` is not exported」。两个缺陷互相掩护。
+- **修复**（G 组已做）：从 `141ac2d^` 取回文件体，只施加该提交**声称**要做的那一处改动
+  （`import { Page } from 'puppeteer'` → `import type { Page } from 'playwright'`）。
+  已核对：恢复后的文件与 `141ac2d^` 的差异**只有第 1 行**。
+  函数体内用到的 `page.$()` / `page.click()` / `ElementHandle.click()` / `ElementHandle.type()`
+  在 Playwright 里都存在（已从 `playwright-core/types/types.d.ts` 逐个核对），
+  所以原提交的判断本身是对的 —— 错的只是那次编辑。
+
 #### 🟠 D11 · Playwright 迁移把 `Browser` 当 `BrowserContext` 传给 `waitForPage`
 
 - **位置**：`packages/ui/src/main/flow/READ_NO_REPLY_AUTO_REMINDER_MAIN/index.ts:222-223`
@@ -721,10 +780,16 @@ KI-2（block-set 键身份不一致，🟠 去重可能失效）、KI-3、KI-4�
   |---|---|---|
   | `Browser` | ❌ 无 | 只有 `contexts()`；`'page'` 也不是它的事件 |
   | `BrowserContext` | ✅ 有 | `'page'` 是它的事件 |
-- **后果**：`check()` 第一行 `context.pages()` 抛 `TypeError`。该异常在 `try/catch` **之外**
-  （catch 只包住 predicate），而 `check()` 是以 `void check()` 浮空调用的 ⇒ 变成 unhandled rejection；
-  外层 Promise 无人 resolve，10 秒后以 `waitForPage timeout after 10000 ms` reject。
-  即「点开职位标题、等详情页」这一步**必然超时失败**。
+- **后果（修复时订正，比初稿更糟）**：初稿推断是「传进去之后在 `context.pages()` 处抛
+  TypeError，最终超时」。补上 `.d.mts` 后 `tsc` 给出的是更前面的错误：
+
+  ```
+  error TS2339: Property 'browser' does not exist on type 'Page'.
+  ```
+
+  Playwright 的 `Page` 上**根本没有 `browser()` 方法**（那是 Puppeteer 的 API）。
+  所以它在**进入 `waitForPage` 之前**就抛 `TypeError: ...browser is not a function`，
+  由 `:221` 的 `try` 接住 —— 「点开职位标题、等详情页」这一步恒定失败，连超时都等不到。
 - **为什么 typecheck 没拦住**：`packages/utils/playwright/*.mjs` 是**无类型声明**的 `.mjs`，
   参数隐式 `any`。同目录只有 `*.test.mjs`，没有 `.d.ts`。
 - **修复方向**：调用点改传 context（该文件 `:289` 已有模块级 `context` 变量）；
@@ -893,4 +958,25 @@ node -e "const s=require('fs').readFileSync('node_modules/playwright-core/types/
 # 变更面统计（§〇 的数字来源）
 git diff --shortstat c4ebdb0..c6edbfc
 git diff --name-status c4ebdb0..c6edbfc -- 'packages/**' | grep -vE '\.(test|spec)\.' | grep -vE '/(dist|node_modules)/'
+```
+
+### G/H 完成后的验证命令
+
+```bash
+# 整条 CI 流水线（与 .github/workflows/ci.yml 同顺序）
+pnpm run verify:modules && pnpm run verify:worker-clean \
+  && pnpm run verify:typecheck-ratchet && pnpm run test:unit \
+  && pnpm --filter geekgeekrun-ui build
+```
+
+```bash
+# 证明模块解析校验确实能看见失败：临时移走 D1 的文件，应当 exit 1 并指名道姓
+mv packages/utils/puppeteer/local-storage.mjs /tmp/held.mjs
+node scripts/verify-module-resolution.mjs; echo "退出码=$?"
+mv /tmp/held.mjs packages/utils/puppeteer/local-storage.mjs
+```
+
+```bash
+# 修掉一批类型错误后，下调棘轮基线
+pnpm run verify:typecheck-ratchet --update
 ```
