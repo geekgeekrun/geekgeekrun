@@ -6,6 +6,7 @@ import minimist from 'minimist'
 import { runCommon } from './features/run-common'
 import { launchDaemon } from './flow/OPEN_SETTING_WINDOW/launch-daemon'
 import { app } from 'electron'
+import { UI_ASSISTANT_MODES } from '@geekgeekrun/protocol/ui-modes.mjs'
 
 const isUiDev = process.env.NODE_ENV === 'development'
 const enableLogToFile = process.env.GEEKGEEKRUN_ENABLE_LOG_TO_FILE === String(1)
@@ -28,15 +29,10 @@ console.log('parsed commandline args:', commandlineArgs)
 
 const runMode = commandlineArgs['mode']
 
-// 独立助手模式安全网：所有窗口关闭后 app.quit()，防止进程挂起
-const STANDALONE_MODES = new Set([
-  'messageBox',
-  'cookieAssistant',
-  'browserAssistant',
-  'llmConfig',
-  'resumeEditor',
-  'readNoReplyReminderLlmMock'
-])
+// 独立助手模式安全网：所有窗口关闭后 app.quit()，防止进程挂起。
+// 清单与守护进程**共用同一份**（protocol），避免两侧各写一遍而漂移——
+// 守护进程据同一份校验界面请求的 mode 入参。
+const STANDALONE_MODES = new Set<string>(UI_ASSISTANT_MODES)
 if (runMode && STANDALONE_MODES.has(runMode)) {
   app.on('window-all-closed', () => {
     app.quit()

@@ -29,9 +29,23 @@
 - [x] 4.4 手动以 `--mode=messageBox` 启动打包产物复现 ERR_FILE_NOT_FOUND
 - [x] 4.5 修六个 `window.ts` 的 renderer / preload 路径
 - [x] 4.6 重新打包，确认 ERR_FILE_NOT_FOUND 消失
-- [x] 4.7 重跑全量 E2E：**53 passed / 0 failed / 3 skipped**
-- [x] 4.8 试跑 3 个被 skip 的 daemon 集成用例：仍失败，但症状与代码注释记载的原因
-      不一致（注释说沙箱 ECONNRESET，实际是 `fetch failed`）。已还原 skip 并记录
+- [x] 4.7 重跑全量 E2E：53 → 解封 6.4b 后 **54 passed / 0 failed / 2 skipped**
+- [x] 4.8 处置 3 个被 skip 的 daemon 集成用例——**原记载的 skip 理由不成立**：
+      它们失败不是因为沙箱，而是因为 `findUiProcessByMode()` 的实现第一行就是
+      `if (process.platform !== 'win32') return []`，加上用例用 `taskkill`。
+      也就是说 6.4 / 6.5 是**结构上的 Windows 专项**；而 6.4b 根本不碰这两样，
+      是被连坐 skip 的。处置：
+      - 6.4 / 6.5 改为**按平台条件跳过**（`test.skip(process.platform !== 'win32')`）。
+        此前是**无条件** skip——意味着即使在 Windows 上跑也不执行；改后在 Windows 上
+        会真正运行，正是 4.9 需要的。
+      - 6.4b 独立成不限平台的 describe，**现已在 macOS 上通过**。
+- [x] 4.8b 6.4b 解封后立刻暴露一个真实缺陷：`POST /api/ui-requests` 只校验
+      「mode 是非空字符串」，不校验是否已登记。而界面进程入口的 `switch` 有 default
+      分支会打开**设置主窗**，且本端点按设计不设超时 ⇒ 拼错的 mode 会悄悄开出不相干
+      的窗口并让调用方**永远挂起**，违反本端点规范「MUST NOT 无限挂起」。
+      已修：模式清单提到 `@geekgeekrun/protocol/ui-modes.mjs` 由守护进程与界面入口
+      **共用同一份**，未登记的 mode 返回 400（错误信息列出合法取值）。
+      配 4 条单测 + 1 条 E2E。
 - [ ] 4.9 **Windows 专项未验证 —— 本变更据此「不具备合并条件」**
       （`taskkill /T` 的整树终止、锁文件竞态）。本机为 macOS，做不了；
       按 CLAUDE.md「跨平台专项没跑通就不算完成」，**本变更暂不归档**，

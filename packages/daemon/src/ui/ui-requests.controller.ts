@@ -10,6 +10,15 @@ import {
 } from '@nestjs/common'
 import { UiRequestsService } from './ui-requests.service.js'
 
+// protocol 是 ESM，动态 import（与 task-manager 里 getProtocol 的做法一致）
+let uiModesReady: Promise<any> | null = null
+function getUiModes() {
+  if (!uiModesReady) {
+    uiModesReady = import('@geekgeekrun/protocol/ui-modes.mjs')
+  }
+  return uiModesReady
+}
+
 /**
  * UI 请求控制器——worker 侧通过这个端点让 daemon 代为派生 Electron UI 进程。
  *
@@ -44,6 +53,19 @@ export class UiRequestsController {
   ): Promise<{ ok: true; exitCode: number | null; signal: string | null }> {
     if (!body.mode || typeof body.mode !== 'string') {
       throw new HttpException('mode is required', HttpStatus.BAD_REQUEST)
+    }
+    // 必须校验 mode 是否**已登记**，只判「非空字符串」不够。
+    //
+    // 界面进程入口的 `switch (runMode)` 有一个 default 分支，它会打开设置主窗。
+    // 于是一个拼错的 mode 不会报错，而是悄悄开出一个完全不相干的窗口；
+    // 又因为本端点按设计**不设固定超时**（挂起到界面进程结束为止），
+    // 调用方会就此永远挂着——违反本端点规范里「MUST NOT 无限挂起」那一条。
+    const { isUiAssistantMode, UI_ASSISTANT_MODES } = await getUiModes()
+    if (!isUiAssistantMode(body.mode)) {
+      throw new HttpException(
+        `unknown mode "${body.mode}"; expected one of: ${UI_ASSISTANT_MODES.join(', ')}`,
+        HttpStatus.BAD_REQUEST
+      )
     }
 
     // 从 Node.js http.IncomingMessage 拿 abort 信号

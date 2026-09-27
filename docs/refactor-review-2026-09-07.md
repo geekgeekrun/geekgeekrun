@@ -160,7 +160,7 @@ HTTP + WebSocket 单一底座**，且 `pm` / `run-core-*` 两个旧脚手架包�
 | `pnpm --filter geekgeekrun-ui typecheck` | ⚠️ 仍有 131 个**历史**类型错误，已由棘轮锁住不增 |
 | `pnpm verify:modules` / `verify:worker-clean` / `verify:typecheck-ratchet` | ✅ 绿 |
 | `openspec validate <change> --strict` | ✅ 本轮 7 个变更全通过 |
-| `pnpm test:e2e` | ✅ **53 passed / 0 failed / 3 skipped**（首次跑通时为 42/9/3，9 个失败同一根因已修）。Windows 专项仍未验证 |
+| `pnpm test:e2e` | ✅ **54 passed / 0 failed / 2 skipped**（首次跑通时为 42/9/3）。余下 2 个是真正的 Windows 专项，已改为按平台条件跳过 |
 
 覆盖率明细（低于 50% 的 include 范围内文件）：
 
@@ -554,6 +554,9 @@ KI-2（block-set 键身份不一致，🟠 去重可能失效）、KI-3、KI-4�
       **53 / 0 / 3**。
 - [ ] **F-E2E（Windows 专项）** 未验证，**据此「不具备合并条件」**，
       `fix-block-set-dedup` 暂不归档。续作入口已写进该变更的 tasks.md。
+      —— 现在 6.4 / 6.5 已改为**按平台条件跳过**（此前是无条件 skip，
+      意味着即使在 Windows 上也不会执行）。在 Windows 上跑 `pnpm test:e2e`
+      即可自动执行它们，这就是本项剩下要做的全部。
 - [x] **F-CR2** 第二轮评审已做（见下）。
 
 #### F 组挖出的两件 backlog 没记、但更严重的事

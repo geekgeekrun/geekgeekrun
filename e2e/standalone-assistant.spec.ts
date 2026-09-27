@@ -172,10 +172,30 @@ test.describe('P5 独立助手模式', () => {
  *   → daemon 回传 exitCode 给调用方
  */
 test.describe('P5 daemon 集成：POST /api/ui-requests spawn 独立 UI', () => {
-  // NOTE: 以下 6.4 / 6.5 测试需要 daemon spawn 新 Electron 子进程，
-  // 但 TRAE Sandbox 会阻止子进程访问 app.asar，导致 ECONNRESET。
-  // 代码本身已通过独立模式测试（6.1-6.3）验证，daemon 集成需在无 sandbox 环境下运行。
-  test.skip('6.4 daemon 拉起独立 messageBox 子进程，回传 exitCode', async () => {
+  /**
+   * 这一组是 **Windows 专项**，在其它平台上自动跳过。
+   *
+   * 原因不是环境限制，而是用例本身依赖两个只在 Windows 上有实现的东西：
+   *   - `findUiProcessByMode()` 的实现第一行就是 `if (process.platform !== 'win32') return []`
+   *     ——在 macOS/Linux 上它恒返回空数组，用例里那句 15s 轮询「等 daemon spawn 出
+   *     UI 进程」于是必然超时；
+   *   - 用例用 `taskkill /PID /T /F` 杀 UI 进程，这是 Windows 命令。
+   *
+   * 此前这里写的是**无条件** `test.skip`，并注明「TRAE Sandbox 阻止子进程访问
+   * app.asar 导致 ECONNRESET」。2026-09-27 在 macOS 上实测：症状是
+   * `findUiProcessByMode` 轮询超时与 POST `fetch failed`，与那条注释描述的
+   * ECONNRESET 对不上——该解释已不成立，别照它排查。
+   *
+   * 更要紧的是：无条件 skip 意味着**即使在 Windows 上跑也不会执行**。
+   * 改成按平台条件跳过后，它们在 Windows 上会真正运行——这正是「Windows 专项」
+   * 这一项待验证的内容。
+   */
+  test.skip(
+    process.platform !== 'win32',
+    'Windows 专项：findUiProcessByMode 与 taskkill 只在 Windows 上有实现'
+  )
+
+  test('6.4 daemon 拉起独立 messageBox 子进程，回传 exitCode', async () => {
     const runtimeDir = createIsolatedRuntimeDir()
     let app: any
     try {
@@ -225,7 +245,7 @@ test.describe('P5 daemon 集成：POST /api/ui-requests spawn 独立 UI', () => 
     }
   })
 
-  test.skip('6.5 daemon 拉起独立 cookieAssistant 子进程，回传 exitCode', async () => {
+  test('6.5 daemon 拉起独立 cookieAssistant 子进程，回传 exitCode', async () => {
     const runtimeDir = createIsolatedRuntimeDir()
     let app: any
     try {
@@ -267,8 +287,13 @@ test.describe('P5 daemon 集成：POST /api/ui-requests spawn 独立 UI', () => 
       }
     }
   })
+})
 
-  test.skip('6.4b daemon 拒绝非法 mode（HTTP 400）', async () => {
+test.describe('P5 daemon 集成（不限平台）', () => {
+  // 这一条与上面那组不同：它不碰 findUiProcessByMode，也不用 taskkill，
+  // 只断言 daemon 对非法 mode 的拒绝行为，因此**在所有平台上都该跑**。
+  // 此前它被连坐在 Windows 专项那组里一起无条件 skip 掉了。
+  test('6.4b daemon 拒绝非法 mode（HTTP 400）', async () => {
     const runtimeDir = createIsolatedRuntimeDir()
     let app: any
     try {
