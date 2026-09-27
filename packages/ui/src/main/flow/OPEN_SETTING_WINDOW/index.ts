@@ -95,24 +95,17 @@ export function openSettingWindow() {
     })
   })
 
-  whenReadyPromise.then(async () => {
-    await sendToDaemon(
-      {
-        type: 'ping'
-      },
-      {
-        needCallback: true
-      }
-    )
-    await sendToDaemon(
-      {
-        type: 'user-process-register'
-      },
-      {
-        needCallback: true
-      }
-    )
-  })
+  // 探活一次即可：会话身份由 WS 建连时下发的 session-established 承担，
+  // 不需要（也没有）一个 HTTP 的「注册会话」端点。
+  //
+  // 这里必须有 catch：`sendToDaemon(..., { needCallback: true })` 在守护进程不可达
+  // 时是**抛错**的，而 `.then` 上没有拒绝处理就是一个 unhandled rejection
+  // （Node 15+ 默认会让进程崩）。守护进程连不上是可恢复情形，不该让设置窗口陪葬。
+  whenReadyPromise
+    .then(() => sendToDaemon({ type: 'ping' }, { needCallback: true }))
+    .catch((err) => {
+      console.error('[open-setting-window] 守护进程探活失败，界面继续可用:', err)
+    })
   app.on('window-all-closed', closeDaemonClient)
   app.on('before-quit', closeDaemonClient)
 }

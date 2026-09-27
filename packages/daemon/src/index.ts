@@ -20,6 +20,7 @@ import {
 import { IdleSupervisor, type IdleCounts } from './lifecycle/idle-supervisor.js'
 import { acquireSingletonLock } from './runtime/singleton.js'
 import { readScheduleCount } from './lifecycle/schedules.js'
+import { sessionOwner } from './shared/task-model.js'
 
 export { EVENTS_PATH }
 export { getLockFilePath, readLockFile, removeLockFile } from './runtime/lock-file.js'
@@ -115,6 +116,13 @@ export async function bootstrapDaemonService(
     httpServer,
     sessions,
     ctx,
+    // 归属不变式的执行点：会话消失 ⇒ 停掉它名下的 task（detached 不受影响）
+    onSessionGone: (sessionId) => {
+      const stopped = taskManager.stopTasksOwnedBy(sessionOwner(sessionId))
+      if (stopped.length) {
+        console.log(`[daemon] 会话 ${sessionId} 断开，已回收任务: ${stopped.join(', ')}`)
+      }
+    },
     heartbeatIntervalMs: options.heartbeatIntervalMs
   })
 

@@ -145,4 +145,10 @@ if (runMode && STANDALONE_MODES.has(runMode)) {
     }
     // #region
   }
-})()
+})().catch((err) => {
+  // 整个入口是一个 async IIFE，此前没有拒绝处理——任何一步抛错都是 unhandled
+  // rejection（Node 15+ 默认让进程崩，且崩得没有任何可读信息）。
+  // 这里至少把原因打出来：这些分支大多依赖守护进程可达，而那是会失败的。
+  console.error(`[main] 启动模式 ${runMode ?? '(默认)'} 失败:`, err)
+  process.exitCode = 1
+})

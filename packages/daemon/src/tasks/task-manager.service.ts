@@ -44,6 +44,9 @@ const sharedTyped = shared as unknown as {
   ownership: {
     assign: (taskId: string, owner: string) => void
     release: (taskId: string) => void
+    /** owner 消失时取走其名下全部 taskId 并清空登记；detached 恒为空 */
+    takeAllOwnedBy: (owner: string) => string[]
+    ownerOf: (taskId: string) => string | null
   }
   exitReports: Map<string, { code: string; message: string; detail?: string; source: string }>
 }
@@ -388,6 +391,42 @@ export class TaskManagerService {
     this.broadcast({ type: 'worker-disconnected', workerId, message: `worker ${workerId} stopping` })
     setTimeout(() => this.broadcastStatus(), 500)
     return { stopped: true, reason: 'sent SIGTERM', taskId: workerInfo.taskId }
+  }
+
+  /**
+   * owner 消失：停止其名下全部 task。
+   *
+   * 归属不变式（`openspec/specs/daemon-lifecycle`）的执行点。此前 `OwnershipRegistry`
+   * 只有 assign/release 被调用，`takeAllOwnedBy` 全仓无生产消费方——数据结构建好了、
+   * 单测也齐，就是没有人在会话断开时去用它，于是「owner 消失 ⇒ 其名下 task 停止」
+   * 这条不变式在生产里从不成立。
+   *
+   * `detached` 恒返回空列表（登记表本就不记它），因此常驻任务不会被连坐。
+   *
+   * @returns 实际被停止的 workerId 列表
+   */
+  stopTasksOwnedBy(owner: string): string[] {
+    const taskIds = sharedTyped.ownership.takeAllOwnedBy(owner)
+    if (taskIds.length === 0) {
+      return []
+    }
+    // taskId -> workerId：只停「当前实例仍是这个 taskId」的那一个。
+    // 同一个 workerId 可能已经重启成了新实例，那一次运行不属于这个 owner。
+    const stopped: string[] = []
+    for (const taskId of taskIds) {
+      for (const [workerId, info] of sharedTyped.workers.entries()) {
+        if (info.taskId !== taskId) {
+          continue
+        }
+        this.logger.log(`owner ${owner} 消失，回收 worker ${workerId} (task ${taskId})`)
+        const result = this.stopTask(workerId)
+        if (result.stopped) {
+          stopped.push(workerId)
+        }
+        break
+      }
+    }
+    return stopped
   }
 
   // ─── 状态查询 ───────────────────────────────────────────────────────────

@@ -209,8 +209,17 @@ describe('WebSocket 会话', () => {
       socket.once('open', () => resolve())
       socket.once('error', reject)
     })
+    // 建连后服务端会先下发一帧 `session-established`（会话身份，归属声明要用）。
+    // 这里要断言的是广播，所以跳过握手帧——用 once('message') 取「第一帧」会与
+    // 握手帧抢跑，表现为偶发失败。
     const received = new Promise<string>((resolve) => {
-      socket.once('message', (data) => resolve(data.toString()))
+      socket.on('message', (data) => {
+        const text = data.toString()
+        if (JSON.parse(text)?.type === 'session-established') {
+          return
+        }
+        resolve(text)
+      })
     })
     h.broadcast({ type: 'ping' })
     expect(JSON.parse(await received)).toEqual({ type: 'ping' })

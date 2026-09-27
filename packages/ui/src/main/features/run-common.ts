@@ -5,14 +5,10 @@ import { getReLaunchEntryArgs } from '../utils/relaunch-args'
 import minimist from 'minimist'
 
 export async function runCommon({ mode }) {
-  await sendToDaemon(
-    {
-      type: 'user-process-register'
-    },
-    {
-      needCallback: true
-    }
-  )
+  // 此处原有一次 `user-process-register`（→ POST /api/sessions）。该端点在守护进程
+  // 侧**不存在**（SessionsController 只有 @Get()），恒 404；而它带 needCallback: true，
+  // 于是 sendToDaemon 抛错、后面的 start-worker 根本执行不到——点「运行」什么也不会发生。
+  // 会话身份改由 WS 建连时下发的 session-established 承担，这里无需再注册。
   const taskList = (
     await sendToDaemon(
       {
