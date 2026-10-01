@@ -33,10 +33,10 @@
 | KI-14 | 🟡 中低 | 写入端点无 workerId 归属校验（设计要求，未实现且未记录） | OPEN | — |
 | KI-15 | 🟡 低 | 依赖下载仍用数字退出码 80，未转为退出原因上报 | OPEN | — |
 | KI-16 | 🟡 低 | 10 份主 spec 的 Purpose 仍是 baseline 归档时的 TBD 占位 | OPEN | — |
-| KI-17 | 🟠 中高 | 开发模式下派生助手窗口得到空壳 Electron（入口参数的环境变量从无写入方） | FIXED | 见正文 |
-| KI-18 | 🔴 高 | `ipcMain.off(channel)` 少传 listener 必抛，cookie/浏览器助手的 IPC 一个都没注册上 | FIXED | 见正文 |
-| KI-19 | 🔴 高 | 独立助手进程没注册公共 IPC，`write-storage-file` 等通道无 handler | FIXED | 见正文 |
-| KI-20 | 🟠 中高 | 独立助手保存后不关窗，进程不退出、发起请求的任务永远挂着 | FIXED | 见正文 |
+| KI-17 | 🟠 中高 | 开发模式下派生助手窗口得到空壳 Electron（入口参数的环境变量从无写入方） | FIXED | `fix-standalone-assistant-wiring`（archive/2026-10-01） |
+| KI-18 | 🔴 高 | `ipcMain.off(channel)` 少传 listener 必抛，cookie/浏览器助手的 IPC 一个都没注册上 | FIXED | `fix-standalone-assistant-wiring`（archive/2026-10-01） |
+| KI-19 | 🔴 高 | 独立助手进程没注册公共 IPC，`write-storage-file` 等通道无 handler | FIXED | `fix-standalone-assistant-wiring`（archive/2026-10-01） |
+| KI-20 | 🟠 中高 | 独立助手保存后不关窗，进程不退出、发起请求的任务永远挂着 | FIXED | `fix-standalone-assistant-wiring`（archive/2026-10-01） |
 
 > KI-6 ~ KI-8 由 `add-testing-infrastructure` 变更编写单测时发现，当时**用测试锁定现状**（断言当前行为，未改产品源码）。KI-5 亦在该变更中被单测复现确认。
 > 2026-09-27 修复这几条时，那些「锁定现状」的断言已一并改为断言修复后的行为——否则它们会把缺陷永久钉住。
