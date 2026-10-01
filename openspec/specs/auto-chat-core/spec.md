@@ -118,7 +118,7 @@ TBD - created by archiving change baseline-project-state. Update Purpose after a
 
 ### Requirement: mainLoop hook 接口契约完整性
 
-凡调用 `mainLoop(hooks)` 的宿主（CLI 入口 `run-core-of-geek-auto-start-chat-with-boss/main.mjs` 与 UI worker `GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN`）SHALL 在其 `hooks` 对象中提供 `mainLoop` 所触发、以及所注册插件（如 `SqlitePlugin`）所 tap 的**全部** hook。其中 `jobDetailIsGetFromRecommendList`（`AsyncSeriesHook(['userInfo'])`）与 `jobMarkedAsNotSuit`（`AsyncSeriesHook(['positionInfoDetail', 'markDetail'])`）属必备接口：前者被 `mainLoop` 以可选链 `?.promise` 调用、被 `SqlitePlugin` 以 `tapPromise` 注册；后者被 `mainLoop` 以无可选链的 `.promise` 在多处调用、同样被 `SqlitePlugin` 以 `tapPromise` 注册。宿主注册插件（`plugin.apply(hooks)`）时 MUST NOT 因缺失 hook 而抛出 `TypeError`。
+凡调用 `mainLoop(hooks)` 的宿主（P8 删除 CLI 脚手架包后，现仅剩 worker `GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN`；下方「CLI 注册持久化插件不崩溃」场景中的 CLI 入口即指此前的 `run-core-of-geek-auto-start-chat-with-boss/main.mjs`，该包已删除）SHALL 在其 `hooks` 对象中提供 `mainLoop` 所触发、以及所注册插件（如 `SqlitePlugin`）所 tap 的**全部** hook。其中 `jobDetailIsGetFromRecommendList`（`AsyncSeriesHook(['userInfo'])`）与 `jobMarkedAsNotSuit`（`AsyncSeriesHook(['positionInfoDetail', 'markDetail'])`）属必备接口：前者被 `mainLoop` 以可选链 `?.promise` 调用、被 `SqlitePlugin` 以 `tapPromise` 注册；后者被 `mainLoop` 以无可选链的 `.promise` 在多处调用、同样被 `SqlitePlugin` 以 `tapPromise` 注册。宿主注册插件（`plugin.apply(hooks)`）时 MUST NOT 因缺失 hook 而抛出 `TypeError`。
 
 #### Scenario: CLI 注册持久化插件不崩溃
 

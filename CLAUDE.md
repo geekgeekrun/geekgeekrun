@@ -4,7 +4,13 @@
 
 ## 项目概览
 
-**牛人快跑 (geekgeekrun)** —— 基于 Puppeteer 的 BOSS直聘自动批量开聊工具，帮助求职者调研市场行情、批量开聊 BOSS。既可作为纯 CLI 脚本运行，也提供 Electron 桌面 UI。
+**牛人快跑 (geekgeekrun)** —— BOSS直聘自动批量开聊工具，帮助求职者调研市场行情、批量开聊 BOSS。
+
+架构在 2026-08/09 的 infra 重构中换过一次底座（蓝图 P0–P8，见
+`docs/geekgeekrund-refactor-blueprint.md`）：**一个 daemon（HTTP + WebSocket）作为唯一底座，
+UI / worker / MCP 都只是它的客户端**。原先的 `pm`（JSONL 文件管道 + worker_threads）
+与 `run-core-*`（CLI 脚手架）两个包已删除。浏览器自动化正在从 Puppeteer 迁往 Playwright
+（登录链路与已读不回催单已迁完，自动开聊核心脚本仍是 Puppeteer）。
 
 - 语言 / 运行时：Node.js **20.16.0**（Volta 锁定），全量 **ESM**（`type: module`，多为 `.mjs`）
 - 包管理器：**pnpm 8.x**（`engines` 限制 `>=8.15.9 <9.0.0`），monorepo 使用 `pnpm-workspace.yaml`
@@ -14,16 +20,20 @@
 
 | 包 | 作用 |
 |----|------|
-| `run-core-of-geek-auto-start-chat-with-boss` | **CLI 主入口**。`daemon-main.mjs`（守护+自动重启）拉起 `main.mjs`（单次核心逻辑） |
+| `daemon` (`@geekgeekrun/daemon`) | **底座**。NestJS，HTTP + WebSocket（`/events`）。**TypeScript**，需编译到 `dist/`。生命周期（会话/任务/归属、空转退出、单例锁）、数据面、界面请求、配置端点、定时调度 |
+| `protocol` (`@geekgeekrun/protocol`) | 跨进程协议的唯一定义：退出原因注册表、事件名常量、DTO 类型、UI 模式枚举 |
+| `client-sdk` (`@geekgeekrun/client-sdk`) | daemon 的客户端 SDK，renderer 与其它进程经它查询数据 |
+| `mcp-server` (`@geekgeekrun/mcp-server`) | MCP 服务端，把 daemon 能力暴露给 Agent。**TypeScript** |
 | `geek-auto-start-chat-with-boss` | 自动开聊核心逻辑、配置/存储文件模板、job 过滤条件 |
-| `laodeng` (`puppeteer-extra-plugin-laodeng`) | 自定义 puppeteer-extra 插件 |
-| `launch-bosszhipin-login-page-with-preload-extension` | 带预加载扩展的登录页启动 |
+| `ui` (`geekgeekrun-ui`) | **Electron 桌面应用**，electron-vite + Vue 3 + Pinia，`src/{main,preload,renderer,common}`。六个 `--mode` 独立模式（五助手 + `messageBox`）由 daemon 按需 spawn |
 | `sqlite-plugin` | 数据持久化，**TypeScript**（需 `tsc` 编译到 `dist/`），基于 TypeORM |
-| `ui` (`geekgeekrun-ui`) | **Electron 桌面应用**，electron-vite + Vue 3 + Pinia，`src/{main,preload,renderer,common}` |
-| `pm` | Electron 进程管理（daemon / worker 模型） |
+| `launch-bosszhipin-login-page-with-preload-extension` | 带预加载扩展的登录页启动 |
+| `laodeng` (`puppeteer-extra-plugin-laodeng`) | 自定义 puppeteer-extra 插件 |
 | `dingtalk-plugin` | 钉钉通知 |
-| `utils` | 共享工具（puppeteer 辅助、GPT 请求、日期/数字、Windows 专用） |
-| `boss-auto-browse-and-chat`, `run-core-of-boss-auto-browse` | 目前仅有 `node_modules`，无源码（历史/占位，改动前先确认） |
+| `utils` | 共享工具（puppeteer / playwright 辅助、GPT 请求、运行时目录、退出原因上报、Windows 专用） |
+
+> 已删除：`pm`、`run-core-of-geek-auto-start-chat-with-boss`、`boss-auto-browse-and-chat`、
+> `run-core-of-boss-auto-browse`。看到引用它们的文档或注释，那是陈述旧状态。
 
 ## 常用命令
 
@@ -31,13 +41,13 @@
 # 安装依赖（务必用 pnpm）
 pnpm install
 
-# 运行 CLI 主程序（守护模式，自动重启）
+# 起守护进程（会先编译 daemon）
 pnpm start
-# 等价于 node packages/run-core-of-geek-auto-start-chat-with-boss/daemon-main.mjs
-# 单次运行（不守护）：在该包内 pnpm start:bare
+# 等价于 pnpm --filter @geekgeekrun/daemon build && node ./packages/daemon/dist/index.js
 
-# sqlite-plugin（TS，需先编译）
+# TS 包需先编译
 pnpm --filter @geekgeekrun/sqlite-plugin build   # 或 dev 监听
+pnpm --filter @geekgeekrun/daemon build
 
 # UI（Electron）
 pnpm --filter geekgeekrun-ui dev                 # 开发
@@ -53,7 +63,19 @@ pnpm test:unit           # Vitest 全量单测（node + happy-dom 两 project）
 pnpm test:watch          # 监听模式
 pnpm test:coverage       # 覆盖率 + 门槛 gate（可测范围行覆盖率 ≥80%）
 pnpm test:e2e            # Playwright E2E（需先 pnpm --filter geekgeekrun-ui build:unpack + 桌面环境）
+
+# 静态校验（CI 按此顺序跑，见 .github/workflows/ci.yml）
+pnpm verify                  # = verify:modules + verify:worker-clean
+pnpm verify:modules          # 包入口与跨包引用的可解析性冒烟（按 bundler + TS ESM 规则静态解析）
+pnpm verify:worker-clean     # 断言 worker 侧不再引入 Electron（P5 的不变式）
+pnpm verify:typecheck-ratchet  # 类型错误棘轮：不得超过 scripts/typecheck-baseline.json
+                               # 语法错误（TS1xxx）零容忍——它会让总数**变少**，单独计数
+                               # 修掉一批后用 --update 下调基线
 ```
+
+> **完整门槛**（提交前自查，与 CI 同序）：
+> `verify:modules` → `verify:worker-clean` → `verify:typecheck-ratchet` → `test:coverage`
+> → `pnpm --filter geekgeekrun-ui build`。涉及 UI/打包产物的另加 `build:unpack` + `test:e2e`。
 
 ### 测试约定（详见 openspec/specs/unit-testing、e2e-testing）
 - **框架**：单测 Vitest 4（根 `vitest.config.ts` 用 `test.projects` 分 node/web 环境），E2E Playwright + Electron。
@@ -69,7 +91,15 @@ pnpm test:e2e            # Playwright E2E（需先 pnpm --filter geekgeekrun-ui 
 - 存储模板（cookie / localStorage 等）：`.../default-storage-file/`
 - 首次运行会用模板初始化用户目录下的实际配置（见 `runtime-file-utils.mjs`）
 - 本地数据库 `database.sqlite` 已 gitignore
-- 环境变量：`MAIN_BOSSGEEKGO_RERUN_INTERVAL`（守护重启间隔，默认 5000ms）
+- **`GEEKGEEKRUN_HOME`**：覆盖运行时根目录（见 `packages/utils/runtime-dir.mjs`）。
+  进程入口调 `normalizeRuntimeDirEnv()` 解析为绝对路径并写回环境变量，使 spawn 出的
+  子进程继承到同一目录。**测试的隔离就靠它**——要隔离目录就设这个，别去改 HOME 以外的东西
+- 守护进程的服务发现走**锁文件**（运行时目录下的 `run/daemon.lock`，含端口与令牌），
+  不是环境变量——守护进程重启后端口与令牌会变，环境变量会拿到旧值
+- 配置读写**优先经守护进程的 `/api/config` 端点**（白名单 + 原子写 + `config-updated` 广播）；
+  守护进程不可达时界面退化为直接落盘并打日志（见 `ui/src/main/features/config-store.ts`）。
+  凭据类 storage 文件（cookie / localStorage）**刻意不在白名单内**
+- 环境变量：`MAIN_BOSSGEEKGO_RERUN_INTERVAL`（worker 主流程的重跑间隔，默认 5000ms）
 
 ## 约定与注意事项
 
@@ -81,7 +111,9 @@ pnpm test:e2e            # Playwright E2E（需先 pnpm --filter geekgeekrun-ui 
   - **Electron 侧**（`pnpm dev` / `build` / `build:unpack` / `build:win` / E2E 打包产物）需要 electron-vXXX。`pnpm dev` 等命令的前置步骤 `scripts/steps/build-sqlite-plugin.mjs` 会在最后执行 `npx electron-builder install-app-deps`，把 better-sqlite3 重建为 Electron ABI；`build:unpack`（`npmRebuild:false`）随后把它打进 `app.asar`。
   - **Node 侧**（`pnpm start` CLI、`pnpm test:*` vitest）需要 node-vXXX。这些脚本会先跑 `rebuild:better-sqlite3:node`（`scripts/rebuild-better-sqlite3-node.mjs` → `prebuild-install --force`）切回 node ABI。
   - 因此每个入口自愈到自己需要的 ABI；**不要**假设装一次就两边都能用。默认 `pnpm i` 装的是 node ABI 预编译；直接 `pnpm dev` 也没问题，因为其前置步骤会切到 Electron ABI。症状：ABI 不匹配时报「NODE_MODULE_VERSION 115 vs 140」。
-- 平台：主要在 **Windows** 上开发运行（`utils/windows-only/`）；shell 为 PowerShell
+- 平台：主要在 **Windows** 上开发运行（`utils/windows-only/`）；shell 为 PowerShell。
+  但进程树清理分 POSIX 进程组 / Windows `taskkill /T` 两条分支，
+  **Windows 分支在 macOS 上无法验证**——涉及它的改动未在 Windows 上实跑就不算完成
 - 分支：默认开发/PR 主分支是 **`feature/ui`**（`origin/HEAD` 指向它），当前工作分支可能是 `master`
 
 ## 研发流程（Spec-Driven Development / OpenSpec）

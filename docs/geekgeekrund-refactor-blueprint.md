@@ -245,17 +245,51 @@ worker 侧把「每秒轮询 ppid」换成**「WS 连接断开即自杀」**（�
 进度：**P0–P8 全部实现并归档**（`extract-shared-protocol-package` 到
 `retire-legacy-jsonl-protocol`，归档目录见 `openspec/changes/archive/`）。
 P8 归档时故意保留了 sqlite-plugin 端点化与 legacyExitCode/GEEKGEEKRUND_NO_AUTO_RESTART
-清理作为后续 change——详见 `sqlite-plugin-via-daemon-endpoints`（已提案）。
+清理作为后续 change——`sqlite-plugin-via-daemon-endpoints` 已于 2026-09-02 归档，
+两处兼容路径也已清掉。
 
-蓝图阶段拆分外的在途 change：
-- `pause-and-confirm-on-restart-loop`（熔断同一原因反复重启）
-- `migrate-read-no-reply-reminder`（Playwright 迁移，依赖 P2 进程组清理）
+蓝图阶段拆分外的 change 均已归档：`pause-and-confirm-on-restart-loop`（熔断）、
+`migrate-read-no-reply-reminder` 与另两个 Playwright 迁移变更。
+
+#### 2026-09-27 收尾后的阶段状态
+
+「归档」不等于「做到了」。2026-09 的一轮复核把 10 个归档变更的 tasks 逐条回到代码核实
+（159 条中 **50 条确实没做**），因此阶段状态要分两栏看：
+
+| 阶段 | 归档 | 实际可用性 |
+|---|---|---|
+| P0 协议包 / P1 服务化 / P3 退出原因 / P4 数据面 | ✅ | ✅ 实打实 |
+| P2 生命周期与进程树 | ✅ | ⚠️ **owner 归属模型曾是死代码**——数据结构与单测都有、生产代码从不调用，且 UI 启动任务不传 owner。已于 2026-09-27 接通；**Windows 分支仍未验证**（见下） |
+| P5 助手 `--mode` 化 | ✅ | ⚠️ 打包产物里助手窗口加载不到渲染页（`ERR_FILE_NOT_FOUND`），已修；E2E 由 42/9/3 转为 54/0/2（余 2 个是按平台跳过的 Windows 专项） |
+| P6 运行时可插拔 | ✅ | ⚠️ **名义存在、实测跑不起来**：非 electron 运行时跑 worker 必 `ERR_REQUIRE_ESM`。已改为**在选择时就拒绝并给出原因**（含解除条件），而不是让任务崩了才知道 |
+| P7 MCP | ✅ | ⚠️ 归档时 11 个工具里 **7 个指向不存在的端点**——它是**先于依赖**归档的。依赖（配置端点、调度端点）已于 2026-09-27 补齐，工具随之解封 |
+| P8 拆旧脚手架 | ✅ | ✅ 实打实 |
+
+蓝图之外、2026-09-27 补齐的三项功能（均已归档）：
+`daemon-config-api`（配置收敛到 HTTP）、`schedules-engine`（定时调度）、
+`autostart-on-login`（开机自启）。
+
+**唯一仍卡住的事**：`fix-block-set-dedup` 的 Windows 专项（`taskkill /T` 整树终止、
+锁文件竞态）。macOS 上做不了，该变更因此标注「不具备合并条件」，**暂留 `changes/` 未归档**。
+这也是 P2 风险评估里早就写明的那一条（见本节 P2 行的「Windows 需单独验证」）——
+它从头到尾没被解决过，只是一直没人把它单独拎出来说。
+
+完整的复核结论、十组待办的处置、以及收尾三条线，见
+`docs/refactor-review-2026-09-07.md`（§四 待办清单、§八 收尾）。
 
 归档时踩到的一条规律值得记下：**每归档一个阶段，后续阶段的 delta 就可能失效**。
 MODIFIED 会整块替换 requirement，主 spec 里新增的 scenario 会让还没落地的 delta
 「少了一条」而被校验器拒绝。P0 归档时波及 P2/P3/P8，P1 归档时波及 P2。这不是缺陷，
 是这套工具的正常工作方式——但意味着 delta 必须在**临实施前**重取，而不是提前写好
 就放着。P8 的 tasks 已把这条列为第 0 步。
+
+**这条规律还有一个反面**，2026-09-27 才发现：归档**本身**也可能没做对。
+`9c3da17`（归档 P5）把 delta **原样追加**到三份主 spec 末尾，而不是就地替换同名
+requirement。openspec 只解析 `## Requirements` 段内的内容，delta 头会**截断**解析——
+那三条 MODIFIED **从归档那天起就是不可见的**，validate / list / archive 一律看不到，
+后续变更基于主 spec 重取 delta 会拿到被替换掉的旧版本。已修复。
+根因是 delta 合并全靠手工、没有任何东西会在合错时告诉你：
+**`openspec validate --specs --strict` 能拦住它，但没挂进 CI，所以没人跑。**
 
 ### 与在途 Playwright 迁移的关系：建议先做 P0–P2
 
@@ -265,6 +299,9 @@ MODIFIED 会整块替换 requirement，主 spec 里新增的 scenario 会让还�
 
 **P2 的进程组清理恰好是这个问题的正解**——先把 P0–P2 落地，Playwright 迁移就不必再依赖进程句柄，
 清理由 daemon 统一兜底。反过来先迁 Playwright 再改 infra，等于让一个已知的清理缺口多存活一个迭代。
+
+→ **已按此执行**：先落 infra，再迁登录链路与已读不回催单；自动开聊核心脚本仍留在
+Puppeteer（见 §05 第 4 条）。
 
 ---
 
@@ -345,18 +382,60 @@ MODIFIED 会整块替换 requirement，主 spec 里新增的 scenario 会让还�
 
 ---
 
-## 05 · 需要拍板的四件事
+## 05 · 需要拍板的四件事 —— 四条均已落定
+
+原文保留在每条的首段，落定结果附在后面。
 
 1. **UI 终局形态。** 上面按「Electron 继续承载窗口，renderer 改走 HTTP/WS」设计——这条路径下浏览器化是自然结果而非重写。
    若想要的是「Electron 只剩运行时、UI 完全跑在系统浏览器」，那么 token 分发、深链唤起、
    窗口级 API（文件选择、置顶）都需要另设方案，P4 的体量会显著变大。
+
+   → **按原设计走**。renderer 经 `packages/client-sdk` 直连守护进程（P4 已落地），
+   Electron 继续承载窗口。浏览器化没有被排除，但也没有被推进。
+
 2. **worker 写库何时收敛。** 现放在 P8，中间态是「worker 直连写 + WAL，daemon 独占读」。
    若希望一步到位，P4 要连 `sqlite-plugin` 的 tapable hook 契约一起改，CLI 链路也会被牵动。
+
+   → **已收敛**（`sqlite-plugin-via-daemon-endpoints`，2026-09-02 归档）。
+   中间态结束。实现上有一处**比设计更好的偏离**：客户端从**锁文件**而非环境变量读
+   port/token——守护进程重启后端口与令牌会变，环境变量会拿到旧值。
+   但有一处缺口未补：**落库失败的处置策略从未定过**，客户端失败即抛异常、沿 hook 链冒泡
+   （KI-11）。
+
 3. **定时任务的调度语义。** 「有定时任务就不空转退出」这条规则依赖一个目前不存在的模块。
    需要确认：cron 表达式还是固定间隔？错过的窗口要补跑吗？开机自启是否随之要做？
+
+   → **三问三答，均已实现**（`schedules-engine` + `autostart-on-login`，2026-09-27 归档）：
+   **固定间隔**（cron 对普通用户太复杂，还要引依赖）；**错过不补跑**（补跑语义难以自洽——
+   关机三天要补七十二次？）；**开机自启要做**，且走「界面自启 → 守护进程随之拉起」这条路，
+   零额外基础设施（守护进程独立化留作后续）。
+   另有一条实现上的硬性顺序：**先把 `nextRunAt` 推到下一个窗口，再去 spawn**——
+   反过来的话启动稍慢就会让同一条在下一轮再次命中，变成连续启动。
+
 4. **与 Playwright 迁移的先后。** 建议先 P0–P2 再迁 Playwright（理由见上）。
    若倾向先迁完，P2 需要额外补一层「按 `user-data-dir` 匹配残杀」的兜底，因为那期间没有进程组保护。
 
+   → **按建议走：先 infra 后迁移**。登录链路与已读不回催单已迁到 Playwright；
+   **自动开聊核心脚本仍是 Puppeteer**，这是有意的——它是最大的一块，且其清理已由
+   P2 的进程组兜底，不急。
+
 ---
 
-*规划稿 · 尚未落成 OpenSpec 变更 · 建议按 P0–P8 逐个 `/opsx:propose`*
+## 06 · 现在停在哪、从哪能回滚
+
+- **停点**：一切新旧并存的通道都已拆完，不存在「改了一半」的中间态。
+  工作树 clean，门槛全绿（类型棘轮 121/121 · 1090 单测 · Lines 81.52%）。
+- **唯一未完成**：Windows 专项（见 §03 收尾状态）。它**不阻塞任何已完成的东西**——
+  POSIX 分支已验证，Windows 分支只是没跑过。续作入口写在
+  `openspec/changes/fix-block-set-dedup/tasks.md` 的 4.9。
+- **回滚粒度**：每个阶段一个归档变更，提案 / 实现 / 归档各自独立提交，
+  可按提交逐个 revert。2026-09 的复核与收尾同样分组提交（十组 + 收尾三条线）。
+- **下一步的候选**（按值得做的顺序，均记在 `openspec/KNOWN-ISSUES.md`）：
+  KI-13 熔断只有「熔断」没有「征询」（实际是静默自动重启）·
+  KI-12 MCP 不是真会话，硬杀时任务成孤儿 ·
+  KI-11 落库失败处置策略 · KI-16 十份主 spec 的 TBD Purpose。
+
+---
+
+*本文已非规划稿：P0–P8 与三项补充功能均已实现并归档。*
+*它现在的用途是「命令算不出来的那部分」——阶段划分、为什么卡住、从哪能回滚。*
