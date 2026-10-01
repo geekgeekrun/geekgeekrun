@@ -27,6 +27,23 @@ export interface CookieAssistantWindowOptions extends Electron.BrowserWindowCons
 }
 
 /**
+ * 上一次注册的结果。
+ *
+ * 用来做「重复 create 时先清掉**自己**上一次的注册」——窗口 close 是异步的，
+ * 旧窗口的 `closed` 可能还没 fire 就又开了一个。
+ *
+ * 此前这里写的是 `ipcMain.off(channel)`（不传 listener）。那**不是**「清掉该频道
+ * 全部监听」的写法：`ipcMain.off` 继承自 EventEmitter，第二个参数必填，
+ * 少传会抛 `ERR_INVALID_ARG_TYPE`——而它恰好在 `loadURL` 之后执行，于是窗口正常
+ * 显示、三个 handler 一个都没注册上，点「启动浏览器」毫无反应。
+ * TypeScript 本来报了这条（TS2554），但它落在类型棘轮的基线里，没人看见。
+ *
+ * 也不能改成 `removeAllListeners(channel)`：`cookie-saved` 还有
+ * `login-with-cookie-assistant.ts` 的一次性 Promise 监听，整频道清掉会把它一起误伤。
+ */
+let lastRegistration: CookieAssistantIpcResult | null = null
+
+/**
  * 幂等注册 Cookie 助手窗口所需的全部 IPC handler / listener。
  *
  * 管理跨窗口的子进程状态和保存状态。
@@ -41,10 +58,8 @@ export function registerCookieAssistantIpc(
   // 跨 window.ts / ipc.ts 的子进程状态
   let subProcessOfBossZhipinLoginPageWithPreloadExtension: ChildProcess | null = null
 
-  // 幂等防御：重复 create 时先清掉旧 handler（close 是异步的，旧 closed 可能还没 fire）
-  ipcMain.off(channels.cookieSaved)
-  ipcMain.off(channels.launch)
-  ipcMain.off(channels.kill)
+  // 幂等防御：只清掉本模块上一次的注册，不碰别人在同频道上的监听
+  lastRegistration?.unregister()
 
   const onCookieSaved = () => {
     saved = true
@@ -131,11 +146,14 @@ export function registerCookieAssistantIpc(
   }
   ipcMain.on(channels.kill, killHandler)
 
-  return {
+  const registration: CookieAssistantIpcResult = {
     unregister() {
       ipcMain.off(channels.launch, launchHandler)
       ipcMain.off(channels.kill, killHandler)
       ipcMain.off(channels.cookieSaved, onCookieSaved)
+      if (lastRegistration === registration) {
+        lastRegistration = null
+      }
     },
     getSaved() {
       return saved
@@ -148,4 +166,6 @@ export function registerCookieAssistantIpc(
       }
     }
   }
+  lastRegistration = registration
+  return registration
 }

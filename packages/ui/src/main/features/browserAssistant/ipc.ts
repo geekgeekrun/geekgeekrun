@@ -21,6 +21,9 @@ export interface BrowserAssistantIpcResult {
   getSaved: () => boolean
 }
 
+/** 上一次注册的结果，用于「重复 create 时先清掉自己上一次的注册」 */
+let lastRegistration: BrowserAssistantIpcResult | null = null
+
 /**
  * 幂等注册浏览器助手窗口所需的全部 IPC handler / listener。
  *
@@ -34,8 +37,10 @@ export function registerBrowserAssistantIpc(win: BrowserWindow): BrowserAssistan
     saved = true
   }
 
-  // 幂等：先移除旧的（close 是异步的，旧 closed 可能还没 fire）
-  ipcMain.off(channels.saved)
+  // 幂等：只清掉本模块上一次的注册（close 是异步的，旧 closed 可能还没 fire）。
+  // 原来这里是 `ipcMain.off(channels.saved)`——少传 listener 会抛
+  // ERR_INVALID_ARG_TYPE，整个注册流程就此中断，与 cookieAssistant 同一个 bug。
+  lastRegistration?.unregister()
   ipcMain.removeHandler(channels.getPuppeteerExec)
   ipcMain.removeHandler(channels.getLastBrowser)
   ipcMain.removeHandler(channels.saveLastBrowser)
@@ -65,16 +70,21 @@ export function registerBrowserAssistantIpc(win: BrowserWindow): BrowserAssistan
     })
   })
 
-  return {
+  const registration: BrowserAssistantIpcResult = {
     unregister() {
       ipcMain.removeHandler(channels.getPuppeteerExec)
       ipcMain.removeHandler(channels.getLastBrowser)
       ipcMain.removeHandler(channels.saveLastBrowser)
       ipcMain.removeHandler(channels.downloadBrowser)
       ipcMain.off(channels.saved, onSaved)
+      if (lastRegistration === registration) {
+        lastRegistration = null
+      }
     },
     getSaved() {
       return saved
     }
   }
+  lastRegistration = registration
+  return registration
 }

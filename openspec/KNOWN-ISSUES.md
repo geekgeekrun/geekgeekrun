@@ -34,6 +34,7 @@
 | KI-15 | 🟡 低 | 依赖下载仍用数字退出码 80，未转为退出原因上报 | OPEN | — |
 | KI-16 | 🟡 低 | 10 份主 spec 的 Purpose 仍是 baseline 归档时的 TBD 占位 | OPEN | — |
 | KI-17 | 🟠 中高 | 开发模式下派生助手窗口得到空壳 Electron（入口参数的环境变量从无写入方） | FIXED | 见正文 |
+| KI-18 | 🔴 高 | `ipcMain.off(channel)` 少传 listener 必抛，cookie/浏览器助手的 IPC 一个都没注册上 | FIXED | 见正文 |
 
 > KI-6 ~ KI-8 由 `add-testing-infrastructure` 变更编写单测时发现，当时**用测试锁定现状**（断言当前行为，未改产品源码）。KI-5 亦在该变更中被单测复现确认。
 > 2026-09-27 修复这几条时，那些「锁定现状」的断言已一并改为断言修复后的行为——否则它们会把缺陷永久钉住。
@@ -296,3 +297,27 @@
   最后这 3 例正是此前缺的那根线——去掉修复后它们会红。
 - **规范侧的缺口**：`daemon-service`「界面请求端点」只说了派生与挂起，
   没说「入口契约必须显式、缺失要拒绝」。可按需补一条 scenario。
+
+### KI-18 · 助手窗口的 IPC 全部注册失败（`ipcMain.off` 少传 listener） 🔴 · ✅ FIXED
+
+- **位置**：`packages/ui/src/main/features/cookieAssistant/ipc.ts:45-47`、
+  `packages/ui/src/main/features/browserAssistant/ipc.ts:38`（P5 的 `a666a16` 引入）
+- **现象**：BOSS 登录助手窗口能正常显示，但点「点击此处」启动浏览器**毫无反应**。
+- **根因**：那四处写的是 `ipcMain.off(channel)`，**不传 listener**。
+  `ipcMain.off` 继承自 EventEmitter，第二个参数必填，少传会抛
+  `ERR_INVALID_ARG_TYPE: The "listener" argument must be of type function`。
+  它恰好位于 `loadURL()` **之后**执行——于是窗口照常显示、三个 handler 一个都没挂上。
+  异常落在 `app.whenReady().then(...)` 里成为未处理的 rejection，界面上什么都看不到。
+- **两道本该拦住它的闸门都没拦住**：
+  1. **TypeScript 报了**（`TS2554: Expected 2 arguments, but got 1`，四条），
+     但它们落在类型棘轮的 121 基线里——基线是「不许涨」，不是「已经看过」。
+  2. **单测里的假 ipcMain 比真货宽松**：替身的 `off` 对少传 listener 照单全收。
+     替身比真货宽松，等于测试在替被测代码打掩护。
+- **修复**：改为「只清掉本模块上一次的注册」——模块级保存上次的 `unregister()` 并调用它。
+  **不能**改成 `removeAllListeners(channel)`：`cookie-saved` 上还有
+  `login-with-cookie-assistant.ts` 的一次性 Promise 监听，整频道清掉会误伤它
+  （已就此补一条用例）。
+- **同时做的两件事**：把假 ipcMain 的 `off` 改成与 Node 一样严格；
+  给此前**零覆盖**的 cookieAssistant / browserAssistant 注册补 8 条用例。
+  退回旧写法时这些用例会红，且报的正是生产环境那条 `ERR_INVALID_ARG_TYPE`。
+- **棘轮基线**：121 → **117**。
