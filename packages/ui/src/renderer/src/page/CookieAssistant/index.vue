@@ -200,11 +200,21 @@ const handleCancel = () => {
 }
 const handleSubmit = async () => {
   gtagRenderer('save_clicked')
+  // 校验失败由 el-form 自己在表单上提示，这里不拦——拦了反而把提示吞掉
   await formRef.value!.validate()
-  await electron.ipcRenderer.invoke('write-storage-file', {
-    fileName: 'boss-cookies.json',
-    data: formContent.value.collectedCookies
-  })
+  try {
+    await electron.ipcRenderer.invoke('write-storage-file', {
+      fileName: 'boss-cookies.json',
+      data: formContent.value.collectedCookies
+    })
+  } catch (err) {
+    // 保存失败必须说出来。此前这里没有 catch，主进程侧一旦 reject
+    // （独立模式下公共 IPC 没注册时就是如此），await 一抛就没了下文：
+    // 不保存、不提示、不关窗，用户看到的只是「点确定无反应」。
+    gtagRenderer('save_cookie_failed')
+    ElMessage.error(`Cookie 保存失败：${(err as Error)?.message ?? String(err)}`)
+    return
+  }
   ElMessage.success('BOSS直聘 Cookie 保存成功')
   gtagRenderer('save_cookie_done')
 

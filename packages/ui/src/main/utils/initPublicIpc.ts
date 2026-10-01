@@ -12,7 +12,25 @@ import {
   readStorageFile
 } from '@geekgeekrun/geek-auto-start-chat-with-boss/runtime-file-utils.mjs'
 
+/**
+ * 本进程是否已注册过。
+ *
+ * `ipcMain.handle` 对同一通道二次注册会抛「Attempted to register a second handler」，
+ * 而本函数现在有两个调用方（设置窗流程、独立助手引导）。进程内只需一份。
+ */
+let initialized = false
+
+/** 仅供测试重置进程级状态 */
+export function __resetPublicIpcForTest(): void {
+  initialized = false
+}
+
 export default function initPublicIpc() {
+  if (initialized) {
+    return
+  }
+  initialized = true
+
   // 开机自启：读写都返回**实际**状态，由渲染层据此显示可用性与原因
   ipcMain.handle('get-autostart', () => getAutostart())
   ipcMain.handle('set-autostart', (_ev, enabled: boolean) => setAutostart(Boolean(enabled)))

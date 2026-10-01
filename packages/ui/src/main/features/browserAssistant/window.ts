@@ -64,7 +64,9 @@ export function createBrowserAssistantWindow(
   }
 
   // Register IPC（幂等）
-  const { unregister, getSaved } = registerBrowserAssistantIpc(browserAssistantWindow)
+  const { unregister, getSaved } = registerBrowserAssistantIpc(browserAssistantWindow, {
+    standalone: opts.standalone
+  })
 
   browserAssistantWindow!.once('closed', () => {
     unregister()

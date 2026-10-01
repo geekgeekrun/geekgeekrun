@@ -182,6 +182,26 @@ describe('CookieAssistant', () => {
     expect(send).toHaveBeenCalledWith('cookie-saved')
   })
 
+  it('**写入失败时提示错误，而不是「点确定无反应」**', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+    const vm = wrapper.vm as any
+    vm.formContent.collectedCookies = JSON.stringify(validCookieArray())
+    invoke.mockRejectedValueOnce(
+      new Error("No handler registered for 'write-storage-file'")
+    )
+
+    await vm.handleSubmit()
+    await flushPromises()
+
+    expect(ElMessage.error).toHaveBeenCalledWith(
+      expect.stringContaining('Cookie 保存失败')
+    )
+    // 没存成就不该广播「已保存」——否则调用方会以为成功、把窗口当成功关掉
+    expect(send).not.toHaveBeenCalledWith('cookie-saved')
+    expect(ElMessage.success).not.toHaveBeenCalled()
+  })
+
   it('校验失败时不写入文件', async () => {
     formValidate.mockRejectedValue(new Error('invalid'))
     const wrapper = mountPage()

@@ -56,7 +56,7 @@ vi.mock('@geekgeekrun/geek-auto-start-chat-with-boss/runtime-file-utils.mjs', ()
   configFileNameList: runtimeMock.configFileNameList
 }))
 
-import initPublicIpc from './initPublicIpc'
+import initPublicIpc, { __resetPublicIpcForTest } from './initPublicIpc'
 
 beforeEach(() => {
   onHandlers.clear()
@@ -71,6 +71,9 @@ beforeEach(() => {
   runtimeMock.writeStorageFile.mockReset().mockResolvedValue(undefined)
   runtimeMock.readStorageFile.mockReset().mockResolvedValue({ ok: true })
   runtimeMock.readConfigFile.mockReset().mockImplementation((name: string) => ({ name }))
+  // initPublicIpc 现在在进程内只注册一次（它有两个调用方：设置窗流程与独立助手引导），
+  // 每个用例都要重新注册才能拿到新的假 handler
+  __resetPublicIpcForTest()
   initPublicIpc()
 })
 

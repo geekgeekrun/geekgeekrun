@@ -204,6 +204,20 @@ describe('cookieAssistant 的 IPC 注册', () => {
     for (const fn of state.listeners.get('cookie-saved') ?? []) fn()
     expect(reg.getSaved()).toBe(true)
   })
+
+  it('**独立模式下保存后要关窗**——否则进程不退出，发起请求的任务永远挂着等', () => {
+    const win = fakeWindow()
+    registerCookieAssistantIpc(win, { standalone: true })
+    for (const fn of state.listeners.get('cookie-saved') ?? []) fn()
+    expect((win as unknown as { close: () => void }).close).toHaveBeenCalledOnce()
+  })
+
+  it('随主窗口打开时不自己关窗——关窗由调用方的一次性监听负责', () => {
+    const win = fakeWindow()
+    registerCookieAssistantIpc(win, {})
+    for (const fn of state.listeners.get('cookie-saved') ?? []) fn()
+    expect((win as unknown as { close: () => void }).close).not.toHaveBeenCalled()
+  })
 })
 
 describe('browserAssistant 的 IPC 注册', () => {
@@ -226,6 +240,20 @@ describe('browserAssistant 的 IPC 注册', () => {
     registerBrowserAssistantIpc(fakeWindow())
     expect(() => registerBrowserAssistantIpc(fakeWindow())).not.toThrow()
     expect(listenerCount('browser-config-saved')).toBe(1)
+  })
+
+  it('**独立模式下保存后要关窗**', () => {
+    const win = fakeWindow()
+    registerBrowserAssistantIpc(win, { standalone: true })
+    for (const fn of state.listeners.get('browser-config-saved') ?? []) fn()
+    expect((win as unknown as { close: () => void }).close).toHaveBeenCalledOnce()
+  })
+
+  it('随主窗口打开时不自己关窗', () => {
+    const win = fakeWindow()
+    registerBrowserAssistantIpc(win)
+    for (const fn of state.listeners.get('browser-config-saved') ?? []) fn()
+    expect((win as unknown as { close: () => void }).close).not.toHaveBeenCalled()
   })
 
   it('unregister 之后 handler 与 listener 都摘干净', () => {

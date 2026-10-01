@@ -29,12 +29,20 @@ let lastRegistration: BrowserAssistantIpcResult | null = null
  *
  * 返回 unregister（清理）和 getSaved（查询保存状态）。
  */
-export function registerBrowserAssistantIpc(win: BrowserWindow): BrowserAssistantIpcResult {
+export function registerBrowserAssistantIpc(
+  win: BrowserWindow,
+  opts: { standalone?: boolean } = {}
+): BrowserAssistantIpcResult {
   // 独立模式下用于区分"用户保存" vs "用户取消"
   let saved = false
 
   const onSaved = () => {
     saved = true
+    // 独立模式下由这里关窗——随主窗口打开时关窗由
+    // `config-with-browser-assistant.ts` 的一次性监听负责，独立进程里没有它。
+    if (opts.standalone) {
+      win.close()
+    }
   }
 
   // 幂等：只清掉本模块上一次的注册（close 是异步的，旧 closed 可能还没 fire）。

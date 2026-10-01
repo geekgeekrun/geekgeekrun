@@ -35,6 +35,8 @@
 | KI-16 | 🟡 低 | 10 份主 spec 的 Purpose 仍是 baseline 归档时的 TBD 占位 | OPEN | — |
 | KI-17 | 🟠 中高 | 开发模式下派生助手窗口得到空壳 Electron（入口参数的环境变量从无写入方） | FIXED | 见正文 |
 | KI-18 | 🔴 高 | `ipcMain.off(channel)` 少传 listener 必抛，cookie/浏览器助手的 IPC 一个都没注册上 | FIXED | 见正文 |
+| KI-19 | 🔴 高 | 独立助手进程没注册公共 IPC，`write-storage-file` 等通道无 handler | FIXED | 见正文 |
+| KI-20 | 🟠 中高 | 独立助手保存后不关窗，进程不退出、发起请求的任务永远挂着 | FIXED | 见正文 |
 
 > KI-6 ~ KI-8 由 `add-testing-infrastructure` 变更编写单测时发现，当时**用测试锁定现状**（断言当前行为，未改产品源码）。KI-5 亦在该变更中被单测复现确认。
 > 2026-09-27 修复这几条时，那些「锁定现状」的断言已一并改为断言修复后的行为——否则它们会把缺陷永久钉住。
@@ -321,3 +323,31 @@
   给此前**零覆盖**的 cookieAssistant / browserAssistant 注册补 8 条用例。
   退回旧写法时这些用例会红，且报的正是生产环境那条 `ERR_INVALID_ARG_TYPE`。
 - **棘轮基线**：121 → **117**。
+
+### KI-19 · 独立助手进程没注册公共 IPC 🔴 · ✅ FIXED
+
+- **位置**：`initPublicIpc()` 此前只在 `flow/OPEN_SETTING_WINDOW/index.ts` 里调用
+- **现象**：cookie 助手里填好 Cookie 点「确定」，**毫无反应**——不保存、不提示、不关窗。
+- **根因**：独立模式（`--mode=cookieAssistant`）的进程里没有设置窗流程，
+  于是公共 IPC 一个都没注册。渲染层的
+  `invoke('write-storage-file')` 直接 reject（No handler registered），
+  `handleSubmit` 里那句 `await` 一抛就没了下文。
+- **波及面**不止 cookie 助手：浏览器助手还要
+  `check-executable-file` / `choose-file` / `get-os-platform` /
+  `open-external-link` / `send-feed-back-to-github-issue`；
+  LLM 配置助手还要 `fetch-config-file-content` / `update-window-size`。
+- **修复**：新增 `features/standalone-bootstrap.ts`，把独立模式的进程级准备
+  （注册公共 IPC + `window-all-closed` 退出）收在一处，并**跟着 `UI_ASSISTANT_MODES` 走**
+  ——将来新增助手模式不必记得再抄一遍。`initPublicIpc()` 同时加了进程内幂等保护
+  （它现在有两个调用方，`ipcMain.handle` 二次注册会抛）。
+- **另外**：`handleSubmit` 补了 catch。保存失败必须说出来——
+  原来连 reject 都被 await 吞掉，用户看到的只是「点了没反应」。
+
+### KI-20 · 独立助手保存后不关窗 🟠 · ✅ FIXED
+
+- **位置**：`cookieAssistant/ipc.ts` 与 `browserAssistant/ipc.ts` 的 saved 监听
+- **问题**：随主窗口打开时，关窗由调用方（`login-with-cookie-assistant.ts` /
+  `config-with-browser-assistant.ts`）的一次性监听负责；**独立进程里没有那个调用方**，
+  于是保存后窗口停在原地。而退出码是在窗口 `closed` 里才给的——
+  进程因此不退出，发起界面请求的任务**永远挂着等**。
+- **修复**：独立模式下由 saved 监听自己关窗；非独立模式保持原样（已补用例分别守住两条路径）。

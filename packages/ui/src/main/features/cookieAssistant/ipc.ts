@@ -50,7 +50,7 @@ let lastRegistration: CookieAssistantIpcResult | null = null
  */
 export function registerCookieAssistantIpc(
   win: BrowserWindow,
-  _opts: CookieAssistantWindowOptions
+  opts: CookieAssistantWindowOptions
 ): CookieAssistantIpcResult {
   // 独立模式下用于区分"用户完成登录" vs "用户取消"
   let saved = false
@@ -63,6 +63,13 @@ export function registerCookieAssistantIpc(
 
   const onCookieSaved = () => {
     saved = true
+    // 独立模式下**必须由这里关窗**。随主窗口打开时，关窗由调用方
+    // （`login-with-cookie-assistant.ts`）的一次性监听负责；独立进程里没有那个调用方，
+    // 不关的话：窗口停在原地、进程不退出（退出码在 `closed` 里才给），
+    // 发起界面请求的任务于是永远挂着等。
+    if (opts.standalone) {
+      win.close()
+    }
   }
   ipcMain.on(channels.cookieSaved, onCookieSaved)
 
