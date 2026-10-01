@@ -5,8 +5,9 @@
  * 而是 override UiRequestsService.spawnFn 属性——service 内部通过 this.spawnFn
  * 调用 spawn，单测可以直接替换成 fake。
  */
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { UiRequestsService } from './ui-requests.service.js'
+import { UI_ENTRY_ARGS_ENV_KEY } from '@geekgeekrun/protocol/spawn-contract.mjs'
 import type { ChildProcess } from 'node:child_process'
 
 function setupElectron() {
@@ -78,6 +79,18 @@ function makeFakeChildProcess() {
 }
 
 describe('UiRequestsService integration', () => {
+  // 派生 UI 需要界面进程按约定传入口参数。这里取打包模式的取值（显式空数组），
+  // 它与「没人设置」是两回事——后者会抛错，见本文件末尾那组用例。
+  let savedEntryArgs: string | undefined
+  beforeEach(() => {
+    savedEntryArgs = process.env[UI_ENTRY_ARGS_ENV_KEY]
+    process.env[UI_ENTRY_ARGS_ENV_KEY] = '[]'
+  })
+  afterEach(() => {
+    if (savedEntryArgs === undefined) delete process.env[UI_ENTRY_ARGS_ENV_KEY]
+    else process.env[UI_ENTRY_ARGS_ENV_KEY] = savedEntryArgs
+  })
+
   // ─── 2.5 请求挂起直到界面进程退出 ───
 
   it('2.5.1 exit(code=0) resolve with exitCode & signal=null', async () => {
@@ -441,4 +454,63 @@ describe('UiRequestsService integration', () => {
     expect(broadcasts[0].exitCode).toBe(1)
     expect(broadcasts[0].ownerTaskId).toBe('A') // leader 的 owner
   })
+
+  // ─── 入口参数约定（开发模式下派生出空壳 Electron 的那个 bug） ───
+
+  it('开发模式：入口路径被放在 --mode 之前传给 argv', async () => {
+    setupElectron()
+    process.env[UI_ENTRY_ARGS_ENV_KEY] = JSON.stringify(['/abs/app/root'])
+    const svc = new UiRequestsService()
+    const fake = makeFakeChildProcess()
+    let seenArgs: string[] = []
+    ;(svc as any).spawnFn = (_cmd: string, args: string[]) => {
+      seenArgs = args
+      return fake
+    }
+
+    const pending = svc.spawnUiAndWait({ mode: 'cookieAssistant' })
+    await waitForPending(svc, 1)
+    fake.emit('exit', 0, null)
+    await pending
+
+    expect(seenArgs[0]).toBe('/abs/app/root')
+    expect(seenArgs).toContain('--mode=cookieAssistant')
+  })
+
+  it('打包模式：显式空数组 → 不传入口路径，argv 直接从 --mode 开始', async () => {
+    setupElectron()
+    process.env[UI_ENTRY_ARGS_ENV_KEY] = '[]'
+    const svc = new UiRequestsService()
+    const fake = makeFakeChildProcess()
+    let seenArgs: string[] = []
+    ;(svc as any).spawnFn = (_cmd: string, args: string[]) => {
+      seenArgs = args
+      return fake
+    }
+
+    const pending = svc.spawnUiAndWait({ mode: 'messageBox' })
+    await waitForPending(svc, 1)
+    fake.emit('exit', 0, null)
+    await pending
+
+    expect(seenArgs[0]).toBe('--mode=messageBox')
+  })
+
+  it('**没人设置时拒绝派生**——而不是弹出 Electron 自带的欢迎页', async () => {
+    setupElectron()
+    delete process.env[UI_ENTRY_ARGS_ENV_KEY]
+    const svc = new UiRequestsService()
+    let spawned = false
+    ;(svc as any).spawnFn = () => {
+      spawned = true
+      return makeFakeChildProcess()
+    }
+
+    await expect(svc.spawnUiAndWait({ mode: 'cookieAssistant' })).rejects.toThrow(
+      /缺少 GEEKGEEKRUN_UI_ENTRY_ARGS/
+    )
+    expect(spawned).toBe(false)
+    expect(svc.pendingCount()).toBe(0)
+  })
+
 })

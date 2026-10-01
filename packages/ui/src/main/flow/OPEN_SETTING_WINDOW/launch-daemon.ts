@@ -5,6 +5,7 @@ import { getRuntimeFolderPath } from '@geekgeekrun/utils/runtime-dir.mjs'
 import { connectToDaemon } from './connect-to-daemon'
 import { getReLaunchEntryArgs } from '../../utils/relaunch-args'
 import { readDaemonEndpoint } from '../../features/daemon-endpoint'
+import { UI_ENTRY_ARGS_ENV_KEY } from '@geekgeekrun/protocol/spawn-contract.mjs'
 
 /**
  * 轮询 /healthz 直到守护进程就绪，或超时。
@@ -59,7 +60,13 @@ export async function launchDaemon() {
         stdio: ['ignore', 'pipe', 'pipe'],
         detached: true,
         env: {
-          ...process.env
+          ...process.env,
+          // 守护进程派生 UI 子进程时要用同一套入口参数，但它不能 import electron
+          // 的 `app`（纯 Node 环境会崩），所以这里算好传过去。
+          // **打包模式也要写**（值为 `[]`）——让守护进程能把「打包模式本就不需要
+          // 入口路径」与「没人按约定装配」区分开，后者必须报错而不是静默派生出一个
+          // 没有 app 的 Electron（那会弹出 Electron 自带的欢迎页）。
+          [UI_ENTRY_ARGS_ENV_KEY]: JSON.stringify(getReLaunchEntryArgs())
         }
       }
     )

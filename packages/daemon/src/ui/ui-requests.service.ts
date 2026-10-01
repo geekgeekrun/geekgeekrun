@@ -1,4 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common'
+import {
+  UI_ENTRY_ARGS_ENV_KEY,
+  parseUiEntryArgs
+} from '@geekgeekrun/protocol/spawn-contract.mjs'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { writeFile, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -56,21 +60,15 @@ function isRunningInElectron(): boolean {
 /**
  * 计算 spawn Electron 子进程时传给 argv[0] 之后的入口参数。
  *
- * 对齐 relaunch-args.ts 的逻辑：
- * - 开发模式：`app.getAppPath()` 给出绝对入口路径
- * - 打包模式：不需要入口路径（argv[0] 就是 exe）
- *
- * 但 daemon 包里不能 `import { app } from 'electron'`（会在纯 Node 环境崩）。
- * 改用环境变量：launch-daemon.ts 在 spawn daemon 时已经把 getAppPath() 写进了
- * GEEKGEEKRUN_APP_PATH（如果没写就 fallback 到空数组）。
+ * 约定与解析都在协议包里（`spawn-contract.mjs`），两侧同取一份；
+ * 为什么必须区分「打包模式的空」与「没人设置」，见那里的注释。
  */
 function getElectronEntryArgs(): string[] {
-  const appPath = process.env.GEEKGEEKRUN_APP_PATH
-  if (appPath) {
-    return [appPath]
+  try {
+    return parseUiEntryArgs(process.env[UI_ENTRY_ARGS_ENV_KEY])
+  } catch (err) {
+    throw new Error(`[ui-requests] ${(err as Error).message}`)
   }
-  // 打包模式：argv[0] 就是 exe，不用 entry path
-  return []
 }
 
 /** 发给 UI 进程的 stdin 信号类型（6.3 跨进程 focus） */

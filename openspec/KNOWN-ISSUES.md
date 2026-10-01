@@ -33,6 +33,7 @@
 | KI-14 | 🟡 中低 | 写入端点无 workerId 归属校验（设计要求，未实现且未记录） | OPEN | — |
 | KI-15 | 🟡 低 | 依赖下载仍用数字退出码 80，未转为退出原因上报 | OPEN | — |
 | KI-16 | 🟡 低 | 10 份主 spec 的 Purpose 仍是 baseline 归档时的 TBD 占位 | OPEN | — |
+| KI-17 | 🟠 中高 | 开发模式下派生助手窗口得到空壳 Electron（入口参数的环境变量从无写入方） | FIXED | 见正文 |
 
 > KI-6 ~ KI-8 由 `add-testing-infrastructure` 变更编写单测时发现，当时**用测试锁定现状**（断言当前行为，未改产品源码）。KI-5 亦在该变更中被单测复现确认。
 > 2026-09-27 修复这几条时，那些「锁定现状」的断言已一并改为断言修复后的行为——否则它们会把缺陷永久钉住。
@@ -266,3 +267,32 @@
 - **修复方向**：逐份补写 Purpose（写「这个能力是干什么的、它守的是哪条线」，
   参考已写好的 `daemon-service` / `runner-runtime` / `unit-testing` 三份）。
   纯文档工作，可单独成一个 change。
+
+---
+
+## 运行期缺陷
+
+### KI-17 · 开发模式下派生助手窗口得到空壳 Electron 🟠 · ✅ FIXED
+
+- **位置**：`packages/daemon/src/ui/ui-requests.service.ts` 的 `getElectronEntryArgs()`
+  （P5 的 `38ce6f4` 引入）
+- **现象**：`pnpm dev` 下跑自动开聊，走到「登录状态检查」、cookie 失效需要拉登录助手时，
+  弹出来的是 **Electron 自带的欢迎页**（「To run a local app, execute the following…」），
+  而不是 cookie 助手。
+- **根因**：该函数读环境变量 `GEEKGEEKRUN_APP_PATH`，读不到就 `return []`。
+  函数注释写着「launch-daemon.ts 在 spawn daemon 时已经把 getAppPath() 写进了
+  GEEKGEEKRUN_APP_PATH」——**实际上全仓没有任何写入方**，`git log -S` 确认它从未被写过。
+  于是开发模式下派生 UI 子进程时少了入口路径，Electron 以「没有 app」启动。
+- **为什么藏这么久**：打包模式下 argv[0] 本就是可执行文件、不需要入口路径，
+  所以这条回落在打包产物上**恰好正确**——E2E 全绿，问题只在开发态出现。
+  又一例「两侧各自都有测试、中间那根线没人测」。
+- **修复**：约定改为**显式**，常量与解析放进协议包
+  （`packages/protocol/spawn-contract.mjs`，两侧同取一份）：
+  界面进程**总是**写 `GEEKGEEKRUN_UI_ENTRY_ARGS`，打包模式写 `"[]"`；
+  守护进程读不到就**抛错拒绝派生**，而不是静默回落。
+  「打包模式的空」与「没人设置」从此分得开。
+- **新增测试**：协议包 7 例；daemon 侧 3 例（开发模式入口路径在 `--mode` 之前、
+  打包模式不传、缺失时拒绝派生且不 spawn）；UI 侧 3 例（`launchDaemon` 确实写了那个变量）。
+  最后这 3 例正是此前缺的那根线——去掉修复后它们会红。
+- **规范侧的缺口**：`daemon-service`「界面请求端点」只说了派生与挂起，
+  没说「入口契约必须显式、缺失要拒绝」。可按需补一条 scenario。
