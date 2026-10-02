@@ -441,10 +441,13 @@ describe('UiRequestsService integration', () => {
     const broadcasts: any[] = []
     svc.setBroadcast((msg) => broadcasts.push(msg))
 
+    // 必须按条件等，不能睡固定 10ms。整轮并发跑、机器有负载时，第二次 spawn
+    // 可能还没登记成 follower，exit 就到了——它于是变成自己的 leader，
+    // broadcast 从 1 次变成 2 次。本文件上一次改动就是在修同一类 flake。
     void svc.spawnUiAndWait({ mode: 'c', ownerTaskId: 'A' })
-    await FLUSH()
+    await waitForPending(svc, 1)
     void svc.spawnUiAndWait({ mode: 'c', ownerTaskId: 'B' })
-    await FLUSH()
+    await waitForPending(svc, 2)
 
     fake.emit('exit', 1, null)
     await FLUSH()

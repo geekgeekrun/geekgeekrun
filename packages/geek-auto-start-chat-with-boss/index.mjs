@@ -39,7 +39,8 @@ import {
 import { parseSalary } from "@geekgeekrun/sqlite-plugin/dist/utils/parser"
 import { waitForSageTimeOrJustContinue } from './sage-time.mjs'
 import cityGroupData from './cityGroup.mjs'
-import { hasIntersection } from '@geekgeekrun/utils/number.mjs';
+import { isSalarySuit, isSalaryFilterConfigured } from './salary-filter.mjs'
+import { pickCityMismatchJobIds } from './job-prefilter.mjs'
 const flattedCityList = []
 ;(cityGroupData?.zpData?.cityGroup ?? []).forEach(it => {
   const firstChar = it.firstChar
@@ -163,7 +164,7 @@ const expectSalaryCalculateWay = (
     commonJobConditionConfig.expectSalaryCalculateWay
 ) ?? SalaryCalculateWay.MONTH_SALARY
 const expectSalaryNotMatchStrategy = readConfigFile('boss.json').expectSalaryNotMatchStrategy ?? MarkAsNotSuitOp.NO_OP
-const isSalaryFilterEnabled = expectSalaryLow || expectSalaryHigh
+const isSalaryFilterEnabled = isSalaryFilterConfigured(expectSalaryLow, expectSalaryHigh)
 const strategyScopeOptionWhenMarkSalaryNotMatch = readConfigFile('boss.json').strategyScopeOptionWhenMarkSalaryNotMatch ?? StrategyScopeOptionWhenMarkJobNotMatch.ONLY_COMPANY_MATCHED_JOB
 
 // work exp
@@ -955,27 +956,18 @@ async function toRecommendPage (hooks) {
                     blockJobNotSuit.add(it.encryptJobId)
                   }
                 })
-                if (
-                  (
-                    expectCityNotMatchStrategy === MarkAsNotSuitOp.NO_OP && 
-                    Array.isArray(expectCityList) &&
-                    expectCityList.length
-                  ) ||
-                  (
-                    expectWorkExpNotMatchStrategy === MarkAsNotSuitOp.NO_OP && 
-                    Array.isArray(expectWorkExpList) &&
-                    expectWorkExpList.length
-                  ) ||
-                  (
-                    strategyScopeOptionWhenMarkSalaryNotMatch === MarkAsNotSuitOp.NO_OP &&
-                    isSalaryFilterEnabled
-                  )
-                ) {
+                const cityMismatchIds = pickCityMismatchJobIds(jobListData, {
+                  expectCityList,
+                  expectCityNotMatchStrategy,
+                  expectWorkExpList,
+                  expectWorkExpNotMatchStrategy,
+                  isSalaryFilterEnabled,
+                  salaryNotMatchStrategyScope: strategyScopeOptionWhenMarkSalaryNotMatch
+                })
+                if (cityMismatchIds.length) {
                   console.log(`add job city not suit into blockJobNotSuit set`)
-                  for (const it of jobListData) {
-                    if (!expectCityList.includes(it.cityName)) {
-                      blockJobNotSuit.add(it.encryptJobId)
-                    }
+                  for (const id of cityMismatchIds) {
+                    blockJobNotSuit.add(id)
                   }
                 }
               }
@@ -984,29 +976,15 @@ async function toRecommendPage (hooks) {
               let hasReachLastPage = false
               let targetJobIndex = -1
               let targetJobData, selectedJobData // they show be same; one is from list, another is from detail
+              // 判断逻辑在 `salary-filter.mjs`（纯函数、有单测）——本文件在 coverage
+              // 排除项里，薪资这种「错了会静默少投/多投」的判断不该只长在这里。
               function checkIfSalarySuit(salaryDesc) {
-                const salaryData = parseSalary(salaryDesc)
-                if (expectSalaryCalculateWay === SalaryCalculateWay.MONTH_SALARY) {
-                  let ourSalaryInterval = [expectSalaryLow ?? null, expectSalaryHigh ?? null]
-                  if (ourSalaryInterval.every(it => !isNaN(parseFloat(it)))) {
-                    ourSalaryInterval = ourSalaryInterval.sort((a, b) => a - b)
-                  }
-                  const theirSalaryInterval = [salaryData.low ?? null, salaryData.high ?? null]
-                  return hasIntersection(theirSalaryInterval, ourSalaryInterval)
-                }
-                else if (expectSalaryCalculateWay === SalaryCalculateWay.ANNUAL_PACKAGE) {
-                  const salaryDataMonth = salaryData.month || 12
-                  let ourSalaryInterval = [expectSalaryLow ?? null, expectSalaryHigh ?? null]
-                  if (ourSalaryInterval.every(it => !isNaN(parseFloat(it)))) {
-                    ourSalaryInterval = ourSalaryInterval.sort((a, b) => a - b)
-                  }
-                  const theirSalaryInterval = [salaryData.low ?? null, salaryData.high ?? null].map(
-                    it =>
-                      it === null ? null : (it * salaryDataMonth / 10)
-                  )
-                  return hasIntersection(theirSalaryInterval, ourSalaryInterval)
-                }
-                return true
+                return isSalarySuit({
+                  jobSalary: parseSalary(salaryDesc),
+                  expectLow: expectSalaryLow,
+                  expectHigh: expectSalaryHigh,
+                  calculateWay: expectSalaryCalculateWay
+                })
               }
               function getTempTargetJobIndexToCheckDetail () {
                 return jobListData.findIndex(it => {

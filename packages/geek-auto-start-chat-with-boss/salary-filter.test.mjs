@@ -1,0 +1,148 @@
+import { describe, it, expect } from 'vitest'
+import {
+  parseSalaryBound,
+  normalizeExpectInterval,
+  isSalaryFilterConfigured,
+  toJobInterval,
+  isSalarySuit
+} from './salary-filter.mjs'
+import { parseSalary } from '@geekgeekrun/utils/parser.mjs'
+import { SalaryCalculateWay } from '@geekgeekrun/sqlite-plugin/dist/enums.js'
+
+const MONTH = SalaryCalculateWay.MONTH_SALARY
+const ANNUAL = SalaryCalculateWay.ANNUAL_PACKAGE
+
+/** 用页面上实际显示的文案驱动，避免手写 jobSalary 把 parseSalary 的行为一起假设掉 */
+const suit = (salaryDesc, expectLow, expectHigh, calculateWay = MONTH) =>
+  isSalarySuit({ jobSalary: parseSalary(salaryDesc), expectLow, expectHigh, calculateWay })
+
+describe('薪资匹配语义 = 区间有交集，端点闭合', () => {
+  // ── 用户列出的六条 ──
+  it.each([
+    ['下限 7、上限留空', 7, null, true],
+    ['下限 19、上限 100', 19, 100, true],
+    ['下限 20、上限 20（只在端点相碰）', 20, 20, true],
+    ['下限留空、上限 20', null, 20, true],
+    ['两侧都留空（等于没设筛选）', null, null, true],
+    ['下限留空、上限 7（整段都低于岗位下限）', null, 7, false]
+  ])('页面展示 10-20K，%s → %s', (_name, low, high, expected) => {
+    expect(suit('10-20K', low, high)).toBe(expected)
+  })
+
+  // ── 用户没列、但同样该钉住的 ──
+  it('对称的另一侧：下限 25、上限留空（整段都高于岗位上限）→ 不投递', () => {
+    expect(suit('10-20K', 25, null)).toBe(false)
+  })
+
+  it('端点相碰的另一侧：下限 10、上限 10 → 投递', () => {
+    expect(suit('10-20K', 10, 10)).toBe(true)
+  })
+
+  it('差一块钱就不碰：上限 9.9 → 不投递；上限 10 → 投递', () => {
+    expect(suit('10-20K', null, 9.9)).toBe(false)
+    expect(suit('10-20K', null, 10)).toBe(true)
+  })
+
+  it('用户区间完全包住岗位区间 → 投递', () => {
+    expect(suit('10-20K', 5, 50)).toBe(true)
+  })
+
+  it('岗位区间完全包住用户区间 → 投递', () => {
+    expect(suit('10-50K', 20, 30)).toBe(true)
+  })
+
+  it('**上下限填反了也要能用**——按区间处理，不是按「先填的是下限」', () => {
+    expect(suit('10-20K', 100, 19)).toBe(true)
+    expect(suit('10-20K', 7, 5)).toBe(false)
+  })
+
+  it('小数边界', () => {
+    expect(suit('10.5-20K', null, 10.4)).toBe(false)
+    expect(suit('10.5-20K', null, 10.5)).toBe(true)
+  })
+
+  it('页面是单点薪资（parseSalary 解不出区间）时不拦——信息不足不该当成不合适', () => {
+    expect(suit('面议', 50, 60)).toBe(true)
+    expect(suit('300-500元/天', 50, 60)).toBe(true)
+  })
+})
+
+describe('parseSalaryBound —— 哪些值算「没设」', () => {
+  it.each([
+    ['null', null],
+    ['undefined', undefined],
+    ['空字符串', ''],
+    ['纯空白', '   '],
+    ['非数字', 'abc'],
+    ['负数（填了也没有意义）', -3],
+    ['0', 0],
+    ['字符串 0', '0']
+  ])('%s → 不设限', (_name, value) => {
+    expect(parseSalaryBound(value)).toBeNull()
+  })
+
+  it('**0 必须按「没设」处理**：当成真实上限会把所有岗位都拦下', () => {
+    expect(suit('10-20K', null, 0)).toBe(true)
+  })
+
+  it.each([
+    [7, 7],
+    ['7', 7],
+    ['12.5', 12.5],
+    ['20k', 20]
+  ])('%s → %s', (value, expected) => {
+    expect(parseSalaryBound(value)).toBe(expected)
+  })
+})
+
+describe('normalizeExpectInterval / isSalaryFilterConfigured', () => {
+  it('两侧都给出时保证 low <= high', () => {
+    expect(normalizeExpectInterval(50, 20)).toEqual([20, 50])
+    expect(normalizeExpectInterval(20, 50)).toEqual([20, 50])
+  })
+
+  it('有一侧没设就原样保留 null，不去猜', () => {
+    expect(normalizeExpectInterval(20, null)).toEqual([20, null])
+    expect(normalizeExpectInterval('', 20)).toEqual([null, 20])
+  })
+
+  it('两侧都没设 = 没开筛选', () => {
+    expect(isSalaryFilterConfigured(null, null)).toBe(false)
+    expect(isSalaryFilterConfigured('', '')).toBe(false)
+    expect(isSalaryFilterConfigured(0, 0)).toBe(false)
+  })
+
+  it('任一侧设了就算开了', () => {
+    expect(isSalaryFilterConfigured(7, null)).toBe(true)
+    expect(isSalaryFilterConfigured(null, 7)).toBe(true)
+  })
+})
+
+describe('按年包比较', () => {
+  it('月薪 × 发薪月数 ÷ 10 折算成万/年', () => {
+    expect(toJobInterval(parseSalary('10-20K·13薪'), ANNUAL)).toEqual([13, 26])
+  })
+
+  it('岗位没写几薪时按 12 个月算', () => {
+    expect(toJobInterval(parseSalary('10-20K'), ANNUAL)).toEqual([12, 24])
+  })
+
+  it('10-20K·13薪（13-26万）vs 期望 30 万起 → 不投递', () => {
+    expect(suit('10-20K·13薪', 30, null, ANNUAL)).toBe(false)
+  })
+
+  it('10-20K·13薪 vs 期望 26 万起（端点相碰）→ 投递', () => {
+    expect(suit('10-20K·13薪', 26, null, ANNUAL)).toBe(true)
+  })
+
+  it('同一岗位同一个数字，按月薪比和按年包比结论可以相反——这是口径不同，不是 bug', () => {
+    expect(suit('10-20K·13薪', 25, null, MONTH)).toBe(false)
+    expect(suit('10-20K·13薪', 25, null, ANNUAL)).toBe(true)
+  })
+})
+
+describe('未知的比较口径', () => {
+  it('不按一个没定义的口径拦岗位', () => {
+    expect(suit('10-20K', 999, null, 999)).toBe(true)
+  })
+})
