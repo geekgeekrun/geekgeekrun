@@ -1,0 +1,116 @@
+import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { TaskManagerService, type WorkerInfo } from './task-manager.service.js'
+import * as shared from '../shared/state.js'
+
+/**
+ * 任务运行态快照（`runtimeStorage.stepStatusMapByStepId`）。
+ *
+ * 这条链路此前**整条是死的**：字段在 `startTask` 里初始化成 `{}` 后从没被写过，
+ * 而且不在 `listTasks()` 的投影里。后果不是「少了个字段」，是界面重新挂载后
+ * **恢复不出任务进度**——对话框不再出现（恢复不出 runRecordId）、
+ * 步骤永远停在全是待办（应用不出状态），而任务其实还在跑。
+ *
+ * 2026-10-02 用户实际撞到：休眠后 worker 卡住但没退出，界面切换回来已空白，
+ * 再点开始求职时任务仍在运行，于是什么也没启动、画面停在第一步。
+ */
+
+const workers = (shared as unknown as { workers: Map<string, WorkerInfo> }).workers
+
+function seedWorker(workerId: string): WorkerInfo {
+  const info = {
+    process: { pid: 4242 },
+    status: 'running',
+    startTime: Date.now(),
+    restartCount: 0,
+    runtimeStorage: { stepStatusMapByStepId: {} },
+    command: '/bin/true',
+    args: [`--mode=${workerId}`, '--run-record-id=77'],
+    workerId,
+    taskId: `${workerId}#1`,
+    owner: 'detached',
+    persistent: false
+  } as unknown as WorkerInfo
+  workers.set(workerId, info)
+  return info
+}
+
+let svc: TaskManagerService
+
+beforeEach(() => {
+  workers.clear()
+  svc = new TaskManagerService()
+  svc.setBroadcast(vi.fn())
+})
+
+const stepMsg = (id: string, status: string) => ({
+  type: 'prerequisite-step-by-step-check',
+  step: { id, status },
+  runRecordId: 77
+})
+
+describe('relayGuiMessage 记录前置检查的步骤状态', () => {
+  it('把步骤状态连同 runRecordId 记进运行态快照', () => {
+    const info = seedWorker('geekAutoStartWithBossMain')
+
+    expect(svc.relayGuiMessage('geekAutoStartWithBossMain', stepMsg('worker-launch', 'fulfilled'))).toBe(true)
+
+    expect(info.runtimeStorage.stepStatusMapByStepId['worker-launch']).toEqual({
+      step: { id: 'worker-launch', status: 'fulfilled' },
+      runRecordId: 77
+    })
+  })
+
+  it('后到的同一步骤覆盖先前的状态', () => {
+    const info = seedWorker('w')
+    svc.relayGuiMessage('w', stepMsg('basic-cookie-check', 'pending'))
+    svc.relayGuiMessage('w', stepMsg('basic-cookie-check', 'rejected'))
+    expect(
+      (info.runtimeStorage.stepStatusMapByStepId['basic-cookie-check'] as { step: { status: string } }).step.status
+    ).toBe('rejected')
+  })
+
+  it('其余 GUI 消息原样转发、不记录', () => {
+    const info = seedWorker('w')
+    svc.relayGuiMessage('w', { type: 'something-else', step: { id: 'x', status: 'fulfilled' } })
+    expect(info.runtimeStorage.stepStatusMapByStepId).toEqual({})
+  })
+
+  it.each([null, undefined, 'a string', 42, { type: 'prerequisite-step-by-step-check' }])(
+    '畸形消息 %s 不写入也不抛错',
+    (bad) => {
+      const info = seedWorker('w')
+      expect(() => svc.relayGuiMessage('w', bad)).not.toThrow()
+      expect(info.runtimeStorage.stepStatusMapByStepId).toEqual({})
+    }
+  )
+
+  it('worker 不存在时不接受消息', () => {
+    expect(svc.relayGuiMessage('nobody', stepMsg('worker-launch', 'fulfilled'))).toBe(false)
+  })
+})
+
+describe('状态投影带上运行态快照', () => {
+  it('**listTasks 暴露 runtimeStorage**——界面靠它恢复进度', () => {
+    seedWorker('w')
+    svc.relayGuiMessage('w', stepMsg('worker-launch', 'fulfilled'))
+
+    const item = svc.listTasks().find((it) => it.workerId === 'w')
+    expect(item?.runtimeStorage?.stepStatusMapByStepId).toMatchObject({
+      'worker-launch': { runRecordId: 77 }
+    })
+  })
+
+  it('getTask 同样暴露', () => {
+    seedWorker('w')
+    svc.relayGuiMessage('w', stepMsg('login-status-check', 'pending'))
+    expect(svc.getTask('w')?.runtimeStorage.stepStatusMapByStepId).toHaveProperty('login-status-check')
+  })
+
+  it('界面据此能取回 runRecordId（重新挂载后恢复对话框的依据）', () => {
+    seedWorker('w')
+    svc.relayGuiMessage('w', stepMsg('worker-launch', 'fulfilled'))
+    const map = svc.getTask('w')!.runtimeStorage.stepStatusMapByStepId
+    // 与渲染层 onMounted 的取法一致：Object.values(map)[0]?.runRecordId
+    expect((Object.values(map)[0] as { runRecordId: number }).runRecordId).toBe(77)
+  })
+})

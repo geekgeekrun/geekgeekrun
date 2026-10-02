@@ -181,4 +181,60 @@ describe('RunningOverlay', () => {
     await flushPromises()
     expect(ipcHandlers['worker-to-gui-message']).toBeUndefined()
   })
+
+  /**
+   * 运行态恢复：守护进程把步骤状态记进任务的 runtimeStorage，
+   * 界面重新挂载后据此把进度恢复出来。这条链路此前整条是死的
+   * （字段没人写、也不在 /api/tasks 的投影里），表现是「切回页面后对话框没了、
+   * 步骤退回全待办」，而任务其实还在跑。
+   */
+  describe('从任务运行态快照恢复进度', () => {
+    const taskWith = (map: Record<string, unknown>) => ({
+      workers: [{ workerId: 'w1', runtimeStorage: { stepStatusMapByStepId: map } }]
+    })
+
+    it('把快照里的步骤状态应用到界面', async () => {
+      invoke.mockResolvedValue(
+        taskWith({
+          'worker-launch': { step: { id: 'worker-launch', status: 'fulfilled' }, runRecordId: 1 },
+          'puppeteer-executable-check': {
+            step: { id: 'puppeteer-executable-check', status: 'fulfilled' },
+            runRecordId: 1
+          }
+        })
+      )
+      const wrapper = mountOverlay()
+      await flushPromises()
+      await wrapper.vm.$nextTick()
+
+      const text = wrapper.text()
+      expect(text).toContain('✅')
+      // 两个已完成之后那一个被算作进行中
+      expect(text).toContain('👉')
+    })
+
+    it('**快照里没有的步骤回落为待办**，而不是连图标都不画', async () => {
+      invoke.mockResolvedValue(
+        taskWith({
+          'worker-launch': { step: { id: 'worker-launch', status: 'fulfilled' }, runRecordId: 1 }
+        })
+      )
+      const wrapper = mountOverlay()
+      await flushPromises()
+      await wrapper.vm.$nextTick()
+
+      // 4 步：1 已完成 + 1 进行中 + 2 待办
+      expect(wrapper.text().match(/🕐/g)?.length).toBe(2)
+    })
+
+    it('快照为空时维持全待办，不抛错', async () => {
+      invoke.mockResolvedValue(taskWith({}))
+      const wrapper = mountOverlay()
+      await flushPromises()
+      await wrapper.vm.$nextTick()
+      expect(wrapper.text().match(/🕐/g)?.length).toBe(3)
+      expect(wrapper.text()).toContain('👉')
+    })
+  })
+
 })

@@ -1727,6 +1727,7 @@ import {
   formatStaticCombineFilters
 } from '@geekgeekrun/geek-auto-start-chat-with-boss/combineCalculator.mjs'
 import { gtagRenderer as baseGtagRenderer } from '@renderer/utils/gtag'
+import { classifyLaunchError, alreadyRunningMessage } from '@renderer/utils/launch-feedback'
 import {
   CombineRecommendJobFilterType,
   MarkAsNotSuitOp,
@@ -2142,20 +2143,35 @@ const handleSubmit = async () => {
 
   try {
     runningOverlayRef.value?.show()
-    const { runRecordId: rrId } = await electron.ipcRenderer.invoke(
+    const { runRecordId: rrId, isAlreadyRunning } = await electron.ipcRenderer.invoke(
       'run-geek-auto-start-chat-with-boss'
     )
     runRecordId.value = rrId
-  } catch (err) {
-    if (err instanceof Error && err.message.includes('NEED_TO_CHECK_RUNTIME_DEPENDENCIES')) {
-      gtagRenderer('gascwb_cannot_run_for_corrupt')
-      ElMessage.error({
-        message: `核心组件损坏，正在尝试修复`
+    if (isAlreadyRunning) {
+      // 本次点击**什么也没启动**——已有一个同名任务在跑。必须说出来：
+      // 否则界面只是弹出「正在运行中」而步骤停在第一步，看上去就是卡死。
+      // 典型成因是上一轮任务卡住了却没退出（例如休眠后 Puppeteer 一直超时）。
+      gtagRenderer('gascwb_already_running')
+      ElMessage.warning({
+        message: alreadyRunningMessage('求职'),
+        duration: 8000,
+        grouping: true
       })
-      router.replace('/')
     }
+  } catch (err) {
     console.error(err)
+    const failure = classifyLaunchError(err)
+    if (failure.isCorrupt) {
+      gtagRenderer('gascwb_cannot_run_for_corrupt')
+      ElMessage.error({ message: failure.message })
+      router.replace('/')
+      return
+    }
+    // 启动失败必须可见。此前这里只 console.error + 埋点，而遮罩仍停在
+    // 「正在运行中」——任何一种启动失败都表现为同一个「卡住」的画面。
     gtagRenderer('gascwb_cannot_run_for_unknown_error', { err })
+    runningOverlayRef.value?.hide()
+    ElMessage.error({ message: failure.message, duration: 8000 })
   }
 
   // {

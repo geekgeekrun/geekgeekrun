@@ -114,6 +114,14 @@ export interface TaskStatusItem {
   screenshotAt: number | null
   /** 是否常驻（true=不随 owner 会话退出而停） */
   persistent: boolean
+  /**
+   * 任务的运行态快照，供界面在重新挂载后恢复进度。
+   *
+   * 此前这个字段只存在于内部的 `WorkerInfo` 上、初始化成 `{}` 后**从没被写过**，
+   * 而且**不在本投影里**——于是界面那条「重新挂载后恢复运行态」的链路整条是死的：
+   * 恢复不出 runRecordId（对话框不再出现）、也应用不出步骤状态（步骤永远全是待办）。
+   */
+  runtimeStorage: { stepStatusMapByStepId: Record<string, unknown> }
 }
 
 // ── Service ─────────────────────────────────────────────────────────────────
@@ -492,7 +500,8 @@ export class TaskManagerService {
         args: info.args,
         pid: info.process?.pid,
         screenshot: info.latestScreenshot ?? null,
-        screenshotAt: info.latestScreenshotAt ?? null
+        screenshotAt: info.latestScreenshotAt ?? null,
+        runtimeStorage: info.runtimeStorage
       })
     }
     return items
@@ -513,7 +522,8 @@ export class TaskManagerService {
       args: info.args,
       pid: info.process?.pid,
       screenshot: info.latestScreenshot ?? null,
-      screenshotAt: info.latestScreenshotAt ?? null
+      screenshotAt: info.latestScreenshotAt ?? null,
+      runtimeStorage: info.runtimeStorage
     }
   }
 
@@ -539,8 +549,34 @@ export class TaskManagerService {
     if (!info) {
       return false
     }
+    this.recordStepStatus(info, data)
     this.broadcast({ type: 'worker-to-gui-message', workerId, data })
     return true
+  }
+
+  /**
+   * 把前置检查的步骤状态记进任务的运行态快照。
+   *
+   * 广播是**一次性**的：界面只有当时在线才收得到。界面一旦重新挂载
+   * （切换页面、重开窗口），此前的进度就无从得知——于是对话框不再出现、
+   * 步骤退回全是待办，而任务其实还在跑。这里留一份快照，让界面能重新取回。
+   *
+   * 只认前置检查这一类消息；其余 GUI 消息原样转发、不记录。
+   */
+  private recordStepStatus(info: WorkerInfo, data: unknown): void {
+    if (!data || typeof data !== 'object') return
+    const msg = data as {
+      type?: unknown
+      step?: { id?: unknown; status?: unknown }
+      runRecordId?: unknown
+    }
+    if (msg.type !== 'prerequisite-step-by-step-check') return
+    const stepId = msg.step?.id
+    if (typeof stepId !== 'string') return
+    info.runtimeStorage.stepStatusMapByStepId[stepId] = {
+      step: msg.step,
+      runRecordId: msg.runRecordId
+    }
   }
 
   /**

@@ -174,7 +174,10 @@ export default function initIpc() {
 
   ipcMain.handle('run-geek-auto-start-chat-with-boss', async (ev) => {
     const mode = 'geekAutoStartWithBossMain'
-    const { runRecordId } = await runCommon({ mode })
+    // `isAlreadyRunning` 必须一路带到渲染层。此前它在这里被丢掉：
+    // 已有同名任务在跑时 runCommon **什么也不启动**就返回，而界面照旧弹出
+    // 「正在运行中」的遮罩、步骤停在第一步——用户看到的是「点了没反应」。
+    const { runRecordId, isAlreadyRunning } = await runCommon({ mode })
     daemonEE.on('message', function handler(message) {
       if (message.workerId !== mode) {
         return
@@ -183,12 +186,15 @@ export default function initIpc() {
         mainWindow?.webContents.send('worker-exited', message)
       }
     })
-    return { runRecordId }
+    return { runRecordId, isAlreadyRunning: !!isAlreadyRunning }
   })
 
   ipcMain.handle('run-read-no-reply-auto-reminder', async () => {
     const mode = 'readNoReplyAutoReminderMain'
-    const { runRecordId } = await runCommon({ mode })
+    // `isAlreadyRunning` 必须一路带到渲染层。此前它在这里被丢掉：
+    // 已有同名任务在跑时 runCommon **什么也不启动**就返回，而界面照旧弹出
+    // 「正在运行中」的遮罩、步骤停在第一步——用户看到的是「点了没反应」。
+    const { runRecordId, isAlreadyRunning } = await runCommon({ mode })
     daemonEE.on('message', function handler(message) {
       if (message.workerId !== mode) {
         return
@@ -197,7 +203,7 @@ export default function initIpc() {
         mainWindow?.webContents.send('worker-exited', message)
       }
     })
-    return { runRecordId }
+    return { runRecordId, isAlreadyRunning: !!isAlreadyRunning }
   })
 
   ipcMain.handle('stop-geek-auto-start-chat-with-boss', async () => {

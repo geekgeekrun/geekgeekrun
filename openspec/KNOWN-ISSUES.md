@@ -37,6 +37,9 @@
 | KI-18 | 🔴 高 | `ipcMain.off(channel)` 少传 listener 必抛，cookie/浏览器助手的 IPC 一个都没注册上 | FIXED | `fix-standalone-assistant-wiring`（archive/2026-10-01） |
 | KI-19 | 🔴 高 | 独立助手进程没注册公共 IPC，`write-storage-file` 等通道无 handler | FIXED | `fix-standalone-assistant-wiring`（archive/2026-10-01） |
 | KI-20 | 🟠 中高 | 独立助手保存后不关窗，进程不退出、发起请求的任务永远挂着 | FIXED | `fix-standalone-assistant-wiring`（archive/2026-10-01） |
+| KI-21 | 🔴 高 | 已有任务在跑时点「开始」什么也没启动，而界面照旧显示「正在运行中」 | FIXED | 见正文 |
+| KI-22 | 🟠 中高 | 任务运行态快照（runtimeStorage）整条链路是死的，界面恢复不出进度 | FIXED | 见正文 |
+| KI-23 | 🟠 中高 | 休眠后 worker 卡在 Puppeteer 超时却不退出，长期占住任务名 | OPEN | — |
 
 > KI-6 ~ KI-8 由 `add-testing-infrastructure` 变更编写单测时发现，当时**用测试锁定现状**（断言当前行为，未改产品源码）。KI-5 亦在该变更中被单测复现确认。
 > 2026-09-27 修复这几条时，那些「锁定现状」的断言已一并改为断言修复后的行为——否则它们会把缺陷永久钉住。
@@ -351,3 +354,57 @@
   于是保存后窗口停在原地。而退出码是在窗口 `closed` 里才给的——
   进程因此不退出，发起界面请求的任务**永远挂着等**。
 - **修复**：独立模式下由 saved 监听自己关窗；非独立模式保持原样（已补用例分别守住两条路径）。
+
+### KI-21 · 已有任务在跑时点「开始」没有任何反馈 🔴 · ✅ FIXED
+
+- **位置**：`flow/OPEN_SETTING_WINDOW/ipc/index.ts` 的
+  `run-geek-auto-start-chat-with-boss` / `run-read-no-reply-auto-reminder`
+- **现象**：点「保存配置，并开始求职！」后遮罩弹出、写着「正在运行中」，
+  但步骤永远停在第一步「启动子进程 👉」。
+- **根因**：`runCommon()` 发现同名任务已在运行时**什么也不启动**就返回
+  `{ isAlreadyRunning: true }`，而这两个 IPC handler 只 `return { runRecordId }`——
+  **把它丢了**。渲染层无从得知，照旧弹遮罩。
+- **实证**：`~/.geekgeekrun/log/log.log` 第 35904 行，
+  `2026-10-02 10:21:00.914 [log][PID=1252] "任务已在运行中"`——
+  正是用户点击的那一刻，走的就是这条分支。
+- **修复**：`isAlreadyRunning` 一路带到渲染层并明确提示
+  「已有一个求职任务在运行，本次未重新启动……如需重来，请先『结束任务』」。
+  同时把**启动失败**也改为可见（原先只 console.error + 埋点，遮罩仍停在「正在运行中」，
+  于是任何一种失败都长同一个样）。判定逻辑抽到
+  `renderer/src/utils/launch-feedback.ts`，两个页面共用。
+
+### KI-22 · 任务运行态快照整条链路是死的 🟠 · ✅ FIXED
+
+- **位置**：`daemon/src/tasks/task-manager.service.ts`
+- **问题**：`WorkerInfo.runtimeStorage.stepStatusMapByStepId` 在 `startTask` 里
+  初始化成 `{}` 之后**从没被写过**，而且**不在 `listTasks()` / `getTask()` 的投影里**。
+  消费方却有两个，都在渲染层：
+  - `GeekAutoStartChatWithBoss` 的 `onMounted` 靠它取回 `runRecordId` 来决定是否
+    重新显示运行遮罩 → 永远取不到 → **切换页面回来后对话框就没了**，而任务还在跑；
+  - `RunningOverlay.applyRuntimeStepStatus()` 靠它恢复步骤 → 永远早退 →
+    **步骤退回全是待办**。
+- **为什么没被发现**：广播是一次性的，界面在线时一切正常；只有「重新挂载」
+  这条路径会暴露，而它没有测试。
+- **修复**：`relayGuiMessage()`（worker→GUI 消息的唯一咽喉）在转发前把
+  `prerequisite-step-by-step-check` 记进快照；两处投影补上该字段；
+  渲染层对快照里没有的步骤回落为「待办」（原来 `return step` 连图标都不画，
+  因为这条分支从不执行，所以一直没人看见）。
+
+### KI-23 · 休眠后 worker 卡死却不退出 🟠 · OPEN
+
+- **位置**：`geek-auto-start-chat-with-boss` 主脚本 / `daemon` 的任务存活判定
+- **现象**：电脑休眠后浏览器自动化停止、浏览器窗口未关闭，worker 进程**仍然活着**，
+  于是长期占住 `geekAutoStartWithBossMain` 这个任务名，后续所有启动都被判为
+  「已在运行」（KI-21 让这件事连提示都没有）。
+- **实证**：`~/.geekgeekrun/log/error.log`，PID 1397 从 02:16 持续到 04:50
+  反复抛 `TimeoutError: Timed out after waiting 120000ms` 与
+  `TargetCloseError: Page closed!`，**全部是未处理的 promise 拒绝**，进程始终没退。
+- **现有机制为何不起作用**：规范 `daemon-lifecycle`「任务自身的失联自愈」说的是
+  **worker 失去守护进程连接时自行退出**。休眠不影响本机连接，worker 没失联，
+  只是干不动活了。守护进程这一侧**没有任何任务存活性判定**——
+  只要进程还在，它就一直算「running」。
+- **修复方向（待拍板）**：
+  1. worker 侧：给 Puppeteer 操作设总超时，连续 N 次超时即以明确退出原因退出；
+  2. daemon 侧：加任务心跳，超过阈值判定失能并回收；
+  3. 只做界面侧：让用户看得见并能一键结束（KI-21 的提示已经把这条路打通了一半）。
+  三者不互斥。1 最治本但要动主脚本；2 面最大；3 已部分落地。

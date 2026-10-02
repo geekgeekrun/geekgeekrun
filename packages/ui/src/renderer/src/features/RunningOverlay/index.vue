@@ -116,8 +116,11 @@ function applyRuntimeStepStatus() {
   const stepMap = task.runtimeStorage.stepStatusMapByStepId
   steps.value = getAutoStartChatSteps().map((step) => {
     const saved = stepMap[step.id]
+    // 没有记录的步骤回落为「待办」。`getAutoStartChatSteps()` 本身不带 status，
+    // 原来直接 `return step` 会让这些步骤连图标都没有——此前这条分支从不执行
+    // （runtimeStorage 根本没进投影），所以一直没人看见。
     if (!saved || !saved.step) {
-      return step
+      return { ...step, status: 'todo' }
     }
     return {
       ...step,

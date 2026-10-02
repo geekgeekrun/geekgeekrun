@@ -362,6 +362,7 @@ import {
   RUNNING_STATUS_ENUM
 } from '../../../../common/enums/auto-start-chat'
 import { gtagRenderer as baseGtagRenderer } from '@renderer/utils/gtag'
+import { classifyLaunchError, alreadyRunningMessage } from '@renderer/utils/launch-feedback'
 import mittBus from '../../utils/mitt'
 import { QuestionFilled } from '@element-plus/icons-vue'
 import RunningOverlay from '@renderer/features/RunningOverlay/index.vue'
@@ -674,20 +675,31 @@ const handleSubmit = async () => {
 
   try {
     runningOverlayRef.value?.show()
-    const { runRecordId: rrId } = await electron.ipcRenderer.invoke(
+    const { runRecordId: rrId, isAlreadyRunning } = await electron.ipcRenderer.invoke(
       'run-read-no-reply-auto-reminder'
     )
     runRecordId.value = rrId
-  } catch (err) {
-    if (err instanceof Error && err.message.includes('NEED_TO_CHECK_RUNTIME_DEPENDENCIES')) {
-      gtagRenderer('rnrr_cannot_run_for_corrupt')
-      ElMessage.error({
-        message: `核心组件损坏，正在尝试修复`
+    if (isAlreadyRunning) {
+      // 与自动开聊同理：本次点击什么也没启动，必须说出来
+      gtagRenderer('rnrr_already_running')
+      ElMessage.warning({
+        message: alreadyRunningMessage('催单'),
+        duration: 8000,
+        grouping: true
       })
-      router.replace('/')
     }
+  } catch (err) {
     console.error(err)
+    const failure = classifyLaunchError(err)
+    if (failure.isCorrupt) {
+      gtagRenderer('rnrr_cannot_run_for_corrupt')
+      ElMessage.error({ message: failure.message })
+      router.replace('/')
+      return
+    }
     gtagRenderer('rnrr_cannot_run_for_unknown_error', { err })
+    runningOverlayRef.value?.hide()
+    ElMessage.error({ message: failure.message, duration: 8000 })
   }
 
   // {
