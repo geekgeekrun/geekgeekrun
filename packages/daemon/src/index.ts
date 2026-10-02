@@ -20,6 +20,7 @@ import {
   type DaemonLockFileContent
 } from './runtime/lock-file.js'
 import { IdleSupervisor, type IdleCounts } from './lifecycle/idle-supervisor.js'
+import { startLivenessSupervisor } from './lifecycle/liveness-supervisor.js'
 import { acquireSingletonLock } from './runtime/singleton.js'
 import { readScheduleCount } from './lifecycle/schedules.js'
 import { sessionOwner } from './shared/task-model.js'
@@ -199,6 +200,16 @@ export async function bootstrapDaemonService(
     schedules: readScheduleCount()
   })
 
+  // 任务存活判定：任务卡住但进程不退时，把它回收掉，别让它长期占住任务名。
+  // 注意它与「空转退出」是两件事：那个管「没人用了就退」，这个管「有人但不动了」。
+  const livenessSupervisor = startLivenessSupervisor({
+    listTasks: () => taskManager.listLiveness(),
+    onUnresponsive: (workerId) => {
+      void taskManager.reclaimUnresponsiveTask(workerId)
+    },
+    onResumeFromSuspend: () => taskManager.resetHeartbeatBaseline()
+  })
+
   // 先声明后赋值：close() 会引用它，而它的 onExit 又要引用 close()
   let idleSupervisor: IdleSupervisor | null = null
   let closed = false
@@ -208,6 +219,7 @@ export async function bootstrapDaemonService(
     }
     closed = true
     idleSupervisor?.stop()
+    livenessSupervisor.stop()
     scheduleService.stop()
     // 显式摘除：同一进程内多次启停（测试、以及将来的重启路径）会累积监听器
     process.off('exit', onExit)

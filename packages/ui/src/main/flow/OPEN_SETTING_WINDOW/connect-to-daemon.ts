@@ -241,7 +241,8 @@ export const MAPPED_MESSAGE_TYPES = [
   'stop-worker',
   'check-should-exit',
   'worker-screenshot',
-  'worker-to-gui-message'
+  'worker-to-gui-message',
+  'worker-heartbeat'
 ] as const
 
 interface MappedRequest {
@@ -295,6 +296,12 @@ function mapMessageToRequest(
       return {
         method: 'GET',
         url: `${baseUrl}/api/tasks/${encodeURIComponent(workerId ?? '')}/check-should-exit`
+      }
+
+    case 'worker-heartbeat':
+      return {
+        method: 'POST',
+        url: `${baseUrl}/api/tasks/${encodeURIComponent(workerId ?? '')}/heartbeat`
       }
 
     case 'worker-screenshot': {

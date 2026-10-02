@@ -7,6 +7,7 @@ import { runCommon } from './features/run-common'
 import { launchDaemon } from './flow/OPEN_SETTING_WINDOW/launch-daemon'
 import { app } from 'electron'
 import { prepareStandaloneProcess } from './features/standalone-bootstrap'
+import { startWorkerHeartbeat } from './utils/worker-heartbeat'
 
 const isUiDev = process.env.NODE_ENV === 'development'
 const enableLogToFile = process.env.GEEKGEEKRUN_ENABLE_LOG_TO_FILE === String(1)
@@ -33,6 +34,10 @@ const runMode = commandlineArgs['mode']
 // 模式清单与守护进程**共用同一份**（protocol），避免两侧各写一遍而漂移——
 // 守护进程据同一份校验界面请求的 mode 入参。
 prepareStandaloneProcess(runMode)
+
+// 若本进程是守护进程派生的任务，开始上报心跳。靠环境变量自选，不枚举 mode——
+// 新增任务类型时不必记得再加一条。非任务进程这里什么也不做。
+startWorkerHeartbeat()
 
 ;(async () => {
   switch (runMode) {

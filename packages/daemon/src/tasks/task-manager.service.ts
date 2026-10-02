@@ -48,7 +48,16 @@ const sharedTyped = shared as unknown as {
     takeAllOwnedBy: (owner: string) => string[]
     ownerOf: (taskId: string) => string | null
   }
-  exitReports: Map<string, { code: string; message: string; detail?: string; source: string }>
+  /**
+   * 退出报告。形状以实际写入方为准（`exit-report.controller.ts` 与本文件的失能回收）：
+   * 此前这里断言的是 `{ code, message: string, detail?: string, source: string }`，
+   * 与真实写入的 `{ code, message?, detail?: object, at }` 对不上——断言写错了不会报错，
+   * 只会让后续按它写代码的人撞墙。
+   */
+  exitReports: Map<
+    string,
+    { code: string; message?: string; detail?: Record<string, unknown>; at?: number }
+  >
 }
 
 // protocol 是 ESM，动态 import
@@ -78,6 +87,11 @@ export interface WorkerInfo {
   persistent: boolean
   latestScreenshot?: string | null
   latestScreenshotAt?: number | null
+  /**
+   * 最近一次心跳。启动时以 spawn 时刻为基线——否则新任务会在第一次心跳到达前
+   * 就被判失能。
+   */
+  lastHeartbeatAt: number
   socket?: unknown // JSONL socket 引用，HTTP 侧不关心
 }
 
@@ -376,6 +390,7 @@ export class TaskManagerService {
       startTime: Date.now(),
       restartCount,
       runtimeStorage: { stepStatusMapByStepId: {} },
+      lastHeartbeatAt: Date.now(),
       command: finalCommand,
       args: finalArgs,
       env: finalEnv,
@@ -390,6 +405,80 @@ export class TaskManagerService {
     this.broadcastStatus()
 
     return taskId
+  }
+
+  // ─── 存活判定 ──────────────────────────────────────────────────────────
+
+  /** 任务上报心跳。worker 不在表里时返回 false（它已被回收） */
+  recordHeartbeat(workerId: string): boolean {
+    const info = sharedTyped.workers.get(workerId)
+    if (!info) return false
+    info.lastHeartbeatAt = Date.now()
+    return true
+  }
+
+  /** 供存活判定读取的最小视图 */
+  listLiveness(): Array<{ workerId: string; lastHeartbeatAt: number }> {
+    return [...sharedTyped.workers.values()].map((info) => ({
+      workerId: info.workerId,
+      lastHeartbeatAt: info.lastHeartbeatAt
+    }))
+  }
+
+  /**
+   * 从挂起中恢复：把所有任务的心跳基线重置到此刻。
+   *
+   * 机器休眠时守护进程自己也被冻结，醒来后所有任务的「上次心跳」都已过期，
+   * 但它们可能个个都好好的。重置等于重新给一个完整的宽限窗口，
+   * 真死的任务至多晚一个窗口被发现。
+   */
+  resetHeartbeatBaseline(): void {
+    const now = Date.now()
+    for (const info of sharedTyped.workers.values()) {
+      info.lastHeartbeatAt = now
+    }
+    this.logger.log('检测到进程曾被挂起（机器休眠等），已重置全部任务的心跳基线')
+  }
+
+  /**
+   * 回收失去响应的任务。
+   *
+   * 与 `stopTask()` 的区别在**退出原因**：这不是用户主动停止。
+   * 走 `stopTask` 会把 taskId 记进 `stoppedTaskIds`，退出时被判成 `USER_STOPPED`
+   * （不可重启）——那既不实，也让「失能后自动恢复」无从谈起。
+   * 这里改为先写一份退出报告，再按同样的升级策略终止。
+   */
+  async reclaimUnresponsiveTask(workerId: string): Promise<boolean> {
+    const info = sharedTyped.workers.get(workerId)
+    if (!info) return false
+
+    const protocol = await getProtocol()
+    const silentMs = Date.now() - info.lastHeartbeatAt
+    this.logger.warn(
+      `任务 ${workerId}（task ${info.taskId}）已 ${Math.round(silentMs / 1000)}s 没有心跳，判定失去响应，开始回收`
+    )
+    sharedTyped.exitReports.set(info.taskId, {
+      code: 'TASK_UNRESPONSIVE',
+      message: protocol.EXIT_REASON.TASK_UNRESPONSIVE.message,
+      detail: { silentMs },
+      at: Date.now()
+    })
+    this.broadcast({
+      type: 'task-unresponsive',
+      workerId,
+      taskId: info.taskId,
+      silentMs
+    })
+
+    stopWithEscalation(info.process as never, {
+      onEscalate: (path: string) => {
+        this.logger.warn(`失能任务 ${workerId} 升级终止：${path}`)
+        killProcessesMatching(info.taskId)
+      }
+    })
+    sharedTyped.workers.delete(workerId)
+    setTimeout(() => this.broadcastStatus(), 500)
+    return true
   }
 
   // ─── 停止 ──────────────────────────────────────────────────────────────

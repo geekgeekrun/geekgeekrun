@@ -61,6 +61,18 @@ export class TasksController {
     return item
   }
 
+  /**
+   * 任务心跳。
+   *
+   * 守护进程此前**没有任何任务存活性判定**——只要进程还在就一直算 running。
+   * 休眠后 worker 卡在 Puppeteer 超时却不退出时，它会长期占住任务名。
+   */
+  @Post(':workerId/heartbeat')
+  @HttpCode(HttpStatus.ACCEPTED)
+  postHeartbeat(@Param('workerId') workerId: string): { accepted: boolean } {
+    return { accepted: this.taskManager.recordHeartbeat(workerId) }
+  }
+
   /** worker 推送最新页面截图 */
   @Post(':workerId/screenshot')
   @HttpCode(HttpStatus.ACCEPTED)

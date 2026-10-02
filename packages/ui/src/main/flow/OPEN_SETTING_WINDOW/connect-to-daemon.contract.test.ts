@@ -130,6 +130,14 @@ describe('每条 type 映射都打得通（不 mock 传输层）', () => {
     ).resolves.toBeDefined()
   })
 
+  it('worker-heartbeat —— 并且对端认得这个 worker', async () => {
+    const result = await cover('worker-heartbeat', () =>
+      sendToDaemon({ type: 'worker-heartbeat', workerId: 'contract-probe' }, { needCallback: true })
+    )
+    // accepted=false 意味着对端不认得这个 workerId，心跳等于白发
+    expect(result).toMatchObject({ accepted: true })
+  })
+
   it('worker-screenshot', async () => {
     await expect(
       cover('worker-screenshot', () =>

@@ -97,6 +97,22 @@ export const EXIT_REASON = Object.freeze({
     code: 'USER_REFUSED_CONTINUE',
     restartable: false,
     message: '任务反复失败，用户选择停止重启'
+  }),
+
+  /**
+   * 任务失去响应：进程还活着，但在阈值时间内没有再上报心跳。
+   *
+   * 典型来源是电脑休眠——浏览器自动化停住、Puppeteer 反复 120s 超时，
+   * 而这些超时是**未处理的 promise 拒绝**，进程并不会因此退出，于是长期占住任务名，
+   * 后续所有启动都被判为「已在运行」。
+   *
+   * 判定为**可重启**：失能多半是暂时故障（休眠、网络栈重置），倾向恢复比倾向终止
+   * 更符合预期；若它反复失能，由熔断状态机兜住，不会无限重启。
+   */
+  TASK_UNRESPONSIVE: Object.freeze({
+    code: 'TASK_UNRESPONSIVE',
+    restartable: true,
+    message: '任务失去响应，已被回收'
   })
 })
 

@@ -6,10 +6,10 @@ import {
 } from './exit-reasons.mjs'
 
 // 守护进程合成的原因：任务不会主动上报它们
-const SYNTHESIZED = ['UNREPORTED_CRASH', 'USER_STOPPED', 'USER_REFUSED_CONTINUE']
+const SYNTHESIZED = ['UNREPORTED_CRASH', 'USER_STOPPED', 'USER_REFUSED_CONTINUE', 'TASK_UNRESPONSIVE']
 
 describe('注册表取值', () => {
-  it('注册表 = 任务产生的原因（7 项）+ 守护进程合成的原因（3 项）', () => {
+  it('注册表 = 任务产生的原因（7 项）+ 守护进程合成的原因（4 项）', () => {
     expect(Object.keys(EXIT_REASON).sort()).toEqual(
       [
         'NORMAL',
@@ -22,6 +22,10 @@ describe('注册表取值', () => {
         ...SYNTHESIZED
       ].sort()
     )
+  })
+
+  it('TASK_UNRESPONSIVE 判定为可重启——失能多半是暂时故障，由熔断兜住反复失能', () => {
+    expect(EXIT_REASON.TASK_UNRESPONSIVE.restartable).toBe(true)
   })
 
   it('每条都自带 code / restartable / message，没有 legacyExitCode 字段', () => {
