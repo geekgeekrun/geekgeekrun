@@ -40,6 +40,7 @@ import { parseSalary } from "@geekgeekrun/sqlite-plugin/dist/utils/parser"
 import { waitForSageTimeOrJustContinue } from './sage-time.mjs'
 import cityGroupData from './cityGroup.mjs'
 import { isSalarySuit, isSalaryFilterConfigured } from './salary-filter.mjs'
+import { isBossNotActive } from './boss-activeness.mjs'
 import { pickCityMismatchJobIds } from './job-prefilter.mjs'
 const flattedCityList = []
 ;(cityGroupData?.zpData?.cityGroup ?? []).forEach(it => {
@@ -1395,15 +1396,23 @@ async function toRecommendPage (hooks) {
                   // 刚刚活跃 // 今日活跃 // 昨日活跃 // 3日内活跃 // 本周活跃 // 2周内活跃
                   // 本月活跃 // 2月内活跃 // 3月内活跃 // 4月内活跃 // 5月内活跃 // 近半年活跃 // 半年前活跃
                   //#endregion
-                  let activeTimeDescForCompare = targetJobData.bossInfo.activeTimeDesc
-                  // handle empty string case
-                  if (activeTimeDescForCompare === '') {
-                    activeTimeDescForCompare = '半年前活跃'
-                  }
-                  const indexOfActiveText = activeDescList.indexOf(activeTimeDescForCompare)
+                  // 判定在 `boss-activeness.mjs`（纯函数、有单测）。
+                  // 要点：**解析不出活跃度的一律按最不活跃处理**——
+                  // 原实现只认空字符串，null/undefined 与枚举外的文案都会落到
+                  // `indexOf === -1`，被当成「活跃度合格」放行。
                   if (
-                    markAsNotActiveSelectedTimeRange > 0 &&
-                    indexOfActiveText > 0 && indexOfActiveText <= markAsNotActiveSelectedTimeRange
+                    isBossNotActive(
+                      targetJobData.bossInfo.activeTimeDesc,
+                      markAsNotActiveSelectedTimeRange,
+                      {
+                        onUnknownDesc: (desc) =>
+                          console.warn(
+                            `[活跃度] 页面给出了枚举里没有的活跃时间文案「${desc}」，` +
+                              '已按最不活跃处理。若 BOSS 改了文案，需要更新 activeDescList，' +
+                              '否则所有职位都会被判为不活跃。'
+                          )
+                      }
+                    )
                   ) {
                     // click prevent recommend button
                     notSuitReasonIdToStrategyMap.active = jobNotActiveStrategy

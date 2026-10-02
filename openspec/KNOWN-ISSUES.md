@@ -41,6 +41,7 @@
 | KI-22 | 🟠 中高 | 任务运行态快照（runtimeStorage）整条链路是死的，界面恢复不出进度 | FIXED | 见正文 |
 | KI-23 | 🟠 中高 | 休眠后 worker 卡在 Puppeteer 超时却不退出，长期占住任务名 | FIXED | 见正文（任务心跳 + 失能回收） |
 | KI-24 | 🔴 高 | 开了薪资筛选又没填城市 ⇒ 列表里每个岗位都被预屏蔽，一个也投不出去 | FIXED | `fix-city-prefilter-and-salary-bounds`（archive/2026-10-02） |
+| KI-25 | 🟠 中高 | 页面拿不到活跃时间（null/undefined/枚举外文案）时，活跃度判定被整个跳过 | FIXED | 见正文 |
 
 > KI-6 ~ KI-8 由 `add-testing-infrastructure` 变更编写单测时发现，当时**用测试锁定现状**（断言当前行为，未改产品源码）。KI-5 亦在该变更中被单测复现确认。
 > 2026-09-27 修复这几条时，那些「锁定现状」的断言已一并改为断言修复后的行为——否则它们会把缺陷永久钉住。
@@ -462,3 +463,30 @@
 
 为防住这次「修正」，`hasIntersection` 现在遇到 NaN **直接抛错**，
 不再静默返回 false；判断逻辑也提取为 `salary-filter.mjs` 并补 37 例单测。
+
+### KI-25 · 拿不到活跃时间的职位被当成「活跃度合格」放行 🟠 · ✅ FIXED
+
+- **位置**：`packages/geek-auto-start-chat-with-boss/index.mjs` 的活跃度判定
+  （已提取为 `boss-activeness.mjs`）
+- **问题**：原实现只处理了**空字符串**一种缺失形态：
+
+  ```js
+  if (activeTimeDescForCompare === '') activeTimeDescForCompare = '半年前活跃'
+  const indexOfActiveText = activeDescList.indexOf(activeTimeDescForCompare)
+  if (range > 0 && indexOfActiveText > 0 && indexOfActiveText <= range) { 判为不活跃 }
+  ```
+
+  页面没给活跃时间时 `activeTimeDesc` 也可能是 `null` / `undefined`，
+  它们走不进那个 `=== ''` 分支，`indexOf(null)` 得到 **-1**，
+  `-1 > 0` 为假——**整个判定被跳过**，职位当作活跃度合格放行。
+- **同一个洞还盖着另一种情况**：BOSS 改了活跃时间的文案（出现枚举里没有的说法）时，
+  `indexOf` 同样返回 -1，同样被当成活跃。
+- **两种形态在真实数据里都存在**：用户本地库 `boss_active_status_record.lastActiveStatus`
+  为 NULL 的 88 条、为空串的 404 条。
+- **修复**：凡是解析不出活跃度的，**一律按最不活跃处理**——拿不到信息时倾向于不投递，
+  投错了要占用户一次沟通机会、还可能惊动对方，少投一个的代价小得多。
+  并区分两种缺失：「页面没给」不告警（常见现象，刷屏会淹没真信号），
+  「给了但枚举不认识」**告警**——那意味着 `activeDescList` 该更新了，
+  不吭声的话所有职位都会被判为不活跃。
+- 判定提取为 `boss-activeness.mjs` 的纯函数，29 例单测；
+  退回「只认空字符串」的写法时其中 7 例转红（已验证）。
