@@ -41,7 +41,7 @@
 | KI-22 | 🟠 中高 | 任务运行态快照（runtimeStorage）整条链路是死的，界面恢复不出进度 | FIXED | 见正文 |
 | KI-23 | 🟠 中高 | 休眠后 worker 卡在 Puppeteer 超时却不退出，长期占住任务名 | FIXED | 见正文（任务心跳 + 失能回收） |
 | KI-24 | 🔴 高 | 开了薪资筛选又没填城市 ⇒ 列表里每个岗位都被预屏蔽，一个也投不出去 | FIXED | `fix-city-prefilter-and-salary-bounds`（archive/2026-10-02） |
-| KI-25 | 🟠 中高 | 页面拿不到活跃时间（null/undefined/枚举外文案）时，活跃度判定被整个跳过 | FIXED | 见正文 |
+| KI-25 | 🟠 中高 | 页面拿不到活跃时间（null/undefined/枚举外文案）时，活跃度判定被整个跳过 | FIXED | `fix-unknown-boss-activeness`（archive/2026-10-02） |
 
 > KI-6 ~ KI-8 由 `add-testing-infrastructure` 变更编写单测时发现，当时**用测试锁定现状**（断言当前行为，未改产品源码）。KI-5 亦在该变更中被单测复现确认。
 > 2026-09-27 修复这几条时，那些「锁定现状」的断言已一并改为断言修复后的行为——否则它们会把缺陷永久钉住。
