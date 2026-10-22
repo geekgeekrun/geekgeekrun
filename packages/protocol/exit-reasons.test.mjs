@@ -144,8 +144,8 @@ describe('退出码非 0（含无退出码）即异常且可重启；不重启�
     // 这条钉的是「正常」这一半。
     //
     // 这条口径要成立，worker 被杀时就不能以 0 退出：Electron 对 SIGTERM / SIGINT / SIGHUP
-    // 默认都以 0 退出（实测），所以由 worker 主动改成 143 / 130 / 129
-    // （见 ui/src/main/utils/exit-on-signal.ts）。
+    // 默认都以 0 退出（实测）。靠 `before-quit` 上的守卫改成非 0，不认具体信号
+    // （见 ui/src/main/utils/unexpected-quit-guard.ts）。
     const r = resolveExitReason({ exitCode: 0, wasStoppedByUser: false, report: null })
     expect(r.code).toBe('NORMAL')
     expect(r.restartable).toBe(false)

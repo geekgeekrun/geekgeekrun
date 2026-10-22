@@ -12,16 +12,19 @@ import * as shared from '../shared/state.js'
  * 于是从退出码上看，「被杀死」与「正常跑完」完全一样；而守护进程把
  * 未上报的退出码 0 记作「正常退出」、不重启。
  *
- * 唯一能分开两者的是退出码本身，所以 worker 在 SIGTERM 里必须以非 0 退出
- * （约定俗成的 128+15=143）。这里用傀儡进程固定住守护进程这一侧的契约。
+ * 唯一能分开两者的是退出码本身，所以 worker 在「不是自己决定的退出」时必须以非 0 退出。
+ * 真实 worker 靠入口的 `before-quit` 守卫做到这一点，**不认具体信号**
+ * （见 `ui/src/main/utils/unexpected-quit-guard.ts`，那里有实测对照）。
+ * 这里用傀儡进程固定住守护进程这一侧的契约：非 0 / 无退出码 ⇒ 异常并重启，
+ * 退出码 0 ⇒ 正常；用户停止压过一切退出码。
  */
 
 const workers = (shared as unknown as { workers: Map<string, WorkerInfo> }).workers
 
-/** 退出码 143 = 128 + SIGTERM：修复后的 worker 在 SIGTERM 里的行为 */
+/** 被终止时以非 0 退出（取 143 只是个具体值）：修复后的 worker 的行为 */
 const PUPPET_EXIT_143 =
   "process.on('SIGTERM', () => process.exit(143)); setInterval(() => {}, 1000)"
-/** 退出码 0：修复前的 worker（以及未处理 SIGTERM 的 Electron）的行为 */
+/** 被终止时以 0 退出：修复前的 worker（以及没有守卫的 Electron）的行为 */
 const PUPPET_EXIT_0 = "process.on('SIGTERM', () => process.exit(0)); setInterval(() => {}, 1000)"
 /** 不处理 SIGTERM：被信号直接杀死（退出码 null） */
 const PUPPET_NO_HANDLER = 'setInterval(() => {}, 1000)'

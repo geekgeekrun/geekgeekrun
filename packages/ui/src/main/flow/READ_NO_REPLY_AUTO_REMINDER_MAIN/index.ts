@@ -35,16 +35,12 @@ import cheerio from 'cheerio'
 import { connectToDaemon, sendToDaemon } from '../OPEN_SETTING_WINDOW/connect-to-daemon'
 // import { pushCurrentPageScreenshot, SCREENSHOT_INTERVAL_MS } from '../../utils/screenshot'
 import { checkShouldExit } from '../../utils/worker'
-import { installSignalExit } from '../../utils/exit-on-signal'
 import minimist from 'minimist'
 import { checkCookieListFormat } from '../../../common/utils/cookie'
 import { exitWithReason } from '@geekgeekrun/utils/exit-report.mjs'
 import { getLastUsedAndAvailableBrowser } from '../DOWNLOAD_DEPENDENCIES/utils/browser-history'
 import { DEFAULT_CONSTANT_OPEN_CONTENT_SEGS } from '../../../common/constant'
 
-// 被信号终止时以非 0 退出：Electron 对 SIGTERM / SIGINT / SIGHUP 默认都以 0 退出，
-// 守护进程会把它记成「正常退出」且不重启。原因详见该模块的头注释。
-installSignalExit()
 
 const throttleIntervalMinutes =
   readConfigFile('boss.json').autoReminder?.throttleIntervalMinutes ?? 10

@@ -8,6 +8,7 @@ import { launchDaemon } from './flow/OPEN_SETTING_WINDOW/launch-daemon'
 import { app } from 'electron'
 import { prepareStandaloneProcess } from './features/standalone-bootstrap'
 import { startWorkerHeartbeat } from './utils/worker-heartbeat'
+import { installUnexpectedQuitGuard } from './utils/unexpected-quit-guard'
 
 const isUiDev = process.env.NODE_ENV === 'development'
 const enableLogToFile = process.env.GEEKGEEKRUN_ENABLE_LOG_TO_FILE === String(1)
@@ -38,6 +39,10 @@ prepareStandaloneProcess(runMode)
 // 若本进程是守护进程派生的任务，开始上报心跳。靠环境变量自选，不枚举 mode——
 // 新增任务类型时不必记得再加一条。非任务进程这里什么也不做。
 startWorkerHeartbeat()
+
+// 若本进程是守护进程派生的任务：不是自己决定的退出（信号、关机……）不能以 0 退出，
+// 否则会被记成「正常退出」且不重启。**不认具体信号**，原因见该模块头注释。
+installUnexpectedQuitGuard(app)
 
 ;(async () => {
   switch (runMode) {

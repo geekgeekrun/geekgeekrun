@@ -22,14 +22,10 @@ import GtagPlugin from '../../utils/gtag/GtagPlugin'
 import { connectToDaemon, sendToDaemon } from '../OPEN_SETTING_WINDOW/connect-to-daemon'
 // import { PeriodPushCurrentPageScreenshotPlugin } from '../../utils/screenshot'
 import { checkShouldExit } from '../../utils/worker'
-import { installSignalExit } from '../../utils/exit-on-signal'
 import { CookieInvalidHandlePlugin } from '../../features/cookie-invalid-handle-plugin'
 import { getLastUsedAndAvailableBrowser } from '../DOWNLOAD_DEPENDENCIES/utils/browser-history'
 const { default: SqlitePlugin } = SqlitePluginModule
 
-// 被信号终止时以非 0 退出：Electron 对 SIGTERM / SIGINT / SIGHUP 默认都以 0 退出，
-// 守护进程会把它记成「正常退出」且不重启。原因详见该模块的头注释。
-installSignalExit()
 
 const rerunInterval = (() => {
   let v = Number(process.env.MAIN_BOSSGEEKGO_RERUN_INTERVAL)

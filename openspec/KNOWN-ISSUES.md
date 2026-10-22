@@ -523,7 +523,7 @@
 ### KI-27 · 从任务管理器结束 worker，被记成「正常退出」且不重启 🔴 · ✅ FIXED
 
 - **位置**：`GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN/index.ts`、
-  `READ_NO_REPLY_AUTO_REMINDER_MAIN/index.ts` 的 `process.on('SIGTERM', …)`
+  `READ_NO_REPLY_AUTO_REMINDER_MAIN/index.ts` 的 `process.on('SIGTERM', …)`（现已移除）
 - **现象**：用户从系统任务管理器结束自动开聊 worker 进程，界面显示「程序已正常退出」，
   且任务不会重启。用户认为这是异常退出、应当重启。
 - **根因**：两个 worker 的 SIGTERM 处理函数都是 `process.exit(0)`。守护进程把
@@ -532,27 +532,34 @@
   即使**没有任何处理函数**，也以 **exit code=0 signal=null** 退出（Chromium 的优雅关闭）。
   对照：`SIGKILL` 得到 `code=null signal=SIGKILL`。所以光删掉处理函数**不解决问题**——
   从退出码上看，「被杀死」与「正常跑完」**完全一样**，能把两者分开的只有退出码本身。
-- **修复**：处理函数改为以 **143**（128 + SIGTERM，shell 里「被 SIGTERM 终止」的约定码）
-  退出，抽成 `utils/exit-on-signal.ts` 两个 worker 共用。守护进程对 143 的结论是
-  `UNREPORTED_CRASH`，可重启。
-  > **后续（同日，用户拍板口径后）**：产品口径是「**退出码为 0 才算正常；只要不是 0——
-  > 包括没有退出码——一律算异常**」。据此把原先「没核实、没顺手改」的 SIGINT / SIGHUP
-  > 也实测了：`SIGINT`、`SIGHUP` 与 SIGTERM 一样，Electron 默认都以 **0** 退出；
-  > `SIGQUIT`、`SIGKILL` 则是 `code=null`（本来就是异常）。于是处理函数扩成三个信号，
-  > 退出码取 128+信号编号（129 / 130 / 143），模块改名 `exit-on-signal.ts`。
+- **修复（经过一次改道）**：首版是在两个 worker 里注册 SIGTERM 处理函数、以 143 退出，
+  随后扩成 SIGTERM / SIGINT / SIGHUP 三个。用户指出「代码里不必判断信号」——说得对：
+  认信号的做法漏一个信号就漏一个口子。改为**不认信号**：入口 `main/index.ts` 里，
+  若本进程是守护进程派生的任务（有 `GEEKGEEKRUND_WORKER_ID`），就挂
+  `app.on('before-quit', () => app.exit(1))`（`utils/unexpected-quit-guard.ts`）。
+  依据是实测：信号触发的优雅关闭都会经过 `before-quit`，而任务**自己**决定结束
+  （`process.exit(n)`、`exitWithReason`）不经过它——所以走到 `before-quit` 的一定是
+  「有人让 Electron 去退出」，信号、关机、注销都算，无需知道是哪一种。
+  对照实验（Electron）：`process.on('exit')` / `will-quit` 里改 `process.exitCode`
+  **无效**（仍是 0）；`before-quit` 里 `app.exit(1)` 对 SIGTERM / SIGINT / SIGHUP 都得 1，
+  而显式 `process.exit(0)` 仍是 0。守卫装在入口而不是 worker 流程里，因为
+  `verify:worker-clean` 不许 worker 流程 import electron。
+  > **产品口径（用户拍板）**：退出码为 0 才算正常；只要不是 0——包括没有退出码——一律异常。
+  > 普通 Node 进程被信号杀死时退出码本来就是 null，天然符合；只有 Electron 的优雅关闭
+  > 把它抹成了 0，守卫补的正是这一处。
 - **不影响用户主动停止**：守护进程下发停止时，**在发 SIGTERM 之前**就把 taskId 记入
   「用户停止」，退出原因由它决定，与退出码无关。集成测试专门钉了这一条：
-  同一个 143，外部杀死 ⇒ 重启，用户停止 ⇒ 不重启。
+  同一个非 0 退出码，外部杀死 ⇒ 重启，用户停止 ⇒ 不重启。
 - **测试**：用真实子进程走完整条链路（`task-exit-restart.integration.test.ts`）——
-  SIGTERM+143、SIGKILL、退出码 0、用户停止、失能回收，共 5 例。其中「退出码 0 ⇒ 正常、
-  不重启」那条是**反面对照**，钉住守护进程这一侧的契约，免得有人把处理函数改回 `exit(0)`。
+  外部终止且非 0、SIGKILL、退出码 0、用户停止、失能回收，共 5 例。其中「退出码 0 ⇒ 正常、
+  不重启」那条是**反面对照**，钉住守护进程这一侧的契约，免得有人把守卫去掉。
   首版测试在 SIGTERM 抢在处理函数注册之前到达时测到的是默认处置（退出码 null），
   补了「傀儡就绪后再发信号」。
 - **口径与界面**：界面遮罩的「正常 / 异常」判定抽成纯函数 `renderer/src/utils/worker-exit.ts`：
   守护进程有结论时以结论为准（`NORMAL`、**`USER_STOPPED`** 算正常，其余都是异常），
   没有结论才退回看退出码——`code === 0` 才正常，非 0、`null`、没带都是异常。
   把 `USER_STOPPED` 算作正常是**我引入的显示回归的修补**：被用户停止的 worker 现在以
-  143 退出，若只按退出码看，会显示成「程序异常退出」，与「用户点的停止」自相矛盾。
+  非 0 退出，若只按退出码看，会显示成「程序异常退出」，与「用户点的停止」自相矛盾。
 - **相关但未处理（另记）**：外部杀死 worker 后，它派生的 Chrome **仍会留在桌面上**，
   重启后又会再开一个。`daemon-lifecycle`「进程组级清理保证」的三条规则只覆盖
   「守护进程消亡 / 任务被停止 / owner 消亡」，**没有覆盖「任务自己没了」**；
