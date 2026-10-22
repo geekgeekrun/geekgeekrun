@@ -100,7 +100,7 @@ describe('包的形态约束', () => {
  * 把这个集合钉成精确的清单，是为了让「新增一个原因」默认落在重启这一侧：
  * 谁要往不重启里加一条，得在这里显式改一行，并说得出为什么重启对它没有意义。
  */
-describe('重启是默认，不重启是少数且显式', () => {
+describe('退出码非 0（含无退出码）即异常且可重启；不重启是少数且显式', () => {
   const NON_RESTARTABLE = [
     'NORMAL',
     'LOGIN_STATUS_INVALID',
@@ -138,11 +138,14 @@ describe('重启是默认，不重启是少数且显式', () => {
     }
   )
 
-  it('**已知的唯一隐式不重启：未上报的退出码 0 被记为正常退出**', () => {
-    // 这条与上面的原则是拧着的：它让「不重启」成了默认而不是显式声明。
-    // 目前能这样，是因为长时运行的 worker 没有「自己正常跑完」这回事，
-    // 而它被杀时也已改为以 143 退出（见 ui/src/main/utils/exit-on-sigterm.ts）。
-    // 这里把现状钉住，是为了让将来改它的人是有意识地改。
+  it('**退出码 0 即正常退出**：未上报的 0 被记为 NORMAL、不重启', () => {
+    // 产品口径（用户拍板）：退出码为 0 才算正常；只要不是 0——包括没有退出码
+    // （被信号杀死时为 null）——一律算异常。上面那组非 0 / null 的用例钉的是「异常」这一半，
+    // 这条钉的是「正常」这一半。
+    //
+    // 这条口径要成立，worker 被杀时就不能以 0 退出：Electron 对 SIGTERM / SIGINT / SIGHUP
+    // 默认都以 0 退出（实测），所以由 worker 主动改成 143 / 130 / 129
+    // （见 ui/src/main/utils/exit-on-signal.ts）。
     const r = resolveExitReason({ exitCode: 0, wasStoppedByUser: false, report: null })
     expect(r.code).toBe('NORMAL')
     expect(r.restartable).toBe(false)

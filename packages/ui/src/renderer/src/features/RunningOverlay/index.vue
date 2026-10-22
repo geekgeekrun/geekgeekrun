@@ -67,6 +67,7 @@ import {
   RUNNING_STATUS_ENUM
 } from '../../../../common/enums/auto-start-chat'
 import { gtagRenderer } from '@renderer/utils/gtag'
+import { isNormalWorkerExit } from '@renderer/utils/worker-exit'
 const props = defineProps({
   workerId: {
     type: String
@@ -215,7 +216,7 @@ ipcRenderer.on('worker-exited', (ev, payload) => {
   } else {
     exitReasonText.value = ''
   }
-  const isNormalExit = reason?.code === 'NORMAL' || code === 0;
+  const isNormalExit = isNormalWorkerExit({ code, reason })
   if (!isNormalExit) {
     currentRunningStatus.value = RUNNING_STATUS_ENUM.ERROR_EXITED
     gtagRenderer('running_overlay_error_exited', {
