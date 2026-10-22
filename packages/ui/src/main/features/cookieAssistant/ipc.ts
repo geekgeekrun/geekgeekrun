@@ -58,6 +58,22 @@ export function registerCookieAssistantIpc(
   // 跨 window.ts / ipc.ts 的子进程状态
   let subProcessOfBossZhipinLoginPageWithPreloadExtension: ChildProcess | null = null
 
+  /**
+   * 往渲染层发消息，窗口已销毁就什么也不做。
+   *
+   * 子进程的 `exit` / `data` 回调不由窗口的生命周期决定：用户保存或取消 → 窗口关闭 →
+   * `closed` 里 `killSubprocess()` → 子进程退出 → 回调触发，此时窗口早已销毁。
+   * 对已销毁的窗口取 `webContents` 会抛 `TypeError: Object has been destroyed`，
+   * 在主进程里就是一个未捕获异常（会弹出 Electron 的错误对话框）。
+   * `isDestroyed()` 在销毁后仍可安全调用，所以先问它。
+   */
+  const safeSendToWindow = (channel: string, ...args: unknown[]): void => {
+    if (win.isDestroyed()) {
+      return
+    }
+    win.webContents.send(channel, ...args)
+  }
+
   // 幂等防御：只清掉本模块上一次的注册，不碰别人在同频道上的监听
   lastRegistration?.unregister()
 
@@ -111,7 +127,7 @@ export function registerCookieAssistantIpc(
     const subProcessEnv = {
       ...process.env
     }
-    subProcessOfBossZhipinLoginPageWithPreloadExtension = childProcess.spawn(
+    const child = childProcess.spawn(
       process.argv[0],
       [...getReLaunchEntryArgs(), `--mode=launchBossZhipinLoginPageWithPreloadExtension`],
       {
@@ -119,25 +135,35 @@ export function registerCookieAssistantIpc(
         stdio: [null, null, null, 'pipe', 'ipc']
       }
     )
-    subProcessOfBossZhipinLoginPageWithPreloadExtension!.stdio[3]!.pipe(JSONStream.parse()).on(
-      'data',
-      (raw: any) => {
-        const data = raw
-        switch (data.type) {
-          case 'BOSS_ZHIPIN_COOKIE_COLLECTED': {
-            win.webContents.send(data.type, data)
-            break
-          }
-          default: {
-            return
-          }
+    subProcessOfBossZhipinLoginPageWithPreloadExtension = child
+    child.stdio[3]!.pipe(JSONStream.parse()).on('data', (raw: any) => {
+      const data = raw
+      switch (data.type) {
+        case 'BOSS_ZHIPIN_COOKIE_COLLECTED': {
+          safeSendToWindow(data.type, data)
+          break
+        }
+        default: {
+          return
         }
       }
-    )
+    })
 
-    subProcessOfBossZhipinLoginPageWithPreloadExtension!.once('exit', () => {
-      win.webContents.send('BOSS_ZHIPIN_LOGIN_PAGE_CLOSED')
-      subProcessOfBossZhipinLoginPageWithPreloadExtension = null
+    child.once('exit', () => {
+      // 旧进程的 exit 是**异步**到达的：重新点「启动浏览器」会先杀旧的、再起新的，
+      // 此时当前持有的已经是新进程。无条件置空会把新进程的句柄抹掉
+      // （之后既关不掉也杀不了），并且还会错误地告诉渲染层「登录页已关闭」。
+      // 只有当前持有的就是它（或已被 kill 处理置空）时才收尾。
+      if (
+        subProcessOfBossZhipinLoginPageWithPreloadExtension !== null &&
+        subProcessOfBossZhipinLoginPageWithPreloadExtension !== child
+      ) {
+        return
+      }
+      safeSendToWindow('BOSS_ZHIPIN_LOGIN_PAGE_CLOSED')
+      if (subProcessOfBossZhipinLoginPageWithPreloadExtension === child) {
+        subProcessOfBossZhipinLoginPageWithPreloadExtension = null
+      }
     })
   }
   ipcMain.on(channels.launch, launchHandler)

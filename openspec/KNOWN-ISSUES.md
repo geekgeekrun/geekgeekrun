@@ -42,6 +42,7 @@
 | KI-23 | 🟠 中高 | 休眠后 worker 卡在 Puppeteer 超时却不退出，长期占住任务名 | FIXED | 见正文（任务心跳 + 失能回收） |
 | KI-24 | 🔴 高 | 开了薪资筛选又没填城市 ⇒ 列表里每个岗位都被预屏蔽，一个也投不出去 | FIXED | `fix-city-prefilter-and-salary-bounds`（archive/2026-10-02） |
 | KI-25 | 🟠 中高 | 页面拿不到活跃时间（null/undefined/枚举外文案）时，活跃度判定被整个跳过 | FIXED | `fix-unknown-boss-activeness`（archive/2026-10-02） |
+| KI-26 | 🟠 中高 | 登录浏览器子进程退出时往已销毁的助手窗口发消息（Object has been destroyed）；重复启动时旧进程的迟到退出还会抹掉新进程句柄 | FIXED | 见正文 |
 
 > KI-6 ~ KI-8 由 `add-testing-infrastructure` 变更编写单测时发现，当时**用测试锁定现状**（断言当前行为，未改产品源码）。KI-5 亦在该变更中被单测复现确认。
 > 2026-09-27 修复这几条时，那些「锁定现状」的断言已一并改为断言修复后的行为——否则它们会把缺陷永久钉住。
@@ -490,3 +491,25 @@
   不吭声的话所有职位都会被判为不活跃。
 - 判定提取为 `boss-activeness.mjs` 的纯函数，29 例单测；
   退回「只认空字符串」的写法时其中 7 例转红（已验证）。
+
+### KI-26 · 登录浏览器子进程的回调对着已销毁的窗口发消息 🟠 · ✅ FIXED
+
+- **位置**：`packages/ui/src/main/features/cookieAssistant/ipc.ts` 的登录子进程
+  `exit` / `data` 回调
+- **现象**：主进程抛 `TypeError: Object has been destroyed`，栈指向 `ChildProcess` 的
+  `exit` 回调（即 `win.webContents.send('BOSS_ZHIPIN_LOGIN_PAGE_CLOSED')`）。
+- **根因**：回调持有的是 `win` 的引用，而它的触发时刻不由窗口决定——用户保存或取消 →
+  窗口关闭 → `closed` 里 `killSubprocess()` → 子进程退出 → 回调触发，此时窗口早已销毁。
+  对已销毁的窗口取 `webContents` 即抛；在主进程里是一个未捕获异常，会弹出 Electron 的
+  错误对话框。采集到 Cookie 的 `data` 回调同理。
+- **KI-20 让它更容易撞上**：独立模式下保存后现在会自行关窗，于是「保存 → 关窗 → 杀浏览器」
+  这条路径变成了主路径。
+- **顺带修了同一处回调的第二个问题**：重新点「启动浏览器」会先杀旧进程再起新进程，而旧进程
+  的 `exit` 是**异步**到达的。原实现无条件把「当前子进程」置空，新起的那个就被抹掉了——
+  之后既关不掉、也杀不了；并且还会错误地告诉渲染层「登录页已关闭」。
+- **修复**：往渲染层发消息统一走 `safeSendToWindow`（先问 `isDestroyed()`，它在销毁后仍可
+  安全调用）；`exit` 回调只在「当前持有的就是它」时才收尾。
+- **测试**：6 例，含两个对照组（窗口仍在时照常转发）与「渲染层主动 kill 后仍照常通知」
+  （保持原行为）。已验证修复前其中 3 例转红。
+- **已排查**：`webContents.send` 的其余调用点都经 `mainWindow?.`，而 `mainWindow` 在
+  `closed` 时置空，不受影响。

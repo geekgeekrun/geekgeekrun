@@ -83,7 +83,34 @@ vi.mock('./open-browser-download-window', () => ({
 vi.mock('./config-with-browser-assistant', () => ({
   configWithBrowserAssistant: vi.fn(async () => undefined)
 }))
-vi.mock('JSONStream', () => ({ parse: vi.fn(() => ({ on: vi.fn() })) }))
+const jsonStreamState = vi.hoisted(() => ({
+  onData: null as null | ((raw: unknown) => void)
+}))
+vi.mock('JSONStream', () => ({
+  parse: vi.fn(() => {
+    const parser: { on: (ev: string, cb: (raw: unknown) => void) => unknown } = {
+      on: (ev, cb) => {
+        if (ev === 'data') jsonStreamState.onData = cb
+        return parser
+      }
+    }
+    return parser
+  })
+}))
+
+const childState = vi.hoisted(() => ({ children: [] as any[] }))
+vi.mock('node:child_process', async () => {
+  const { EventEmitter } = await import('node:events')
+  return {
+    spawn: vi.fn(() => {
+      const child: any = new EventEmitter()
+      child.kill = vi.fn()
+      child.stdio = [null, null, null, { pipe: (dest: unknown) => dest }]
+      childState.children.push(child)
+      return child
+    })
+  }
+})
 
 import { registerLlmConfigIpc, unregisterLlmConfigIpc } from './llmConfig/ipc'
 import { registerCookieAssistantIpc } from './cookieAssistant/ipc'
@@ -263,5 +290,114 @@ describe('browserAssistant 的 IPC 注册', () => {
       expect(state.handlers.has(ch)).toBe(false)
     }
     expect(listenerCount('browser-config-saved')).toBe(0)
+  })
+})
+
+/**
+ * 登录浏览器子进程的生命周期 vs 助手窗口的生命周期。
+ *
+ * 子进程的 `exit` 与 `data` 回调里要往窗口的渲染层发消息，而它们的触发时刻不由窗口决定：
+ * 用户保存或取消 → 窗口关闭 → `closed` 里 `killSubprocess()` → 子进程退出 → `exit` 回调触发，
+ * 此时窗口**早已销毁**。对已销毁的 `win` 取 `webContents` 会抛
+ * `TypeError: Object has been destroyed`，在主进程里就是一个未捕获异常。
+ */
+describe('cookieAssistant 登录子进程与窗口的生命周期', () => {
+  const LAUNCH = 'launch-bosszhipin-login-page-with-preload-extension'
+
+  /** 模拟 Electron：销毁后取 webContents 会抛，isDestroyed() 仍可安全调用 */
+  function destroyableWindow() {
+    let destroyed = false
+    const send = vi.fn()
+    const win = {
+      close: vi.fn(),
+      isDestroyed: () => destroyed,
+      get webContents() {
+        if (destroyed) throw new TypeError('Object has been destroyed')
+        return { send }
+      }
+    }
+    return { win: win as never, send, destroy: () => { destroyed = true } }
+  }
+
+  async function launch() {
+    const handler = (state.listeners.get(LAUNCH) ?? [])[0] as (ev: unknown) => Promise<void>
+    await handler({ sender: {} })
+  }
+
+  beforeEach(() => {
+    childState.children.length = 0
+    jsonStreamState.onData = null
+  })
+
+  it('窗口仍在时：子进程退出 → 通知渲染层「登录页已关闭」（对照组）', async () => {
+    const { win, send } = destroyableWindow()
+    registerCookieAssistantIpc(win, {})
+    await launch()
+    childState.children[0].emit('exit')
+    expect(send).toHaveBeenCalledWith('BOSS_ZHIPIN_LOGIN_PAGE_CLOSED')
+  })
+
+  it('**窗口已销毁后子进程才退出：不抛，也不再发消息**', async () => {
+    const { win, send, destroy } = destroyableWindow()
+    registerCookieAssistantIpc(win, {})
+    await launch()
+    destroy()
+    expect(() => childState.children[0].emit('exit')).not.toThrow()
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('**窗口已销毁后才收到采集到的 Cookie：不抛**', async () => {
+    const { win, send, destroy } = destroyableWindow()
+    registerCookieAssistantIpc(win, {})
+    await launch()
+    destroy()
+    expect(() =>
+      jsonStreamState.onData?.({ type: 'BOSS_ZHIPIN_COOKIE_COLLECTED', cookies: [] })
+    ).not.toThrow()
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('窗口仍在时：采集到 Cookie → 转发给渲染层（对照组）', async () => {
+    const { win, send } = destroyableWindow()
+    registerCookieAssistantIpc(win, {})
+    await launch()
+    jsonStreamState.onData?.({ type: 'BOSS_ZHIPIN_COOKIE_COLLECTED', cookies: [1] })
+    expect(send).toHaveBeenCalledWith('BOSS_ZHIPIN_COOKIE_COLLECTED', {
+      type: 'BOSS_ZHIPIN_COOKIE_COLLECTED',
+      cookies: [1]
+    })
+  })
+
+  /**
+   * 同一处回调还有第二个问题：重新点「启动浏览器」会先杀旧的、再起新的，
+   * 而旧进程的 exit 事件是**异步**到达的。原实现无条件把「当前子进程」置空，
+   * 于是新起的那个被它抹掉——之后再也没有人持有它的句柄，既关不掉、也杀不了。
+   */
+  it('**旧子进程的迟到退出不能抹掉新子进程**', async () => {
+    const { win, send } = destroyableWindow()
+    const reg = registerCookieAssistantIpc(win, {})
+    await launch()
+    await launch()
+    const [first, second] = childState.children
+
+    first.emit('exit') // 旧的才退出
+
+    // 新的还开着：不该告诉渲染层「登录页已关闭」
+    expect(send).not.toHaveBeenCalled()
+    // 并且句柄还在：窗口关闭时能把它杀掉
+    reg.killSubprocess()
+    expect(second.kill).toHaveBeenCalled()
+  })
+
+  it('渲染层主动 kill 之后子进程退出，仍照常通知（保持原行为）', async () => {
+    const { win, send } = destroyableWindow()
+    registerCookieAssistantIpc(win, {})
+    await launch()
+    const kill = (state.listeners.get(
+      'kill-bosszhipin-login-page-with-preload-extension'
+    ) ?? [])[0] as () => Promise<void>
+    await kill()
+    childState.children[0].emit('exit')
+    expect(send).toHaveBeenCalledWith('BOSS_ZHIPIN_LOGIN_PAGE_CLOSED')
   })
 })
