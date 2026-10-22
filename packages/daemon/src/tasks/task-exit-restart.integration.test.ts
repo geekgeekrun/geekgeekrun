@@ -12,9 +12,11 @@ import * as shared from '../shared/state.js'
  * 于是从退出码上看，「被杀死」与「正常跑完」完全一样；而守护进程把
  * 未上报的退出码 0 记作「正常退出」、不重启。
  *
- * 唯一能分开两者的是退出码本身，所以 worker 在「不是自己决定的退出」时必须以非 0 退出。
- * 真实 worker 靠入口的 `before-quit` 守卫做到这一点，**不认具体信号**
- * （见 `ui/src/main/utils/unexpected-quit-guard.ts`，那里有实测对照）。
+ * 唯一能分开两者的是退出码本身，所以 worker 在「不是自己决定的退出」时必须以非 0 退出，
+ * 并且（规范要求）先上报原因。真实 worker 靠入口的 `before-quit` 守卫做到这两点，
+ * **不认具体信号**（见 `ui/src/main/utils/unexpected-quit-guard.ts`，那里有实测对照）。
+ * 本文件的傀儡**不上报**，只模拟退出码这一半；「先上报再退出」那一半由
+ * `task-exit-report.integration.test.ts` 用真实端点覆盖。
  * 这里用傀儡进程固定住守护进程这一侧的契约：非 0 / 无退出码 ⇒ 异常并重启，
  * 退出码 0 ⇒ 正常；用户停止压过一切退出码。
  */

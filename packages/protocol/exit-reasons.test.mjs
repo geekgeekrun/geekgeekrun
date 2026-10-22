@@ -9,7 +9,7 @@ import {
 const SYNTHESIZED = ['UNREPORTED_CRASH', 'USER_STOPPED', 'USER_REFUSED_CONTINUE', 'TASK_UNRESPONSIVE']
 
 describe('注册表取值', () => {
-  it('注册表 = 任务产生的原因（7 项）+ 守护进程合成的原因（4 项）', () => {
+  it('注册表 = 任务产生的原因（8 项）+ 守护进程合成的原因（4 项）', () => {
     expect(Object.keys(EXIT_REASON).sort()).toEqual(
       [
         'NORMAL',
@@ -19,9 +19,16 @@ describe('注册表取值', () => {
         'ACCESS_IS_DENIED',
         'BROWSER_NOT_FOUND',
         'LLM_UNAVAILABLE',
+        'TERMINATED_EXTERNALLY',
         ...SYNTHESIZED
       ].sort()
     )
+  })
+
+  it('TERMINATED_EXTERNALLY 是任务**自己上报**的原因，判定为可重启', () => {
+    // 任务进程被外部终止（任务管理器、系统关机……）——不是任务自己的决定，重启是默认
+    expect(EXIT_REASON.TERMINATED_EXTERNALLY.restartable).toBe(true)
+    expect(EXIT_REASON.TERMINATED_EXTERNALLY.message.length).toBeGreaterThan(0)
   })
 
   it('TASK_UNRESPONSIVE 判定为可重启——失能多半是暂时故障，由熔断兜住反复失能', () => {

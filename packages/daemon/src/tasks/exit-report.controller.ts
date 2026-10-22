@@ -29,6 +29,16 @@ export class ExitReportController {
     if (!owns) {
       throw new NotFoundException('UNKNOWN_TASK')
     }
+    // **首次上报为准。** 一个任务从被要求退出到真正退出，中间可能有两方先后给出结论：
+    // 守护进程自己（如判定失去响应而回收，先写下 TASK_UNRESPONSIVE），以及任务进程
+    // （被终止时上报「被外部终止」）。后者是前者的**后果**，不是原因——
+    // 后到的覆盖先到的，守护进程的结论就会被任务一句「我被终止了」抹掉。
+    //
+    // 仍然确认受理：任务要靠确认才知道可以退出。回给它的是**生效**结论的可重启性。
+    const existing = exitReports.get(taskId)
+    if (existing) {
+      return { accepted: true, restartable: isRestartable(existing.code) }
+    }
     exitReports.set(taskId, {
       code,
       message: typeof body.message === 'string' ? body.message : undefined,

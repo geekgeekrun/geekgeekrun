@@ -410,6 +410,11 @@ describe('退出原因上报端点', () => {
       keepAlive: true
     })
     started.push(handle)
+    // 共享状态是模块级的，用例之间会串。受理端点现在「首次上报为准」，上一个用例留下的
+    // 上报会让同一个 taskId 的下一次上报被当成「已有结论」——此前「后写覆盖」恰好掩盖了
+    // 这个隔离缺口。每次启动前清干净。
+    state.exitReports.clear()
+    state.workers.clear()
     // P8 后 exit-report controller 直接读 shared state.workers，测试需手动注入假条目
     // 让它认为这些 taskId 属于当前实例。这是 task-manager.startTask 的副作用替代。
     for (const taskId of taskIds) {
@@ -441,6 +446,17 @@ describe('退出原因上报端点', () => {
     const { handle } = await bootWithKnownWorkers(new Set(['t1']))
     const res = await post(handle, 't1', { code: 'SOMETHING_NEW' })
     expect(await res.json()).toEqual({ accepted: true, restartable: true })
+  })
+
+  it('**首次上报为准**：同一任务第二次上报不覆盖，回带的是生效结论的可重启性', async () => {
+    const { handle } = await bootWithKnownWorkers(new Set(['t1']))
+    await post(handle, 't1', { code: 'LOGIN_STATUS_INVALID' })
+
+    const res = await post(handle, 't1', { code: 'TERMINATED_EXTERNALLY' })
+
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ accepted: true, restartable: false })
+    expect(state.exitReports.get('t1')).toMatchObject({ code: 'LOGIN_STATUS_INVALID' })
   })
 
   // 明确拒绝，而不是默默收下一条没人会读的记录
