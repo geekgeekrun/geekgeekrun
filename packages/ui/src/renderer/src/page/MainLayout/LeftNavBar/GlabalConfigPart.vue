@@ -42,9 +42,11 @@
           <TopRight w-1em h-1em mr10px />
         </div>
       </a>
-      <!-- 开机自启：不可用时禁用而不是隐藏——用户需要知道"这里有这个功能，
+      <!-- 开机自启：**入口暂时隐藏**（v-if="false"），功能与 IPC 均保留，恢复只需去掉 v-if。
+           不可用时的设计是禁用而不是隐藏——用户需要知道"这里有这个功能，
            只是当前环境设不了"，以及为什么 -->
       <el-tooltip
+        v-if="false"
         placement="right"
         :disabled="autostart.available"
         :content="autostart.unavailableReason ?? ''"
