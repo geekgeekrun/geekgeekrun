@@ -19,7 +19,8 @@ const workers = (shared as unknown as { workers: Map<string, WorkerInfo> }).work
 
 function seedWorker(workerId: string): WorkerInfo {
   const info = {
-    process: { pid: 4242 },
+    // exitCode 非 null ⇒ killTree 是 noop。绝不能让单测对本机上的真实 pid 发信号
+    process: { pid: 4242, exitCode: 0 },
     status: 'running',
     startTime: Date.now(),
     restartCount: 0,
@@ -176,10 +177,22 @@ describe('心跳与失能回收', () => {
     expect(EXIT_REASON.TASK_UNRESPONSIVE.restartable).toBe(true)
   })
 
-  it('回收后任务从表里摘除，任务名随之释放', async () => {
+  /**
+   * 与 `stopTask` 相反：失能回收**不**提前摘除登记。exit 处理器靠「`workers.get(id)`
+   * 是否仍是自己」判定是不是当前实例、进而决定重启——提前摘掉，这次退出就被当成
+   * 旧实例的退出而不重启，可广播里的 `restarting` 却写着 true。
+   * 真正「回收后会重启」由 `task-exit-restart.integration.test.ts` 用真实子进程守着。
+   */
+  it('回收时不提前摘除登记——交给 exit 处理器，才能走到重启', async () => {
     seedWorker('w')
     await svc.reclaimUnresponsiveTask('w')
-    expect(svc.listTasks().some((it) => it.workerId === 'w')).toBe(false)
+    expect(svc.listTasks().some((it) => it.workerId === 'w')).toBe(true)
+  })
+
+  it('回收是幂等的：进程尚未退出的这段时间里，判定轮询重复命中也只回收一次', async () => {
+    seedWorker('w')
+    expect(await svc.reclaimUnresponsiveTask('w')).toBe(true)
+    expect(await svc.reclaimUnresponsiveTask('w')).toBe(false)
   })
 
   it('回收不存在的任务返回 false，不抛', async () => {

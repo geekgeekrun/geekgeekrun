@@ -22,14 +22,14 @@ import GtagPlugin from '../../utils/gtag/GtagPlugin'
 import { connectToDaemon, sendToDaemon } from '../OPEN_SETTING_WINDOW/connect-to-daemon'
 // import { PeriodPushCurrentPageScreenshotPlugin } from '../../utils/screenshot'
 import { checkShouldExit } from '../../utils/worker'
+import { installSigtermExit } from '../../utils/exit-on-sigterm'
 import { CookieInvalidHandlePlugin } from '../../features/cookie-invalid-handle-plugin'
 import { getLastUsedAndAvailableBrowser } from '../DOWNLOAD_DEPENDENCIES/utils/browser-history'
 const { default: SqlitePlugin } = SqlitePluginModule
 
-process.on('SIGTERM', () => {
-  console.log('收到SIGTERM信号，正在退出')
-  process.exit(0)
-})
+// 被杀死时以 143 退出而不是 0：Electron 收到 SIGTERM 默认就以 0 退出，
+// 守护进程会把它记成「正常退出」且不重启。原因详见该模块的头注释。
+installSigtermExit()
 
 const rerunInterval = (() => {
   let v = Number(process.env.MAIN_BOSSGEEKGO_RERUN_INTERVAL)

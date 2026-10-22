@@ -92,6 +92,8 @@ export interface WorkerInfo {
    * 就被判失能。
    */
   lastHeartbeatAt: number
+  /** 已被判失能、正在回收。防止判定轮询在进程尚未退出的这段时间里重复回收 */
+  reclaiming?: boolean
   socket?: unknown // JSONL socket 引用，HTTP 侧不关心
 }
 
@@ -450,7 +452,8 @@ export class TaskManagerService {
    */
   async reclaimUnresponsiveTask(workerId: string): Promise<boolean> {
     const info = sharedTyped.workers.get(workerId)
-    if (!info) return false
+    if (!info || info.reclaiming) return false
+    info.reclaiming = true
 
     const protocol = await getProtocol()
     const silentMs = Date.now() - info.lastHeartbeatAt
@@ -476,7 +479,14 @@ export class TaskManagerService {
         killProcessesMatching(info.taskId)
       }
     })
-    sharedTyped.workers.delete(workerId)
+    // **不在这里摘除登记**，交给进程的 exit 处理器去摘。
+    //
+    // 此前这里照抄 `stopTask` 写了 `workers.delete(workerId)`，而 exit 处理器是靠
+    // 「`workers.get(workerId)` 是否仍是自己」来判定「是不是当前实例」、进而决定重启的——
+    // 提前摘掉，它就把这次退出当成「旧实例的退出」，**不重启**；
+    // 可广播里的 `restarting` 又只看原因与退出码，照样写 `true`。结果是界面被告知
+    // 「会重启」，实际一直没有。`stopTask` 提前摘除是对的（用户停止本来就不该重启），
+    // 失能回收恰恰相反：它的原因被设计成可重启。
     setTimeout(() => this.broadcastStatus(), 500)
     return true
   }
