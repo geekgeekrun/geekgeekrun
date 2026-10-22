@@ -86,3 +86,71 @@ describe('包的形态约束', () => {
     expect(Object.isFrozen(EXIT_REASON.NORMAL)).toBe(true)
   })
 })
+
+
+/**
+ * 重启是默认，不重启是少数——而且必须显式声明。
+ *
+ * 这条是产品判断，不是实现细节：需要重启的场景远多于不需要的。长时运行的任务
+ * 因为各种原因没了（网络抖动、被杀、崩溃、休眠后卡死……），绝大多数时候用户要的是
+ * 「它自己恢复」；真正不该重启的只有两类——**重启也没有意义**（正常结束、登录态无效、
+ * 找不到浏览器、没有可用模型：再来一次还是同样的结果，需要用户先处理），
+ * 以及**用户明确不要**（主动停止、熔断后选择不再继续）。
+ *
+ * 把这个集合钉成精确的清单，是为了让「新增一个原因」默认落在重启这一侧：
+ * 谁要往不重启里加一条，得在这里显式改一行，并说得出为什么重启对它没有意义。
+ */
+describe('重启是默认，不重启是少数且显式', () => {
+  const NON_RESTARTABLE = [
+    'NORMAL',
+    'LOGIN_STATUS_INVALID',
+    'BROWSER_NOT_FOUND',
+    'LLM_UNAVAILABLE',
+    'USER_STOPPED',
+    'USER_REFUSED_CONTINUE'
+  ]
+
+  it('不可重启的原因恰好是这六条', () => {
+    const actual = Object.values(EXIT_REASON)
+      .filter((r) => !r.restartable)
+      .map((r) => r.code)
+      .sort()
+    expect(actual).toEqual([...NON_RESTARTABLE].sort())
+  })
+
+  it('未登记的原因默认可重启——新的失败原因在登记之前倾向于恢复，而不是静默终止', () => {
+    expect(isRestartable('SOME_REASON_NOBODY_REGISTERED')).toBe(true)
+  })
+
+  /**
+   * 「没有说明的退出」按未上报崩溃处理，可重启。这里把能想到的非 0 退出码与信号逐个过一遍：
+   * 143 = SIGTERM、137 = SIGKILL、130 = SIGINT、127 = 找不到命令、80 = 依赖下载的旧码、
+   * null = 被信号杀死（退出码为空）。
+   *
+   * 退出码 **0** 是此处唯一的例外（见下一条）。
+   */
+  it.each([1, 2, 80, 127, 130, 137, 143, 255, null])(
+    '未上报、退出码 %s → 未上报崩溃，可重启',
+    (exitCode) => {
+      const r = resolveExitReason({ exitCode, wasStoppedByUser: false, report: null })
+      expect(r.code).toBe('UNREPORTED_CRASH')
+      expect(r.restartable).toBe(true)
+    }
+  )
+
+  it('**已知的唯一隐式不重启：未上报的退出码 0 被记为正常退出**', () => {
+    // 这条与上面的原则是拧着的：它让「不重启」成了默认而不是显式声明。
+    // 目前能这样，是因为长时运行的 worker 没有「自己正常跑完」这回事，
+    // 而它被杀时也已改为以 143 退出（见 ui/src/main/utils/exit-on-sigterm.ts）。
+    // 这里把现状钉住，是为了让将来改它的人是有意识地改。
+    const r = resolveExitReason({ exitCode: 0, wasStoppedByUser: false, report: null })
+    expect(r.code).toBe('NORMAL')
+    expect(r.restartable).toBe(false)
+  })
+
+  it('用户主动停止压过一切退出码：143 也是 USER_STOPPED，不重启', () => {
+    const r = resolveExitReason({ exitCode: 143, wasStoppedByUser: true, report: null })
+    expect(r.code).toBe('USER_STOPPED')
+    expect(r.restartable).toBe(false)
+  })
+})
