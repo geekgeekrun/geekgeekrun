@@ -1,6 +1,9 @@
 // 必须置于所有 import 之前：归一化运行时目录环境变量，早于任何会在加载期
 // 读取/建立运行时目录的模块。
 import './utils/bootstrap-runtime-dir'
+// 无界面的进程不该在 macOS 的 Dock 里冒图标——越早藏闪得越短，所以紧跟在运行时目录之后、
+// 其余一切之前。判据与原因见该模块。
+import './utils/hide-dock-if-headless'
 import overrideConsole from './utils/overrideConsole'
 import minimist from 'minimist'
 import { runCommon } from './features/run-common'
@@ -120,7 +123,6 @@ installUnexpectedQuitGuard(app)
 
     // #region user entry
     case 'geekAutoStartWithBoss': {
-      app.dock?.hide()
       await launchDaemon()
       const { isAlreadyRunning } = await runCommon({ mode: 'geekAutoStartWithBossMain' })
       if (isAlreadyRunning) {
@@ -129,7 +131,6 @@ installUnexpectedQuitGuard(app)
       break
     }
     case 'readNoReplyAutoReminder': {
-      app.dock?.hide()
       await launchDaemon()
       const { isAlreadyRunning } = await runCommon({ mode: 'readNoReplyAutoReminderMain' })
       if (isAlreadyRunning) {

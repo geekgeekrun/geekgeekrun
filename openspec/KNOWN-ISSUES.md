@@ -44,6 +44,7 @@
 | KI-25 | 🟠 中高 | 页面拿不到活跃时间（null/undefined/枚举外文案）时，活跃度判定被整个跳过 | FIXED | `fix-unknown-boss-activeness`（archive/2026-10-02） |
 | KI-26 | 🟠 中高 | 登录浏览器子进程退出时往已销毁的助手窗口发消息（Object has been destroyed）；重复启动时旧进程的迟到退出还会抹掉新进程句柄 | FIXED | 见正文 |
 | KI-27 | 🔴 高 | 外部终止（任务管理器「退出」）worker 被记成「正常退出」且不重启：Electron 收到 SIGTERM 默认以 0 退出 | FIXED | 见正文 |
+| KI-28 | 🟡 低 | macOS 上无界面的进程（守护进程、任务 worker 等）启动后在 Dock 里冒出 Electron 图标 | FIXED | 见正文 |
 
 > KI-6 ~ KI-8 由 `add-testing-infrastructure` 变更编写单测时发现，当时**用测试锁定现状**（断言当前行为，未改产品源码）。KI-5 亦在该变更中被单测复现确认。
 > 2026-09-27 修复这几条时，那些「锁定现状」的断言已一并改为断言修复后的行为——否则它们会把缺陷永久钉住。
@@ -579,3 +580,34 @@
   需要先决定「任务非用户停止地退出后，是否一律清理其残留浏览器」，再动。
 - **相关但未处理（另记）**：界面的运行遮罩收到 `worker-exited` 时**不看 `restarting`**，
   所以外部杀死后会显示「程序异常退出」+「关闭」按钮，而 2 秒后守护进程已经把它重启了。
+
+### KI-28 · 无界面的进程在 macOS 的 Dock 里冒图标 🟡 · ✅ FIXED
+
+- **现象**：macOS 上，守护进程、自动开聊 / 已读不回 worker、登录页与手动逛的外壳进程启动后，
+  Dock 里各冒出一个 Electron 图标。
+- **根因**：只有两个「用户入口」模式和依赖下载流程各自调了一次 `app.dock?.hide()`，零散、
+  靠记性——新增一个无界面的 mode 就再冒一个。
+- **产品规则（用户拍板）**：无界面的进程不应出现在 Dock 里；一旦它创建了窗口或对话框才展示图标。
+- **修复**：`utils/dock-visibility.ts` + 入口里**最先**引入的副作用模块 `hide-dock-if-headless.ts`：
+  1. 判据取自 protocol 包的界面模式清单（与守护进程校验界面请求是同一份）——没有 `--mode`
+     （设置主窗口）和 `UI_ASSISTANT_MODES` 有界面，**其余一律无界面**；新增无界面 mode 自动被藏起来。
+  2. 无界面 ⇒ 启动即 `app.dock.hide()`。
+  3. **兜底**：无界面进程一旦 `browser-window-created` 就 `dock.show()`，最后一个窗口关闭后再 `hide()`。
+     目前所有无界面流程都不自己建窗（需要界面时请守护进程另起独立的界面进程，自带图标），
+     所以这条是为将来 / 判错准备的。
+  4. 非 macOS 什么都不做。
+- **顺带删掉的遗留**：`cookie-invalid-handle-plugin` 里 worker 在等登录助手时自己 `dock.show()` /
+  `hide()`——那是助手还在 worker 进程内建窗时代的做法。现在助手是独立进程、自带图标，
+  worker 没有窗口，不该也冒一个。入口与依赖下载流程里零散的 `dock?.hide()` 也一并收口。
+- **实测**（macOS，用 `lsappinfo` 每 15ms 取一次 ApplicationType）：
+  不处理 ⇒ 一直 Foreground；`dock.hide()` 放最顶部 ⇒ 约 65–95ms 后变 UIElement；
+  放 `ready` 之后 ⇒ 约 130ms；`setActivationPolicy('accessory')` 与放最顶部相当。
+  `hide → 建窗时 show → 关窗后 hide` 整套走通。真实构建产物上 `--mode=launchDaemon`：
+  `Foreground@101ms → UIElement@230ms`，之后一直隐藏。
+- **没能消除的一下闪烁**：进程在 JS 跑起来之前就已向系统登记为前台应用，约 130ms 的图标是
+  JS 层面藏不掉的。要彻底没有，得在 Info.plist 设 `LSUIElement`，但那对整个应用生效，
+  界面进程就得反过来自己 `dock.show()`——是打包层面的改动，且我无法在这里完整验证打包后的
+  菜单栏与激活行为，所以没做。
+- **测试**：29 例，含判据表、启动即隐藏、建窗显示 / 关窗再藏 / 还有别的窗口时不藏、非 macOS、
+  以及一条守着「该模块必须排在入口里第一个有实质依赖的 import 之前」的顺序测试
+  （越晚藏闪得越久）。已验证去掉启动时的隐藏、或把 import 挪到重模块之后，测试都会红。

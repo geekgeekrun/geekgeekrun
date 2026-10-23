@@ -74,9 +74,11 @@ describe('cookieWillSet hook', () => {
     await cookieWillSet({ cookies, browser: { close } })
 
     expect(close).toHaveBeenCalledTimes(1)
-    expect(dockShow).toHaveBeenCalled()
     expect(requestCookieAssistant).toHaveBeenCalled()
-    expect(dockHide).toHaveBeenCalled()
+    // worker 自己没有窗口，**不碰 Dock**：登录助手是守护进程另起的独立界面进程，自带图标。
+    // （此前这里断言的是 worker 会 show / hide Dock——助手还在 worker 进程内建窗时代的遗留。）
+    expect(dockShow).not.toHaveBeenCalled()
+    expect(dockHide).not.toHaveBeenCalled()
     // 原地替换：同一数组引用，内容变为 newCookies
     expect(cookies).toEqual(newCookies)
     expect(sendToDaemon).toHaveBeenLastCalledWith(

@@ -21,21 +21,13 @@ export class CookieInvalidHandlePlugin {
         }
         try {
           // popup login dialog, then update login status
-          let app
-          try {
-            app = (await import('electron')).app
-          } catch {
-            //
-          }
-          // popup login dialog, then update login status
-          try {
-            await app?.dock?.show()
-            const { exitCode } = await requestCookieAssistant()
-            if (exitCode === 1) {
-              throw new Error('USER_CANCELLED_LOGIN')
-            }
-          } finally {
-            await app?.dock?.hide()
+          //
+          // 这里**不碰 Dock**。登录助手是守护进程另起的独立界面进程，自带 Dock 图标；
+          // worker 自己没有窗口，不该也冒一个图标。（旧代码在这里 `dock.show()` / `hide()`，
+          // 是助手还在 worker 进程内建窗时代的遗留。）
+          const { exitCode } = await requestCookieAssistant()
+          if (exitCode === 1) {
+            throw new Error('USER_CANCELLED_LOGIN')
           }
           await sleep(2000)
           const newCookies = readStorageFile('boss-cookies.json')
@@ -101,21 +93,11 @@ export class CookieInvalidHandlePlugin {
       await writeStorageFile('boss-cookies.json', [])
       try {
         // popup login dialog, then update login status
-        let app
-        try {
-          app = (await import('electron')).app
-        } catch {
-          //
-        }
-        // popup login dialog, then update login status
-        try {
-          await app?.dock?.show()
-          const { exitCode } = await requestCookieAssistant()
-          if (exitCode === 1) {
-            throw new Error('USER_CANCELLED_LOGIN')
-          }
-        } finally {
-          await app?.dock?.hide()
+        //
+        // 这里**不碰 Dock**，原因同上一处。
+        const { exitCode } = await requestCookieAssistant()
+        if (exitCode === 1) {
+          throw new Error('USER_CANCELLED_LOGIN')
         }
       } catch (e) {
         if (e?.message === 'USER_CANCELLED_LOGIN') {
