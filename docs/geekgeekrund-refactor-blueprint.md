@@ -136,7 +136,9 @@ UI 侧则保留 `requestSingleInstanceLock()`，但把第二实例的 `app.exit(
   停止时 `process.kill(-pgid, SIGKILL)`；Windows 下用 Job Object（`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`），
   退化路径是 `taskkill /PID x /T /F`。浏览器由 worker 派生，天然落在同一组里。
 - *task 停止 → 它的浏览器死*：先 graceful（WS 下发 `stop`，worker 关浏览器、上报退出原因），
-  `STOP_GRACE_MS = 8_000` 超时后杀整组。第三道兜底：浏览器的 `--user-data-dir` 里嵌入 `taskId`，可按此匹配残杀。
+  超时后杀整组。时限分两种：**用户主动停止 4s**（`USER_STOP_GRACE_MS`，有人在等按钮），
+  **失能回收 8s**（`STOP_GRACE_MS` 默认值，没有人在等）。第三道兜底：浏览器的
+  `--user-data-dir` 里嵌入 `taskId`，可按此匹配残杀。
 - *会话断开 → 其名下 task 死*：现在的 `socketToWorkerIdSetMap` 已有雏形，正式化为 owner 模型；`detached` 的 task 不受影响。
 
 worker 侧把「每秒轮询 ppid」换成**「WS 连接断开即自杀」**（更快、更准，且跨越了中间进程），ppid 轮询保留作兜底。

@@ -142,6 +142,22 @@ export interface TaskStatusItem {
 
 // ── Service ─────────────────────────────────────────────────────────────────
 
+/**
+ * 用户主动停止时，留给任务收尾的时间。
+ *
+ * 与 `STOP_GRACE_MS`（8s）**刻意不同**：8s 是给守护进程自己发起的终止（失能回收）用的，
+ * 那里没有人在等；而「结束任务」背后是一个盯着转圈按钮的人。2026-10-24 的日志里，
+ * 两次停止都在 SIGTERM 后等满 8 秒才强杀（worker 卡在浏览器崩溃-重启循环里，
+ * 退出路径被拖住），用户看到的就是「点了没反应」。
+ *
+ * 4 秒的下限由 worker 的退出上报决定：`exit-report.mjs` 的请求超时是 3s，
+ * 再短就可能把「正在上报」的任务砍在中间。上限是观感——超过 4 秒，
+ * 用户已经会怀疑按钮没生效。
+ *
+ * 只影响「用户/会话发起的停止」；失能回收仍走 8s 的默认值。
+ */
+export const USER_STOP_GRACE_MS = 4000
+
 @Injectable()
 export class TaskManagerService {
   private readonly logger = new Logger(TaskManagerService.name)
@@ -508,8 +524,12 @@ export class TaskManagerService {
       return { stopped: true, reason: 'recorded as stop-pending' }
     }
 
-    // 先礼后兵：SIGTERM → 8s 宽限期 → 强杀整树
+    // 先礼后兵：SIGTERM → 4s 宽限期 → 强杀整树
+    //
+    // 宽限期比 `STOP_GRACE_MS`（8s）短：这是用户点的「结束任务」，不是守护进程
+    // 自己判定的失能回收。用户停手之后，界面那个转圈的按钮等的正是这次退出。
     stopWithEscalation(workerInfo.process as never, {
+      graceMs: USER_STOP_GRACE_MS,
       onEscalate: (path: string) => {
         this.logger.warn(`worker ${workerId} escalated to ${path}`)
         const swept = killProcessesMatching(workerInfo.taskId)
