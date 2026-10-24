@@ -92,6 +92,49 @@ export async function runBrowserInitTest(page, pagePath) {
   return String(text ?? '').trim() === BROWSER_INIT_TEST_FLAG
 }
 
+/**
+ * 「启动浏览器 + 初始化测试页校验」的一步到位封装 —— **每个需要自己开浏览器的脚本都走它**。
+ *
+ * 调用方只需要给出三件事：怎么启动、怎么开一个页面、怎么关。剩下的（写临时测试页、
+ * 15 秒总时限、读标记、关页面、删临时文件）都在这里，避免某个脚本漏掉其中一步。
+ *
+ * 自动开聊（Puppeteer）、已读不回 / 手动逛（Playwright）用的都是这一个入口。
+ *
+ * **本函数不做任何浏览器装配。** `start` 必须使用各脚本已经装好插件 / UA 的引擎：
+ *   - Puppeteer 侧是 `initPuppeteer()` 装配过的 puppeteer-extra（stealth / laodeng / anonymize-ua）；
+ *   - Playwright 侧是 `initBrowser()`（playwright-extra stealth + laodeng `addInitScript`）。
+ * 测试页因此跑在**接下来真正要用的那个浏览器配置**里，而不是另起一个裸浏览器——
+ * 否则「测试页通过」证明不了实际运行环境可用。
+ */
+export async function launchBrowserWithInitTest({
+  start,
+  openPage,
+  close,
+  timeoutMs = BROWSER_INIT_TIMEOUT_MS,
+  onVerified
+}) {
+  const pagePath = writeBrowserInitTestPage()
+  try {
+    const handle = await runInitStageWithTimeout({
+      timeoutMs,
+      start,
+      verify: async (h) => {
+        const page = await openPage(h)
+        try {
+          return await runBrowserInitTest(page, pagePath)
+        } finally {
+          await page.close().catch(() => void 0)
+        }
+      },
+      close
+    })
+    await onVerified?.(handle)
+    return handle
+  } finally {
+    removeBrowserInitTestPage(pagePath)
+  }
+}
+
 /** 初始化总超时 */
 export class BrowserInitTimeoutError extends Error {
   constructor(timeoutMs) {

@@ -9,12 +9,7 @@ import {
   markBrowserLaunchInitialized,
   resolveBrowserLaunchRetryOptions
 } from '@geekgeekrun/utils/browser-launch-backoff.mjs'
-import {
-  removeBrowserInitTestPage,
-  runBrowserInitTest,
-  runInitStageWithTimeout,
-  writeBrowserInitTestPage
-} from '@geekgeekrun/utils/browser-init-test.mjs'
+import { launchBrowserWithInitTest } from '@geekgeekrun/utils/browser-init-test.mjs'
 import { waitForPage } from '@geekgeekrun/utils/playwright/wait.mjs'
 import { toAppCookieList } from '@geekgeekrun/utils/playwright/cookie.mjs'
 import {
@@ -390,30 +385,16 @@ const mainLoop = async (executablePath: string) => {
     backoff: browserLaunchBackoff,
     sleep,
     onExhausted: confirmBrowserLaunchRetry,
-    launch: async () => {
-      // 测试页每次启动现写一份到临时目录，用完即删（见 browser-init-test.mjs）
-      const initTestPagePath = writeBrowserInitTestPage()
-      try {
-        return await runInitStageWithTimeout({
-          // 15 秒总时限覆盖「启动 + 打开测试页 + 读到标记」；超时即这次初始化失败。
-          start: () => bootstrap(executablePath),
-          verify: async (pair) => {
-            const initTestPage = await pair.context.newPage()
-            try {
-              return await runBrowserInitTest(initTestPage, initTestPagePath)
-            } finally {
-              await initTestPage.close().catch(() => void 0)
-            }
-          },
-          close: async (pair) => {
-            await pair.context.close().catch(() => void 0)
-            await pair.browser.close().catch(() => void 0)
-          }
-        })
-      } finally {
-        removeBrowserInitTestPage(initTestPagePath)
-      }
-    },
+    // 启动 + 初始化测试页是一个整体（15 秒总时限）：任一环节失败都抛出去交给退避。
+    launch: () =>
+      launchBrowserWithInitTest({
+        start: () => bootstrap(executablePath),
+        openPage: (pair) => pair.context.newPage(),
+        close: async (pair) => {
+          await pair.context.close().catch(() => void 0)
+          await pair.browser.close().catch(() => void 0)
+        }
+      }),
     onRetry: ({ attempt, maxAttempts, delayMs, error }) => {
       console.error(
         `[browser-init] 第 ${attempt}/${maxAttempts} 次初始化失败（启动或测试页访问），${delayMs}ms 后重试：${

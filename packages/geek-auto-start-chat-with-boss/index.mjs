@@ -16,12 +16,7 @@ import {
   markBrowserLaunchInitialized,
   resolveBrowserLaunchRetryOptions
 } from '@geekgeekrun/utils/browser-launch-backoff.mjs'
-import {
-  removeBrowserInitTestPage,
-  runBrowserInitTest,
-  runInitStageWithTimeout,
-  writeBrowserInitTestPage
-} from '@geekgeekrun/utils/browser-init-test.mjs'
+import { launchBrowserWithInitTest } from '@geekgeekrun/utils/browser-init-test.mjs'
 
 import { readConfigFile, writeStorageFile, ensureConfigFileExist, readStorageFile, ensureStorageFileExist } from './runtime-file-utils.mjs'
 import {
@@ -169,13 +164,10 @@ async function launchBrowserOnce (taskMarker) {
   // 这里不改变任何持久化行为：此处原本就没有 userDataDir，Puppeteer 每次都新建
   // 临时 profile，只是名字由它自己起（`puppeteer_dev_chrome_profile-*`）。
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), `ggr-chat-${taskMarker}`))
-  // 测试页每次启动现写一份到临时目录，用完即删（见 browser-init-test.mjs）
-  const initTestPagePath = writeBrowserInitTestPage()
 
   try {
-    const browser = await runInitStageWithTimeout({
-      // 15 秒总时限覆盖「启动 + 打开测试页 + 读到标记」：
-      // 超时即视为这次初始化失败，由外层退避关掉浏览器、重启再来。
+    // 启动 + 初始化测试页是一个整体（15 秒总时限）：任一环节失败都抛出去交给退避。
+    return await launchBrowserWithInitTest({
       start: () =>
         puppeteer.launch({
           headless: false,
@@ -186,20 +178,10 @@ async function launchBrowserOnce (taskMarker) {
             height: 900 - 140,
           }
         }),
-      verify: async (browser) => {
-        const initTestPage = await browser.newPage()
-        try {
-          return await runBrowserInitTest(initTestPage, initTestPagePath)
-        } finally {
-          await initTestPage.close().catch(() => void 0)
-        }
-      },
-      close: (browser) => browser.close()
+      openPage: (browser) => browser.newPage(),
+      close: (browser) => browser.close(),
+      onVerified: () => markBrowserLaunchInitialized()
     })
-
-    // 测试页通过 = 首次初始化完成：此后浏览器再起不来不退避、不征询。
-    markBrowserLaunchInitialized()
-    return browser
   } catch (err) {
     try {
       fs.rmSync(userDataDir, { recursive: true, force: true })
@@ -207,8 +189,6 @@ async function launchBrowserOnce (taskMarker) {
       // 删不掉就留着——让失败照常冒泡，别让清理本身变成新的失败原因
     }
     throw err
-  } finally {
-    removeBrowserInitTestPage(initTestPagePath)
   }
 }
 

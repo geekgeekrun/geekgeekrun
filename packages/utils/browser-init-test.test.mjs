@@ -2,12 +2,14 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import {
   BROWSER_INIT_TEST_FLAG,
   BROWSER_INIT_TEST_HTML,
   BROWSER_INIT_TEST_SELECTOR,
   BROWSER_INIT_TIMEOUT_MS,
   BrowserInitTimeoutError,
+  launchBrowserWithInitTest,
   removeBrowserInitTestPage,
   runBrowserInitTest,
   runInitStageWithTimeout,
@@ -184,5 +186,86 @@ describe('runInitStageWithTimeout', () => {
 
     resolveStart(lateHandle)
     await vi.waitFor(() => expect(close).toHaveBeenCalledWith(lateHandle))
+  })
+})
+
+describe('launchBrowserWithInitTest（每个脚本的统一入口）', () => {
+  it('启动 → 开页 → 读标记 → 关页 → onVerified；临时页用完即删', async () => {
+    const handle = { id: 1 }
+    const close = vi.fn(async () => {})
+    let pageUrl = ''
+    let fileExistedDuringVerify = false
+    const page = {
+      goto: vi.fn(async (url) => {
+        pageUrl = url
+        fileExistedDuringVerify = fs.existsSync(fileURLToPath(url))
+      }),
+      $eval: vi.fn(async () => BROWSER_INIT_TEST_FLAG),
+      close: vi.fn(async () => {})
+    }
+    const onVerified = vi.fn()
+
+    const result = await launchBrowserWithInitTest({
+      start: async () => handle,
+      openPage: async () => page,
+      close,
+      onVerified
+    })
+
+    expect(result).toBe(handle)
+    expect(page.goto).toHaveBeenCalledTimes(1)
+    expect(fileExistedDuringVerify, '校验时临时文件必须真的在磁盘上').toBe(true)
+    expect(page.close).toHaveBeenCalledTimes(1)
+    expect(onVerified).toHaveBeenCalledWith(handle)
+    expect(close, '成功时不关浏览器').not.toHaveBeenCalled()
+    expect(fs.existsSync(fileURLToPath(pageUrl)), '用完即删').toBe(false)
+  })
+
+  it('标记不匹配：关浏览器、删临时页、抛错', async () => {
+    const handle = { id: 2 }
+    const close = vi.fn(async () => {})
+    let pageUrl = ''
+    const page = {
+      goto: async (url) => {
+        pageUrl = url
+      },
+      $eval: async () => 'WRONG_FLAG',
+      close: async () => {}
+    }
+
+    const error = await launchBrowserWithInitTest({
+      start: async () => handle,
+      openPage: async () => page,
+      close
+    }).catch((err) => err)
+
+    expect(error.message).toBe('BROWSER_INIT_TEST_FLAG_MISMATCH')
+    expect(close).toHaveBeenCalledWith(handle)
+    expect(fs.existsSync(fileURLToPath(pageUrl))).toBe(false)
+  })
+
+  it('超时：关浏览器、删临时页、抛超时错误', async () => {
+    const handle = { id: 3 }
+    const close = vi.fn(async () => {})
+    let pageUrl = ''
+    const page = {
+      goto: (url) => {
+        pageUrl = url
+        return new Promise(() => {})
+      },
+      $eval: async () => BROWSER_INIT_TEST_FLAG,
+      close: async () => {}
+    }
+
+    const error = await launchBrowserWithInitTest({
+      start: async () => handle,
+      openPage: async () => page,
+      close,
+      timeoutMs: 40
+    }).catch((err) => err)
+
+    expect(error).toBeInstanceOf(BrowserInitTimeoutError)
+    expect(close).toHaveBeenCalledWith(handle)
+    expect(fs.existsSync(fileURLToPath(pageUrl))).toBe(false)
   })
 })

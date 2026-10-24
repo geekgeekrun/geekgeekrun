@@ -11,6 +11,7 @@ import {
   USER_SET_EXPECT_JOB_ENTRIES_SELECTOR
 } from '@geekgeekrun/geek-auto-start-chat-with-boss/constant.mjs'
 import { setDomainLocalStorage } from '@geekgeekrun/utils/playwright/local-storage.mjs'
+import { launchBrowserWithInitTest } from '@geekgeekrun/utils/browser-init-test.mjs'
 import { toPlaywrightCookieList } from '@geekgeekrun/utils/playwright/cookie.mjs'
 import {
   saveJobInfoFromRecommendPage,
@@ -401,11 +402,42 @@ export async function launchBossSite() {
 
   // Playwright 基座（stealth + laodeng 由基座统一装配）。EditThisCookie 经基座的
   // CDP Extensions.loadUnpacked 预加载——品牌版 Chrome 137+ 已禁用 --load-extension。
-  const { browser, context } = await initBrowser({
-    browserType: 'chromium',
-    executablePath: browserExecutable.executablePath,
-    enableExtensions: [editThisCookieExtensionPath]
-  })
+  // 每个需要自己开浏览器的脚本，在正式开始干活之前都先过「启动 + 初始化测试页」这一步
+  // （15 秒总时限；见 @geekgeekrun/utils/browser-init-test.mjs）。
+  // 先取出路径再进闭包：`browserExecutable` 是 let，narrowing 不会跨回调保留
+  const browserExecutablePath = browserExecutable.executablePath
+  let browserPair: { browser: any; context: any }
+  try {
+    browserPair = await launchBrowserWithInitTest({
+      start: () =>
+        initBrowser({
+          browserType: 'chromium',
+          executablePath: browserExecutablePath,
+          enableExtensions: [editThisCookieExtensionPath]
+        }),
+      openPage: (pair: { context: any }) => pair.context.newPage(),
+      close: async (pair: { browser: any; context: any }) => {
+        await pair.context.close().catch(() => void 0)
+        if (pair.browser) {
+          await pair.browser.close().catch(() => void 0)
+        }
+      }
+    })
+  } catch (err) {
+    console.error('浏览器初始化失败', err)
+    try {
+      await requestMessageBox({
+        type: 'error',
+        message: '浏览器初始化失败',
+        detail: '浏览器未能通过初始化测试页检查，请确认浏览器配置后重试。'
+      })
+    } catch {
+      // daemon 不可用时跳过弹窗
+    }
+    process.exit(1)
+    return
+  }
+  const { browser, context } = browserPair
   // 供失联收尾使用：守护进程被强杀时没人来做进程组清理，任务得自己关掉浏览器
   ownBrowserCloser = async () => {
     try {
