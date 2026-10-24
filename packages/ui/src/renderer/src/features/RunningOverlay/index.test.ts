@@ -237,4 +237,102 @@ describe('RunningOverlay', () => {
     })
   })
 
+
+  /**
+   * 红色的退出原因行只该在「运行过程中确实出现问题」时出现。
+   *
+   * 此前它是上一次运行遗留下来的：worker 退出时写进去，之后**没有任何地方清掉**——
+   * 用户点「结束任务」后，下一次开始运行，遮罩里「正在运行中」下面还挂着一行红色的
+   * 「用户主动停止」。而且「用户主动停止」本来就不是问题，却被当成问题显示了。
+   */
+  describe('红色退出原因行：只在确实出现问题时显示', () => {
+    const abnormalExit = {
+      workerId: 'w1',
+      code: 82,
+      reason: { code: 'LOGIN_STATUS_INVALID', message: '登录状态无效，请重新登录 BOSS 直聘' }
+    }
+    const redText = (wrapper: ReturnType<typeof mountOverlay>) => wrapper.find('.exit-reason-text')
+
+    it('刚显示、还没出过问题时没有红色文本', () => {
+      const wrapper = mountOverlay()
+      expect(redText(wrapper).exists()).toBe(false)
+    })
+
+    it('运行中出现问题 → 显示（对照组）', async () => {
+      const wrapper = mountOverlay()
+      ipcHandlers['worker-exited']({}, abnormalExit)
+      await wrapper.vm.$nextTick()
+      expect(redText(wrapper).exists()).toBe(true)
+      expect(redText(wrapper).text()).toContain('登录状态无效')
+    })
+
+    it('**每次开始运行（show）都先把上一次遗留的红色文本隐藏**', async () => {
+      const wrapper = mountOverlay()
+      ipcHandlers['worker-exited']({}, abnormalExit)
+      await wrapper.vm.$nextTick()
+      expect(redText(wrapper).exists()).toBe(true)
+
+      ;(wrapper.vm as any).show() // 用户再次点「开始求职」
+      await wrapper.vm.$nextTick()
+
+      expect(redText(wrapper).exists()).toBe(false)
+      // 状态也回到「正在运行中」，不能还停在「程序异常退出」
+      expect(wrapper.text()).toContain('正在运行中')
+    })
+
+    it('对话框关闭（closed）后清掉——不留到下一次打开', async () => {
+      const wrapper = mountOverlay()
+      ipcHandlers['worker-exited']({}, abnormalExit)
+      await wrapper.vm.$nextTick()
+
+      wrapper.findComponent({ name: 'ElDialog' }).vm.$emit('closed')
+      await wrapper.vm.$nextTick()
+
+      expect(redText(wrapper).exists()).toBe(false)
+    })
+
+    it('新一轮运行（runRecordId 变化）也清掉', async () => {
+      const wrapper = mountOverlay({ runRecordId: 1 })
+      ipcHandlers['worker-exited']({}, abnormalExit)
+      await wrapper.vm.$nextTick()
+
+      await wrapper.setProps({ runRecordId: 2 })
+
+      expect(redText(wrapper).exists()).toBe(false)
+    })
+
+    it('**用户主动停止不是问题：不显示红色文本**，状态为正常退出', async () => {
+      const wrapper = mountOverlay()
+      ipcHandlers['worker-exited'](
+        {},
+        { workerId: 'w1', code: 143, reason: { code: 'USER_STOPPED', message: '用户主动停止' } }
+      )
+      await wrapper.vm.$nextTick()
+      expect(redText(wrapper).exists()).toBe(false)
+      expect(wrapper.text()).toContain('程序已正常退出')
+      expect(wrapper.text()).not.toContain('用户主动停止')
+    })
+
+    it('正常退出也没有红色文本', async () => {
+      const wrapper = mountOverlay()
+      ipcHandlers['worker-exited'](
+        {},
+        { workerId: 'w1', code: 0, reason: { code: 'NORMAL', message: '正常退出' } }
+      )
+      await wrapper.vm.$nextTick()
+      expect(redText(wrapper).exists()).toBe(false)
+    })
+
+    it('先停止、再开始下一次运行：全程不会有红色文本', async () => {
+      const wrapper = mountOverlay()
+      ipcHandlers['worker-exited'](
+        {},
+        { workerId: 'w1', code: 143, reason: { code: 'USER_STOPPED', message: '用户主动停止' } }
+      )
+      ;(wrapper.vm as any).show()
+      await wrapper.vm.$nextTick()
+      expect(redText(wrapper).exists()).toBe(false)
+    })
+  })
+
 })

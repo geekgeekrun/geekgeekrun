@@ -100,13 +100,26 @@ const runningStatusTextMapByCode = {
   [RUNNING_STATUS_ENUM.ERROR_EXITED]: '程序异常退出'
 }
 const currentRunningStatus = ref(RUNNING_STATUS_ENUM.RUNNING)
-/** 退出原因的带上下文说明（P3：daemon 随 worker-exited 广播出 reason）。 */
+/**
+ * 退出原因的带上下文说明（P3：daemon 随 worker-exited 广播出 reason）。
+ *
+ * 渲染成红色，所以**只在运行过程中确实出现问题时才有值**：
+ * - 每次开始运行都要先清掉（见 `resetRunState`）——它是上一次运行遗留下来的，不是这一次的；
+ * - 只有异常退出才写入——用户主动停止、正常退出都不是问题，不该用红字提醒。
+ */
 const exitReasonText = ref('')
+
+/** 回到「刚开始运行」的状态：状态文案回到「正在运行中」，红色的退出原因行隐藏 */
+function resetRunState() {
+  currentRunningStatus.value = RUNNING_STATUS_ENUM.RUNNING
+  exitReasonText.value = ''
+}
+
 function fillEmptySteps() {
   const arr = getAutoStartChatSteps()
   arr.forEach((it) => (it.status = 'todo'))
   steps.value = arr
-  currentRunningStatus.value = RUNNING_STATUS_ENUM.RUNNING
+  resetRunState()
 }
 
 function applyRuntimeStepStatus() {
@@ -180,6 +193,10 @@ onUnmounted(unListenMessage)
 
 const isDialogVisible = ref(false)
 const show = () => {
+  // 每次开始运行都先隐藏上一次遗留的红色文本，直到这一次确实出现问题再显示。
+  // 不能只靠 closed 事件（fillEmptySteps）：在关闭动画期间又 show 时它可能不触发，
+  // 而「用户停止后马上再开始」恰好就是这个时序。
+  resetRunState()
   isDialogVisible.value = true
 }
 const hide = () => {
@@ -207,16 +224,19 @@ ipcRenderer.on('worker-exited', (ev, payload) => {
   ) {
     return
   }
+  const isNormalExit = isNormalWorkerExit({ code, reason })
   // P3：呈现退出原因的带上下文说明（reason.message），有 detail 时附上。
   // 旧数字码只用于区分正常/异常，不再作为面向用户的展示内容。
-  if (reason?.message) {
+  //
+  // 只有**异常**退出才显示：红色文本表示「出了问题」。用户主动停止、正常退出都不是问题——
+  // 此前「用户主动停止」也被写进来，于是下一次开始运行时它还挂在「正在运行中」下面。
+  if (!isNormalExit && reason?.message) {
     exitReasonText.value = reason.detail
       ? `${reason.message}（${typeof reason.detail === 'string' ? reason.detail : JSON.stringify(reason.detail)}）`
       : reason.message
   } else {
     exitReasonText.value = ''
   }
-  const isNormalExit = isNormalWorkerExit({ code, reason })
   if (!isNormalExit) {
     currentRunningStatus.value = RUNNING_STATUS_ENUM.ERROR_EXITED
     gtagRenderer('running_overlay_error_exited', {
