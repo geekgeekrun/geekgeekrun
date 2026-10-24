@@ -18,7 +18,7 @@
           :class="['messagebox__btn', i === 0 ? 'messagebox__btn--primary' : '']"
           @click="handleClose(i)"
         >
-          {{ btn }}
+          {{ buttonLabel(btn, i) }}
         </button>
       </div>
     </div>
@@ -26,21 +26,55 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 
 interface MessageBoxParams {
   type?: 'none' | 'info' | 'warning' | 'error' | 'question'
   message: string
   detail?: string
   buttons?: string[]
+  /** 第一个按钮上的倒计时（ms）：到点自动选它。见主进程 `MessageBoxParams` */
+  autoSelectMs?: number
 }
 
 const params = ref<MessageBoxParams | null>(null)
 
+/**
+ * 默认按钮的剩余倒计时（ms）。
+ *
+ * 它同时是「退避重启的倒计时」：到 0 就按默认项（第一个按钮）关闭窗口，
+ * 调用方据此继续运行。用户提前点任一按钮则撤销计时。
+ */
+const remainingMs = ref(0)
+let countdownTimer: ReturnType<typeof setInterval> | null = null
+
+function stopCountdown() {
+  if (countdownTimer !== null) {
+    clearInterval(countdownTimer)
+    countdownTimer = null
+  }
+}
+
 onMounted(async () => {
   // 主进程通过 preload 暴露的 API 注入参数
   params.value = await window.api.getMessageBoxParams()
+
+  const autoSelectMs = Number(params.value?.autoSelectMs)
+  if (Number.isFinite(autoSelectMs) && autoSelectMs > 0) {
+    remainingMs.value = autoSelectMs
+    countdownTimer = setInterval(() => {
+      remainingMs.value -= 200
+      if (remainingMs.value <= 0) {
+        remainingMs.value = 0
+        stopCountdown()
+        // 倒计时结束 = 选中默认项，与用户点击第一个按钮等价
+        handleClose(0)
+      }
+    }, 200)
+  }
 })
+
+onUnmounted(stopCountdown)
 
 const iconClass = computed(() => {
   switch (params.value?.type) {
@@ -64,7 +98,16 @@ const buttonsToRender = computed(() => {
 })
 
 function handleClose(index: number = 0) {
+  stopCountdown()
   window.electron.ipcRenderer.send('messagebox:close', index)
+}
+
+/** 第一个按钮（默认项）后面挂倒计时；其余按钮原样显示 */
+function buttonLabel(label: string, index: number): string {
+  if (index !== 0 || remainingMs.value <= 0) {
+    return label
+  }
+  return `${label}（${Math.ceil(remainingMs.value / 1000)}s）`
 }
 </script>
 

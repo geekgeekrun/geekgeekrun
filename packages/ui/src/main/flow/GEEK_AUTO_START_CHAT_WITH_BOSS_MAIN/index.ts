@@ -1,5 +1,6 @@
 import DingtalkPlugin from '@geekgeekrun/dingtalk-plugin/index.mjs'
 import {
+  confirmBrowserLaunchRetry,
   requestMessageBox,
   requestBrowserAssistant
 } from '../../features/ui-request-client.js'
@@ -95,9 +96,16 @@ const runAutoChat = async () => {
     }
   })
   process.env.PUPPETEER_EXECUTABLE_PATH = puppeteerExecutable.executablePath
-  const { initPuppeteer, mainLoop, closeBrowserWindow, autoStartChatEventBus } = await import(
-    '@geekgeekrun/geek-auto-start-chat-with-boss/index.mjs'
-  )
+  const {
+    initPuppeteer,
+    mainLoop,
+    closeBrowserWindow,
+    autoStartChatEventBus,
+    setBrowserLaunchExhaustedHandler
+  } = await import('@geekgeekrun/geek-auto-start-chat-with-boss/index.mjs')
+  // 浏览器启动退避用尽时问用户一句（弹窗由守护进程派生独立 UI 进程）：
+  // 「继续」= 清零重来一轮；「中止」= 以 USER_REFUSED_CONTINUE 终态退出。
+  setBrowserLaunchExhaustedHandler(confirmBrowserLaunchRetry)
   // 供失联收尾使用：守护进程被强杀时没人来做进程组清理，任务得自己关掉浏览器
   ownBrowserCloser = closeBrowserWindow
   process.on('disconnect', () => {
@@ -136,6 +144,16 @@ const runAutoChat = async () => {
       await mainLoop(hooks)
     } catch (err) {
       if (err instanceof Error) {
+        // 浏览器启动的退避已经用尽——不能再落回外层的「睡 5 秒重来」，
+        // 那正是改动前无限重试的来源。两种收场都要上报终态原因后退出：
+        // - BROWSER_LAUNCH_FAILED：问不到用户（或没有征询入口），自动放弃；
+        // - USER_REFUSED_CONTINUE：用户在中止/继续的弹窗里选了「中止执行」。
+        const launchExitCode = (err as Error & { code?: string }).code
+        if (launchExitCode === 'BROWSER_LAUNCH_FAILED' || launchExitCode === 'USER_REFUSED_CONTINUE') {
+          const detail = (err as Error & { detail?: Record<string, unknown> }).detail
+          await exitWithReason(launchExitCode, { detail })
+          break
+        }
         if (err.message.includes('LOGIN_STATUS_INVALID')) {
           try {
             await requestMessageBox({

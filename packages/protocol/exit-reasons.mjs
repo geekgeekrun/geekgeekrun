@@ -54,6 +54,19 @@ export const EXIT_REASON = Object.freeze({
     restartable: false,
     message: '未找到可用的浏览器'
   }),
+  /**
+   * 浏览器进程连续启动失败，worker 内的退避重试已用尽。
+   *
+   * 与 `BROWSER_NOT_FOUND` 的分界：那一个是「路径不存在 / 不是可执行文件」，压根没试；
+   * 这一个是「文件在、也被执行了，但起不来」（配置成 TextEdit、启动即崩、
+   * profile 写不进去……）。两者都**不可重启**——重启只是把同一轮 6 次重试再跑一遍，
+   * 不会变好，不如让用户看见原因去处理。
+   */
+  BROWSER_LAUNCH_FAILED: Object.freeze({
+    code: 'BROWSER_LAUNCH_FAILED',
+    restartable: false,
+    message: '浏览器反复启动失败，已停止重试'
+  }),
   LLM_UNAVAILABLE: Object.freeze({
     code: 'LLM_UNAVAILABLE',
     restartable: false,
@@ -104,10 +117,13 @@ export const EXIT_REASON = Object.freeze({
   }),
 
   /**
-   * 熔断后**用户选择不再继续**。
+   * 用户在看到「任务反复失败」之后选择**不再继续**。
    *
-   * 与 USER_STOPPED 区分开：用户主动点停止是「我不要这个任务了」；熔断后的停止
-   * 是「我知道它在反复失败，先别重启了」——两者语义不同，统计与呈现也不该混。
+   * 与 USER_STOPPED 区分开：用户主动点停止是「我不要这个任务了」；这一条是
+   * 「我知道它在反复失败，先别重启了」——两者语义不同，统计与呈现也不该混。
+   *
+   * 目前的生产方只有一处：浏览器启动退避耗尽后的征询弹窗（2026-10-24）——
+   * 用户在那里选「中止执行」。守护进程侧的熔断状态机已移除，不会再写这个码。
    */
   USER_REFUSED_CONTINUE: Object.freeze({
     code: 'USER_REFUSED_CONTINUE',
@@ -123,7 +139,8 @@ export const EXIT_REASON = Object.freeze({
    * 后续所有启动都被判为「已在运行」。
    *
    * 判定为**可重启**：失能多半是暂时故障（休眠、网络栈重置），倾向恢复比倾向终止
-   * 更符合预期；若它反复失能，由熔断状态机兜住，不会无限重启。
+   * 更符合预期。守护进程侧的重启是固定 2 秒、不做退避（退避只保留在浏览器启动那一层），
+   * 因此反复失能时它会每 2 秒被重新拉起一次。
    */
   TASK_UNRESPONSIVE: Object.freeze({
     code: 'TASK_UNRESPONSIVE',

@@ -10,6 +10,11 @@ import path from 'node:path';
 import JSON5 from 'json5'
 import { EventEmitter } from 'node:events'
 import { setDomainLocalStorage } from '@geekgeekrun/utils/puppeteer/local-storage.mjs'
+import {
+  createBrowserLaunchBackoff,
+  launchWithBackoff,
+  resolveBrowserLaunchRetryOptions
+} from '@geekgeekrun/utils/browser-launch-backoff.mjs'
 
 import { readConfigFile, writeStorageFile, ensureConfigFileExist, readStorageFile, ensureStorageFileExist } from './runtime-file-utils.mjs'
 import {
@@ -112,6 +117,68 @@ export async function initPuppeteer () {
     StealthPlugin,
     LaodengPlugin,
     AnonymizeUaPlugin
+  }
+}
+
+/**
+ * 浏览器**启动**失败的退避计数器 —— 模块级单例。
+ *
+ * 必须是单例：`mainLoop` 每轮都会调用一次，如果每次新建，计数每轮归零，
+ * 退避就退化成「每次都是 5 秒」，与改动前一样。成功启动一次后 `launchWithBackoff`
+ * 会自己 reset，所以「偶发失败一次」不会让后续一直等 60 秒。
+ */
+const browserLaunchBackoff = createBrowserLaunchBackoff(resolveBrowserLaunchRetryOptions())
+
+/**
+ * 退避用尽时的征询回调 —— 由 UI 侧的 worker 入口注册。
+ *
+ * 这个包活在「纯 Node」那一侧（`verify:worker-clean` 不许它 import electron），
+ * 弹窗只能交给上层：worker 入口注册一个 `(info) => Promise<'continue'|'abort'>`，
+ * 内部走 `requestMessageBox` 让守护进程派生独立 UI 进程。
+ * 没注册（例如 CLI 链路）时不做征询，直接按 `BROWSER_LAUNCH_FAILED` 收场。
+ */
+let browserLaunchExhaustedHandler = null
+
+/**
+ * 注册「浏览器启动退避用尽」的征询回调。
+ * @param {(info: { attempts: number, maxAttempts: number, elapsedMs: number, nextDelayMs: number, error: unknown }) => Promise<'continue'|'abort'> | null} handler
+ */
+export function setBrowserLaunchExhaustedHandler (handler) {
+  browserLaunchExhaustedHandler = typeof handler === 'function' ? handler : null
+}
+
+/**
+ * 起一次浏览器。失败时把这一次刚建的临时 profile 目录删掉。
+ *
+ * 不删的代价是实测过的：浏览器起不来时每 5 秒一个目录、永不回收，
+ * 一天下来 `$TMPDIR/ggr-chat-*` 有一千多个（2026-10-24：1498 个、848MB）。
+ */
+async function launchBrowserOnce (taskMarker) {
+  // 临时 profile 目录名里带上 taskId —— 进程组之外的第三道兜底。
+  //
+  // 守护进程的 killProcessesMatching(taskId) 按**命令行**匹配残骸，而 taskId 此前
+  // 只以环境变量注入（`ps -o command=` 看不到 env），所以这道兜底对本流程一直是
+  // 落空的：全仓只有登录采集把 taskId 拼进了 --user-data-dir。
+  // 这里不改变任何持久化行为：此处原本就没有 userDataDir，Puppeteer 每次都新建
+  // 临时 profile，只是名字由它自己起（`puppeteer_dev_chrome_profile-*`）。
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), `ggr-chat-${taskMarker}`))
+  try {
+    return await puppeteer.launch({
+      headless: false,
+      ignoreHTTPSErrors: true,
+      userDataDir,
+      defaultViewport: {
+        width: 1440,
+        height: 900 - 140,
+      }
+    })
+  } catch (err) {
+    try {
+      fs.rmSync(userDataDir, { recursive: true, force: true })
+    } catch {
+      // 删不掉就留着——让失败照常冒泡，别让清理本身变成新的失败原因
+    }
+    throw err
   }
 }
 
@@ -1690,24 +1757,23 @@ export async function mainLoop (hooks) {
     await initPuppeteer()
   }
   try {
-    // 临时 profile 目录名里带上 taskId —— 进程组之外的第三道兜底。
-    //
-    // 守护进程的 killProcessesMatching(taskId) 按**命令行**匹配残骸，而 taskId 此前
-    // 只以环境变量注入（`ps -o command=` 看不到 env），所以这道兜底对本流程一直是
-    // 落空的：全仓只有登录采集把 taskId 拼进了 --user-data-dir。
-    // 这里不改变任何持久化行为：此处原本就没有 userDataDir，Puppeteer 每次都新建
-    // 临时 profile，只是名字由它自己起（`puppeteer_dev_chrome_profile-*`）。
     const taskMarker = process.env.GEEKGEEKRUND_TASK_ID
       ? `${process.env.GEEKGEEKRUND_TASK_ID}-`
       : ''
-    const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), `ggr-chat-${taskMarker}`))
-    browser = await puppeteer.launch({
-      headless: false,
-      ignoreHTTPSErrors: true,
-      userDataDir,
-      defaultViewport: {
-        width: 1440,
-        height: 900 - 140,
+    // 浏览器启动这一层有退避（见 @geekgeekrun/utils/browser-launch-backoff.mjs）：
+    // 起不来时 5s → 10s → 20s → 40s → 60s 重试，6 次仍失败就抛 BrowserLaunchFailedError，
+    // 由 worker 的 catch 上报 BROWSER_LAUNCH_FAILED 后退出——不再每 5 秒无限重来。
+    browser = await launchWithBackoff({
+      backoff: browserLaunchBackoff,
+      sleep,
+      onExhausted: browserLaunchExhaustedHandler ?? undefined,
+      launch: () => launchBrowserOnce(taskMarker),
+      onRetry: ({ attempt, maxAttempts, delayMs, error }) => {
+        console.error(
+          `[browser-launch] 第 ${attempt}/${maxAttempts} 次启动失败，${delayMs}ms 后重试：${
+            error instanceof Error ? error.message : String(error)
+          }`
+        )
       }
     })
     hooks.puppeteerLaunched?.call(browser)

@@ -27,11 +27,14 @@ export function runMessageBoxStandalone() {
   }
 
   // 类型收窄
+  const rawAutoSelectMs = Number(rawParams.autoSelectMs)
   const params: MessageBoxParams = {
     type: rawParams.type as MessageBoxParams['type'],
     message: String(rawParams.message ?? ''),
     detail: rawParams.detail != null ? String(rawParams.detail) : undefined,
-    buttons: Array.isArray(rawParams.buttons) ? (rawParams.buttons as string[]) : undefined
+    buttons: Array.isArray(rawParams.buttons) ? (rawParams.buttons as string[]) : undefined,
+    autoSelectMs:
+      Number.isFinite(rawAutoSelectMs) && rawAutoSelectMs > 0 ? rawAutoSelectMs : undefined
   }
 
   app.whenReady().then(async () => {

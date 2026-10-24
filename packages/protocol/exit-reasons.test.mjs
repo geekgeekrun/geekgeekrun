@@ -9,7 +9,7 @@ import {
 const SYNTHESIZED = ['UNREPORTED_CRASH', 'USER_STOPPED', 'USER_REFUSED_CONTINUE', 'TASK_UNRESPONSIVE']
 
 describe('注册表取值', () => {
-  it('注册表 = 任务产生的原因（8 项）+ 守护进程合成的原因（4 项）', () => {
+  it('注册表 = 任务产生的原因（9 项）+ 守护进程合成的原因（4 项）', () => {
     expect(Object.keys(EXIT_REASON).sort()).toEqual(
       [
         'NORMAL',
@@ -18,6 +18,7 @@ describe('注册表取值', () => {
         'ERR_INTERNET_DISCONNECTED',
         'ACCESS_IS_DENIED',
         'BROWSER_NOT_FOUND',
+        'BROWSER_LAUNCH_FAILED',
         'LLM_UNAVAILABLE',
         'TERMINATED_EXTERNALLY',
         ...SYNTHESIZED
@@ -31,7 +32,7 @@ describe('注册表取值', () => {
     expect(EXIT_REASON.TERMINATED_EXTERNALLY.message.length).toBeGreaterThan(0)
   })
 
-  it('TASK_UNRESPONSIVE 判定为可重启——失能多半是暂时故障，由熔断兜住反复失能', () => {
+  it('TASK_UNRESPONSIVE 判定为可重启——失能多半是暂时故障，重启比终止更符合预期', () => {
     expect(EXIT_REASON.TASK_UNRESPONSIVE.restartable).toBe(true)
   })
 
@@ -56,6 +57,8 @@ describe('isRestartable 判定', () => {
     expect(isRestartable('NORMAL')).toBe(false)
     expect(isRestartable('LOGIN_STATUS_INVALID')).toBe(false)
     expect(isRestartable('BROWSER_NOT_FOUND')).toBe(false)
+    // 文件在、也能执行，但起不来：重启只是把同一轮重试再跑一遍，不会变好
+    expect(isRestartable('BROWSER_LAUNCH_FAILED')).toBe(false)
     expect(isRestartable('LLM_UNAVAILABLE')).toBe(false)
   })
 
@@ -75,14 +78,15 @@ describe('isRestartable 判定', () => {
   })
 })
 
-describe('熔断相关 — USER_REFUSED_CONTINUE', () => {
-  it('restartable === false — 熔断后拒绝继续不会再自动拉起来', () => {
+describe('USER_REFUSED_CONTINUE —— 原因码保留，熔断状态机已移除', () => {
+  it('restartable === false — 拒绝继续就不该再被自动拉起来', () => {
     expect(isRestartable('USER_REFUSED_CONTINUE')).toBe(false)
   })
 
-  it('resolveExitReason 不会自然产出它——它是熔断状态机的结论', () => {
+  it('resolveExitReason 不会自然产出它——它不是任何一条合成路径的结论', () => {
     // resolveExitReason 的四条路：用户停止 > 任务上报 > 旧数字码 > 崩溃兜底
-    // 没有一条会走到 USER_REFUSED_CONTINUE；它只能由熔断状态机显式调用写入
+    // 没有一条会走到 USER_REFUSED_CONTINUE；它过去由熔断状态机显式写入，
+    // 该状态机已于 2026-10-24 移除，这个原因码因此目前没有生产方
     expect(resolveExitReason({ taskId: 't', exitCode: null, wasStoppedByUser: false, report: null }).code).not.toBe('USER_REFUSED_CONTINUE')
   })
 })
@@ -112,12 +116,13 @@ describe('退出码非 0（含无退出码）即异常且可重启；不重启�
     'NORMAL',
     'LOGIN_STATUS_INVALID',
     'BROWSER_NOT_FOUND',
+    'BROWSER_LAUNCH_FAILED',
     'LLM_UNAVAILABLE',
     'USER_STOPPED',
     'USER_REFUSED_CONTINUE'
   ]
 
-  it('不可重启的原因恰好是这六条', () => {
+  it('不可重启的原因恰好是这七条', () => {
     const actual = Object.values(EXIT_REASON)
       .filter((r) => !r.restartable)
       .map((r) => r.code)

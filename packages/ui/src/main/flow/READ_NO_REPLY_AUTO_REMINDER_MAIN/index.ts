@@ -3,9 +3,15 @@ import { MsgStatus, type ChatListItem } from './types'
 import type { Browser, BrowserContext, Page } from 'playwright'
 import { getGptContent, sendLookForwardReplyEmotion, sendMessage } from './boss-operation'
 import { sleep, sleepWithRandomDelay } from '@geekgeekrun/utils/sleep.mjs'
+import {
+  createBrowserLaunchBackoff,
+  launchWithBackoff,
+  resolveBrowserLaunchRetryOptions
+} from '@geekgeekrun/utils/browser-launch-backoff.mjs'
 import { waitForPage } from '@geekgeekrun/utils/playwright/wait.mjs'
 import { toAppCookieList } from '@geekgeekrun/utils/playwright/cookie.mjs'
 import {
+  confirmBrowserLaunchRetry,
   requestMessageBox,
   requestBrowserAssistant,
   requestCookieAssistant
@@ -289,6 +295,14 @@ async function checkJobIsClosed() {
 let browser: Browser | null = null
 let context: BrowserContext | null = null
 
+/**
+ * 浏览器**启动**失败的退避计数器 —— 模块级单例。
+ *
+ * 必须是单例：`mainLoop` 每轮都会调用一次，每次新建会让计数每轮归零，
+ * 退避就退化成「每次都是 5 秒」。成功启动一次后 `launchWithBackoff` 自己 reset。
+ */
+const browserLaunchBackoff = createBrowserLaunchBackoff(resolveBrowserLaunchRetryOptions())
+
 /** Playwright 不暴露 browser.process()，关闭靠 browser.close()——context 会一并关闭。 */
 async function closeBrowserPair() {
   try { await context?.close() } catch { /* 已关闭 */ }
@@ -362,7 +376,22 @@ const mainLoop = async (executablePath: string) => {
     '附件简历还没准备好',
     '设置合适的期望薪资范围'
   ].map((it) => new RegExp(it))
-  ;({ browser, context } = await bootstrap(executablePath))
+  // 浏览器启动这一层有退避（与开聊 worker 共用同一套策略）：
+  // 起不来时 5s → 10s → 20s → 40s → 60s 重试，6 次仍失败就抛 BrowserLaunchFailedError，
+  // 由外层 catch 上报 BROWSER_LAUNCH_FAILED 后退出。
+  ;({ browser, context } = (await launchWithBackoff({
+    backoff: browserLaunchBackoff,
+    sleep,
+    onExhausted: confirmBrowserLaunchRetry,
+    launch: () => bootstrap(executablePath),
+    onRetry: ({ attempt, maxAttempts, delayMs, error }) => {
+      console.error(
+        `[browser-launch] 第 ${attempt}/${maxAttempts} 次启动失败，${delayMs}ms 后重试：${
+          error instanceof Error ? error.message : String(error)
+        }`
+      )
+    }
+  })) as Awaited<ReturnType<typeof bootstrap>>)
   await launchBoss(context!)
 
   await sleep(1000)
@@ -781,6 +810,14 @@ export async function runEntry() {
       }
       // handle error
       if (err instanceof Error) {
+        // 浏览器启动退避已用尽——上报终态原因退出，不再落回外层「睡 5 秒重来」。
+        // 两种收场：问不到用户（BROWSER_LAUNCH_FAILED）/ 用户选了中止（USER_REFUSED_CONTINUE）。
+        const launchExitCode = (err as Error & { code?: string }).code
+        if (launchExitCode === 'BROWSER_LAUNCH_FAILED' || launchExitCode === 'USER_REFUSED_CONTINUE') {
+          const detail = (err as Error & { detail?: Record<string, unknown> }).detail
+          await exitWithReason(launchExitCode, { detail })
+          break
+        }
         if (err.message.includes('LOGIN_STATUS_INVALID')) {
           await exitWithReason('LOGIN_STATUS_INVALID')
           break

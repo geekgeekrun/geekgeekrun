@@ -99,7 +99,9 @@ pnpm verify:typecheck-ratchet  # 类型错误棘轮：不得超过 scripts/typec
 - 配置读写**优先经守护进程的 `/api/config` 端点**（白名单 + 原子写 + `config-updated` 广播）；
   守护进程不可达时界面退化为直接落盘并打日志（见 `ui/src/main/features/config-store.ts`）。
   凭据类 storage 文件（cookie / localStorage）**刻意不在白名单内**
-- 环境变量：`MAIN_BOSSGEEKGO_RERUN_INTERVAL`（worker 主流程的重跑间隔，默认 5000ms）
+- 环境变量：`MAIN_BOSSGEEKGO_RERUN_INTERVAL`（worker 主流程的重跑间隔，默认 5000ms）；
+  `GEEKGEEKRUND_BROWSER_LAUNCH_RETRY_BASE_MS`（**只**用于验收浏览器启动退避，把首次等待
+  从 5s 压到任意值；默认不设，因子与封顶不可覆盖）
 
 ## 约定与注意事项
 

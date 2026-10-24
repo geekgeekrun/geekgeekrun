@@ -5,6 +5,8 @@ export interface UiRequestParams {
   message: string
   detail?: string
   buttons?: string[]
+  /** 第一个按钮上的倒计时（ms），到点自动选它。见 messageBox 的 `MessageBoxParams` */
+  autoSelectMs?: number
 }
 
 /**
@@ -84,6 +86,38 @@ export async function requestMessageBox(
  * 等价于原来的 `configWithBrowserAssistant({ autoFind })` 就地建窗。
  * 返回 exitCode：0 = 用户保存成功，1 = 用户取消。
  */
+/**
+ * 「浏览器反复启动失败，还要继续吗？」的征询弹窗。
+ *
+ * 触发点：浏览器启动退避用尽（默认 6 次 / 135 秒）。调用方拿到答案后再决定
+ * 是清零重来一轮，还是以 `USER_REFUSED_CONTINUE` 终态退出。
+ *
+ * 弹窗本身在独立 UI 进程里（`--mode=messageBox`），第一个按钮带倒计时，
+ * 倒计时结束等价于选「继续运行」——它的时长就是下一次退避的等待。
+ *
+ * **问不到就按中止处理**：守护进程不可用时没有人能应答，
+ * 不能替用户默认同意，否则又回到「无人值守地无限重试」。
+ */
+export async function confirmBrowserLaunchRetry(info: {
+  attempts: number
+  elapsedMs: number
+  nextDelayMs: number
+}): Promise<'continue' | 'abort'> {
+  const seconds = Math.max(1, Math.round(info.elapsedMs / 1000))
+  try {
+    const { exitCode } = await requestMessageBox({
+      type: 'warning',
+      message: `浏览器进程在 ${seconds} 秒内重启了 ${info.attempts} 次，您的浏览器配置可能存在问题；是否继续运行？`,
+      buttons: ['是的，继续运行', '中止执行'],
+      autoSelectMs: info.nextDelayMs
+    })
+    // 按钮下标即退出码：0 = 继续（含倒计时默认），其余 = 中止
+    return exitCode === 0 ? 'continue' : 'abort'
+  } catch {
+    return 'abort'
+  }
+}
+
 export async function requestBrowserAssistant(
   params?: { autoFind?: boolean },
   ownerTaskId?: string

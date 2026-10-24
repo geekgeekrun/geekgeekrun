@@ -7,6 +7,13 @@ export interface MessageBoxParams {
   message: string
   detail?: string
   buttons?: string[]
+  /**
+   * 第一个按钮上的倒计时（ms）：到点自动选它，并且**它就是这次退避的等待**。
+   *
+   * 用途是「浏览器反复启动失败」的征询：用户不操作时默认继续运行，
+   * 但要让「什么时候会自动继续」可见，而不是等到窗口自己消失才明白。
+   */
+  autoSelectMs?: number
 }
 
 export let messageBoxWindow: BrowserWindow | null = null
