@@ -257,7 +257,7 @@ P8 归档时故意保留了 sqlite-plugin 端点化与 legacyExitCode/GEEKGEEKRU
 > 进程启动这一层」，于是 `pause-and-confirm-on-restart-loop` 实现的 `RestartPolicy`
 > （60s→30min 递增等待 + 熔断 + 征询）整体删除，worker 退出后回到**固定 2 秒重启**。
 > 现在全仓唯一的退避是 `packages/utils/browser-launch-backoff.mjs`
-> （5s→10s→20s→40s→60s）。6 次耗尽后**弹窗征询**：
+> （5s→10s，**只作用于首轮初始化**：初始化测试页通过后不再退避）。3 次耗尽后**弹窗征询**：
 > 「浏览器进程在 xx 秒内重启了 xx 次……是否继续运行？」，默认项带倒计时（时长即下一次退避的等待），
 > 继续则清零重来，中止则以 `USER_REFUSED_CONTINUE` 终态退出。
 > 上面那段「必然失败的任务会每 2 秒重启一次」的描述，又变回现状了——这是明知的取舍。
