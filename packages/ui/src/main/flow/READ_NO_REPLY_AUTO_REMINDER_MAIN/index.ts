@@ -6,8 +6,15 @@ import { sleep, sleepWithRandomDelay } from '@geekgeekrun/utils/sleep.mjs'
 import {
   createBrowserLaunchBackoff,
   launchWithBackoff,
+  markBrowserLaunchInitialized,
   resolveBrowserLaunchRetryOptions
 } from '@geekgeekrun/utils/browser-launch-backoff.mjs'
+import {
+  removeBrowserInitTestPage,
+  runBrowserInitTest,
+  runInitStageWithTimeout,
+  writeBrowserInitTestPage
+} from '@geekgeekrun/utils/browser-init-test.mjs'
 import { waitForPage } from '@geekgeekrun/utils/playwright/wait.mjs'
 import { toAppCookieList } from '@geekgeekrun/utils/playwright/cookie.mjs'
 import {
@@ -377,21 +384,58 @@ const mainLoop = async (executablePath: string) => {
     '设置合适的期望薪资范围'
   ].map((it) => new RegExp(it))
   // 浏览器启动这一层有退避（与开聊 worker 共用同一套策略）：
-  // 起不来时 5s → 10s → 20s → 40s → 60s 重试，6 次仍失败就抛 BrowserLaunchFailedError，
+  // 一次尝试 = 启动 + 打开初始化测试页；起不来时 5s → 10s 重试，3 次仍失败就抛 BrowserLaunchFailedError，
   // 由外层 catch 上报 BROWSER_LAUNCH_FAILED 后退出。
   ;({ browser, context } = (await launchWithBackoff({
     backoff: browserLaunchBackoff,
     sleep,
     onExhausted: confirmBrowserLaunchRetry,
-    launch: () => bootstrap(executablePath),
+    launch: async () => {
+      // 测试页每次启动现写一份到临时目录，用完即删（见 browser-init-test.mjs）
+      const initTestPagePath = writeBrowserInitTestPage()
+      try {
+        return await runInitStageWithTimeout({
+          // 15 秒总时限覆盖「启动 + 打开测试页 + 读到标记」；超时即这次初始化失败。
+          start: () => bootstrap(executablePath),
+          verify: async (pair) => {
+            const initTestPage = await pair.context.newPage()
+            try {
+              return await runBrowserInitTest(initTestPage, initTestPagePath)
+            } finally {
+              await initTestPage.close().catch(() => void 0)
+            }
+          },
+          close: async (pair) => {
+            await pair.context.close().catch(() => void 0)
+            await pair.browser.close().catch(() => void 0)
+          }
+        })
+      } finally {
+        removeBrowserInitTestPage(initTestPagePath)
+      }
+    },
     onRetry: ({ attempt, maxAttempts, delayMs, error }) => {
       console.error(
-        `[browser-launch] 第 ${attempt}/${maxAttempts} 次启动失败，${delayMs}ms 后重试：${
+        `[browser-init] 第 ${attempt}/${maxAttempts} 次初始化失败（启动或测试页访问），${delayMs}ms 后重试：${
           error instanceof Error ? error.message : String(error)
         }`
       )
     }
   })) as Awaited<ReturnType<typeof bootstrap>>)
+  // 测试页通过 = 首次初始化完成：此后浏览器再起不来不退避、不征询。
+  markBrowserLaunchInitialized()
+  sendToDaemon({
+    type: 'worker-to-gui-message',
+    workerId: process.env.GEEKGEEKRUND_WORKER_ID,
+    data: {
+      type: 'prerequisite-step-by-step-check',
+      step: {
+        id: 'browser-init-test',
+        status: 'fulfilled'
+      },
+      runRecordId
+    }
+  })
   await launchBoss(context!)
 
   await sleep(1000)

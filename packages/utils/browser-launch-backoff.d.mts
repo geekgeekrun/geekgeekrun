@@ -42,6 +42,12 @@ export interface BrowserLaunchRetryExhaustedInfo {
   error: unknown
 }
 
+/** 标记首次初始化完成：此后不再退避、不再征询 */
+export declare function markBrowserLaunchInitialized(): void
+export declare function isBrowserLaunchInitialized(): boolean
+/** 仅测试用 */
+export declare function resetBrowserLaunchInitialization(): void
+
 export declare function resolveBrowserLaunchRetryOptions(
   env?: Record<string, string | undefined>
 ): BrowserLaunchRetryOptions

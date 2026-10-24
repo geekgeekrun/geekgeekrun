@@ -51,17 +51,18 @@ afterEach(() => {
 })
 
 describe('RunningOverlay', () => {
-  it('初始渲染 4 个前置检查步骤，首个为进行中(👉)其余待办(🕐)', () => {
+  it('初始渲染 5 个前置检查步骤，首个为进行中(👉)其余待办(🕐)', () => {
     const wrapper = mountOverlay()
     const text = wrapper.text()
     // 步骤描述来自 getAutoStartChatSteps()
     expect(text).toContain('启动子进程')
     expect(text).toContain('Puppeteer 可执行程序检查')
+    expect(text).toContain('浏览器初始化测试页面访问')
     expect(text).toContain('Cookie 格式检查')
     expect(text).toContain('登录状态检查')
     // stepsForRender：无 fulfilled -> 第一个变 pending
     expect((text.match(/👉/g) || []).length).toBe(1)
-    expect((text.match(/🕐/g) || []).length).toBe(3)
+    expect((text.match(/🕐/g) || []).length).toBe(4)
   })
 
   it('默认运行状态文案为“正在运行中”', () => {
@@ -223,8 +224,8 @@ describe('RunningOverlay', () => {
       await flushPromises()
       await wrapper.vm.$nextTick()
 
-      // 4 步：1 已完成 + 1 进行中 + 2 待办
-      expect(wrapper.text().match(/🕐/g)?.length).toBe(2)
+      // 5 步：1 已完成 + 1 进行中 + 3 待办
+      expect(wrapper.text().match(/🕐/g)?.length).toBe(3)
     })
 
     it('快照为空时维持全待办，不抛错', async () => {
@@ -232,7 +233,7 @@ describe('RunningOverlay', () => {
       const wrapper = mountOverlay()
       await flushPromises()
       await wrapper.vm.$nextTick()
-      expect(wrapper.text().match(/🕐/g)?.length).toBe(3)
+      expect(wrapper.text().match(/🕐/g)?.length).toBe(4)
       expect(wrapper.text()).toContain('👉')
     })
   })

@@ -7,6 +7,17 @@ import { sleep as defaultSleep } from './sleep.mjs'
  * 明确的退出原因结束。**守护进程侧的 worker 重启不退避**（那是 `RestartPolicy` 的事，
  * 本次刻意不动它）——否则同一个故障会被两级各退避一次，行为难以解释。
  *
+ * ## 作用域：只服务「首轮初始化」，且一次尝试 = 启动 + 测试页
+ *
+ * 重试的单位不是「`launch()` 返回了对象」，而是**整个初始化动作**：
+ *   启动浏览器 → 打开本程序自带的测试页 → 读约定标记 → 关页面。
+ * 其中任一步失败（启动抛错、页面打不开、标记不对）都算这次初始化失败，
+ * 触发一次「重启浏览器再来」。
+ *
+ * 首次初始化完成的判据是 **浏览器初始化测试页面访问通过**（界面上该步骤变绿）。
+ * 从那之后，浏览器再重启失败只是运行中的偶发故障：不退避、不征询，交给外层的
+ * 固定 5 秒重试。判定点由 worker 在测试页通过后调 `markBrowserLaunchInitialized()`。
+ *
  * ## 为什么需要它
  *
  * 旧行为是 `while (true)` 里固定睡 5 秒。浏览器配置成一个「存在、可执行、但不是浏览器」
@@ -22,12 +33,13 @@ import { sleep as defaultSleep } from './sleep.mjs'
  *   是「原来每 5 秒试一次」的直接延续，第一次重试的等待与改动前完全一致。
  * - `factor = 2`、`maxDelayMs = 60s`：5 → 10 → 20 → 40 → 60。封顶 60s 是因为再长下去，
  *   一次偶发的系统抖动（内存压力、被别的进程抢了启动窗口）就要等好几分钟才能恢复。
- * - `maxAttempts = 6`：**总共尝试 6 次**（5 次等待，合计 135 秒）。再少（3 次、约 35 秒）
- *   盖不住「系统刚好在忙」的短时故障；再多，用户已经盯着一个不动的界面两分多钟了。
- *   135 秒也足够跨过一次常见的瞬时故障，又不至于让人以为程序挂了。
+ *   默认只用得到 5s 和 10s 这两档，封顶是给自定义参数与后续调整留的形状。
+ * - `maxAttempts = 3`：**总共尝试 3 次**（首次 + 2 次重试，2 次等待，合计 15 秒）。
+ *   用户拍板从 6 次降到 3 次：配置错了的话多等两分钟不会变好，早点把决定权交回去。
+ *   2 次重试仍足以跨过一次瞬时故障（上一次 Chromium 没退干净、系统刚好在忙）。
  *
  * 耗尽的含义是「这不是抖动，是这个配置根本起不来」——所以退避**不无限续**，
- * 交给一次明确的失败上报，让用户看见原因，而不是让它安静地转一晚上。
+ * 交给一次明确的征询（或失败上报），让用户看见原因，而不是让它安静地转一晚上。
  */
 
 /** 默认参数。改动前先读上面那段「为什么是这些数」。 */
@@ -35,16 +47,45 @@ export const BROWSER_LAUNCH_RETRY_DEFAULTS = Object.freeze({
   baseMs: 5000,
   factor: 2,
   maxDelayMs: 60_000,
-  maxAttempts: 6
+  maxAttempts: 3
 })
 
 /**
  * 基准间隔的覆盖入口。
  *
- * 存在的唯一理由是**验收测试**：默认 6 次要跑两分多钟（135 秒），压到 500ms 只要 15.5 秒
- * （0.5 / 1 / 2 / 4 / 8，5 次等待）。因子与封顶不开放覆盖——测试要验的正是递增与封顶的形状。
+ * 存在的唯一理由是**验收测试**：默认 3 次要跑 15 秒，压到 500ms 只要 1.5 秒
+ * （0.5 / 1，2 次等待）。因子与封顶不开放覆盖——测试要验的正是递增与封顶的形状。
  */
 export const BROWSER_LAUNCH_RETRY_BASE_ENV = 'GEEKGEEKRUND_BROWSER_LAUNCH_RETRY_BASE_MS'
+
+/**
+ * 本次运行是否已经完成**首次初始化**。
+ *
+ * 退避与征询只服务于「浏览器第一次起不来」：那多半是配置问题，值得问一句。
+ * 一旦初始化跑通（Cookie 格式检查通过、进入登录状态检查），后续浏览器重启失败
+ * 就只是运行中的偶发故障——此时再退避、再弹窗既没有信息量，也会打断正在跑的任务。
+ *
+ * 判定点由调用方（worker / cookie 插件）在「首轮初始化完成」处标记，本模块只认这个开关。
+ */
+let initialized = false
+
+/**
+ * 标记首次初始化完成。此后 `launchWithBackoff` 退化为「尝试一次，失败就把错误抛给外层」——
+ * 外层仍是原来的固定间隔重试，不再有退避、不再有征询。
+ */
+export function markBrowserLaunchInitialized() {
+  initialized = true
+}
+
+/** 首次初始化是否已完成 */
+export function isBrowserLaunchInitialized() {
+  return initialized
+}
+
+/** 仅测试用：把开关复位，避免用例之间互相影响 */
+export function resetBrowserLaunchInitialization() {
+  initialized = false
+}
 
 /**
  * 浏览器连续启动失败、重试耗尽。
@@ -102,7 +143,7 @@ export function resolveBrowserLaunchRetryOptions(env = process.env) {
  * 纯计数器：第 N 次失败之后该等多久。
  *
  * 只计数、不 sleep、不看时间——重试循环在 `launchWithBackoff` 里，睡眠函数可注入，
- * 单测因此不必真的等 135 秒。
+ * 单测因此不必真的等 15 秒。
  */
 export function createBrowserLaunchBackoff(options = {}) {
   const { baseMs, factor, maxDelayMs, maxAttempts } = {
@@ -184,6 +225,11 @@ export async function launchWithBackoff({
       backoff.reset()
       return result
     } catch (error) {
+      // 首次初始化已经完成：这是运行中的偶发故障，不是「配置起不来」。
+      // 不退避、不征询，直接把错误抛给外层（它仍按固定间隔重试）。
+      if (initialized) {
+        throw error
+      }
       backoff.recordFailure()
       // 这次失败把次数用满了：先问一句要不要继续，问不到再按自动放弃处理
       if (backoff.exhausted) {

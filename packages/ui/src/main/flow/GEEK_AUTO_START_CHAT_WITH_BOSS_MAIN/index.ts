@@ -115,6 +115,9 @@ const runAutoChat = async () => {
   await initPuppeteer()
 
   const hooks = {
+    // 浏览器真的能打开测试页才算初始化成功；这个钩子在通过之后触发，
+    // 用来把「浏览器初始化测试页面访问」这一步点亮。
+    browserInitTestPassed: new SyncHook(),
     puppeteerLaunched: new SyncHook(['browser']),
     pageGotten: new SyncHook(['page']),
     pageLoaded: new SyncHook(),
@@ -132,6 +135,20 @@ const runAutoChat = async () => {
     sageTimeEnter: new AsyncSeriesHook(['args']),
     sageTimeExit: new AsyncSeriesHook(['args'])
   }
+  hooks.browserInitTestPassed.tap('ReportBrowserInitTestStep', () => {
+    sendToDaemon({
+      type: 'worker-to-gui-message',
+      workerId: process.env.GEEKGEEKRUND_WORKER_ID,
+      data: {
+        type: 'prerequisite-step-by-step-check',
+        step: {
+          id: 'browser-init-test',
+          status: 'fulfilled'
+        },
+        runRecordId
+      }
+    })
+  })
   initPlugins(hooks)
 
   gtag('run_auto_chat_with_boss_main_ready')

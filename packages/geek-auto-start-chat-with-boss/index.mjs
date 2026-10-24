@@ -13,8 +13,15 @@ import { setDomainLocalStorage } from '@geekgeekrun/utils/puppeteer/local-storag
 import {
   createBrowserLaunchBackoff,
   launchWithBackoff,
+  markBrowserLaunchInitialized,
   resolveBrowserLaunchRetryOptions
 } from '@geekgeekrun/utils/browser-launch-backoff.mjs'
+import {
+  removeBrowserInitTestPage,
+  runBrowserInitTest,
+  runInitStageWithTimeout,
+  writeBrowserInitTestPage
+} from '@geekgeekrun/utils/browser-init-test.mjs'
 
 import { readConfigFile, writeStorageFile, ensureConfigFileExist, readStorageFile, ensureStorageFileExist } from './runtime-file-utils.mjs'
 import {
@@ -162,16 +169,37 @@ async function launchBrowserOnce (taskMarker) {
   // 这里不改变任何持久化行为：此处原本就没有 userDataDir，Puppeteer 每次都新建
   // 临时 profile，只是名字由它自己起（`puppeteer_dev_chrome_profile-*`）。
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), `ggr-chat-${taskMarker}`))
+  // 测试页每次启动现写一份到临时目录，用完即删（见 browser-init-test.mjs）
+  const initTestPagePath = writeBrowserInitTestPage()
+
   try {
-    return await puppeteer.launch({
-      headless: false,
-      ignoreHTTPSErrors: true,
-      userDataDir,
-      defaultViewport: {
-        width: 1440,
-        height: 900 - 140,
-      }
+    const browser = await runInitStageWithTimeout({
+      // 15 秒总时限覆盖「启动 + 打开测试页 + 读到标记」：
+      // 超时即视为这次初始化失败，由外层退避关掉浏览器、重启再来。
+      start: () =>
+        puppeteer.launch({
+          headless: false,
+          ignoreHTTPSErrors: true,
+          userDataDir,
+          defaultViewport: {
+            width: 1440,
+            height: 900 - 140,
+          }
+        }),
+      verify: async (browser) => {
+        const initTestPage = await browser.newPage()
+        try {
+          return await runBrowserInitTest(initTestPage, initTestPagePath)
+        } finally {
+          await initTestPage.close().catch(() => void 0)
+        }
+      },
+      close: (browser) => browser.close()
     })
+
+    // 测试页通过 = 首次初始化完成：此后浏览器再起不来不退避、不征询。
+    markBrowserLaunchInitialized()
+    return browser
   } catch (err) {
     try {
       fs.rmSync(userDataDir, { recursive: true, force: true })
@@ -179,6 +207,8 @@ async function launchBrowserOnce (taskMarker) {
       // 删不掉就留着——让失败照常冒泡，别让清理本身变成新的失败原因
     }
     throw err
+  } finally {
+    removeBrowserInitTestPage(initTestPagePath)
   }
 }
 
@@ -1761,7 +1791,7 @@ export async function mainLoop (hooks) {
       ? `${process.env.GEEKGEEKRUND_TASK_ID}-`
       : ''
     // 浏览器启动这一层有退避（见 @geekgeekrun/utils/browser-launch-backoff.mjs）：
-    // 起不来时 5s → 10s → 20s → 40s → 60s 重试，6 次仍失败就抛 BrowserLaunchFailedError，
+    // 一次尝试 = 启动 + 打开初始化测试页；起不来时 5s → 10s 重试，3 次仍失败就抛 BrowserLaunchFailedError，
     // 由 worker 的 catch 上报 BROWSER_LAUNCH_FAILED 后退出——不再每 5 秒无限重来。
     browser = await launchWithBackoff({
       backoff: browserLaunchBackoff,
@@ -1770,12 +1800,14 @@ export async function mainLoop (hooks) {
       launch: () => launchBrowserOnce(taskMarker),
       onRetry: ({ attempt, maxAttempts, delayMs, error }) => {
         console.error(
-          `[browser-launch] 第 ${attempt}/${maxAttempts} 次启动失败，${delayMs}ms 后重试：${
+          `[browser-init] 第 ${attempt}/${maxAttempts} 次初始化失败（启动或测试页访问），${delayMs}ms 后重试：${
             error instanceof Error ? error.message : String(error)
           }`
         )
       }
     })
+    // 首次初始化完成（测试页已通过）——通知上层把「浏览器初始化测试页面访问」点亮
+    hooks.browserInitTestPassed?.call()
     hooks.puppeteerLaunched?.call(browser)
     page = (await browser.pages())[0]
     hooks.pageGotten?.call(page)

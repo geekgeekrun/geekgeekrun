@@ -55,7 +55,9 @@ export const EXIT_REASON = Object.freeze({
     message: '未找到可用的浏览器'
   }),
   /**
-   * 浏览器进程连续启动失败，worker 内的退避重试已用尽。
+   * 浏览器**初始化**连续失败，worker 内的退避重试已用尽。
+   *
+   * 「初始化」= 启动浏览器 + 打开初始化测试页并读到约定标记；其中任一步失败都算。
    *
    * 与 `BROWSER_NOT_FOUND` 的分界：那一个是「路径不存在 / 不是可执行文件」，压根没试；
    * 这一个是「文件在、也被执行了，但起不来」（配置成 TextEdit、启动即崩、
@@ -65,7 +67,7 @@ export const EXIT_REASON = Object.freeze({
   BROWSER_LAUNCH_FAILED: Object.freeze({
     code: 'BROWSER_LAUNCH_FAILED',
     restartable: false,
-    message: '浏览器反复启动失败，已停止重试'
+    message: '浏览器初始化反复失败，已停止重试'
   }),
   LLM_UNAVAILABLE: Object.freeze({
     code: 'LLM_UNAVAILABLE',

@@ -1,11 +1,14 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import {
   BROWSER_LAUNCH_RETRY_DEFAULTS,
   BROWSER_LAUNCH_RETRY_BASE_ENV,
   BrowserLaunchAbortedError,
   BrowserLaunchFailedError,
   createBrowserLaunchBackoff,
+  isBrowserLaunchInitialized,
   launchWithBackoff,
+  markBrowserLaunchInitialized,
+  resetBrowserLaunchInitialization,
   resolveBrowserLaunchRetryOptions
 } from './browser-launch-backoff.mjs'
 
@@ -17,19 +20,18 @@ import {
  */
 
 describe('退避序列', () => {
-  it('默认 6 次尝试：5 / 10 / 20 / 40 / 60 秒，第 6 次失败后耗尽', () => {
+  it('默认 3 次尝试（首次 + 2 次重试）：5 / 10 秒，第 3 次失败后耗尽', () => {
     const backoff = createBrowserLaunchBackoff()
     const delays = []
     for (let i = 0; i < BROWSER_LAUNCH_RETRY_DEFAULTS.maxAttempts - 1; i++) {
       backoff.recordFailure()
       delays.push(backoff.nextDelayMs)
     }
-    // 第 5 次等待已经封顶在 60s（40 * 2 = 80 → 60），不出现 80
-    expect(delays).toEqual([5000, 10_000, 20_000, 40_000, 60_000])
-    expect(backoff.attempts).toBe(5)
+    expect(delays).toEqual([5000, 10_000])
+    expect(backoff.attempts).toBe(2)
     expect(backoff.exhausted).toBe(false)
 
-    // 第 6 次失败：不再产生等待，直接耗尽
+    // 第 3 次失败：不再产生等待，直接耗尽
     backoff.recordFailure()
     expect(backoff.exhausted).toBe(true)
   })
@@ -129,12 +131,12 @@ describe('launchWithBackoff', () => {
 
     expect(error).toBeInstanceOf(BrowserLaunchFailedError)
     expect(error.code).toBe('BROWSER_LAUNCH_FAILED')
-    // 6 次尝试 = 5 次等待
-    expect(launch).toHaveBeenCalledTimes(6)
-    expect(waits).toEqual([5000, 10_000, 20_000, 40_000, 60_000])
+    // 3 次尝试 = 2 次等待
+    expect(launch).toHaveBeenCalledTimes(3)
+    expect(waits).toEqual([5000, 10_000])
     expect(error.detail).toEqual({
-      attempts: 6,
-      maxAttempts: 6,
+      attempts: 3,
+      maxAttempts: 3,
       lastError: 'Failed to launch the browser process!'
     })
   })
@@ -146,9 +148,6 @@ describe('launchWithBackoff', () => {
       .mockRejectedValueOnce(new Error('1'))
       .mockRejectedValueOnce(new Error('2'))
       .mockRejectedValueOnce(new Error('3'))
-      .mockRejectedValueOnce(new Error('4'))
-      .mockRejectedValueOnce(new Error('5'))
-      .mockRejectedValueOnce(new Error('6'))
       .mockResolvedValue('browser')
     const onExhausted = vi.fn().mockResolvedValue('continue')
     const backoff = createBrowserLaunchBackoff()
@@ -156,16 +155,16 @@ describe('launchWithBackoff', () => {
     const result = await launchWithBackoff({ launch, backoff, sleep, onExhausted })
 
     expect(result).toBe('browser')
-    // 6 次失败 + 用户继续后的第 7 次
-    expect(launch).toHaveBeenCalledTimes(7)
-    // 只有前 5 次退避等待；「继续」那一轮由弹窗里的倒计时充当等待，不再 sleep
-    expect(waits).toEqual([5000, 10_000, 20_000, 40_000, 60_000])
+    // 3 次失败 + 用户继续后的第 4 次
+    expect(launch).toHaveBeenCalledTimes(4)
+    // 只有前 2 次退避等待；「继续」那一轮由弹窗里的倒计时充当等待，不再 sleep
+    expect(waits).toEqual([5000, 10_000])
     expect(onExhausted).toHaveBeenCalledTimes(1)
     expect(onExhausted).toHaveBeenCalledWith(
       expect.objectContaining({
-        attempts: 6,
-        maxAttempts: 6,
-        nextDelayMs: 60_000
+        attempts: 3,
+        maxAttempts: 3,
+        nextDelayMs: 20_000
       })
     )
   })
@@ -185,9 +184,9 @@ describe('launchWithBackoff', () => {
     expect(error).toBeInstanceOf(BrowserLaunchAbortedError)
     expect(error.code).toBe('USER_REFUSED_CONTINUE')
     expect(error.detail).toEqual(
-      expect.objectContaining({ attempts: 6, maxAttempts: 6 })
+      expect.objectContaining({ attempts: 3, maxAttempts: 3 })
     )
-    expect(launch).toHaveBeenCalledTimes(6)
+    expect(launch).toHaveBeenCalledTimes(3)
   })
 
   it('征询弹窗本身失败（问不到用户）→ 按 BROWSER_LAUNCH_FAILED 收场，不冒充用户中止', async () => {
@@ -222,3 +221,78 @@ describe('launchWithBackoff', () => {
     )
   })
 })
+
+describe('首次初始化完成后不再退避、不再征询', () => {
+  const makeSleep = () => {
+    const waits = []
+    const sleep = vi.fn(async (ms) => {
+      waits.push(ms)
+    })
+    return { sleep, waits }
+  }
+
+  beforeEach(() => {
+    resetBrowserLaunchInitialization()
+  })
+
+  it('初始化完成后：启动失败只尝试一次，原始错误直接抛给外层', async () => {
+    const { sleep, waits } = makeSleep()
+    const launch = vi.fn().mockRejectedValue(new Error('Failed to launch the browser process!'))
+    const onRetry = vi.fn()
+    const onExhausted = vi.fn()
+
+    markBrowserLaunchInitialized()
+    expect(isBrowserLaunchInitialized()).toBe(true)
+
+    const error = await launchWithBackoff({
+      launch,
+      backoff: createBrowserLaunchBackoff(),
+      sleep,
+      onRetry,
+      onExhausted
+    }).catch((err) => err)
+
+    // 不是「耗尽」错误——就是原始启动错误，由外层按固定间隔重试
+    expect(error).toBeInstanceOf(Error)
+    expect(error).not.toBeInstanceOf(BrowserLaunchFailedError)
+    expect(error.message).toBe('Failed to launch the browser process!')
+    expect(launch).toHaveBeenCalledTimes(1)
+    expect(waits).toEqual([])
+    expect(onRetry).not.toHaveBeenCalled()
+    expect(onExhausted).not.toHaveBeenCalled()
+  })
+
+  it('初始化完成后：启动成功照常返回，计数仍会清零', async () => {
+    const { sleep, waits } = makeSleep()
+    const backoff = createBrowserLaunchBackoff()
+    backoff.recordFailure()
+
+    markBrowserLaunchInitialized()
+    const result = await launchWithBackoff({
+      launch: vi.fn().mockResolvedValue('browser'),
+      backoff,
+      sleep
+    })
+
+    expect(result).toBe('browser')
+    expect(waits).toEqual([])
+    expect(backoff.attempts).toBe(0)
+  })
+
+  it('复位开关后回到退避行为——用例之间不互相污染', async () => {
+    resetBrowserLaunchInitialization()
+    const { sleep, waits } = makeSleep()
+    const launch = vi.fn().mockRejectedValue(new Error('boom'))
+
+    await launchWithBackoff({
+      launch,
+      backoff: createBrowserLaunchBackoff(),
+      sleep
+    }).catch(() => undefined)
+
+    expect(waits).toEqual([5000, 10_000])
+    expect(launch).toHaveBeenCalledTimes(3)
+  })
+})
+
+
