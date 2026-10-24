@@ -210,6 +210,8 @@ Playwright 基座 SHALL 通过浏览器级 CDP 命令 `Extensions.loadUnpacked` 
 
 本要求适用于所有由守护进程派生、需要自行启动浏览器的任务（自动开聊、已读不回）。浏览器启动成功之后发生的运行期故障 MUST NOT 计入本重试计数。
 
+界面直接拉起的一次性动作（例如「手动逛」）SHALL 执行同一初始化测试页校验，但 MUST NOT 进入自动重试或征询：这类进程不归守护进程派生、没有自动重启，失败时 SHALL 提示并结束，由用户决定是否再点一次。
+
 #### Scenario: 连续失败按指数退避
 
 - **WHEN** 浏览器连续启动失败 2 次
@@ -297,3 +299,10 @@ Playwright 基座 SHALL 通过浏览器级 CDP 命令 `Extensions.loadUnpacked` 
 - **THEN** 系统 SHALL 把测试页内容写入临时目录下的一个新文件
 - **AND** SHALL 用 `file://` 协议打开该文件
 - **AND** 该次尝试结束后 SHALL 删除这个文件
+
+#### Scenario: 一次性界面动作只校验、不重试
+
+- **WHEN** 用户点击「手动逛」这类由界面直接拉起的一次性动作
+- **THEN** 系统 SHALL 执行同一初始化测试页校验
+- **AND** 校验失败时 MUST NOT 重试、MUST NOT 弹征询，SHALL 提示后结束
+- **AND** 该进程 MUST NOT 被自动重启（它不归守护进程派生）

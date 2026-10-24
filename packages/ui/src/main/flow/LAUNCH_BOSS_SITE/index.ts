@@ -404,6 +404,10 @@ export async function launchBossSite() {
   // CDP Extensions.loadUnpacked 预加载——品牌版 Chrome 137+ 已禁用 --load-extension。
   // 每个需要自己开浏览器的脚本，在正式开始干活之前都先过「启动 + 初始化测试页」这一步
   // （15 秒总时限；见 @geekgeekrun/utils/browser-init-test.mjs）。
+  //
+  // **手动逛是一次性动作**：由主进程在用户点击时直接 spawn，不归守护进程管，因此
+  // 这里**没有重试退避、也不会被自动重启**——失败就提示并退出，让用户再点一次即可。
+  // 与两个 worker（重试单位 = 启动 + 测试页，3 次后征询）刻意不同。
   // 先取出路径再进闭包：`browserExecutable` 是 let，narrowing 不会跨回调保留
   const browserExecutablePath = browserExecutable.executablePath
   let browserPair: { browser: any; context: any }

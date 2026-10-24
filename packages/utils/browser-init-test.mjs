@@ -100,6 +100,10 @@ export async function runBrowserInitTest(page, pagePath) {
  *
  * 自动开聊（Puppeteer）、已读不回 / 手动逛（Playwright）用的都是这一个入口。
  *
+ * **重试与退避不由本函数负责**：它只尝试一次。自动开聊 / 已读不回把它放进
+ * `launchWithBackoff`（3 次、5s/10s、耗尽后征询）；手动逛是用户点击触发的一次性动作，
+ * 直接调它、失败即提示并结束——不重试，也不会有自动重启。
+ *
  * **本函数不做任何浏览器装配。** `start` 必须使用各脚本已经装好插件 / UA 的引擎：
  *   - Puppeteer 侧是 `initPuppeteer()` 装配过的 puppeteer-extra（stealth / laodeng / anonymize-ua）；
  *   - Playwright 侧是 `initBrowser()`（playwright-extra stealth + laodeng `addInitScript`）。
