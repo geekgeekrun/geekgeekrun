@@ -253,6 +253,17 @@ P8 归档时故意保留了 sqlite-plugin 端点化与 legacyExitCode/GEEKGEEKRU
 蓝图阶段拆分外的 change 均已归档：`pause-and-confirm-on-restart-loop`（熔断）、
 `migrate-read-no-reply-reminder` 与另两个 Playwright 迁移变更。
 
+> **2026-10-24 更正：熔断与进程级退避已被移除。** 用户拍板「重试退避只保留在浏览器
+> 进程启动这一层」，于是 `pause-and-confirm-on-restart-loop` 实现的 `RestartPolicy`
+> （60s→30min 递增等待 + 熔断 + 征询）整体删除，worker 退出后回到**固定 2 秒重启**。
+> 现在全仓唯一的退避是 `packages/utils/browser-launch-backoff.mjs`
+> （5s→10s→20s→40s→60s）。6 次耗尽后**弹窗征询**：
+> 「浏览器进程在 xx 秒内重启了 xx 次……是否继续运行？」，默认项带倒计时（时长即下一次退避的等待），
+> 继续则清零重来，中止则以 `USER_REFUSED_CONTINUE` 终态退出。
+> 上面那段「必然失败的任务会每 2 秒重启一次」的描述，又变回现状了——这是明知的取舍。
+> `pause-and-confirm-on-restart-loop` 的落地口径也就此改为**浏览器启动级别**
+> （归档目录的 proposal / design / spec / tasks 顶部都加了指向说明）。
+
 #### 2026-09-27 收尾后的阶段状态
 
 「归档」不等于「做到了」。2026-09 的一轮复核把 10 个归档变更的 tasks 逐条回到代码核实
@@ -433,7 +444,6 @@ Puppeteer（见 §05 第 4 条）。
 - **回滚粒度**：每个阶段一个归档变更，提案 / 实现 / 归档各自独立提交，
   可按提交逐个 revert。2026-09 的复核与收尾同样分组提交（十组 + 收尾三条线）。
 - **下一步的候选**（按值得做的顺序，均记在 `openspec/KNOWN-ISSUES.md`）：
-  KI-13 熔断只有「熔断」没有「征询」（实际是静默自动重启）·
   KI-12 MCP 不是真会话，硬杀时任务成孤儿 ·
   KI-11 落库失败处置策略 · KI-16 十份主 spec 的 TBD Purpose。
 

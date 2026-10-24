@@ -1,3 +1,8 @@
+> **2026-10-24：本变更的落地口径已改为「浏览器启动级别」，守护进程侧实现已删除。**
+> 详见 `tasks.md` 顶部说明；现状见 `openspec/KNOWN-ISSUES.md` 的 KI-13 / KI-29。
+>
+> ---
+>
 ## Context
 
 动机见 `proposal.md - Why`。本变更跟在 P3（`report-exit-reason-over-eventhub`）之后——没有退出原因就没有「相同原因」可言。
