@@ -102,7 +102,7 @@ describe('runtime 正常解析', () => {
   it('node kind + 有效路径 → **回退 electron**（当前 worker 入口跑不起非 Electron 运行时）', () => {
     // 行为在 2026-09-27 变更：此前这里返回 node spec，于是 worker 被 `node out/main/index.js`
     // 拉起——实测立刻 ERR_REQUIRE_ESM（CJS 产物 + 依赖链里有 ESM 包），
-    // 表现为反复短命退出直到熔断，用户无从归因。规范 runner-runtime
+    // 表现为反复短命退出、每 2 秒重启一次，用户无从归因。规范 runner-runtime
     // 「运行时能力的如实告知」要求这种不兼容在**选择时**就说清楚，
     // 所以现在一律回退默认，并由 /api/runtimes 的 candidates 告知原因。
     const nodePath = process.execPath

@@ -11,7 +11,7 @@ import { RUNTIME_DIR_ENV_KEY } from '@geekgeekrun/utils/runtime-dir.mjs'
  *
  * 此前这条完全没实现——`runtime.json` 写 `kind: "node"` 会被照单全收，
  * 然后 worker 被 `node out/main/index.js` 拉起、立刻 `ERR_REQUIRE_ESM`
- * （CJS 产物 + 依赖链里有 ESM 包），daemon 只看到短命退出、反复重启直至熔断。
+ * （CJS 产物 + 依赖链里有 ESM 包），daemon 只看到短命退出、每 2 秒重启一次。
  * 用户完全无从知道原因。P6 那条「手工验证：指定系统 Node 路径跑完一轮」
  * 从未做过，正是它本该抓到的。
  */

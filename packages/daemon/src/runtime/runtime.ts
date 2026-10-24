@@ -100,7 +100,7 @@ export function readRuntimeConfig(filePath = getRuntimeConfigFilePath()): Runtim
  * 规范 `runner-runtime`「运行时能力的如实告知」要求：不兼容时 **MUST NOT 让它表现为
  * 任务启动后的莫名崩溃**，而要在选择时即告知。此前没有这道判定——配置
  * `kind: "node"` 会被照单全收，然后 worker 一起来就死，daemon 只看到短命退出、
- * 反复重启，最后熔断。用户完全无从知道原因。
+ * 每 2 秒重启一次（无退避、无熔断）。用户完全无从知道原因。
  *
  * 当前**只有 electron 可用**，原因不是"没测过"，而是实测不通：
  *   worker 的进程入口是 electron-vite 产出的 `out/main/index.js`（CJS），
