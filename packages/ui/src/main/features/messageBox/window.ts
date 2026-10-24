@@ -37,7 +37,9 @@ export function createMessageBoxWindow(params: MessageBoxParams): BrowserWindow 
 
   messageBoxWindow = new BrowserWindow({
     width: 480,
-    height: params.detail ? 260 : 180,
+    // 180 只够「一行消息 + 一个按钮」；征询类弹窗有 2~3 行正文和两个按钮，
+    // 撑不下就会出滚动条（实测截图里正文被挤成一列、按钮被拉满高度）。
+    height: params.detail ? 300 : 220,
     resizable: false,
     show: false,
     autoHideMenuBar: true,

@@ -52,6 +52,27 @@ describe('messageBox 倒计时', () => {
     expect(send).toHaveBeenCalledWith('messagebox:close', 0)
   })
 
+  it('图标与正文在同一行，按钮独立成行（结构回归）', async () => {
+    // 曾经的 bug：`.messagebox__inner` 是横向 flex，图标/正文/按钮被当成三列，
+    // 正文被挤成窄条、按钮被拉伸成满高方块，还撑出滚动条。锁住结构，别再退回去。
+    const wrapper = mountPage({
+      type: 'warning',
+      message: '浏览器进程在 135 秒内重启了 6 次',
+      buttons: ['是的，继续运行', '中止执行'],
+      autoSelectMs: 60_000
+    })
+    await flushPromises()
+
+    const inner = wrapper.find('.messagebox__inner')
+    // 只有两块：内容行 + 按钮行
+    expect(inner.element.children).toHaveLength(2)
+    expect(inner.element.children[0].classList.contains('messagebox__content')).toBe(true)
+    expect(inner.element.children[1].classList.contains('messagebox__buttons')).toBe(true)
+    // 图标与正文必须同属内容行
+    expect(wrapper.find('.messagebox__content .messagebox__icon').exists()).toBe(true)
+    expect(wrapper.find('.messagebox__content .messagebox__body').exists()).toBe(true)
+  })
+
   it('没有 autoSelectMs 时不显示倒计时、也不会自动关闭', async () => {
     const wrapper = mountPage({
       type: 'info',
