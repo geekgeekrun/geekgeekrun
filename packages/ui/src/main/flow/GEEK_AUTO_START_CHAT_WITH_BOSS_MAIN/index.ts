@@ -2,7 +2,8 @@ import DingtalkPlugin from '@geekgeekrun/dingtalk-plugin/index.mjs'
 import {
   confirmBrowserLaunchRetry,
   requestMessageBox,
-  requestBrowserAssistant
+  requestBrowserAssistant,
+  requestLlmConfig
 } from '../../features/ui-request-client.js'
 import { SyncHook, AsyncSeriesHook } from 'tapable'
 import {
@@ -48,7 +49,50 @@ const initPlugins = (hooks) => {
 }
 
 const runRecordId = minimist(process.argv.slice(2))['run-record-id'] ?? null
+
+/**
+ * 配了 AI 职位筛选 Prompt 时，启动前确认 `llm.json` 有可用模型。
+ * 没有就拉起独立的 LLM 配置助手；用户保存/关闭后重新读一遍。
+ * 仍然不可用则由调用方以 LLM_UNAVAILABLE 终止。
+ */
+async function ensureLlmConfigForPromptFilter(): Promise<boolean> {
+  const rawPrompt = readConfigFile('boss.json')?.jobFilterLlmPrompt
+  const prompt = typeof rawPrompt === 'string' ? rawPrompt.trim() : ''
+  if (!prompt) return true
+
+  const { hasUsableLlmConfig } = await import(
+    '@geekgeekrun/geek-auto-start-chat-with-boss/llm-job-filter.mjs'
+  )
+  const isUsable = () => hasUsableLlmConfig(readConfigFile('llm.json'))
+
+  if (isUsable()) return true
+
+  try {
+    await requestLlmConfig()
+  } catch {
+    // 守护进程不可用时无法拉起配置窗口，下面统一报错
+  }
+  if (isUsable()) return true
+
+  try {
+    await requestMessageBox({
+      type: 'warning',
+      message: 'AI 职位筛选需要先配置大语言模型',
+      detail:
+        '当前已填写 AI 筛选 Prompt，但“大语言模型设置”里没有可用配置。\n' +
+        '请填写 API 地址、模型名与密钥后重新运行；或清空 Prompt 以使用原有规则。'
+    })
+  } catch {
+    // 弹窗不可用也不能继续——否则筛选会静默失效
+  }
+  return false
+}
+
 const runAutoChat = async () => {
+  if (!(await ensureLlmConfigForPromptFilter())) {
+    await exitWithReason('LLM_UNAVAILABLE')
+    return
+  }
   let puppeteerExecutable = await getLastUsedAndAvailableBrowser()
   if (!puppeteerExecutable) {
     try {
@@ -169,6 +213,21 @@ const runAutoChat = async () => {
         if (launchExitCode === 'BROWSER_LAUNCH_FAILED' || launchExitCode === 'USER_REFUSED_CONTINUE') {
           const detail = (err as Error & { detail?: Record<string, unknown> }).detail
           await exitWithReason(launchExitCode, { detail })
+          break
+        }
+        if (launchExitCode === 'LLM_UNAVAILABLE') {
+          try {
+            await requestMessageBox({
+              type: 'error',
+              message: 'AI 职位筛选失败，任务已停止',
+              detail:
+                `${err.message}\n\n` +
+                '已重试 2 次。请检查大语言模型配置、网络或服务商状态。'
+            })
+          } catch {
+            // 弹窗不可用时至少把原因写进退出报告
+          }
+          await exitWithReason('LLM_UNAVAILABLE', { detail: { message: err.message } })
           break
         }
         if (err.message.includes('LOGIN_STATUS_INVALID')) {

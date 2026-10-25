@@ -10,6 +10,7 @@
   },
   "staticCombineRecommendJobFilterConditions": [],
   "isSkipEmptyConditionForCombineRecommendJobFilter": false,
+  "jobFilterLlmPrompt": "",
   "expectJobRegExpStr": "",
   "expectJobNameRegExpStr": "",
   "expectJobTypeRegExpStr": "",

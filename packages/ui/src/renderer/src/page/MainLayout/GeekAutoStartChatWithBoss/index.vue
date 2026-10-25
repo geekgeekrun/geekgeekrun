@@ -241,6 +241,29 @@
             <el-form-item mb0>
               <div font-size-16px>职位列表筛选条件</div>
             </el-form-item>
+            <el-form-item prop="jobFilterLlmPrompt" mb0>
+              <div font-size-14px>
+                AI 筛选 Prompt（可选）
+                <div font-size-12px class="color-#999" line-height-1.6em>
+                  填写后启用 AI 筛选：职位列表与详情都由这段 Prompt 判断；下方“城市 / 薪资 / 经验 /
+                  正则”等筛选条件不参与。留空则使用原有规则。
+                </div>
+              </div>
+              <el-input
+                v-model="formContent.jobFilterLlmPrompt"
+                type="textarea"
+                :autosize="{ minRows: 4 }"
+                max-h-12lh
+                placeholder="例如：只要北京/上海的正式前端岗位，本科及以上，月薪 20K 以上；外包、驻场、需要频繁出差的不考虑。不符合且明确不符合我要求的，标记为不合适。"
+                @blur="
+                  formContent.jobFilterLlmPrompt = formContent.jobFilterLlmPrompt?.trim() ?? ''
+                "
+              />
+              <div font-size-12px class="color-#999" line-height-1.6em>
+                运行前会检查“大语言模型设置”是否已配置；没有会先引导你配置。列表阶段只看公司、经验、学历、薪资、工作地；符合的职位会进入详情继续判断职位名称、类型、描述与 BOSS
+                活跃度。
+              </div>
+            </el-form-item>
             <el-form-item
               :key="!formContent.fieldsForUseCommonConfig.expectCompanies"
               :prop="
@@ -1815,6 +1838,7 @@ const formContent = ref({
   sageTimePauseMinute: 15,
   blockCompanyNameRegExpStr: '',
   blockCompanyNameRegMatchStrategy: MarkAsNotSuitOp.NO_OP,
+  jobFilterLlmPrompt: '',
   fieldsForUseCommonConfig: {}
 })
 
@@ -1977,6 +2001,8 @@ electron.ipcRenderer.invoke('fetch-config-file-content').then((res) => {
     res.config['boss.json'].blockCompanyNameRegExpStr?.trim() ?? ''
   formContent.value.blockCompanyNameRegMatchStrategy =
     res.config['boss.json'].blockCompanyNameRegMatchStrategy ?? MarkAsNotSuitOp.NO_OP
+  formContent.value.jobFilterLlmPrompt =
+    res.config['boss.json']?.jobFilterLlmPrompt?.trim() ?? ''
   formContent.value.fieldsForUseCommonConfig =
     res.config['boss.json']?.fieldsForUseCommonConfig ?? {}
 
@@ -2120,6 +2146,7 @@ const handleSubmit = async () => {
   })
   // remove the obsolete filter - expectJobRegExpStr
   formContent.value.expectJobRegExpStr = undefined
+  formContent.value.jobFilterLlmPrompt = (formContent.value.jobFilterLlmPrompt ?? '').trim()
   try {
     await formRef.value!.validate()
   } catch (err) {
@@ -2194,6 +2221,7 @@ const handleSave = async () => {
     })
   })
   formContent.value.expectCompanies = normalizeCommaSplittedStr(formContent.value.expectCompanies)
+  formContent.value.jobFilterLlmPrompt = (formContent.value.jobFilterLlmPrompt ?? '').trim()
   try {
     await formRef.value!.validate()
   } catch (err) {

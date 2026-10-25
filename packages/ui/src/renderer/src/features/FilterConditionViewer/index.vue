@@ -112,6 +112,15 @@ const sections = computed(() => {
 
   return [
     {
+      title: 'AI 筛选',
+      items: [
+        { label: '状态', value: data.llmFilter?.enabled ? '启用' : '未启用' },
+        ...(data.llmFilter?.enabled
+          ? [{ label: 'Prompt', value: data.llmFilter.prompt || '' }]
+          : [])
+      ]
+    },
+    {
       title: '数据来源',
       items: [{ label: '职位来源', value: sources || '不限' }]
     },

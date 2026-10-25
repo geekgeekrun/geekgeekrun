@@ -49,7 +49,18 @@ import cityGroupData from './cityGroup.mjs'
 import { isSalarySuit, isSalaryFilterConfigured } from './salary-filter.mjs'
 import { isBossNotActive } from './boss-activeness.mjs'
 import { buildFilterConditionSnapshot } from './filter-condition-snapshot.mjs'
-import { resolveNotSuitReasonCodes } from './not-suit-reasons.mjs'
+import {
+  LlmJobFilterError,
+  classifyJobDetailWithLlm,
+  classifyJobListWithLlm,
+  detailReasonTypeToHandlerKey,
+  listReasonTypeToHandlerKey,
+  pickUsableLlmConfig
+} from './llm-job-filter.mjs'
+import {
+  NOT_SUIT_CONDITION_REASON_MAP,
+  resolveNotSuitReasonCodes
+} from './not-suit-reasons.mjs'
 import { pickCityMismatchJobIds } from './job-prefilter.mjs'
 const flattedCityList = []
 ;(cityGroupData?.zpData?.cityGroup ?? []).forEach(it => {
@@ -383,10 +394,27 @@ const blockCompanyNameRegExp = (() => {
 const blockCompanyNameRegMatchStrategy = readConfigFile('boss.json').blockCompanyNameRegMatchStrategy ?? MarkAsNotSuitOp.NO_OP
 
 /**
+ * AI 职位筛选。
+ *
+ * Prompt 非空即启用。启用后由大模型全权判定列表/详情，现有正则与城市/薪资/经验
+ * 条件不参与（配置仍保留，清空 Prompt 即恢复）。配置检查在 worker 入口
+ * `GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN` 里做——这里只负责使用。
+ */
+const bossConfigForLlm = readConfigFile('boss.json') ?? {}
+const jobFilterLlmPrompt = typeof bossConfigForLlm.jobFilterLlmPrompt === 'string'
+  ? bossConfigForLlm.jobFilterLlmPrompt.trim()
+  : ''
+const isLlmJobFilterEnabled = jobFilterLlmPrompt.length > 0
+const llmJobFilterConfig = isLlmJobFilterEnabled
+  ? pickUsableLlmConfig(readConfigFile('llm.json'))
+  : null
+
+/**
  * 本次运行的筛选条件快照。配置在 worker 启动时读入后不再变化，所以只构建一次；
  * 每次标记都把同一个对象随 payload 发给 daemon，由 daemon 规范化 + 按内容去重。
  */
 const filterConditionSnapshot = buildFilterConditionSnapshot({
+  jobFilterLlmPrompt,
   fieldsForUseCommonConfig,
   normalizedJobSource,
   expectJobNameRegExpStr,
@@ -432,6 +460,63 @@ let page
 const blockBossNotNewChat = new Set()
 const blockBossNotActive = new Set()
 const blockJobNotSuit = new Set()
+
+/** AI 列表判定缓存：jobId -> { status, reasonType, shouldMarkNotSuit } */
+const llmListDecisionByJobId = new Map()
+/** 已判定为跳过（unknown / 不标记）的岗位，避免每轮重复判定 */
+const llmListSkippedJobIds = new Set()
+let llmListSignature = ''
+
+function isMarkableNotSuitStrategy(strategy) {
+  return strategy === MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_BOSS ||
+    strategy === MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_LOCAL
+}
+
+/** 列表原因类别 -> 对应字段的现有策略 */
+function getLlmListNotMatchStrategy(reasonType) {
+  switch (reasonType) {
+    case 'company':
+      return blockCompanyNameRegMatchStrategy
+    case 'city':
+      return expectCityNotMatchStrategy
+    case 'experience':
+      return expectWorkExpNotMatchStrategy
+    case 'salary':
+      return expectSalaryNotMatchStrategy
+    case 'education':
+    case 'other':
+    default:
+      return jobNotMatchStrategy
+  }
+}
+
+/**
+ * 给当前列表做一次 AI 判定。
+ *
+ * 只在列表指纹变化时请求；每次请求送**当前列表全部职位**（用户要求），
+ * 结果按 jobId 缓存。失败会由 `classifyJobListWithLlm` 重试 2 次后抛
+ * `LlmJobFilterError`，由 worker 终止任务并弹窗。
+ */
+async function classifyLlmListJobs(jobs, hooks) {
+  if (!isLlmJobFilterEnabled) return
+  const signature = jobs.map(it => it.encryptJobId ?? '').join('|')
+  if (signature === llmListSignature) return
+  llmListSignature = signature
+  if (!llmJobFilterConfig) {
+    throw new LlmJobFilterError('没有可用的大语言模型配置，无法执行 AI 职位筛选')
+  }
+  console.log(`[llm-job-filter] 列表判定：${jobs.length} 个职位`)
+  await waitForSageTimeOrJustContinue({ tag: 'beforeLlmListFilter', hooks })
+  const decisions = await classifyJobListWithLlm({
+    llmConfig: llmJobFilterConfig,
+    prompt: jobFilterLlmPrompt,
+    jobs
+  })
+  jobs.forEach((job, index) => {
+    if (!job.encryptJobId) return
+    llmListDecisionByJobId.set(job.encryptJobId, decisions[index])
+  })
+}
 
 async function markJobAsNotSuitInRecommendPage (reasonCode) {
   /**
@@ -1068,24 +1153,34 @@ async function toRecommendPage (hooks) {
                 // to skip view detail
 
                 // skip invalid salaryData (兼职、日结、实习 etc)
-                jobListData.forEach(it => {
-                  const salaryData = parseSalary(it.salaryDesc)
-                  if (!salaryData.high || !salaryData.low) {
-                    blockJobNotSuit.add(it.encryptJobId)
-                  }
-                })
-                const cityMismatchIds = pickCityMismatchJobIds(jobListData, {
-                  expectCityList,
-                  expectCityNotMatchStrategy,
-                  expectWorkExpList,
-                  expectWorkExpNotMatchStrategy,
-                  isSalaryFilterEnabled,
-                  salaryNotMatchStrategyScope: strategyScopeOptionWhenMarkSalaryNotMatch
-                })
-                if (cityMismatchIds.length) {
-                  console.log(`add job city not suit into blockJobNotSuit set`)
-                  for (const id of cityMismatchIds) {
-                    blockJobNotSuit.add(id)
+                // AI 模式下薪资也交给模型判断（列表里有原始 salaryDesc），
+                // 不再用本地解析结果直接拉黑。
+                if (!isLlmJobFilterEnabled) {
+                  jobListData.forEach(it => {
+                    const salaryData = parseSalary(it.salaryDesc)
+                    if (!salaryData.high || !salaryData.low) {
+                      blockJobNotSuit.add(it.encryptJobId)
+                    }
+                  })
+                }
+                if (isLlmJobFilterEnabled) {
+                  // AI 全权判定：城市/经验/薪资不再由本地预筛直接 block，
+                  // 否则 LLM 根本没机会看到这些职位。
+                  await classifyLlmListJobs(jobListData, hooks)
+                } else {
+                  const cityMismatchIds = pickCityMismatchJobIds(jobListData, {
+                    expectCityList,
+                    expectCityNotMatchStrategy,
+                    expectWorkExpList,
+                    expectWorkExpNotMatchStrategy,
+                    isSalaryFilterEnabled,
+                    salaryNotMatchStrategyScope: strategyScopeOptionWhenMarkSalaryNotMatch
+                  })
+                  if (cityMismatchIds.length) {
+                    console.log(`add job city not suit into blockJobNotSuit set`)
+                    for (const id of cityMismatchIds) {
+                      blockJobNotSuit.add(id)
+                    }
                   }
                 }
               }
@@ -1105,6 +1200,35 @@ async function toRecommendPage (hooks) {
                 })
               }
               function getTempTargetJobIndexToCheckDetail () {
+                if (isLlmJobFilterEnabled) {
+                  return jobListData.findIndex(it => {
+                    if (
+                      llmListSkippedJobIds.has(it.encryptJobId) ||
+                      blockBossNotNewChat.has(it.encryptBossId) ||
+                      blockBossNotActive.has(it.encryptBossId) ||
+                      blockJobNotSuit.has(it.encryptJobId)
+                    ) {
+                      return false
+                    }
+                    const decision = llmListDecisionByJobId.get(it.encryptJobId)
+                    if (!decision || decision.status === 'unknown') {
+                      // 没有明确符合/不符合：跳过，不臆测
+                      llmListSkippedJobIds.add(it.encryptJobId)
+                      return false
+                    }
+                    if (decision.status === 'match') return true
+
+                    // 列表阶段明确不符合：只有 Prompt 要求标记、且对应字段策略确实是
+                    // BOSS/本地标记时，才进详情执行标记；否则直接跳过。
+                    const strategy = getLlmListNotMatchStrategy(decision.reasonType)
+                    if (decision.shouldMarkNotSuit && isMarkableNotSuitStrategy(strategy)) {
+                      return true
+                    }
+                    llmListSkippedJobIds.add(it.encryptJobId)
+                    blockJobNotSuit.add(it.encryptJobId)
+                    return false
+                  })
+                }
                 return jobListData.findIndex(it => {
                   return !blockBossNotNewChat.has(it.encryptBossId) &&
                     !blockBossNotActive.has(it.encryptBossId) &&
@@ -1513,6 +1637,59 @@ async function toRecommendPage (hooks) {
                     }
                   }
 
+                  if (isLlmJobFilterEnabled) {
+                    const llmListDecision = llmListDecisionByJobId.get(
+                      targetJobData.jobInfo.encryptId
+                    )
+
+                    // 列表阶段已判定「不符合但要求标记」：详情已经打开，直接按对应字段策略标记
+                    if (llmListDecision?.status === 'mismatch') {
+                      const handlerKey = listReasonTypeToHandlerKey(llmListDecision.reasonType)
+                      const reason = NOT_SUIT_CONDITION_REASON_MAP[handlerKey]
+                      if (reason !== undefined) notSuitReasonCodes.push(reason)
+                      await notSuitConditionHandleMap[handlerKey]?.()
+                      // 无论 BOSS 标记是否成功都别再重复进这个详情——否则会死循环
+                      blockJobNotSuit.add(targetJobData.jobInfo.encryptId)
+                      continue continueFind
+                    }
+
+                    if (!llmJobFilterConfig) {
+                      throw new LlmJobFilterError('没有可用的大语言模型配置，无法执行 AI 职位筛选')
+                    }
+                    await waitForSageTimeOrJustContinue({ tag: 'beforeLlmDetailFilter', hooks })
+                    const detailDecision = await classifyJobDetailWithLlm({
+                      llmConfig: llmJobFilterConfig,
+                      prompt: jobFilterLlmPrompt,
+                      job: {
+                        company: selectedJobData?.brandName ?? '',
+                        jobName: targetJobData.jobInfo?.jobName ?? '',
+                        positionName: targetJobData.jobInfo?.positionName ?? '',
+                        postDescription: targetJobData.jobInfo?.postDescription ?? '',
+                        activeTimeDesc: targetJobData.bossInfo?.activeTimeDesc ?? '',
+                        experience: selectedJobData?.jobExperience ?? '',
+                        degree: selectedJobData?.degreeName ?? '',
+                        salary: selectedJobData?.salaryDesc ?? '',
+                        city: selectedJobData?.cityName ?? ''
+                      }
+                    })
+
+                    if (detailDecision.status !== 'match') {
+                      if (detailDecision.status === 'mismatch' && detailDecision.shouldMarkNotSuit) {
+                        const reason = detailDecision.reasonType === 'active'
+                          ? MarkAsNotSuitReason.BOSS_INACTIVE
+                          : MarkAsNotSuitReason.JOB_NOT_SUIT
+                        notSuitReasonCodes.push(reason)
+                        await notSuitConditionHandleMap[
+                          detailReasonTypeToHandlerKey(detailDecision.reasonType)
+                        ]?.()
+                        blockJobNotSuit.add(targetJobData.jobInfo.encryptId)
+                      } else {
+                        blockJobNotSuit.add(targetJobData.jobInfo.encryptId)
+                      }
+                      continue continueFind
+                    }
+                    // match：跳过下面所有旧正则/城市/经验/薪资判定，直接进入开聊
+                  } else {
                   if (
                     !!blockCompanyNameRegExp && blockCompanyNameRegExp.test(selectedJobData.brandName ?? '')
                   ) {
@@ -1589,10 +1766,15 @@ async function toRecommendPage (hooks) {
                     continue continueFind
                   }
                   // #endregion
+                  }
                   if (
                     // test company again - when allow list not include target company, just skip
-                    enableCompanyAllowList && ![...expectCompanySet].find(
-                      name => selectedJobData.brandName?.toLowerCase?.()?.includes(name.toLowerCase())
+                    (
+                      !isLlmJobFilterEnabled &&
+                      enableCompanyAllowList &&
+                      ![...expectCompanySet].find(
+                        name => selectedJobData.brandName?.toLowerCase?.()?.includes(name.toLowerCase())
+                      )
                     ) ||
                     // check if job has been marked as not suit, or its boss is inactive
                     //

@@ -140,3 +140,15 @@ export async function requestCookieAssistant(
 ): Promise<{ exitCode: number | null; signal: string | null }> {
   return requestUi('cookieAssistant', {}, ownerTaskId)
 }
+
+/**
+ * 拉起独立的大语言模型配置助手。
+ *
+ * 职位 Prompt 筛选启动前的配置检查用它：没配置就打开这个窗口，等用户保存/关闭后
+ * 调用方重新读 `llm.json`。返回 exitCode 只表示窗口如何结束，不保证配置一定可用。
+ */
+export async function requestLlmConfig(
+  ownerTaskId?: string
+): Promise<{ exitCode: number | null; signal: string | null }> {
+  return requestUi('llmConfig', {}, ownerTaskId)
+}

@@ -50,7 +50,7 @@ TBD - created by archiving change baseline-project-state. Update Purpose after a
 
 ### Requirement: 职位列表级预筛
 
-系统 SHALL 在每次刷新职位列表数据后立即做列表级预筛，凡能在列表淘汰的职位 MUST 加入 `blockJobNotSuit` 而不进入详情。薪资文案 `parseSalary` 解析不出 `low` 或 `high`（如面议/日结/兼职/实习）的职位 MUST 被拉黑；当城市/经验/薪资任一维度策略为 `NO_OP` 且该维度启用时，城市不在 `expectCityList` 的职位 MUST 被提前拉黑。
+系统 SHALL 在每次刷新职位列表数据后立即做列表级预筛，凡能在列表淘汰的职位 MUST 加入 `blockJobNotSuit` 而不进入详情。薪资文案 `parseSalary` 解析不出 `low` 或 `high`（如面议/日结/兼职/实习）的职位 MUST 被拉黑；当城市/经验/薪资任一维度策略为 `NO_OP` 且该维度启用时，城市不在 `expectCityList` 的职位 MUST 被提前拉黑。当 `jobFilterLlmPrompt` 非空时，本条列表预筛 MUST NOT 执行——列表淘汰改由 AI 判定负责。
 
 **按城市提前拉黑的前提，是用户确实配置了城市清单**——无论触发它的是城市、经验还是薪资哪一个维度。`expectCityList` 为空时 MUST NOT 执行该动作：空清单下「城市不在清单内」对每个职位都成立，等于无条件拉黑整页，而用户并没有表达过任何城市偏好。
 
@@ -68,9 +68,44 @@ TBD - created by archiving change baseline-project-state. Update Purpose after a
 - **WHEN** `expectCityList` 为空，而薪资或经验维度启用且其策略为 `NO_OP`
 - **THEN** 系统 MUST NOT 因城市不符而拉黑任何职位，列表中的职位 SHALL 照常进入后续判定
 
+### Requirement: Prompt 驱动的 AI 职位筛选
+
+当 `boss.json.jobFilterLlmPrompt` 非空时，系统 SHALL 以该 Prompt 与配置的大语言模型全权判定职位，MUST NOT 同时套用本地城市/经验/薪资列表预筛或职位详情正则；清空 Prompt 即恢复原有规则。启动前系统 SHALL 校验 `llm.json` 至少有一条可用配置，没有时 MUST 引导用户打开大语言模型配置助手，用户仍未配置则 MUST 以 `LLM_UNAVAILABLE` 终止。
+
+列表阶段 SHALL 把当前列表职位（公司、职位名称、经验、学历、薪资、工作地）交给模型，模型返回 `match` / `mismatch` / `unknown` 三态；`unknown` MUST 跳过、不进入详情、不标记。`mismatch` SHALL 携带原因类别（company/experience/education/salary/city/other）与 `shouldMarkNotSuit`：仅当 Prompt 要求标记且该原因对应策略为 BOSS/本地标记时，系统才进入详情执行标记；否则直接跳过。
+
+详情阶段 SHALL 把职位名称、类型、描述、BOSS 活跃度（并附公司/经验/学历/薪资/工作地）交给模型；`match` 才开聊，`mismatch` 且 Prompt 要求标记时按 `jobNotActiveStrategy`（活跃度原因）或 `jobNotMatchStrategy`（其余原因）执行，`unknown` MUST 跳过。
+
+模型调用失败 SHALL 重试 2 次；仍失败 MUST 弹窗告知用户并以 `LLM_UNAVAILABLE` 终止任务，MUST NOT 静默放行或降级为「全部符合」。
+
+#### Scenario: 列表与详情都通过
+
+- **WHEN** 列表阶段模型返回 `match`，详情阶段也返回 `match`
+- **THEN** 系统进入开聊流程，MUST NOT 因旧正则/城市/薪资条件再拦截
+
+#### Scenario: 列表不匹配但要求标记
+
+- **WHEN** 列表阶段返回 `mismatch`、`shouldMarkNotSuit=true`，且该原因对应策略为 `MARK_AS_NOT_SUIT_ON_BOSS` 或 `ON_LOCAL`
+- **THEN** 系统进入详情并执行对应标记，MUST NOT 开聊
+
+#### Scenario: 模型不确定则跳过
+
+- **WHEN** 列表或详情阶段模型返回 `unknown`
+- **THEN** 该职位 MUST 被跳过，MUST NOT 标记、MUST NOT 开聊
+
+#### Scenario: 模型连续失败则终止
+
+- **WHEN** 列表或详情阶段的模型请求在首次尝试与 2 次重试后仍失败
+- **THEN** 系统 SHALL 弹窗说明原因，并以 `LLM_UNAVAILABLE` 终态退出，MUST NOT 继续运行
+
+#### Scenario: 未配置模型时先引导
+
+- **WHEN** Prompt 非空而 `llm.json` 没有可用模型
+- **THEN** 系统 SHALL 拉起大语言模型配置助手；用户仍未保存有效配置时 MUST 以 `LLM_UNAVAILABLE` 终止
+
 ### Requirement: 职位详情级六维判定
 
-系统 SHALL 对进入详情的候选职位按六个维度（公司名黑名单、BOSS 活跃度、工作地、工作经验、职位名/类型/描述、薪资）判定，并将每个命中的维度以「原因 → 策略」登记进 `notSuitReasonIdToStrategyMap`。职位名/类型/描述 MUST 用三条正则按 `matchLogic`（SOME 取或、EVERY 取与）合并，三条正则全空时 MUST 恒判为匹配（不误判为不合适）。薪资 MUST 按 `expectSalaryCalculateWay` 以月薪或年包口径用区间相交判定，期望上下界皆空时 MUST 恒相交。活跃度 MUST 由页面文案映射到有序枚举后参与判定；**凡是解析不出活跃度的 MUST 一律按最不活跃处理**（「半年前活跃」一档），覆盖缺失（空、纯空白、`null`、`undefined`）与「取值不在枚举内」两类。
+系统 SHALL 对进入详情的候选职位按六个维度（公司名黑名单、BOSS 活跃度、工作地、工作经验、职位名/类型/描述、薪资）判定，并将每个命中的维度以「原因 → 策略」登记进 `notSuitReasonIdToStrategyMap`。当 `jobFilterLlmPrompt` 非空时，本条六维正则判定 MUST NOT 执行——详情阶段改由 AI 判定负责。职位名/类型/描述 MUST 用三条正则按 `matchLogic`（SOME 取或、EVERY 取与）合并，三条正则全空时 MUST 恒判为匹配（不误判为不合适）。薪资 MUST 按 `expectSalaryCalculateWay` 以月薪或年包口径用区间相交判定，期望上下界皆空时 MUST 恒相交。活跃度 MUST 由页面文案映射到有序枚举后参与判定；**凡是解析不出活跃度的 MUST 一律按最不活跃处理**（「半年前活跃」一档），覆盖缺失（空、纯空白、`null`、`undefined`）与「取值不在枚举内」两类。
 
 薪资相交的边界语义 SHALL 明确为：
 

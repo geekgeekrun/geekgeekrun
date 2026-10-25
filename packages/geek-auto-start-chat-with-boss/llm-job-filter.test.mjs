@@ -1,0 +1,236 @@
+import { describe, expect, it, vi } from 'vitest'
+import {
+  LlmJobFilterError,
+  buildDetailFilterMessages,
+  buildListFilterMessages,
+  classifyJobDetailWithLlm,
+  classifyJobListWithLlm,
+  detailReasonTypeToHandlerKey,
+  hasUsableLlmConfig,
+  listReasonTypeToHandlerKey,
+  normalizeDetailDecision,
+  normalizeListDecision,
+  parseLlmJson,
+  pickUsableLlmConfig,
+  requestLlmJsonWithRetry
+} from './llm-job-filter.mjs'
+
+const validConfig = {
+  enabled: true,
+  providerCompleteApiUrl: 'https://api.example.com/v1',
+  providerApiSecret: 'sk-test',
+  model: 'gpt-x'
+}
+
+const completionOf = (payload) => ({
+  choices: [{ message: { content: JSON.stringify(payload) } }]
+})
+
+describe('LLM 配置校验', () => {
+  it('空/缺字段/非法 URL 都不可用', () => {
+    expect(hasUsableLlmConfig([])).toBe(false)
+    expect(hasUsableLlmConfig([{ ...validConfig, providerApiSecret: '' }])).toBe(false)
+    expect(hasUsableLlmConfig([{ ...validConfig, model: '' }])).toBe(false)
+    expect(hasUsableLlmConfig([{ ...validConfig, providerCompleteApiUrl: 'ftp://x' }])).toBe(false)
+    expect(hasUsableLlmConfig([validConfig])).toBe(true)
+  })
+
+  it('单条配置不要求 enabled；多条只挑 enabled 的可用项', () => {
+    expect(hasUsableLlmConfig([{ ...validConfig, enabled: false }])).toBe(true)
+    expect(
+      hasUsableLlmConfig([
+        { ...validConfig, enabled: false },
+        { ...validConfig, model: '' }
+      ])
+    ).toBe(false)
+    expect(
+      pickUsableLlmConfig([
+        { ...validConfig, enabled: false },
+        { ...validConfig, enabled: true, model: 'second' }
+      ])?.model
+    ).toBe('second')
+  })
+})
+
+describe('prompt 构造与解析', () => {
+  const jobs = [
+    {
+      brandName: '公司A',
+      jobName: '前端',
+      jobExperience: '3-5年',
+      degreeName: '本科',
+      salaryDesc: '20-35K',
+      cityName: '北京',
+      jobDescription: '不应出现在列表 prompt'
+    }
+  ]
+
+  it('列表 prompt 只带列表字段，并明确要求 JSON 与下标', () => {
+    const messages = buildListFilterMessages({ prompt: '只看北京', jobs })
+    expect(messages).toHaveLength(2)
+    expect(messages[0].content).toContain('mismatch')
+    expect(messages[0].content).toContain('reasonType')
+    const userPayload = JSON.parse(messages[1].content)
+    expect(userPayload.用户筛选要求).toBe('只看北京')
+    expect(userPayload.职位列表[0]).toMatchObject({
+      index: 0,
+      company: '公司A',
+      experience: '3-5年',
+      degree: '本科',
+      salary: '20-35K',
+      city: '北京'
+    })
+    expect(JSON.stringify(userPayload)).not.toContain('不应出现在列表 prompt')
+  })
+
+  it('详情 prompt 带职位名称/类型/描述/活跃度', () => {
+    const messages = buildDetailFilterMessages({
+      prompt: '要前端',
+      job: {
+        jobName: '前端',
+        positionName: '研发',
+        postDescription: '写代码',
+        activeTimeDesc: '今日活跃'
+      }
+    })
+    const payload = JSON.parse(messages[1].content)
+    expect(payload.职位详情).toMatchObject({
+      jobName: '前端',
+      positionName: '研发',
+      postDescription: '写代码',
+      activeTimeDesc: '今日活跃'
+    })
+  })
+
+  it('兼容 markdown 围栏与前后解释', () => {
+    expect(parseLlmJson('解释\n```json\n{"match":true}\n```\n完')).toEqual({ match: true })
+    expect(parseLlmJson('前缀 {"match":false} 后缀')).toEqual({ match: false })
+    expect(() => parseLlmJson('没有 JSON')).toThrow()
+  })
+})
+
+describe('结果规范化', () => {
+  it('列表：match/mismatch 生效，未提及项为 unknown，shouldMark 只在 mismatch 有效', () => {
+    const decisions = normalizeListDecision(
+      {
+        match: [{ index: 0 }],
+        mismatch: [
+          { index: 1, reasonType: 'city', reason: '城市不符', shouldMarkNotSuit: true },
+          { index: 99, reasonType: 'city' }
+        ],
+        unknown: [2],
+        // match 项即使误带 shouldMark 也不应生效
+        extra: []
+      },
+      3
+    )
+    expect(decisions[0]).toMatchObject({ status: 'match', shouldMarkNotSuit: false })
+    expect(decisions[1]).toMatchObject({
+      status: 'mismatch',
+      reasonType: 'city',
+      shouldMarkNotSuit: true
+    })
+    expect(decisions[2].status).toBe('unknown')
+    expect(decisions).toHaveLength(3)
+  })
+
+  it('详情：true/false/null 三态', () => {
+    expect(normalizeDetailDecision({ match: true })).toMatchObject({ status: 'match' })
+    expect(
+      normalizeDetailDecision({ match: false, reasonType: 'active', shouldMarkNotSuit: true })
+    ).toMatchObject({
+      status: 'mismatch',
+      reasonType: 'active',
+      shouldMarkNotSuit: true
+    })
+    expect(normalizeDetailDecision({ match: null })).toMatchObject({ status: 'unknown' })
+    expect(normalizeDetailDecision({})).toMatchObject({ status: 'unknown' })
+  })
+
+  it('原因类别映射到现有 handler', () => {
+    expect(listReasonTypeToHandlerKey('company')).toBe('companyName')
+    expect(listReasonTypeToHandlerKey('experience')).toBe('workExp')
+    expect(listReasonTypeToHandlerKey('salary')).toBe('salary')
+    expect(listReasonTypeToHandlerKey('city')).toBe('city')
+    expect(listReasonTypeToHandlerKey('education')).toBe('jobDetail')
+    expect(detailReasonTypeToHandlerKey('active')).toBe('active')
+    expect(detailReasonTypeToHandlerKey('jobDetail')).toBe('jobDetail')
+  })
+})
+
+describe('请求与重试', () => {
+  it('失败两次后第三次成功，共请求 3 次', async () => {
+    const request = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('net'))
+      .mockRejectedValueOnce(new Error('net'))
+      .mockResolvedValueOnce(completionOf({ match: true }))
+    const result = await requestLlmJsonWithRetry({
+      llmConfig: validConfig,
+      messages: [],
+      request,
+      logger: { error: () => {} },
+      retryDelayMs: 0
+    })
+    expect(result).toEqual({ match: true })
+    expect(request).toHaveBeenCalledTimes(3)
+  })
+
+  it('三次都失败时抛 LlmJobFilterError，而不是静默放行', async () => {
+    const request = vi.fn().mockRejectedValue(new Error('down'))
+    await expect(
+      requestLlmJsonWithRetry({
+        llmConfig: validConfig,
+        messages: [],
+        request,
+        logger: { error: () => {} },
+      retryDelayMs: 0
+      })
+    ).rejects.toMatchObject({ name: 'LlmJobFilterError', code: 'LLM_UNAVAILABLE' })
+    expect(request).toHaveBeenCalledTimes(3)
+  })
+
+  it('分类函数返回规范化结果，使用注入的 request', async () => {
+    const listRequest = vi.fn().mockResolvedValue(
+      completionOf({
+        match: [{ index: 0 }],
+        mismatch: [{ index: 1, reasonType: 'salary', shouldMarkNotSuit: true }]
+      })
+    )
+    const list = await classifyJobListWithLlm({
+      llmConfig: validConfig,
+      prompt: 'p',
+      jobs: [{ brandName: 'A' }, { brandName: 'B' }],
+      request: listRequest
+    })
+    expect(list[0].status).toBe('match')
+    expect(list[1]).toMatchObject({ status: 'mismatch', reasonType: 'salary' })
+
+    const detailRequest = vi.fn().mockResolvedValue(
+      completionOf({ match: false, reasonType: 'jobDetail', shouldMarkNotSuit: true })
+    )
+    const detail = await classifyJobDetailWithLlm({
+      llmConfig: validConfig,
+      prompt: 'p',
+      job: { jobName: 'X' },
+      request: detailRequest
+    })
+    expect(detail).toMatchObject({
+      status: 'mismatch',
+      reasonType: 'jobDetail',
+      shouldMarkNotSuit: true
+    })
+  })
+
+  it('请求参数使用较大的 max_tokens', async () => {
+    const request = vi.fn().mockResolvedValue(completionOf({ match: true }))
+    await requestLlmJsonWithRetry({
+      llmConfig: validConfig,
+      messages: [],
+      request,
+      logger: { error: () => {} },
+      retryDelayMs: 0
+    })
+    expect(request.mock.calls[0][2]).toMatchObject({ maxTokens: 4096, temperature: 0.1 })
+  })
+})

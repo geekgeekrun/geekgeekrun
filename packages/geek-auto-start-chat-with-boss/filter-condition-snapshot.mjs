@@ -17,8 +17,14 @@ function sortStrings(values) {
  * @returns {object}
  */
 export function buildFilterConditionSnapshot(input) {
+  const llmPrompt =
+    typeof input.jobFilterLlmPrompt === 'string' ? input.jobFilterLlmPrompt.trim() : ''
   return {
     schemaVersion: 1,
+    llmFilter: {
+      enabled: llmPrompt.length > 0,
+      prompt: llmPrompt
+    },
     fieldsForUseCommonConfig: input.fieldsForUseCommonConfig ?? {},
     sources: (input.normalizedJobSource ?? []).map((it) => ({ ...it })),
     jobDetail: {

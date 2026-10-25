@@ -82,4 +82,16 @@ describe('completes', () => {
       completes({ baseURL: 'b', apiKey: 'k', model: 'm' }, [])
     ).rejects.toThrow('boom')
   })
+
+  it('可选参数允许职位筛选使用更长的输出与不同温度', async () => {
+    createMock.mockResolvedValue(makeCompletion())
+    await completes(
+      { baseURL: 'b', apiKey: 'k', model: 'm' },
+      [],
+      { maxTokens: 4096, temperature: 0.2 }
+    )
+    expect(createMock).toHaveBeenCalledWith(
+      expect.objectContaining({ max_tokens: 4096, temperature: 0.2 })
+    )
+  })
 })

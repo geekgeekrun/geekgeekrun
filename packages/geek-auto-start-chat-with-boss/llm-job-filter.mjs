@@ -1,0 +1,318 @@
+import { completes } from '@geekgeekrun/utils/gpt-request.mjs'
+
+/**
+ * 用大模型做职位筛选。
+ *
+ * 这个模块只做三件事：校验/挑选 LLM 配置、拼 prompt、把模型输出规范化。
+ * 不碰 puppeteer，也不决定“要不要标记”——标记动作由调用方按现有策略执行。
+ *
+ * 失败语义：每个阶段最多尝试 `retries + 1` 次（默认 3 次）；仍失败就抛
+ * `LlmJobFilterError`，由 worker 终止任务并弹窗告诉用户。不要在这里静默降级成
+ * “全部符合”——那会把筛选失败变成误投。
+ */
+
+export const LLM_LIST_REASON_TYPES = Object.freeze([
+  'company',
+  'experience',
+  'education',
+  'salary',
+  'city',
+  'other'
+])
+
+export const LLM_DETAIL_REASON_TYPES = Object.freeze(['jobDetail', 'active', 'other'])
+
+export class LlmJobFilterError extends Error {
+  constructor(message, { cause } = {}) {
+    super(message)
+    this.name = 'LlmJobFilterError'
+    this.code = 'LLM_UNAVAILABLE'
+    if (cause) this.cause = cause
+  }
+}
+
+function isUsableLlmConfig(config) {
+  if (!config || typeof config !== 'object') return false
+  return (
+    typeof config.providerCompleteApiUrl === 'string' &&
+    /^https?:\/\//.test(config.providerCompleteApiUrl) &&
+    typeof config.providerApiSecret === 'string' &&
+    config.providerApiSecret.trim().length > 0 &&
+    typeof config.model === 'string' &&
+    config.model.trim().length > 0
+  )
+}
+
+/**
+ * llm.json 至少有一条可用配置。
+ *
+ * 与界面 `check-if-llm-config-list-valid` 的约定一致：只有一条时即使
+ * `enabled=false` 也视为可用（历史配置只有一个模型时不会填 enabled）；
+ * 多条时必须有 `enabled: true` 的可用项。
+ */
+export function hasUsableLlmConfig(list) {
+  if (!Array.isArray(list) || list.length === 0) return false
+  if (list.length === 1) return isUsableLlmConfig(list[0])
+  return list.some((it) => it?.enabled === true && isUsableLlmConfig(it))
+}
+
+export function pickUsableLlmConfig(list) {
+  if (!Array.isArray(list) || list.length === 0) return null
+  if (list.length === 1) return isUsableLlmConfig(list[0]) ? list[0] : null
+  return list.find((it) => it?.enabled === true && isUsableLlmConfig(it)) ?? null
+}
+
+function truncate(value, max) {
+  const text = typeof value === 'string' ? value : ''
+  return text.length > max ? `${text.slice(0, max)}…` : text
+}
+
+/** 列表阶段只传列表里看得见的字段，避免把详情字段混进去污染判断 */
+export function toListJobView(job) {
+  return {
+    index: job.__index,
+    company: job.brandName ?? job.companyName ?? '',
+    jobName: job.jobName ?? job.positionName ?? '',
+    experience: job.jobExperience ?? job.experienceName ?? '',
+    degree: job.degreeName ?? job.degree ?? job.jobDegree ?? '',
+    salary: job.salaryDesc ?? job.salary ?? '',
+    city: job.cityName ?? job.city ?? ''
+  }
+}
+
+/** 详情阶段：职位描述截断，避免单条职位把上下文撑爆 */
+export function toDetailJobView(job) {
+  return {
+    ...job,
+    postDescription: truncate(job?.postDescription, 4000)
+  }
+}
+
+export function buildListFilterMessages({ prompt, jobs }) {
+  const views = jobs.map((job, index) => toListJobView({ ...job, __index: index }))
+  return [
+    {
+      role: 'system',
+      content: [
+        '你是职位筛选器。只依据用户要求和职位字段判断，不要臆测。',
+        '当前阶段只能依据列表里可见的字段：公司、职位名称、工作经验、学历、薪资、工作地。',
+        '输出必须是 JSON（不要 markdown 代码块、不要解释），结构：',
+        '{"match":[{"index":0,"reason":"..."}],"mismatch":[{"index":1,"reasonType":"company|experience|education|salary|city|other","reason":"...","shouldMarkNotSuit":true}],"unknown":[2]}',
+        'index 是 jobs 数组的 0-based 下标；没有明确把握的放进 unknown。',
+        'reasonType 必须是给定枚举之一；shouldMarkNotSuit 表示用户要求“不符合就标记不合适”时为 true。',
+        '如果用户没有要求标记，shouldMarkNotSuit 一律 false。'
+      ].join('\n')
+    },
+    {
+      role: 'user',
+      content: JSON.stringify({
+        用户筛选要求: prompt,
+        职位列表: views
+      })
+    }
+  ]
+}
+
+export function buildDetailFilterMessages({ prompt, job }) {
+  return [
+    {
+      role: 'system',
+      content: [
+        '你是职位筛选器。只依据用户要求和职位详情判断，不要臆测。',
+        '当前阶段依据：职位名称、职位类型、职位描述、BOSS 活跃度（也可参考公司、经验、学历、薪资、工作地）。',
+        '输出必须是 JSON（不要 markdown 代码块、不要解释），结构：',
+        '{"match":true,"reasonType":"jobDetail|active|other","reason":"...","shouldMarkNotSuit":false}',
+        'match 只能是 true / false / null：null 表示信息不足、没有明确把握，调用方会跳过。',
+        '只有 match=false 且用户要求标记时，shouldMarkNotSuit 才为 true。'
+      ].join('\n')
+    },
+    {
+      role: 'user',
+      content: JSON.stringify({
+        用户筛选要求: prompt,
+        职位详情: toDetailJobView(job)
+      })
+    }
+  ]
+}
+
+/** 从模型输出里抠出 JSON；兼容 ```json 围栏与前后解释文字 */
+export function parseLlmJson(content) {
+  if (typeof content !== 'string') {
+    throw new Error('模型返回内容不是字符串')
+  }
+  const fenced = content.match(/```(?:json)?\s*([\s\S]*?)```/i)
+  const text = fenced ? fenced[1] : content
+  const start = text.indexOf('{')
+  const end = text.lastIndexOf('}')
+  if (start < 0 || end <= start) {
+    throw new Error('模型返回中没有 JSON 对象')
+  }
+  return JSON.parse(text.slice(start, end + 1))
+}
+
+function normalizeEntry(entry) {
+  if (typeof entry === 'number') return { index: entry }
+  if (entry && typeof entry === 'object') return entry
+  return null
+}
+
+/**
+ * 把列表阶段的输出规范化为与输入下标一一对应的决策数组。
+ * 模型漏掉的项按 unknown 处理——这是“没有明确符合不符合就跳过”的落地点。
+ */
+export function normalizeListDecision(payload, count) {
+  const decisions = Array.from({ length: count }, () => ({
+    status: 'unknown',
+    reasonType: 'other',
+    reason: '',
+    shouldMarkNotSuit: false
+  }))
+  if (!payload || typeof payload !== 'object') return decisions
+
+  const seen = new Set()
+  const take = (entry, status) => {
+    const normalized = normalizeEntry(entry)
+    if (!normalized) return
+    const index = Number(normalized.index)
+    if (!Number.isInteger(index) || index < 0 || index >= count || seen.has(index)) return
+    seen.add(index)
+    decisions[index] = {
+      status,
+      reasonType: LLM_LIST_REASON_TYPES.includes(normalized.reasonType)
+        ? normalized.reasonType
+        : 'other',
+      reason: typeof normalized.reason === 'string' ? normalized.reason : '',
+      shouldMarkNotSuit: status === 'mismatch' && normalized.shouldMarkNotSuit === true
+    }
+  }
+
+  for (const entry of Array.isArray(payload.match) ? payload.match : []) take(entry, 'match')
+  for (const entry of Array.isArray(payload.mismatch) ? payload.mismatch : []) {
+    take(entry, 'mismatch')
+  }
+  // unknown 列表只用于显式声明；未提到的项已经默认 unknown
+  return decisions
+}
+
+export function normalizeDetailDecision(payload) {
+  if (!payload || typeof payload !== 'object') {
+    return { status: 'unknown', reasonType: 'other', reason: '', shouldMarkNotSuit: false }
+  }
+  if (payload.match === true) {
+    return { status: 'match', reasonType: 'other', reason: '', shouldMarkNotSuit: false }
+  }
+  if (payload.match === false) {
+    return {
+      status: 'mismatch',
+      reasonType: LLM_DETAIL_REASON_TYPES.includes(payload.reasonType)
+        ? payload.reasonType
+        : 'other',
+      reason: typeof payload.reason === 'string' ? payload.reason : '',
+      shouldMarkNotSuit: payload.shouldMarkNotSuit === true
+    }
+  }
+  return { status: 'unknown', reasonType: 'other', reason: '', shouldMarkNotSuit: false }
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+/**
+ * 请求一次 LLM 并解析；失败重试 `retries` 次。
+ * 注入 `request` 便于单测完全不出网。
+ */
+export async function requestLlmJsonWithRetry({
+  llmConfig,
+  messages,
+  retries = 2,
+  retryDelayMs = 500,
+  request = completes,
+  logger = console
+}) {
+  let lastError
+  for (let attempt = 0; attempt <= retries; attempt += 1) {
+    try {
+      const completion = await request(llmConfig, messages, {
+        maxTokens: 4096,
+        temperature: 0.1
+      })
+      const content = completion?.choices?.[0]?.message?.content
+      return parseLlmJson(content)
+    } catch (err) {
+      lastError = err
+      logger.error?.(
+        `[llm-job-filter] 第 ${attempt + 1}/${retries + 1} 次请求失败：${err?.message ?? err}`
+      )
+      if (attempt < retries) await sleep(retryDelayMs * (attempt + 1))
+    }
+  }
+  throw new LlmJobFilterError(
+    `AI 职位筛选请求失败（已尝试 ${retries + 1} 次）：${lastError?.message ?? lastError}`,
+    { cause: lastError }
+  )
+}
+
+/** 列表阶段：返回与 jobs 等长的决策数组 */
+export async function classifyJobListWithLlm({
+  llmConfig,
+  prompt,
+  jobs,
+  request = completes,
+  retries = 2,
+  retryDelayMs = 500
+}) {
+  const payload = await requestLlmJsonWithRetry({
+    llmConfig,
+    messages: buildListFilterMessages({ prompt, jobs }),
+    request,
+    retries,
+    retryDelayMs
+  })
+  return normalizeListDecision(payload, jobs.length)
+}
+
+/** 详情阶段：返回单个职位的决策 */
+export async function classifyJobDetailWithLlm({
+  llmConfig,
+  prompt,
+  job,
+  request = completes,
+  retries = 2,
+  retryDelayMs = 500
+}) {
+  const payload = await requestLlmJsonWithRetry({
+    llmConfig,
+    messages: buildDetailFilterMessages({ prompt, job }),
+    request,
+    retries,
+    retryDelayMs
+  })
+  return normalizeDetailDecision(payload)
+}
+
+/** 列表原因类别 -> 现有 notSuitConditionHandleMap 的 key */
+export function listReasonTypeToHandlerKey(reasonType) {
+  switch (reasonType) {
+    case 'company':
+      return 'companyName'
+    case 'experience':
+      return 'workExp'
+    case 'salary':
+      return 'salary'
+    case 'city':
+      return 'city'
+    // 学历没有独立策略，归到职位详情（jobNotMatchStrategy）；
+    // 其它自由文本原因同理。
+    case 'education':
+    case 'other':
+    default:
+      return 'jobDetail'
+  }
+}
+
+/** 详情原因类别 -> 现有 notSuitConditionHandleMap 的 key */
+export function detailReasonTypeToHandlerKey(reasonType) {
+  return reasonType === 'active' ? 'active' : 'jobDetail'
+}

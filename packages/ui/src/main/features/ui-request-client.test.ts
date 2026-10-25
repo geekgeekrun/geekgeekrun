@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 const readDaemonEndpoint = vi.hoisted(() => vi.fn())
 vi.mock('./daemon-endpoint', () => ({ readDaemonEndpoint }))
 
-import { confirmBrowserLaunchRetry } from './ui-request-client'
+import { confirmBrowserLaunchRetry, requestLlmConfig } from './ui-request-client'
 
 /**
  * 「浏览器反复启动失败，还要继续吗？」的征询。
@@ -85,5 +85,16 @@ describe('confirmBrowserLaunchRetry', () => {
     fetchMock.mockResolvedValue(okResponse(0))
     await confirmBrowserLaunchRetry({ attempts: 6, elapsedMs: 200, nextDelayMs: 60_000 })
     expect(requestBodyOfLastCall().params.message).toContain('在 1 秒内重启了 6 次')
+  })
+})
+
+describe('requestLlmConfig', () => {
+  it('通过守护进程拉起 llmConfig 独立界面', async () => {
+    fetchMock.mockResolvedValue(okResponse(0))
+    const result = await requestLlmConfig()
+    expect(result.exitCode).toBe(0)
+    const body = requestBodyOfLastCall()
+    expect(body.mode).toBe('llmConfig')
+    expect(body.params).toEqual({})
   })
 })

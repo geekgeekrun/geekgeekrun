@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { buildFilterConditionSnapshot } from './filter-condition-snapshot.mjs'
 
 const baseInput = {
+  jobFilterLlmPrompt: '只看北京的前端',
   fieldsForUseCommonConfig: { city: true },
   normalizedJobSource: [{ type: 'recommend' }],
   expectJobNameRegExpStr: '前端',
@@ -46,6 +47,7 @@ describe('buildFilterConditionSnapshot', () => {
   it('包含所有会参与筛选的字段，且不含易变值', () => {
     const snapshot = buildFilterConditionSnapshot(baseInput)
     expect(snapshot.schemaVersion).toBe(1)
+    expect(snapshot.llmFilter).toEqual({ enabled: true, prompt: '只看北京的前端' })
     expect(snapshot.sources).toEqual([{ type: 'recommend' }])
     expect(snapshot.jobDetail).toMatchObject({
       nameRegExp: '前端',
