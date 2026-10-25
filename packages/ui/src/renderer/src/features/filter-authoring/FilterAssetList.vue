@@ -36,7 +36,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
+import { onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FilterAsset, FilterAssetKind, FilterLibraryScope } from '@geekgeekrun/client-sdk'
 import {
@@ -140,7 +140,6 @@ async function handleDelete(asset: FilterAsset) {
   }
 }
 
-watch(() => [props.scope, props.kind], reload)
 onMounted(reload)
 defineExpose({ reload })
 </script>

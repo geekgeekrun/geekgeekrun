@@ -112,7 +112,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getDaemonClient } from '../daemon-client'
 import { PRESET_TEST_JOBS } from './preset-jobs'
@@ -237,12 +237,7 @@ async function runAiTest() {
   }
 }
 
-watch(visible, (value) => {
-  if (!value) {
-    results.value = []
-    selectedJobs.value = []
-  }
-})
+
 
 defineExpose({ selectedJobs, results, source, runRegexTest, runAiTest })
 </script>

@@ -2,7 +2,7 @@
   <div class="prompt-authoring">
     <div class="prompt-authoring__toolbar">
       <span font-size-13px>生成方式</span>
-      <el-select v-model="generationMode" size="small" w120px>
+      <el-select v-model="form.filterPromptGenerationMode" size="small" w120px>
         <el-option label="本地模板" value="local" />
         <el-option label="LLM 润色" value="llm" />
       </el-select>
@@ -159,7 +159,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
   applyFilterRuleFields,
@@ -173,13 +173,6 @@ const cityOptions = ['北京', '上海', '广州', '深圳', '杭州', '成都',
 const workExpOptions = ['应届生', '1年以内', '1-3年', '3-5年', '5-10年', '10年以上']
 const degreeOptions = ['不限', '大专', '本科', '硕士', '博士']
 
-const generationMode = computed({
-  get: () => (props.form.filterPromptGenerationMode === 'llm' ? 'llm' : 'local'),
-  set: (value: string) => {
-    props.form.filterPromptGenerationMode = value
-  }
-})
-
 const generating = ref(false)
 const previewVisible = ref(false)
 const previewPrompt = ref('')
@@ -190,7 +183,7 @@ async function buildPrompt(payload: Record<string, unknown>) {
   try {
     const result = await window.api.filterAuthoring.buildPrompt({
       ...payload,
-      mode: generationMode.value
+      mode: props.form.filterPromptGenerationMode === 'llm' ? 'llm' : 'local'
     })
     previewPrompt.value = result.prompt
     previewWarning.value = result.warning
