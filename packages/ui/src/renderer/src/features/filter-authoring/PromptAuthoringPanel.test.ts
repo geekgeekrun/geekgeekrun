@@ -111,6 +111,25 @@ describe('PromptAuthoringPanel', () => {
     expect(generateRules).not.toHaveBeenCalled()
   })
 
+  it('section=prompt 只显示生成 Prompt 工具；section=rule 只显示 Prompt→正则工具', async () => {
+    const promptWrapper = mount(PromptAuthoringPanel, {
+      props: { form: {}, section: 'prompt' },
+      global: { plugins: [ElementPlus] }
+    })
+    await flushPromises()
+    expect(promptWrapper.text()).toContain('从当前正则生成 Prompt')
+    expect(promptWrapper.text()).not.toContain('从 Prompt 生成正则')
+
+    const ruleWrapper = mount(PromptAuthoringPanel, {
+      props: { form: {}, section: 'rule' },
+      global: { plugins: [ElementPlus] }
+    })
+    await flushPromises()
+    expect(ruleWrapper.text()).toContain('从 Prompt 生成正则')
+    expect(ruleWrapper.text()).toContain('手动输入 Prompt 生成正则')
+    expect(ruleWrapper.text()).not.toContain('从当前正则生成 Prompt')
+  })
+
   it('打开向导并切换步骤', async () => {
     const wrapper = mountPanel({})
     const button = wrapper.findAll('button').find((it) => it.text().includes('用向导生成 Prompt'))!

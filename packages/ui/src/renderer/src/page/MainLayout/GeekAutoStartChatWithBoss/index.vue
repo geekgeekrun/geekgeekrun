@@ -243,6 +243,7 @@
             </el-form-item>
             <el-tabs v-model="formContent.jobFilterMatchType">
               <el-tab-pane label="字符串/正则匹配" name="regex">
+                <PromptAuthoringPanel :form="formContent" section="rule" />
                 <div class="filter-asset-grid">
                   <FilterAssetList
                     ref="regexHistoryRef"
@@ -1663,7 +1664,7 @@
             </div>
               </el-tab-pane>
               <el-tab-pane label="AI匹配" name="ai">
-                <PromptAuthoringPanel :form="formContent" />
+                <PromptAuthoringPanel :form="formContent" section="prompt" />
                 <el-form-item prop="jobFilterLlmPrompt" mb0>
                   <div font-size-14px>
                     AI 筛选 Prompt

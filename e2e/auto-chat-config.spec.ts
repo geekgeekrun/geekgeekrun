@@ -113,17 +113,20 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     expect(readSavedBoss().combineRecommendJobFilterType).toBe(1)
   })
 
-  test('Prompt 创作工具栏位于 AI匹配标签页', async () => {
+  test('Prompt 生成工具在 AI匹配，Prompt→正则工具在字符串/正则', async () => {
     await launchWithBoss()
     await page.getByRole('tab', { name: 'AI匹配' }).click()
     await expect(
       page.getByRole('button', { name: '从当前正则生成 Prompt' })
     ).toBeVisible()
+    await expect(page.getByRole('button', { name: '从 Prompt 生成正则' })).not.toBeVisible()
 
     await page.getByRole('tab', { name: '字符串/正则匹配' }).click()
     await expect(
       page.getByRole('button', { name: '从当前正则生成 Prompt' })
     ).not.toBeVisible()
+    await expect(page.getByRole('button', { name: '从 Prompt 生成正则' })).toBeVisible()
+    await expect(page.getByRole('button', { name: '手动输入 Prompt 生成正则' })).toBeVisible()
   })
 
   test('字段回显：固定组合遍历方式', async () => {

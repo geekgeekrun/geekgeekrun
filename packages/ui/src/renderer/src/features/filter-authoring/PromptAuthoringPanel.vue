@@ -1,27 +1,36 @@
 <template>
   <div class="prompt-authoring">
     <div class="prompt-authoring__toolbar">
-      <span font-size-13px>生成方式</span>
-      <el-select v-model="form.filterPromptGenerationMode" size="small" w120px>
-        <el-option label="本地模板" value="local" />
-        <el-option label="LLM 润色" value="llm" />
-      </el-select>
-      <el-button size="small" :loading="generating" @click="handleBuildFromForm"
-        >从当前正则生成 Prompt</el-button
-      >
-      <el-button size="small" :loading="generating" @click="openWizard">用向导生成 Prompt</el-button>
-      <el-button size="small" type="primary" :loading="ruleLoading" @click="handleGenerateRules"
-        >从 Prompt 生成正则</el-button
-      >
-      <el-button size="small" :loading="ruleLoading" @click="openManualRuleDialog"
-        >手动输入 Prompt 生成正则</el-button
-      >
+      <template v-if="section !== 'rule'">
+        <span font-size-13px>生成方式</span>
+        <el-select v-model="form.filterPromptGenerationMode" size="small" w120px>
+          <el-option label="本地模板" value="local" />
+          <el-option label="LLM 润色" value="llm" />
+        </el-select>
+        <el-button size="small" :loading="generating" @click="handleBuildFromForm"
+          >从当前正则生成 Prompt</el-button
+        >
+        <el-button size="small" :loading="generating" @click="openWizard"
+          >用向导生成 Prompt</el-button
+        >
+      </template>
+      <template v-if="section !== 'prompt'">
+        <el-button size="small" type="primary" :loading="ruleLoading" @click="handleGenerateRules"
+          >从 Prompt 生成正则</el-button
+        >
+        <el-button size="small" :loading="ruleLoading" @click="openManualRuleDialog"
+          >手动输入 Prompt 生成正则</el-button
+        >
+      </template>
     </div>
-    <div font-size-12px class="color-#999" line-height-1.6em>
+    <div v-if="section !== 'rule'" font-size-12px class="color-#999" line-height-1.6em>
       生成方式为“本地模板”时不依赖模型；“LLM 润色”只改写措辞，不会增删条件。生成结果确认后才回填。
     </div>
+    <div v-if="section !== 'prompt'" font-size-12px class="color-#999" line-height-1.6em>
+      从当前 Prompt 或手动输入的 Prompt 生成正则/字符串；应用前会先预览并校验。
+    </div>
 
-    <el-dialog v-model="previewVisible" title="Prompt 预览" width="680px">
+    <el-dialog v-if="section !== 'rule'" v-model="previewVisible" title="Prompt 预览" width="680px">
       <el-alert v-if="previewWarning" :title="previewWarning" type="warning" :closable="false" />
       <el-input
         v-model="previewPrompt"
@@ -35,7 +44,7 @@
       </template>
     </el-dialog>
 
-    <el-dialog v-model="wizardVisible" title="Prompt 生成向导" width="720px" @closed="resetWizard">
+    <el-dialog v-if="section !== 'rule'" v-model="wizardVisible" title="Prompt 生成向导" width="720px" @closed="resetWizard">
       <el-steps :active="wizardStep" align-center finish-status="success" mb16px>
         <el-step title="城市与薪资" />
         <el-step title="经验与学历" />
@@ -138,6 +147,7 @@
     </el-dialog>
 
     <el-dialog
+      v-if="section !== 'prompt'"
       v-model="manualRuleVisible"
       title="输入 Prompt 生成正则"
       width="680px"
@@ -161,7 +171,7 @@
       </template>
     </el-dialog>
 
-    <el-dialog v-model="ruleVisible" title="生成的正则/字符串预览" width="680px">
+    <el-dialog v-if="section !== 'prompt'" v-model="ruleVisible" title="生成的正则/字符串预览" width="680px">
       <el-alert
         v-if="ruleErrors.length"
         type="warning"
@@ -196,7 +206,7 @@ import {
   writeFilterRulePromptDraft
 } from './filter-assets'
 
-const props = defineProps<{ form: Record<string, any> }>()
+const props = withDefaults(defineProps<{ form: Record<string, any>; section?: 'all' | 'prompt' | 'rule' }>(), { section: 'all' })
 
 const cityOptions = ['北京', '上海', '广州', '深圳', '杭州', '成都', '武汉', '南京', '苏州', '西安']
 const workExpOptions = ['应届生', '1年以内', '1-3年', '3-5年', '5-10年', '10年以上']
@@ -407,7 +417,7 @@ function applyRules() {
 }
 
 onMounted(() => {
-  manualRulePrompt.value = readFilterRulePromptDraft()
+  if (props.section !== 'prompt') manualRulePrompt.value = readFilterRulePromptDraft()
 })
 
 defineExpose({

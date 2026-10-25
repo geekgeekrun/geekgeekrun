@@ -7,7 +7,7 @@
 
 ## 2. 页面结构拆分
 
-- [x] 2.1 把「职位列表筛选条件」改为「字符串/正则匹配」与「AI匹配」两个选项卡；断言切换后 AI 页显示 Prompt 与 Prompt 创作工具栏
+- [x] 2.1 把「职位列表筛选条件」改为「字符串/正则匹配」与「AI匹配」两个选项卡；断言切换后 AI 页显示 Prompt 与生成 Prompt 工具；Prompt→正则工具在字符串/正则页
 - [x] 2.2 把字符串/正则中的全部“不匹配时/标记范围”策略拆到页面底部独立 Card，验证不再出现在筛选 Card 内
 - [x] 2.3 已拆出 `PromptAuthoringPanel` / `FilterAssetList`（历史+收藏）/ `NotSuitStrategyCard` / `FilterMatchTestDialog`；`FilterModeTabs` 保留在页面内联（两个 pane 的 slot 内容占该文件绝大部分，单独拆出无收益，已在实现说明中记录偏离）
 - [x] 2.4 为拆分后的组件补最小挂载测试，确保原有字段仍能读写 `formContent`，保存/校验入口不变
