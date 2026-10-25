@@ -197,6 +197,7 @@
 
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
+import { ACTIVE_TIME_RANGE_LABELS } from '@geekgeekrun/geek-auto-start-chat-with-boss/filter-rule-generator.mjs'
 import { ElMessage } from 'element-plus'
 import {
   applyFilterRuleFields,
@@ -340,7 +341,7 @@ const RULE_LABELS: Record<string, string> = {
   expectJobNameRegExpStr: '职位名称正则',
   expectJobTypeRegExpStr: '职位类型正则',
   expectJobDescRegExpStr: '职位描述正则',
-  markAsNotActiveSelectedTimeRange: '活跃度阈值'
+  markAsNotActiveSelectedTimeRange: '不活跃时间'
 }
 
 function describeRules(fields: Record<string, unknown>) {
@@ -355,7 +356,7 @@ function describeRules(fields: Record<string, unknown>) {
     } else if (key === 'jobDetailRegExpMatchLogic') {
       display = Number(value) === 2 ? '任一匹配' : '全部匹配'
     } else if (key === 'markAsNotActiveSelectedTimeRange') {
-      display = Number(value) === 0 ? '关闭活跃度筛选' : `${value} 档`
+      display = ACTIVE_TIME_RANGE_LABELS[Number(value)] ?? String(value)
     } else {
       display = String(value)
     }

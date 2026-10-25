@@ -32,7 +32,7 @@ describe('filter-rule-generator', () => {
       expectJobNameRegExpStr: ' 前端 ',
       expectJobTypeRegExpStr: '开发',
       expectJobDescRegExpStr: 'Vue',
-      markAsNotActiveSelectedTimeRange: '5',
+      markAsNotActiveSelectedTimeRange: '3日内活跃',
       unknown: 'ignore'
     })
     expect(fields).toEqual({
@@ -47,7 +47,7 @@ describe('filter-rule-generator', () => {
       expectJobNameRegExpStr: '前端',
       expectJobTypeRegExpStr: '开发',
       expectJobDescRegExpStr: 'Vue',
-      markAsNotActiveSelectedTimeRange: 5
+      markAsNotActiveSelectedTimeRange: 10
     })
     expect(errors).toEqual([])
   })
@@ -100,8 +100,34 @@ describe('filter-rule-generator', () => {
     ).toEqual([
       { key: 'expectSalaryCalculateWay', label: '薪资计算方式', value: '年包' },
       { key: 'jobDetailRegExpMatchLogic', label: '职位详情正则匹配逻辑', value: '任一匹配' },
-      { key: 'markAsNotActiveSelectedTimeRange', label: '活跃度阈值', value: '0' }
+      { key: 'markAsNotActiveSelectedTimeRange', label: '不活跃时间', value: '不筛选' }
     ])
+  })
+
+  it('活跃度使用项目表达并映射到滑块下标', () => {
+    expect(
+      normalizeRuleGenerationResult({ markAsNotActiveSelectedTimeRange: '本月活跃' }).fields
+        .markAsNotActiveSelectedTimeRange
+    ).toBe(7)
+    expect(
+      normalizeRuleGenerationResult({ markAsNotActiveSelectedTimeRange: '不筛选' }).fields
+        .markAsNotActiveSelectedTimeRange
+    ).toBe(0)
+    expect(
+      normalizeRuleGenerationResult({ markAsNotActiveSelectedTimeRange: '3日内活跃' }).fields
+        .markAsNotActiveSelectedTimeRange
+    ).toBe(10)
+    const invalid = normalizeRuleGenerationResult({
+      markAsNotActiveSelectedTimeRange: '很久以前活跃'
+    })
+    expect(invalid.fields.markAsNotActiveSelectedTimeRange).toBe(7)
+    expect(invalid.errors).toHaveLength(1)
+  })
+
+  it('预览显示不活跃时间项目表达', () => {
+    expect(
+      describeRuleFields({ markAsNotActiveSelectedTimeRange: 7 })
+    ).toEqual([{ key: 'markAsNotActiveSelectedTimeRange', label: '不活跃时间', value: '本月活跃' }])
   })
 
   it('提示词要求严格 JSON 且包含全部字段和默认值约定', () => {
@@ -112,6 +138,7 @@ describe('filter-rule-generator', () => {
     expect(messages[0].content).toContain('expectCompanies')
     expect(messages[0].content).toContain('markAsNotActiveSelectedTimeRange')
     expect(messages[0].content).toContain('系统会用默认值补齐')
+    expect(messages[0].content).toContain('3日内活跃')
     expect(messages[1].content).toContain('北京前端，本科')
   })
 })

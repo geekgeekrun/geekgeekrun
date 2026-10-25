@@ -1,4 +1,6 @@
 export declare const RULE_FIELD_LABELS: Record<string, string>
+export declare const ACTIVE_TIME_RANGE_LABELS: readonly string[]
+export declare const RULE_FIELD_DEFAULTS: Record<string, unknown>
 export declare function buildRuleGenerationMessages(
   prompt: string
 ): Array<{ role: string; content: string }>

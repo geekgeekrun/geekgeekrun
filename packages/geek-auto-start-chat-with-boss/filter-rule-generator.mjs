@@ -21,6 +21,21 @@ export const RULE_FIELD_DEFAULTS = Object.freeze({
   markAsNotActiveSelectedTimeRange: 7
 })
 
+/** 与配置页活跃度滑块一致：下标即 markAsNotActiveSelectedTimeRange。 */
+export const ACTIVE_TIME_RANGE_LABELS = [
+  '不筛选',
+  '半年前活跃',
+  '近半年活跃',
+  '5月内活跃',
+  '4月内活跃',
+  '3月内活跃',
+  '2月内活跃',
+  '本月活跃',
+  '2周内活跃',
+  '本周活跃',
+  '3日内活跃'
+]
+
 export const RULE_FIELD_LABELS = {
   expectCompanies: '期望投递公司',
   blockCompanyNameRegExpStr: '不希望投递公司正则',
@@ -33,7 +48,7 @@ export const RULE_FIELD_LABELS = {
   expectJobNameRegExpStr: '职位名称正则',
   expectJobTypeRegExpStr: '职位类型/分类正则',
   expectJobDescRegExpStr: '职位描述正则',
-  markAsNotActiveSelectedTimeRange: '活跃度阈值'
+  markAsNotActiveSelectedTimeRange: '不活跃时间'
 }
 
 const RULE_FIELD_KEYS = Object.keys(RULE_FIELD_LABELS)
@@ -85,7 +100,8 @@ export function buildRuleGenerationMessages(prompt) {
         'expectCompanies 输出公司名数组（或逗号分隔字符串）；正则字段输出不带斜杠的正则字符串；' +
         'expectCityList/expectWorkExpList 输出字符串数组；薪资字段输出数字（K）。' +
         'expectSalaryCalculateWay：1=月薪，2=年包；jobDetailRegExpMatchLogic：1=全部匹配，2=任一匹配；' +
-        'markAsNotActiveSelectedTimeRange：0=关闭活跃度筛选，1-13=不活跃阈值。' +
+        'markAsNotActiveSelectedTimeRange 用项目表达：不筛选、半年前活跃、近半年活跃、5月内活跃、' +
+        '4月内活跃、3月内活跃、2月内活跃、本月活跃、2周内活跃、本周活跃、3日内活跃（也接受 0-10 数字）。' +
         '无法确定的字段直接省略，不要编造；系统会用默认值补齐缺失字段。'
     },
     {
@@ -195,12 +211,21 @@ export function normalizeRuleGenerationResult(payload) {
     }
 
     if (key === 'markAsNotActiveSelectedTimeRange') {
-      const number = Number(value)
-      if (!Number.isInteger(number) || number < 0 || number > 13) {
-        errors.push(`${RULE_FIELD_LABELS[key]}必须是 0-13 的整数，已重置默认值`)
+      const numeric = Number(value)
+      let index = null
+      if (Number.isInteger(numeric) && numeric >= 0 && numeric <= 10) {
+        index = numeric
+      } else if (typeof value === 'string') {
+        const found = ACTIVE_TIME_RANGE_LABELS.indexOf(value.trim())
+        if (found >= 0) index = found
+      }
+      if (index === null) {
+        errors.push(
+          `${RULE_FIELD_LABELS[key]}必须是项目表达之一（不筛选/半年前活跃/…/3日内活跃），已重置默认值`
+        )
         continue
       }
-      fields[key] = number
+      fields[key] = index
     }
   }
 
@@ -219,6 +244,8 @@ export function describeRuleFields(fields = {}) {
       display = Number(value) === 2 ? '年包' : '月薪'
     } else if (key === 'jobDetailRegExpMatchLogic') {
       display = Number(value) === 2 ? '任一匹配' : '全部匹配'
+    } else if (key === 'markAsNotActiveSelectedTimeRange') {
+      display = ACTIVE_TIME_RANGE_LABELS[Number(value)] ?? String(value)
     } else {
       display = String(value)
     }

@@ -206,6 +206,7 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     const rules = page.getByRole('dialog', { name: '生成的正则/字符串预览' })
     await expect(rules).toBeVisible()
     await expect(rules).toContainText('Java')
+    await expect(rules).toContainText('本月活跃')
     await rules.getByRole('button', { name: '应用到表单' }).click()
 
     await page.getByRole('button', { name: '仅保存配置' }).click()
