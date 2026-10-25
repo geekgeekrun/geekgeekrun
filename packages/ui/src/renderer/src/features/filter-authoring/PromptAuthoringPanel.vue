@@ -355,6 +355,8 @@ function applyRules() {
   void saveRegexHistory(props.form)
   ElMessage.success(`已应用 ${applied.length} 个字段`)
 }
+
+defineExpose({ wizard, wizardVisible, wizardStep, finishWizard, previewPrompt, previewVisible })
 </script>
 
 <style scoped>

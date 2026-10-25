@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import presetJobs from './filter-test-preset-jobs.json' assert { type: 'json' }
 import { evaluateJobForRegexFilters } from './filter-evaluator.mjs'
+import { isBossNotActive } from './boss-activeness.mjs'
+import { isSalarySuit } from './salary-filter.mjs'
+import { parseSalary } from '@geekgeekrun/sqlite-plugin/dist/utils/parser'
 
 const baseConfig = {
   expectCityList: ['北京'],
@@ -25,6 +28,59 @@ function preset(id) {
 
 function reasonCodes(result) {
   return result.reasons.map((it) => it.code)
+}
+
+/** 旧详情判断的逐字版，用于 fixture 等价性比对（不参与生产代码）。 */
+function legacyReasonCodes(job, config) {
+  const codes = []
+  const company = String(job.companyName ?? job.brandName ?? '')
+  if (config.blockCompanyNameRegExpStr?.trim?.()) {
+    try {
+      if (new RegExp(config.blockCompanyNameRegExpStr, 'im').test(company.toLowerCase())) {
+        codes.push('COMPANY_BLOCKED')
+      }
+    } catch {}
+  }
+  if (config.expectCityList?.length && !config.expectCityList.includes(job.cityName)) {
+    codes.push('CITY_MISMATCH')
+  }
+  if (config.expectWorkExpList?.length && !config.expectWorkExpList.includes(job.jobExperience)) {
+    codes.push('WORK_EXP_MISMATCH')
+  }
+  if (config.expectDegreeList?.length && !config.expectDegreeList.includes(job.degreeName)) {
+    codes.push('DEGREE_MISMATCH')
+  }
+  const regs = [
+    [config.expectJobNameRegExpStr, job.jobName],
+    [config.expectJobTypeRegExpStr, job.positionName],
+    [config.expectJobDescRegExpStr, job.postDescription]
+  ]
+    .map(([pattern, text]) => {
+      if (!pattern?.trim?.()) return null
+      try {
+        return new RegExp(pattern, 'im').test(String(text ?? '').replace(/\n/g, ''))
+      } catch {
+        return null
+      }
+    })
+    .filter((it) => it !== null)
+  if (regs.length) {
+    const ok = config.jobDetailRegExpMatchLogic === 2 ? regs.some(Boolean) : regs.every(Boolean)
+    if (!ok) codes.push('JOB_DETAIL_MISMATCH')
+  }
+  if (Number(config.expectSalaryLow) > 0 || Number(config.expectSalaryHigh) > 0) {
+    const salary = parseSalary(job.salaryDesc)
+    if (!isSalarySuit({
+      jobSalary: salary,
+      expectLow: config.expectSalaryLow,
+      expectHigh: config.expectSalaryHigh,
+      calculateWay: config.expectSalaryCalculateWay
+    })) codes.push('SALARY_MISMATCH')
+  }
+  if (isBossNotActive(job.activeTimeDesc, config.markAsNotActiveSelectedTimeRange)) {
+    codes.push('BOSS_INACTIVE')
+  }
+  return codes.sort()
 }
 
 describe('filter-evaluator', () => {
@@ -126,6 +182,14 @@ describe('filter-evaluator', () => {
       config: { blockCompanyNameRegExpStr: '[', expectJobDescRegExpStr: '[' }
     })
     expect(result.matched).toBe(true)
+  })
+
+  it('预置 fixture 与旧详情判断口径一致', () => {
+    for (const job of presetJobs) {
+      const expected = legacyReasonCodes(job, baseConfig)
+      const actual = evaluateJobForRegexFilters({ job, config: baseConfig })
+      expect(reasonCodes(actual).sort()).toEqual(expected)
+    }
   })
 
   it('预置职位 fixture 覆盖所有需要的失败场景', () => {

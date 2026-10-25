@@ -243,4 +243,6 @@ watch(visible, (value) => {
     selectedJobs.value = []
   }
 })
+
+defineExpose({ selectedJobs, results, source, runRegexTest, runAiTest })
 </script>

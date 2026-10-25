@@ -89,4 +89,27 @@ describe('PromptAuthoringPanel', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('城市与薪资')
   })
+
+  it('向导完成后用结构化条件生成本地草稿', async () => {
+    const form: Record<string, any> = {}
+    const wrapper = mountPanel(form)
+    const vm = wrapper.vm as any
+    vm.wizard.cities = ['北京']
+    vm.wizard.keywords = '前端'
+    vm.wizard.activeRange = 5
+    vm.wizard.markStrategy = 1
+    vm.finishWizard()
+    await flushPromises()
+    expect(buildPrompt).toHaveBeenCalledWith(
+      expect.objectContaining({
+        wizard: expect.objectContaining({
+          cities: ['北京'],
+          jobNameRegExp: '前端',
+          activeRange: 5,
+          markNotSuitStrategy: 1
+        }),
+        mode: 'local'
+      })
+    )
+  })
 })

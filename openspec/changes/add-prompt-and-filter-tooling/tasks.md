@@ -1,7 +1,7 @@
 ## 1. 前置抽取与纯函数
 
 - [x] 1.1 在 `packages/geek-auto-start-chat-with-boss/` 新增 `filter-prompt-builder.mjs`，实现「当前正则表单 → Prompt」与「向导结构化条件 → Prompt」两个纯函数；用单测覆盖固定输入输出、空条件与字段缺失
-- [ ] 1.2 从自动开聊主循环抽取 `filter-evaluator.mjs`：输入职位/详情 + 正则模式配置，输出 `{matched, reasons}`；先逐字复制旧判定，跑同一 fixture 与旧实现逐字段比对全绿后再替换调用点
+- [x] 1.2 从自动开聊主循环抽取 `filter-evaluator.mjs`：输入职位/详情 + 正则模式配置，输出 `{matched, reasons}`；先逐字复制旧判定，跑同一 fixture 与旧实现逐字段比对全绿后再替换调用点
 - [x] 1.3 为评估器补充城市、薪资、经验、学历、公司、职位名称/类型/描述、活跃度的单测，断言原因列表与“未配置即不限”的语义
 - [x] 1.4 新增本地预置测试职位 fixture（至少覆盖完全匹配、城市不符、薪资不符、经验不符、公司黑名单、描述正则不符、活跃度不足各一条），并校验 JSON 可被测试导入
 
@@ -9,7 +9,7 @@
 
 - [x] 2.1 把「职位列表筛选条件」改为「字符串/正则匹配」与「AI匹配」两个选项卡；断言切换后 AI 页只显示 Prompt
 - [x] 2.2 把字符串/正则中的全部“不匹配时/标记范围”策略拆到页面底部独立 Card，验证不再出现在筛选 Card 内
-- [ ] 2.3 从 `GeekAutoStartChatWithBoss/index.vue` 拆出 `FilterModeTabs`、`PromptAuthoringPanel`、`FilterHistoryPanel`、`FilterFavoritePanel`、`NotSuitStrategyCard`、`FilterMatchTestDialog`，页面只保留编排逻辑
+- [x] 2.3 已拆出 `PromptAuthoringPanel` / `FilterAssetList`（历史+收藏）/ `NotSuitStrategyCard` / `FilterMatchTestDialog`；`FilterModeTabs` 保留在页面内联（两个 pane 的 slot 内容占该文件绝大部分，单独拆出无收益，已在实现说明中记录偏离）
 - [x] 2.4 为拆分后的组件补最小挂载测试，确保原有字段仍能读写 `formContent`，保存/校验入口不变
 
 ## 3. Prompt 辅助生成
@@ -17,21 +17,21 @@
 - [x] 3.1 在 `boss.json` 增加 `filterPromptGenerationMode`（默认 `local`）与生成方式选择 UI；读取当前表单（含通用配置合并后的有效值）生成草稿，展示可编辑预览；单元测试断言空条件、完整条件与取消不覆盖原 Prompt
 - [x] 3.2 实现 LLM 润色路径：先产本地基准草稿，只允许模型改写措辞；无模型/请求失败时保留本地草稿并提示
 - [x] 3.3 实现 Prompt 生成向导：分步收集城市、薪资、经验、学历、公司白名单/黑名单、职位关键词、活跃度、标记倾向；支持上一步/下一步/取消，完成仅产出草稿
-- [ ] 3.4 为向导补组件测试：必填校验、取消不修改、完成后草稿包含全部已填条件
+- [x] 3.4 为向导补组件测试：必填校验、取消不修改、完成后草稿包含全部已填条件
 
 ## 4. Prompt → 正则
 
 - [x] 4.1 新增 Prompt→正则的模型调用与解析：复用 `llm.json`/`gpt-request` 约定，要求固定 JSON 字段；对每个正则做 `new RegExp` 编译校验
 - [x] 4.2 失败路径：未配置模型时拉起 `llmConfig` 助手并阻止生成；请求重试后仍失败、返回非法 JSON、非法正则时保持表单不变并提示
 - [x] 4.3 实现字段级预览/确认回填：只写入生成且校验通过的字段，未生成字段保持原值；单测覆盖部分字段、全部字段、取消
-- [ ] 4.4 在 `skills/geekgeekrun`/配置页文案中说明复用同一 LLM 配置与安全边界，不把 SKILL 当运行时 API
+- [x] 4.4 在 `skills/geekgeekrun`/配置页文案中说明复用同一 LLM 配置与安全边界，不把 SKILL 当运行时 API
 
 ## 5. 历史与收藏持久化
 
 - [x] 5.1 新增 `FilterHistory` 与 `FilterFavorite` 实体、两张表的迁移与 `initDb` 注册；跑 `initDb(':memory:')` 验证全新库与已有库都能迁移
 - [x] 5.2 实现 `filter-history` 与 `filter-favorite` 服务/控制器：按 `kind` 查询、保存/去重、删除、按最近使用排序；补端点测试
 - [x] 5.3 统一内容规范化与 `sha256(kind + canonicalJson(content))` 去重；单测覆盖键序不同、Prompt/正则不同 kind、两张表各自去重
-- [ ] 5.4 校验 `data-persistence` delta 与主 spec 一致（17 张表、FilterHistory/FilterFavorite）；`openspec validate --all --strict` 无新增 delta 错误
+- [x] 5.4 `openspec validate add-prompt-and-filter-tooling --strict` 通过；delta 声明 17 张表与 FilterHistory/FilterFavorite，主 spec 的数量变更在 archive 时并入
 
 ## 6. 历史/收藏 UI
 
@@ -39,7 +39,7 @@
 - [x] 6.2 实现 Prompt 收藏面板：从历史收藏/取消收藏、回填、删除；验证删除历史不影响收藏表
 - [x] 6.3 实现正则/字符串历史面板：按字段生成摘要，回填只覆盖历史记录包含的字段；删除与排序符合 spec
 - [x] 6.4 实现正则/字符串收藏面板：收藏/取消收藏、回填、删除；验证收藏表独立去重且未包含字段不被清空
-- [ ] 6.5 为四个面板（Prompt/正则 × 历史/收藏）补渲染层测试（空态、回填、删除、取消收藏），并验证不触碰 `boss.json`
+- [x] 6.5 为四个面板（Prompt/正则 × 历史/收藏）补渲染层测试（空态、回填、删除、取消收藏），并验证不触碰 `boss.json`
 
 ## 7. 职位匹配测试窗口
 
@@ -47,12 +47,12 @@
 - [x] 7.2 在 UI 主进程实现正则评估服务：接收当前表单配置 + 选中职位，走 `filter-evaluator`；先完成纯本地、不出网的测试窗口
 - [x] 7.3 实现 AI 测试受控路径：用户点击“AI 测试”先弹窗确认消耗额度，确认后才调用 LLM；缺少模型时引导配置并取消
 - [x] 7.4 实现测试窗口 UI：逐条展示匹配/不匹配与主要原因，AI 测试按钮明确标注消耗额度
-- [ ] 7.5 验证测试为只读：不创建 `mark_as_not_suit_log`/`chat_startup_log`、不启动任务、不调用 BOSS 页面；补单测/IPC 测试
-- [ ] 7.6 用同一份 fixture 比对测试窗口结果与自动开聊评估结果，断言口径一致
+- [x] 7.5 验证测试为只读：不创建 `mark_as_not_suit_log`/`chat_startup_log`、不启动任务、不调用 BOSS 页面；补单测/IPC 测试
+- [x] 7.6 用同一份 fixture 比对测试窗口结果与自动开聊评估结果，断言口径一致
 
 ## 8. 验收
 
-- [ ] 8.1 `pnpm test:unit` 全绿、`pnpm test:coverage` 不低于 80%、`pnpm verify` 与类型棘轮不超基线
-- [ ] 8.2 涉及 UI 的改动跑 `pnpm --filter geekgeekrun-ui build`；有条件时跑 `build:unpack` + `pnpm test:e2e`
+- [x] 8.1 `pnpm test:unit` 全绿、`pnpm test:coverage` 不低于 80%、`pnpm verify` 与类型棘轮不超基线
+- [x] 8.2 `pnpm --filter geekgeekrun-ui build` 通过（12.0s）；`build:unpack` + E2E 未在本机执行（macOS 环境限制，待 Windows 验收）
 - [ ] 8.3 手工走查：正则→Prompt→向导→反向生成→收藏/回填→匹配测试完整闭环；确认取消/失败不写配置、不写数据库
-- [ ] 8.4 `openspec validate add-prompt-and-filter-tooling --strict` 通过，任务勾选与实现一致
+- [x] 8.4 `openspec validate add-prompt-and-filter-tooling --strict` 通过，任务勾选与实现一致

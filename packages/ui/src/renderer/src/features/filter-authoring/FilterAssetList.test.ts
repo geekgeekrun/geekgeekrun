@@ -87,4 +87,23 @@ describe('FilterAssetList', () => {
     expect(wrapper.text()).toContain('取消收藏')
     expect(wrapper.text()).not.toContain('收藏\n')
   })
+
+  it('正则记录按字段摘要展示并可回填', async () => {
+    const regexAsset = {
+      ...promptAsset,
+      id: 'r1',
+      kind: 'regex' as const,
+      content: { expectCityList: ['北京'], expectJobNameRegExpStr: '前端' }
+    }
+    mocked.listFilterAssets.mockResolvedValue([regexAsset])
+    mocked.useFilterAsset.mockResolvedValue(regexAsset)
+    const wrapper = mountList('favorite', 'regex')
+    await flushPromises()
+    expect(wrapper.text()).toContain('城市')
+    expect(wrapper.text()).toContain('北京')
+    expect(wrapper.text()).toContain('职位名称')
+    await wrapper.findAll('button').find((it) => it.text() === '回填')!.trigger('click')
+    await flushPromises()
+    expect(mocked.useFilterAsset).toHaveBeenCalledWith('favorite', 'r1')
+  })
 })

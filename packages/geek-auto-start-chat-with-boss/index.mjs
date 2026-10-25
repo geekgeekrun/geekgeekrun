@@ -48,6 +48,7 @@ import { waitForSageTimeOrJustContinue } from './sage-time.mjs'
 import cityGroupData from './cityGroup.mjs'
 import { isSalarySuit, isSalaryFilterConfigured } from './salary-filter.mjs'
 import { isBossNotActive } from './boss-activeness.mjs'
+import { evaluateJobForRegexFilters } from './filter-evaluator.mjs'
 import { buildFilterConditionSnapshot } from './filter-condition-snapshot.mjs'
 import {
   LlmJobFilterError,
@@ -1694,80 +1695,58 @@ async function toRecommendPage (hooks) {
                     }
                     // match：跳过下面所有旧正则/城市/经验/薪资判定，直接进入开聊
                   } else {
-                  if (
-                    !!blockCompanyNameRegExp && blockCompanyNameRegExp.test(selectedJobData.brandName ?? '')
-                  ) {
-                    notSuitReasonIdToStrategyMap.companyName = blockCompanyNameRegMatchStrategy
-                  }
-                  //#region
-                  // null
-                  // 刚刚活跃 // 今日活跃 // 昨日活跃 // 3日内活跃 // 本周活跃 // 2周内活跃
-                  // 本月活跃 // 2月内活跃 // 3月内活跃 // 4月内活跃 // 5月内活跃 // 近半年活跃 // 半年前活跃
-                  //#endregion
-                  // 判定在 `boss-activeness.mjs`（纯函数、有单测）。
-                  // 要点：**解析不出活跃度的一律按最不活跃处理**——
-                  // 原实现只认空字符串，null/undefined 与枚举外的文案都会落到
-                  // `indexOf === -1`，被当成「活跃度合格」放行。
-                  if (
-                    isBossNotActive(
-                      targetJobData.bossInfo.activeTimeDesc,
-                      markAsNotActiveSelectedTimeRange,
-                      {
-                        onUnknownDesc: (desc) =>
-                          console.warn(
-                            `[活跃度] 页面给出了枚举里没有的活跃时间文案「${desc}」，` +
-                              '已按最不活跃处理。若 BOSS 改了文案，需要更新 activeDescList，' +
-                              '否则所有职位都会被判为不活跃。'
-                          )
-                      }
-                    )
-                  ) {
-                    // click prevent recommend button
-                    notSuitReasonIdToStrategyMap.active = jobNotActiveStrategy
-                  }
-                  if (
-                    (Array.isArray(expectCityList) && expectCityList.length) && !expectCityList.includes(selectedJobData.cityName)
-                  ) {
-                    notSuitReasonIdToStrategyMap.city = expectCityNotMatchStrategy
-                  }
-                  if (
-                    (Array.isArray(expectWorkExpList) && expectWorkExpList.length) && !expectWorkExpList.includes(selectedJobData.jobExperience)
-                  ) {
-                    notSuitReasonIdToStrategyMap.workExp = expectWorkExpNotMatchStrategy
-                  }
-                  if (
-                    !testIfJobTitleOrDescriptionSuit(targetJobData.jobInfo, jobDetailRegExpMatchLogic)
-                  ) {
-                    notSuitReasonIdToStrategyMap.jobDetail = jobNotMatchStrategy
-                  }
-                  if (
-                    !checkIfSalarySuit(selectedJobData.salaryDesc)
-                  ) {
-                    notSuitReasonIdToStrategyMap.salary = expectSalaryNotMatchStrategy
-                  }
-                  // #endregion
-                  notSuitReasonCodes.push(...resolveNotSuitReasonCodes(notSuitReasonIdToStrategyMap))
-                  console.log('not suit reason and related strategy: ', notSuitReasonIdToStrategyMap)
-                  console.log('not suit reason codes: ', notSuitReasonCodes)
-
-                  // #region execute mark logic
-                  // 1. find the one mark on Boss
-                  const markOnBossCondition = Object.keys(notSuitReasonIdToStrategyMap).find(k => notSuitReasonIdToStrategyMap[k] === MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_BOSS)
-                  if (markOnBossCondition) {
-                    await notSuitConditionHandleMap[markOnBossCondition]()
-                    continue continueFind
-                  }
-                  // 2. if there is no condition to mark Boss, then find the one mark on local db
-                  const markOnLocalDbCondition = Object.keys(notSuitReasonIdToStrategyMap).find(k => notSuitReasonIdToStrategyMap[k] === MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_LOCAL)
-                  if (markOnLocalDbCondition) {
-                    await notSuitConditionHandleMap[markOnLocalDbCondition]()
-                    continue continueFind
-                  }
-                  // 3.
-                  const noOpCondition = Object.keys(notSuitReasonIdToStrategyMap).find(k => notSuitReasonIdToStrategyMap[k] === MarkAsNotSuitOp.NO_OP)
-                  if (noOpCondition) {
-                    await notSuitConditionHandleMap[noOpCondition]()
-                    continue continueFind
+                  const evaluation = evaluateJobForRegexFilters({
+                    job: {
+                      companyName: selectedJobData.brandName,
+                      jobName: targetJobData.jobInfo.jobName,
+                      positionName: targetJobData.jobInfo.positionName,
+                      postDescription: targetJobData.jobInfo.postDescription,
+                      cityName: selectedJobData.cityName,
+                      jobExperience: selectedJobData.jobExperience,
+                      degreeName: selectedJobData.degreeName,
+                      salaryDesc: selectedJobData.salaryDesc,
+                      activeTimeDesc: targetJobData.bossInfo.activeTimeDesc
+                    },
+                    config: {
+                      enableCompanyAllowList,
+                      expectCompanies: [...expectCompanySet],
+                      blockCompanyNameRegExpStr,
+                      expectCityList,
+                      expectWorkExpList,
+                      expectSalaryLow,
+                      expectSalaryHigh,
+                      expectSalaryCalculateWay,
+                      expectJobNameRegExpStr,
+                      expectJobTypeRegExpStr,
+                      expectJobDescRegExpStr,
+                      jobDetailRegExpMatchLogic,
+                      markAsNotActiveSelectedTimeRange
+                    }
+                  })
+                  for (const reason of evaluation.reasons) {
+                    switch (reason.code) {
+                      case 'COMPANY_BLOCKED':
+                        notSuitReasonIdToStrategyMap.companyName = blockCompanyNameRegMatchStrategy
+                        break
+                      case 'CITY_MISMATCH':
+                        notSuitReasonIdToStrategyMap.city = expectCityNotMatchStrategy
+                        break
+                      case 'WORK_EXP_MISMATCH':
+                        notSuitReasonIdToStrategyMap.workExp = expectWorkExpNotMatchStrategy
+                        break
+                      case 'JOB_DETAIL_MISMATCH':
+                        notSuitReasonIdToStrategyMap.jobDetail = jobNotMatchStrategy
+                        break
+                      case 'SALARY_MISMATCH':
+                      case 'SALARY_UNPARSABLE':
+                        notSuitReasonIdToStrategyMap.salary = expectSalaryNotMatchStrategy
+                        break
+                      case 'BOSS_INACTIVE':
+                        notSuitReasonIdToStrategyMap.active = jobNotActiveStrategy
+                        break
+                      default:
+                        break
+                    }
                   }
                   // #endregion
                   }

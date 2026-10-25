@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import ElementPlus, { ElMessage } from 'element-plus'
 import FilterMatchTestDialog from './FilterMatchTestDialog.vue'
+import { PRESET_TEST_JOBS } from './preset-jobs'
+import { getDaemonClient } from '../daemon-client'
 
 vi.mock('../daemon-client', () => ({
   getDaemonClient: vi.fn().mockRejectedValue(new Error('daemon unavailable'))
@@ -53,6 +55,22 @@ describe('FilterMatchTestDialog', () => {
     await flushPromises()
     expect(warning).toHaveBeenCalled()
     expect(evaluate).not.toHaveBeenCalled()
+  })
+
+  it('预置职位正则测试只本地调用 evaluate，不读守护进程', async () => {
+    const wrapper = mountDialog()
+    await flushPromises()
+    const vm = wrapper.vm as any
+    vm.selectedJobs = [PRESET_TEST_JOBS[0]]
+    vm.runRegexTest()
+    await flushPromises()
+    expect(evaluate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        jobs: [PRESET_TEST_JOBS[0]],
+        skipMissingFields: false
+      })
+    )
+    expect(getDaemonClient).not.toHaveBeenCalled()
   })
 
   it('AI 测试在确认前不调用模型', async () => {
