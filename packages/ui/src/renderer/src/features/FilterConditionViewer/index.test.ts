@@ -1,0 +1,42 @@
+import { describe, it, expect } from 'vitest'
+import { mount } from '@vue/test-utils'
+import FilterConditionViewer from './index.vue'
+
+const content = JSON.stringify({
+  schemaVersion: 1,
+  sources: [{ type: 'recommend' }, { type: 'search', keyword: '前端' }],
+  jobDetail: { nameRegExp: '前端', typeRegExp: '', descRegExp: '', matchLogic: 1, notMatchStrategy: 1 },
+  city: { values: ['北京', '上海'], notMatchStrategy: 3, scope: 2 },
+  salary: { low: 20, high: 35, calculateWay: 1, enabled: true, notMatchStrategy: 3, scope: 2 },
+  workExp: { values: ['3-5年'], notMatchStrategy: 3, scope: 2 },
+  company: { allowList: ['某某科技'], blockNameRegExp: '外包', blockStrategy: 1 },
+  active: { rangeIndex: 7, rangeText: '本月活跃', strategy: 1 },
+  combine: { type: 1, any: null, static: [], skipEmpty: true },
+  fieldsForUseCommonConfig: { city: true }
+})
+
+describe('FilterConditionViewer', () => {
+  it('按分节展示筛选条件，并把枚举翻译成可读文案', () => {
+    const wrapper = mount(FilterConditionViewer, { props: { content } })
+    const text = wrapper.text()
+    expect(text).toContain('数据来源')
+    expect(text).toContain('recommend、search: 前端')
+    expect(text).toContain('期望城市')
+    expect(text).toContain('北京、上海')
+    expect(text).toContain('不操作')
+    expect(text).toContain('全部满足（AND）')
+    expect(text).toContain('本月活跃')
+    expect(text).toContain('公司名黑名单正则')
+    expect(text).toContain('外包')
+  })
+
+  it('内容不是合法 JSON 时原样展示，不崩溃', () => {
+    const wrapper = mount(FilterConditionViewer, { props: { content: '{not-json' } })
+    expect(wrapper.text()).toContain('{not-json')
+  })
+
+  it('原始 JSON 可展开查看', () => {
+    const wrapper = mount(FilterConditionViewer, { props: { content } })
+    expect(wrapper.find('details').text()).toContain('原始 JSON')
+  })
+})

@@ -48,6 +48,8 @@ import { waitForSageTimeOrJustContinue } from './sage-time.mjs'
 import cityGroupData from './cityGroup.mjs'
 import { isSalarySuit, isSalaryFilterConfigured } from './salary-filter.mjs'
 import { isBossNotActive } from './boss-activeness.mjs'
+import { buildFilterConditionSnapshot } from './filter-condition-snapshot.mjs'
+import { resolveNotSuitReasonCodes } from './not-suit-reasons.mjs'
 import { pickCityMismatchJobIds } from './job-prefilter.mjs'
 const flattedCityList = []
 ;(cityGroupData?.zpData?.cityGroup ?? []).forEach(it => {
@@ -379,6 +381,44 @@ const blockCompanyNameRegExp = (() => {
   }
 })()
 const blockCompanyNameRegMatchStrategy = readConfigFile('boss.json').blockCompanyNameRegMatchStrategy ?? MarkAsNotSuitOp.NO_OP
+
+/**
+ * 本次运行的筛选条件快照。配置在 worker 启动时读入后不再变化，所以只构建一次；
+ * 每次标记都把同一个对象随 payload 发给 daemon，由 daemon 规范化 + 按内容去重。
+ */
+const filterConditionSnapshot = buildFilterConditionSnapshot({
+  fieldsForUseCommonConfig,
+  normalizedJobSource,
+  expectJobNameRegExpStr,
+  expectJobTypeRegExpStr,
+  expectJobDescRegExpStr,
+  expectJobRegExpStr,
+  jobDetailRegExpMatchLogic,
+  jobNotMatchStrategy,
+  expectCityList,
+  expectCityNotMatchStrategy,
+  strategyScopeOptionWhenMarkJobCityNotMatch,
+  expectSalaryLow,
+  expectSalaryHigh,
+  expectSalaryCalculateWay,
+  isSalaryFilterEnabled,
+  expectSalaryNotMatchStrategy,
+  strategyScopeOptionWhenMarkSalaryNotMatch,
+  expectWorkExpList,
+  expectWorkExpNotMatchStrategy,
+  strategyScopeOptionWhenMarkJobWorkExpNotMatch,
+  targetCompanyList,
+  enableCompanyAllowList,
+  blockCompanyNameRegExpStr,
+  blockCompanyNameRegMatchStrategy,
+  markAsNotActiveSelectedTimeRange,
+  activeTimeRangeText: activeDescList[markAsNotActiveSelectedTimeRange] ?? null,
+  jobNotActiveStrategy,
+  combineRecommendJobFilterType,
+  anyCombineRecommendJobFilter,
+  staticCombineRecommendJobFilterConditions,
+  isSkipEmptyConditionForCombineRecommendJobFilter
+})
 
 /**
  * @type { import('puppeteer').Browser }
@@ -1209,12 +1249,22 @@ async function toRecommendPage (hooks) {
 
                   //#region collect not suit reasons
                   const notSuitReasonIdToStrategyMap = {}
+                  // 本次命中的全部原因（在下面条件判定后填充）；handler 通过闭包读它
+                  const notSuitReasonCodes = []
+                  const notSuitMarkContext = {
+                    notSuitReasons: notSuitReasonCodes,
+                    filterConditions: filterConditionSnapshot
+                  }
+                  // 所有 handler 都经这里调用，保证「执行标记」和「记录全部原因/条件」
+                  // 不会因为漏改某一处而分裂。
+                  const markAsNotSuit = (jobData, opts) =>
+                    hooks.jobMarkedAsNotSuit.promise(jobData, { ...opts, ...notSuitMarkContext })
                   const notSuitConditionHandleMap = {
                     async companyName() {
                       blockJobNotSuit.add(targetJobData.jobInfo.encryptId)
                       if (blockCompanyNameRegMatchStrategy === MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_LOCAL && !await page.$('.job-detail-box .job-detail-operate .not-suitable')) {
                         try {
-                          await hooks.jobMarkedAsNotSuit.promise(
+                          await markAsNotSuit(
                             targetJobData,
                             {
                               markFrom: ChatStartupFrom.AutoFromRecommendList,
@@ -1234,7 +1284,7 @@ async function toRecommendPage (hooks) {
                             hooks
                           })
                           const { chosenReasonInUi } = await markJobAsNotSuitInRecommendPage(MarkAsNotSuitReason.COMPANY_NAME_NOT_SUIT)
-                          await hooks.jobMarkedAsNotSuit.promise(
+                          await markAsNotSuit(
                             targetJobData,
                             {
                               markFrom: ChatStartupFrom.AutoFromRecommendList,
@@ -1255,7 +1305,7 @@ async function toRecommendPage (hooks) {
                       blockBossNotActive.add(targetJobData.jobInfo.encryptUserId)
                       if (jobNotActiveStrategy === MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_LOCAL || !await page.$('.job-detail-box .job-detail-operate .not-suitable')) {
                         try {
-                          await hooks.jobMarkedAsNotSuit.promise(
+                          await markAsNotSuit(
                             targetJobData,
                             {
                               markFrom: ChatStartupFrom.AutoFromRecommendList,
@@ -1275,7 +1325,7 @@ async function toRecommendPage (hooks) {
                             hooks
                           })
                           const { chosenReasonInUi } = await markJobAsNotSuitInRecommendPage(MarkAsNotSuitReason.BOSS_INACTIVE)
-                          await hooks.jobMarkedAsNotSuit.promise(
+                          await markAsNotSuit(
                             targetJobData,
                             {
                               markFrom: ChatStartupFrom.AutoFromRecommendList,
@@ -1297,7 +1347,7 @@ async function toRecommendPage (hooks) {
                       blockJobNotSuit.add(targetJobData.jobInfo.encryptId)
                       if (expectCityNotMatchStrategy === MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_LOCAL || !await page.$('.job-detail-box .job-detail-operate .not-suitable')) {
                         try {
-                          await hooks.jobMarkedAsNotSuit.promise(
+                          await markAsNotSuit(
                             targetJobData,
                             {
                               markFrom: ChatStartupFrom.AutoFromRecommendList,
@@ -1317,7 +1367,7 @@ async function toRecommendPage (hooks) {
                             hooks
                           })
                           const { chosenReasonInUi } = await markJobAsNotSuitInRecommendPage(MarkAsNotSuitReason.JOB_CITY_NOT_SUIT)
-                          await hooks.jobMarkedAsNotSuit.promise(
+                          await markAsNotSuit(
                             targetJobData,
                             {
                               markFrom: ChatStartupFrom.AutoFromRecommendList,
@@ -1338,7 +1388,7 @@ async function toRecommendPage (hooks) {
                       blockJobNotSuit.add(targetJobData.jobInfo.encryptId)
                       if (expectWorkExpNotMatchStrategy === MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_LOCAL || !await page.$('.job-detail-box .job-detail-operate .not-suitable')) {
                         try {
-                          await hooks.jobMarkedAsNotSuit.promise(
+                          await markAsNotSuit(
                             targetJobData,
                             {
                               markFrom: ChatStartupFrom.AutoFromRecommendList,
@@ -1358,7 +1408,7 @@ async function toRecommendPage (hooks) {
                             hooks
                           })
                           const { chosenReasonInUi } = await markJobAsNotSuitInRecommendPage(MarkAsNotSuitReason.JOB_WORK_EXP_NOT_SUIT)
-                          await hooks.jobMarkedAsNotSuit.promise(
+                          await markAsNotSuit(
                             targetJobData,
                             {
                               markFrom: ChatStartupFrom.AutoFromRecommendList,
@@ -1379,7 +1429,7 @@ async function toRecommendPage (hooks) {
                       blockJobNotSuit.add(targetJobData.jobInfo.encryptId)
                       if (jobNotMatchStrategy === MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_LOCAL || !await page.$('.job-detail-box .job-detail-operate .not-suitable')) {
                         try {
-                          await hooks.jobMarkedAsNotSuit.promise(
+                          await markAsNotSuit(
                             targetJobData,
                             {
                               markFrom: ChatStartupFrom.AutoFromRecommendList,
@@ -1399,7 +1449,7 @@ async function toRecommendPage (hooks) {
                             hooks
                           })
                           const { chosenReasonInUi } = await markJobAsNotSuitInRecommendPage(MarkAsNotSuitReason.JOB_NOT_SUIT)
-                          await hooks.jobMarkedAsNotSuit.promise(
+                          await markAsNotSuit(
                             targetJobData,
                             {
                               markFrom: ChatStartupFrom.AutoFromRecommendList,
@@ -1421,7 +1471,7 @@ async function toRecommendPage (hooks) {
                       blockJobNotSuit.add(targetJobData.jobInfo.encryptId)
                       if (expectSalaryNotMatchStrategy === MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_LOCAL || !await page.$('.job-detail-box .job-detail-operate .not-suitable')) {
                         try {
-                          await hooks.jobMarkedAsNotSuit.promise(
+                          await markAsNotSuit(
                             targetJobData,
                             {
                               markFrom: ChatStartupFrom.AutoFromRecommendList,
@@ -1443,7 +1493,7 @@ async function toRecommendPage (hooks) {
                             hooks
                           })
                           const { chosenReasonInUi } = await markJobAsNotSuitInRecommendPage(MarkAsNotSuitReason.JOB_SALARY_NOT_SUIT)
-                          await hooks.jobMarkedAsNotSuit.promise(
+                          await markAsNotSuit(
                             targetJobData,
                             {
                               markFrom: ChatStartupFrom.AutoFromRecommendList,
@@ -1515,7 +1565,9 @@ async function toRecommendPage (hooks) {
                     notSuitReasonIdToStrategyMap.salary = expectSalaryNotMatchStrategy
                   }
                   // #endregion
+                  notSuitReasonCodes.push(...resolveNotSuitReasonCodes(notSuitReasonIdToStrategyMap))
                   console.log('not suit reason and related strategy: ', notSuitReasonIdToStrategyMap)
+                  console.log('not suit reason codes: ', notSuitReasonCodes)
 
                   // #region execute mark logic
                   // 1. find the one mark on Boss

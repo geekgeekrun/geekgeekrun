@@ -210,6 +210,7 @@ function mountLib() {
         ElTable: ElTableStub,
         ElTableColumn: ElTableColumnStub,
         ElPagination: ElPaginationStub,
+        ElTag: passthrough('ElTag'),
         ElDrawer: passthrough('ElDrawer'),
         JobInfoSnapshot: passthrough('JobInfoSnapshot')
       }
@@ -310,6 +311,59 @@ describe('MarkAsNotSuitRecord', () => {
     expect(invoke).toHaveBeenCalledWith('open-site-with-boss-cookie', {
       url: 'https://www.zhipin.com/job_detail/j1.html'
     })
+  })
+
+  it('展示全部不合适原因，并可打开标记时的筛选条件', async () => {
+    const row = {
+      ...rows[0],
+      notSuitReasons: JSON.stringify([
+        MarkAsNotSuitReason.BOSS_INACTIVE,
+        MarkAsNotSuitReason.JOB_CITY_NOT_SUIT
+      ]),
+      filterConditionSnapshotId: 'a'.repeat(64),
+      filterConditionContent: JSON.stringify({
+        schemaVersion: 1,
+        sources: [{ type: 'recommend' }],
+        jobDetail: { nameRegExp: '前端', matchLogic: 1, notMatchStrategy: 1 },
+        city: { values: ['北京', '上海'], notMatchStrategy: 3, scope: 2 },
+        salary: {
+          low: 20,
+          high: 35,
+          calculateWay: 1,
+          enabled: true,
+          notMatchStrategy: 3,
+          scope: 2
+        },
+        workExp: { values: ['3-5年'], notMatchStrategy: 3, scope: 2 },
+        company: { allowList: ['某某科技'], blockNameRegExp: '外包', blockStrategy: 1 },
+        active: { rangeIndex: 7, rangeText: '本月活跃', strategy: 1 },
+        combine: { type: 1, any: null, static: [], skipEmpty: true },
+        fieldsForUseCommonConfig: { city: true }
+      })
+    }
+    fetchMock.mockResolvedValue(daemonJson(paged([row])))
+    const wrapper = mountLib()
+    await flushPromises()
+
+    const text = wrapper.text()
+    expect(text).toContain('BOSS不活跃')
+    expect(text).toContain('工作地不合适')
+    expect(wrapper.findAll('button').some((b) => b.text() === '查看')).toBe(true)
+
+    const btn = wrapper.findAll('button').find((b) => b.text() === '查看')
+    await btn!.trigger('click')
+    expect((wrapper.vm as any).filterConditionDrawerVisible).toBe(true)
+    expect(wrapper.text()).toContain('期望城市')
+    expect(wrapper.text()).toContain('北京、上海')
+  })
+
+  it('筛选条件缺失时旧数据仍能展示主原因，查看按钮禁用', async () => {
+    fetchMock.mockResolvedValue(daemonJson(paged([rows[0]])))
+    const wrapper = mountLib()
+    await flushPromises()
+    expect(wrapper.text()).toContain('BOSS不活跃')
+    const btn = wrapper.findAll('button').find((b) => b.text() === '查看')
+    expect(btn?.attributes('disabled')).toBeDefined()
   })
 
   it('查询抛错时清空表格且不崩溃', async () => {

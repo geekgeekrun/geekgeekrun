@@ -18,5 +18,10 @@ export class VMarkAsNotSuitLog {
   markFrom: ChatStartupFrom;
   markReason: MarkAsNotSuitReason;
   extInfo: string;
+  /** JSON 数组（MarkAsNotSuitReason[]），null/undefined = 旧数据 */
+  notSuitReasons?: string;
+  filterConditionSnapshotId?: string;
+  /** 标记时筛选条件的规范化 JSON 原文 */
+  filterConditionContent?: string;
   companyName: string;
 }

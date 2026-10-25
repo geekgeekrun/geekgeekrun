@@ -1,0 +1,67 @@
+import { describe, it, expect } from 'vitest'
+import { buildFilterConditionSnapshot } from './filter-condition-snapshot.mjs'
+
+const baseInput = {
+  fieldsForUseCommonConfig: { city: true },
+  normalizedJobSource: [{ type: 'recommend' }],
+  expectJobNameRegExpStr: '前端',
+  expectJobTypeRegExpStr: '',
+  expectJobDescRegExpStr: '',
+  expectJobRegExpStr: '',
+  jobDetailRegExpMatchLogic: 1,
+  jobNotMatchStrategy: 1,
+  expectCityList: ['上海', '北京'],
+  expectCityNotMatchStrategy: 3,
+  strategyScopeOptionWhenMarkJobCityNotMatch: 2,
+  expectSalaryLow: 20,
+  expectSalaryHigh: 35,
+  expectSalaryCalculateWay: 1,
+  isSalaryFilterEnabled: true,
+  expectSalaryNotMatchStrategy: 3,
+  strategyScopeOptionWhenMarkSalaryNotMatch: 2,
+  expectWorkExpList: ['5-10年', '3-5年'],
+  expectWorkExpNotMatchStrategy: 3,
+  strategyScopeOptionWhenMarkJobWorkExpNotMatch: 2,
+  targetCompanyList: ['B 公司', 'A 公司'],
+  enableCompanyAllowList: true,
+  blockCompanyNameRegExpStr: '外包',
+  blockCompanyNameRegMatchStrategy: 1,
+  markAsNotActiveSelectedTimeRange: 7,
+  activeTimeRangeText: '本月活跃',
+  jobNotActiveStrategy: 1,
+  combineRecommendJobFilterType: 1,
+  anyCombineRecommendJobFilter: { a: 1 },
+  staticCombineRecommendJobFilterConditions: [],
+  isSkipEmptyConditionForCombineRecommendJobFilter: true
+}
+
+describe('buildFilterConditionSnapshot', () => {
+  it('集合型数组排序，便于相同配置去重', () => {
+    const snapshot = buildFilterConditionSnapshot(baseInput)
+    expect(snapshot.city.values).toEqual(['上海', '北京'].sort())
+    expect(snapshot.workExp.values).toEqual(['5-10年', '3-5年'].sort())
+    expect(snapshot.company.allowList).toEqual(['B 公司', 'A 公司'].sort())
+  })
+
+  it('包含所有会参与筛选的字段，且不含易变值', () => {
+    const snapshot = buildFilterConditionSnapshot(baseInput)
+    expect(snapshot.schemaVersion).toBe(1)
+    expect(snapshot.sources).toEqual([{ type: 'recommend' }])
+    expect(snapshot.jobDetail).toMatchObject({
+      nameRegExp: '前端',
+      matchLogic: 1,
+      notMatchStrategy: 1
+    })
+    expect(snapshot.salary).toMatchObject({ low: 20, high: 35, enabled: true })
+    expect(snapshot.active).toMatchObject({ rangeIndex: 7, rangeText: '本月活跃' })
+    expect(snapshot.combine).toMatchObject({ type: 1, skipEmpty: true })
+    // 易变值不应出现
+    expect(JSON.stringify(snapshot)).not.toMatch(/capturedAt|timestamp|Date\(/)
+  })
+
+  it('同一份输入每次生成相同结构（可安全用于内容 hash）', () => {
+    expect(JSON.stringify(buildFilterConditionSnapshot(baseInput))).toBe(
+      JSON.stringify(buildFilterConditionSnapshot({ ...baseInput }))
+    )
+  })
+})

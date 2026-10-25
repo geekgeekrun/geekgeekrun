@@ -44,7 +44,9 @@ export async function saveMarkAsNotSuitRecord(
   ctx: { encryptUserId: string },
   opts: {
     autoStartupChatRecordId?: number; markFrom?: any; extInfo?: any;
-    markReason?: string; markOp?: string; jobSource?: any
+    markReason?: number | string; markOp?: number | string; jobSource?: any;
+    notSuitReasons?: number[];
+    filterConditions?: unknown;
   } = {}
 ): Promise<void> {
   await daemonPost('/api/records/not-suit', { _jobInfo, ctx, opts })

@@ -54,7 +54,7 @@ TBD - created by archiving change baseline-project-state. Update Purpose after a
 
 ### Requirement: 实体与表结构
 
-本包 SHALL 定义 14 张基础表实体，TypeORM 默认命名策略把 PascalCase 类名转为 snake_case 表名（`BossInfo` → `boss_info`）。快照类实体 `BossInfo`/`CompanyInfo`/`JobInfo`/`UserInfo` MUST 以加密 id（`encryptBossId`/`encryptCompanyId`/`encryptJobId`/`encryptUserId`）为非自增主键；`CompanyInfo` 的 `scaleLow`/`scaleHigh` 与 `JobInfo` 的 `salaryLow`/`salaryHigh`/`salaryMonth` MUST 由解析工具从中文文案抽取为整数列。日志/记录类实体（`ChatStartupLog`、`MarkAsNotSuitLog`、`BossActiveStatusRecord`、`JobHireStatusRecord`、`AutoStartChatRunRecord`、`ChatMessageRecord`、`LlmModelUsageRecord`）SHALL 各自记录相应运行痕迹。表间关系 SHALL 全部为"逻辑外键"——各实体以普通 `varchar` 列互相引用，MUST NOT 使用任何 `@ManyToOne`/`@JoinColumn` 关系装饰器或 `FOREIGN KEY` 约束。
+本包 SHALL 定义 15 张基础表实体，TypeORM 默认命名策略把 PascalCase 类名转为 snake_case 表名（`BossInfo` → `boss_info`）。快照类实体 `BossInfo`/`CompanyInfo`/`JobInfo`/`UserInfo` MUST 以加密 id（`encryptBossId`/`encryptCompanyId`/`encryptJobId`/`encryptUserId`）为非自增主键；`CompanyInfo` 的 `scaleLow`/`scaleHigh` 与 `JobInfo` 的 `salaryLow`/`salaryHigh`/`salaryMonth` MUST 由解析工具从中文文案抽取为整数列。日志/记录类实体（`ChatStartupLog`、`MarkAsNotSuitLog`、`BossActiveStatusRecord`、`JobHireStatusRecord`、`AutoStartChatRunRecord`、`ChatMessageRecord`、`LlmModelUsageRecord`）SHALL 各自记录相应运行痕迹；`MarkAsNotSuitLog` 另 SHALL 以 `notSuitReasons`（JSON 数组）记录命中的全部原因、以 `filterConditionSnapshotId` 引用筛选条件快照。表间关系 SHALL 全部为"逻辑外键"——各实体以普通 `varchar` 列互相引用，MUST NOT 使用任何 `@ManyToOne`/`@JoinColumn` 关系装饰器或 `FOREIGN KEY` 约束。
 
 #### Scenario: 岗位快照存加工后字段而非原始文案
 
@@ -80,9 +80,36 @@ Boss/Company/Job 三类实体 SHALL 采用"快照表 + 变更日志表"双写模
 - **WHEN** 上一版与当前版在被比较的关键字段（`postDescription` 先经空白归一化）上完全相等
 - **THEN** 本包 MUST NOT 追加新的变更日志行，但 MUST 仍 upsert 一次刷新快照表主记录（仅 `boss_info` 快照含 `date` 列会刷新；`job_info`/`company_info` 无 `date` 列，仅重写既有列）
 
+### Requirement: 不合适记录的全量原因与筛选条件快照
+
+一次自动开聊可能同时命中多个不合适条件（公司名、活跃度、城市、工作经验、职位详情、薪资）。
+`mark_as_not_suit_log` SHALL 在 `notSuitReasons` 中以 JSON 数组记录**全部**命中原因
+（`MarkAsNotSuitReason` 整数），`markReason` 仍保留为实际执行标记时选中的主原因；
+旧数据/手动标记没有数组时，服务端 SHALL 至少把主原因写入数组。
+
+标记时生效的筛选条件 SHALL 保存为一份可对照的快照：`filter_condition_snapshot` 表以
+`id = sha256(canonicalJson(content))` 为主键，`content` 为规范化 JSON（对象键递归排序），
+`mark_as_not_suit_log.filterConditionSnapshotId` 引用该 id。语义相同、键序不同的条件
+MUST 命中同一个 id；相同内容 MUST 只保留一行。
+
+#### Scenario: 一次命中多个条件时记录全部原因
+
+- **WHEN** 某职位同时命中城市、薪资与活跃度条件，并触发了其中一条标记动作
+- **THEN** 该条 `mark_as_not_suit_log.notSuitReasons` SHALL 包含这三个原因，`markReason` 为实际执行的那一个
+
+#### Scenario: 相同筛选条件只落一份快照
+
+- **WHEN** 两次标记携带语义相同、但对象键顺序不同的筛选条件
+- **THEN** 两条 mark 记录 MUST 引用同一个 `filterConditionSnapshotId`，快照表 MUST 只有一行
+
+#### Scenario: 界面按快照对照原因
+
+- **WHEN** UI 查询 `v_mark_as_not_suit_log`
+- **THEN** 视图 SHALL 暴露 `notSuitReasons`、`filterConditionSnapshotId` 与快照原文 `filterConditionContent`，供「全部原因」与「筛选条件」展示
+
 ### Requirement: 只读视图实体（V\*）
 
-本包 SHALL 定义 5 个 TypeORM `@ViewEntity` 只读视图实体，把分散在多张基础表的字段用 `LEFT JOIN` 拼成可直接展示的宽表：`VBossLibrary`（`v_boss_library`）、`VCompanyLibrary`（`v_company_library`）、`VJobLibrary`（`v_job_library`）、`VChatStartupLog`（`v_chat_startup_log`）、`VMarkAsNotSuitLog`（`v_mark_as_not_suit_log`）。视图的 SQL MUST 写死在实体的 `expression` 字符串中，由迁移物化为真正的 `CREATE VIEW`。这些视图 SHALL 供 UI 的"岗位库/Boss 库/公司库/开聊记录/标记不合适记录"页面查询消费。
+本包 SHALL 定义 5 个 TypeORM `@ViewEntity` 只读视图实体，把分散在多张基础表的字段用 `LEFT JOIN` 拼成可直接展示的宽表：`VBossLibrary`（`v_boss_library`）、`VCompanyLibrary`（`v_company_library`）、`VJobLibrary`（`v_job_library`）、`VChatStartupLog`（`v_chat_startup_log`）、`VMarkAsNotSuitLog`（`v_mark_as_not_suit_log`）。视图的 SQL MUST 写死在实体的 `expression` 字符串中，由迁移物化为真正的 `CREATE VIEW`。这些视图 SHALL 供 UI 的"岗位库/Boss 库/公司库/开聊记录/标记不合适记录"页面查询消费。`VMarkAsNotSuitLog` SHALL 额外 `LEFT JOIN` `filter_condition_snapshot`，暴露标记时的条件原文。
 
 #### Scenario: 岗位库视图拼接 Boss 与公司名
 

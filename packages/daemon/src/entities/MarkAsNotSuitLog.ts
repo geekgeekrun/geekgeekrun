@@ -50,4 +50,21 @@ export class MarkAsNotSuitLog {
     type: 'int'
   })
   jobSource?: JobSource;
+
+  /**
+   * 本次命中的**全部**不合适原因（JSON 数组，元素为 MarkAsNotSuitReason）。
+   * `markReason` 仍保留为「实际执行标记时选中的主原因」，供旧查询/旧数据兼容。
+   */
+  @Column({
+    nullable: true,
+    type: 'varchar'
+  })
+  notSuitReasons?: string;
+
+  /** 指向 filter_condition_snapshot.id；null 表示旧数据或未采集条件 */
+  @Column({
+    nullable: true,
+    type: 'varchar'
+  })
+  filterConditionSnapshotId?: string;
 }

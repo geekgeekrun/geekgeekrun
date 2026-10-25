@@ -11,4 +11,7 @@ export class MarkAsNotSuitLog {
   extInfo?: string
   autoStartupChatRecordId?: number;
   jobSource?: JobSource;
+  /** JSON 数组（MarkAsNotSuitReason[]） */
+  notSuitReasons?: string;
+  filterConditionSnapshotId?: string;
 }

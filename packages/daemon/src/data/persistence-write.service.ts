@@ -20,6 +20,7 @@ import { ChatMessageRecord } from '../entities/ChatMessageRecord.js'
 import { LlmModelUsageRecord } from '../entities/LlmModelUsageRecord.js'
 import { JobHireStatusRecord } from '../entities/JobHireStatusRecord.js'
 import { UserInfo } from '../entities/UserInfo.js'
+import { saveFilterConditionSnapshot } from './condition-snapshot.js'
 
 function getBossInfoIfIsEqual(savedOne: any, currentOne: any): boolean {
   if (savedOne === currentOne) return true
@@ -231,12 +232,34 @@ export async function saveMarkAsNotSuitRecord(
   ctx: { encryptUserId: string },
   opts: {
     autoStartupChatRecordId?: number; markFrom?: any; extInfo?: any;
-    markReason?: string; markOp?: string; jobSource?: any
+    markReason?: number | string; markOp?: number | string; jobSource?: any;
+    /** 本次命中的**全部**原因（MarkAsNotSuitReason[]） */
+    notSuitReasons?: number[];
+    /** 标记时生效的筛选条件；由服务端规范化 + 按内容 hash 去重 */
+    filterConditions?: unknown;
   } = {},
   ds?: DataSource
 ): Promise<void> {
   const _ds = await resolveDs(ds)
   const { jobInfo } = _jobInfo
+
+  const reasons = Array.isArray(opts.notSuitReasons)
+    ? [...new Set(
+        opts.notSuitReasons.filter(
+          (reason): reason is number => typeof reason === 'number' && Number.isInteger(reason)
+        )
+      )]
+    : []
+  // 旧调用方/手动标记没有数组：至少把主原因记进去，避免新旧数据口径分裂
+  if (reasons.length === 0 && typeof opts.markReason === 'number') {
+    reasons.push(opts.markReason)
+  }
+
+  const filterConditionSnapshotId =
+    opts.filterConditions && typeof opts.filterConditions === 'object'
+      ? await saveFilterConditionSnapshot(_ds, opts.filterConditions)
+      : undefined
+
   const log = new MarkAsNotSuitLog()
   Object.assign(log, {
     date: new Date(),
@@ -247,7 +270,9 @@ export async function saveMarkAsNotSuitRecord(
     markReason: opts.markReason,
     extInfo: opts.extInfo ? JSON.stringify(opts.extInfo) : undefined,
     markOp: opts.markOp,
-    jobSource: opts.jobSource
+    jobSource: opts.jobSource,
+    notSuitReasons: reasons.length ? JSON.stringify(reasons) : undefined,
+    filterConditionSnapshotId
   })
   await _ds.getRepository(MarkAsNotSuitLog).save(log)
 }

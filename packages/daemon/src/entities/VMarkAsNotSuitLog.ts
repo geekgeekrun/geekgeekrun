@@ -10,6 +10,9 @@ const { ViewEntity, ViewColumn } = typeorm;
     mark_as_not_suit_log.markFrom,
     mark_as_not_suit_log.markReason,
     mark_as_not_suit_log.extInfo,
+    mark_as_not_suit_log.notSuitReasons,
+    mark_as_not_suit_log.filterConditionSnapshotId,
+    filter_condition_snapshot.content AS filterConditionContent,
     boss_info.name AS bossName,
     company_info.name AS companyName
   FROM
@@ -18,6 +21,7 @@ const { ViewEntity, ViewColumn } = typeorm;
     LEFT JOIN user_info ON mark_as_not_suit_log.encryptCurrentUserId = user_info.encryptUserId
     LEFT JOIN boss_info ON boss_info.encryptBossId = job_info.encryptBossId
     LEFT JOIN company_info ON company_info.encryptCompanyId = job_info.encryptCompanyId
+    LEFT JOIN filter_condition_snapshot ON filter_condition_snapshot.id = mark_as_not_suit_log.filterConditionSnapshotId
     `,
 })
 export class VMarkAsNotSuitLog {
@@ -71,6 +75,17 @@ export class VMarkAsNotSuitLog {
 
   @ViewColumn()
   extInfo: string;
+
+  /** JSON 数组（MarkAsNotSuitReason[]），null = 旧数据 */
+  @ViewColumn()
+  notSuitReasons?: string;
+
+  @ViewColumn()
+  filterConditionSnapshotId?: string;
+
+  /** 快照的规范化 JSON 原文；旧数据/无快照时为 null */
+  @ViewColumn()
+  filterConditionContent?: string;
 
   @ViewColumn()
   companyName: string;

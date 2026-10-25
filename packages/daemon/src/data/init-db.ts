@@ -14,6 +14,7 @@ import { ChatStartupLog } from '../entities/ChatStartupLog.js'
 import { CompanyInfo } from '../entities/CompanyInfo.js'
 import { CompanyInfoChangeLog } from '../entities/CompanyInfoChangeLog.js'
 import { JobHireStatusRecord } from '../entities/JobHireStatusRecord.js'
+import { FilterConditionSnapshot } from '../entities/FilterConditionSnapshot.js'
 import { JobInfo } from '../entities/JobInfo.js'
 import { JobInfoChangeLog } from '../entities/JobInfoChangeLog.js'
 import { LlmModelUsageRecord } from '../entities/LlmModelUsageRecord.js'
@@ -32,6 +33,7 @@ import { UpdateBossInfoTable1732032381304 } from '../migrations/1732032381304-Up
 import { AddColumnForMarkAsNotSuitLog1746092370665 } from '../migrations/1746092370665-AddColumnForMarkAsNotSuitLog.js'
 import { AddJobSourceColumnForChatStartupLogAndMarkAsNotSuitLog1752380078526 } from '../migrations/1752380078526-AddJobSourceColumnForChatStartupLogAndMarkAsNotSuitLog.js'
 import { AddJobHireStatusTable1766466476822 } from '../migrations/1766466476822-AddJobHireStatusTable.js'
+import { AddNotSuitReasonsAndFilterConditionSnapshot1792870000000 } from '../migrations/1792870000000-AddNotSuitReasonsAndFilterConditionSnapshot.js'
 
 export function initDb(dbFilePath: string) {
   const { DataSource } = typeorm
@@ -60,7 +62,8 @@ export function initDb(dbFilePath: string) {
       VMarkAsNotSuitLog,
       ChatMessageRecord,
       LlmModelUsageRecord,
-      JobHireStatusRecord
+      JobHireStatusRecord,
+      FilterConditionSnapshot
     ],
     migrations: [
       Init1000000000000,
@@ -68,7 +71,8 @@ export function initDb(dbFilePath: string) {
       UpdateBossInfoTable1732032381304,
       AddColumnForMarkAsNotSuitLog1746092370665,
       AddJobSourceColumnForChatStartupLogAndMarkAsNotSuitLog1752380078526,
-      AddJobHireStatusTable1766466476822
+      AddJobHireStatusTable1766466476822,
+      AddNotSuitReasonsAndFilterConditionSnapshot1792870000000
     ],
     migrationsRun: true
   })

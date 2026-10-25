@@ -162,14 +162,16 @@ export default class SqlitePlugin {
 
     hooks.jobMarkedAsNotSuit.tapPromise(
       'SqlitePlugin',
-      async (_jobInfo: any, { markFrom = ChatStartupFrom.AutoFromRecommendList, markReason = undefined, extInfo = undefined, markOp = undefined, jobSource = undefined }: any = {}) => {
+      async (_jobInfo: any, { markFrom = ChatStartupFrom.AutoFromRecommendList, markReason = undefined, extInfo = undefined, markOp = undefined, jobSource = undefined, notSuitReasons = undefined, filterConditions = undefined }: any = {}) => {
         await saveMarkAsNotSuitRecord(null, _jobInfo, this.userInfo, {
           autoStartupChatRecordId: this.runRecordId,
           markFrom,
           markReason,
           extInfo,
           markOp,
-          jobSource
+          jobSource,
+          notSuitReasons,
+          filterConditions
         })
       }
     )

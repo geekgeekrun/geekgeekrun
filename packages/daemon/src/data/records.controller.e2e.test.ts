@@ -62,6 +62,70 @@ afterAll(async () => {
   fs.rmSync(runtimeDir, { recursive: true, force: true })
 })
 
+// ─── 不合适：全部原因 + 筛选条件快照 ────────────────────────────────
+
+describe('POST /api/records/not-suit → 原因数组与筛选条件快照', () => {
+  it('写入全部原因，并把条件快照关联回查询结果；相同内容只建一份快照', async () => {
+    const jobId = `job-snapshot-${Date.now()}`
+    const filterConditions = {
+      schemaVersion: 1,
+      city: { values: ['北京', '上海'] },
+      salary: { low: 20, high: 35, enabled: true }
+    }
+
+    const write = (conditions: unknown) =>
+      http('POST', '/api/records/not-suit', {
+        _jobInfo: { jobInfo: { encryptId: jobId } },
+        ctx: { encryptUserId: 'user-snapshot' },
+        opts: {
+          markReason: 1,
+          notSuitReasons: [1, 4, 6],
+          filterConditions: conditions
+        }
+      })
+
+    expect([200, 201]).toContain((await write(filterConditions)).status)
+    // 键序不同、语义相同 —— 应当命中同一份快照
+    const second = await write({
+      salary: { enabled: true, low: 20, high: 35 },
+      city: { values: ['北京', '上海'] },
+      schemaVersion: 1
+    })
+    expect([200, 201]).toContain(second.status)
+
+    const { status, json } = await http(
+      'GET',
+      '/api/records/markAsNotSuitRecord?pageNo=1&pageSize=100'
+    )
+    expect(status).toBe(200)
+    const records = (json.data as any[]).filter(
+      (it) => it.filterConditionSnapshotId !== null && it.filterConditionSnapshotId !== undefined
+    )
+    expect(records).toHaveLength(2)
+
+    const snapshotId = records[0].filterConditionSnapshotId as string
+    expect(snapshotId).toMatch(/^[0-9a-f]{64}$/)
+    expect(records[1].filterConditionSnapshotId).toBe(snapshotId)
+
+    for (const record of records) {
+      expect(JSON.parse(record.notSuitReasons)).toEqual([1, 4, 6])
+      expect(JSON.parse(record.filterConditionContent)).toEqual({
+        city: { values: ['北京', '上海'] },
+        salary: { enabled: true, high: 35, low: 20 },
+        schemaVersion: 1
+      })
+    }
+
+    // 快照表按内容去重：两次写入只留一行
+    const ds = await getDataSource()
+    const snapshots = await ds.query(
+      'SELECT COUNT(1) AS cnt FROM filter_condition_snapshot WHERE id = ?',
+      [snapshotId]
+    )
+    expect(Number(snapshots[0].cnt)).toBe(1)
+  })
+})
+
 // ─── hire-status 写入 + 查询 ───────────────────────────────────────
 
 describe('POST /api/records/hire-status → GET /api/records/hire-status/:encryptJobId', () => {
