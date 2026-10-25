@@ -1,0 +1,16 @@
+export declare const EMPTY_PROMPT_DRAFT: string
+export declare function normalizeRegexFormToPromptConditions(
+  form?: Record<string, unknown>
+): Record<string, unknown>
+export declare function normalizeWizardToPromptConditions(
+  conditions?: Record<string, unknown>
+): Record<string, unknown>
+export declare function renderPromptFromConditions(
+  conditions?: Record<string, unknown>
+): string
+export declare function buildPromptDraftFromRegexForm(form?: Record<string, unknown>): string
+export declare function buildPromptDraftFromWizard(conditions?: Record<string, unknown>): string
+export declare function buildPromptPolishMessages(params: {
+  draft: string
+  conditions?: Record<string, unknown>
+}): Array<{ role: string; content: string }>

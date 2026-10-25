@@ -1,0 +1,12 @@
+export declare const RULE_FIELD_LABELS: Record<string, string>
+export declare function buildRuleGenerationMessages(
+  prompt: string
+): Array<{ role: string; content: string }>
+export declare function parseRuleGenerationJson(content: unknown): unknown
+export declare function normalizeRuleGenerationResult(payload: unknown): {
+  fields: Record<string, unknown>
+  errors: string[]
+}
+export declare function describeRuleFields(
+  fields?: Record<string, unknown>
+): Array<{ key: string; label: string; value: string }>
