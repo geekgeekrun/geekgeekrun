@@ -60,8 +60,17 @@ if (process.env.NODE_ENV) {
   })
 }
 
+/**
+ * dev server 的 fs 目录缓存（Vite 5 默认开启）会记住启动时的目录快照。
+ * 在 workspace 软链包（packages/*）里新增/重命名文件后，dev 仍按旧快照解析，
+ * 表现为 “Failed to resolve import ... Does the file exist?” 但文件确实存在。
+ * 关掉 cachedChecks，避免每次新增跨包文件都必须重启 `pnpm dev`。
+ */
+const devServer = { fs: { cachedChecks: false } }
+
 export default defineConfig({
   main: {
+    server: devServer,
     build: {
       rollupOptions: {
         // Playwright 栈必须外部化（不可内联）：playwright-core 含 eval/运行期文件读取，
@@ -75,6 +84,7 @@ export default defineConfig({
     plugins: mainPlugins
   },
   preload: {
+    server: devServer,
     plugins: preloadPlugins,
     build: {
       minify: process.env.NODE_ENV === 'development' ? undefined : 'terser',
@@ -82,6 +92,7 @@ export default defineConfig({
     }
   },
   renderer: {
+    server: devServer,
     resolve: {
       alias: {
         '@renderer': resolve('src/renderer/src')

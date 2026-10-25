@@ -99,6 +99,10 @@ pnpm verify:typecheck-ratchet  # 类型错误棘轮：不得超过 scripts/typec
   env -u ELECTRON_RUN_AS_NODE pnpm exec playwright test auto-chat-config.spec.ts --workers=1
   ```
   `ELECTRON_RUN_AS_NODE=1` 会让打包后的 GeekGeekRun 退化成 Node，拒绝 `--remote-debugging-port`。
+- **在 Vite root（`packages/ui`）之外新增跨包文件后，dev server 可能看不到**：表现为
+  `Failed to resolve import ... Does the file exist?`，但文件确实存在。`electron.vite.config.ts`
+  已给 main/preload/renderer 设 `server.fs.cachedChecks: false`；如果旧进程仍在跑，重启
+  `pnpm dev` 一次即可（Vite 5 默认缓存目录快照，不会自动发现软链包里的新文件）。
 - **LLM 配置字段有两套命名**：`llm.json` 用 `providerCompleteApiUrl/providerApiSecret`，
   低层调用可能用 `baseURL/apiKey`。统一走 `packages/utils/gpt-request.mjs` 的 `completes()`，
   不要在调用方各自猜字段；改这里要跑 `gpt-request.test.mjs`。
