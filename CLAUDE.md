@@ -83,6 +83,35 @@ pnpm verify:typecheck-ratchet  # 类型错误棘轮：不得超过 scripts/typec
 - **覆盖范围**：覆盖除「BOSS 依赖主脚本」与「Electron 窗口/引导/整窗页面视图」外的全部源码；后两类计入 `coverage.exclude`（逐项注明）并交 E2E。测试文件与源码同目录（`*.test.{ts,mjs}`）。
 - **sqlite-plugin 单测**直接测 `src/*.ts`；`tsconfig.json` 已将 `*.test.ts` 与 `test-helpers.ts` 排除出 `tsc` 构建（否则会破坏 `dist/` 扁平布局）。
 
+### 前端模板与 E2E 硬规则（生成代码前必读）
+
+- **Vue 模板里的 UnoCSS 工具类必须写在 `class` 里，禁止裸属性**。例如：
+  - 错误：`<div color-#999>`、`<el-select w100%>`
+  - 正确：`<div class="color-#999">`、`<el-select class="w100%">`
+  `#`/`%` 不是合法 HTML 属性名，Vue 会在 Electron 渲染时 `setAttribute` 抛
+  `InvalidCharacterError`，表现为整页白屏；编译、类型检查、单元测试都不一定抓得到。
+  已有静态扫描：`packages/ui/src/main/utils/vue-template-attributes.test.ts`。
+- **任何 UI 交互改动都必须补 E2E**，至少覆盖：页面能渲染、相关 tab/按钮可见、点击后对话框能打开、
+  关键回填/保存链路。只跑 `typecheck` 或组件单测不算完成。
+- 配置页 E2E 命令（先打包，再只跑目标 spec）：
+  ```bash
+  pnpm --filter geekgeekrun-ui build:unpack
+  env -u ELECTRON_RUN_AS_NODE pnpm exec playwright test auto-chat-config.spec.ts --workers=1
+  ```
+  `ELECTRON_RUN_AS_NODE=1` 会让打包后的 GeekGeekRun 退化成 Node，拒绝 `--remote-debugging-port`。
+- **LLM 配置字段有两套命名**：`llm.json` 用 `providerCompleteApiUrl/providerApiSecret`，
+  低层调用可能用 `baseURL/apiKey`。统一走 `packages/utils/gpt-request.mjs` 的 `completes()`，
+  不要在调用方各自猜字段；改这里要跑 `gpt-request.test.mjs`。
+- 新增 Prompt/正则工具时，注意职责归属：生成 Prompt 的工具放 AI 匹配，Prompt→正则/手动输入放字符串/正则；
+  改布局同步更新 `e2e/auto-chat-config.spec.ts` 的归属断言。
+- 新增 `el-form-item` / 嵌套 `el-form` 前先考虑是否会触发 Element Plus 的
+  `updateLabelWidth` 循环；不要在隐藏 dialog 里塞参与主表单布局的表单项。若必须加，先跑
+  `auto-chat-config.spec.ts` 验证页面仍能渲染。
+- **不要把 Vue `reactive`/`ref` 的 Proxy 直接传给 `window.api.*` IPC**。Electron 的结构化克隆
+  会报 `An object could not be cloned.`，表现为点击后无反应/白屏但普通 console 未必有错误。
+  统一先用 `toIpcPlain()`（`JSON.parse(JSON.stringify(value))`）转普通对象；新增 IPC 调用必须
+  在 E2E 里真实点击一次对应按钮。
+
 ## 运行时数据与配置
 
 - 运行时目录：`~/.geekgeekrun/`（`os.homedir()` 下），配置在 `~/.geekgeekrun/config/`
