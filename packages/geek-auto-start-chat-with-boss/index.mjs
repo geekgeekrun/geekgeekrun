@@ -396,15 +396,18 @@ const blockCompanyNameRegMatchStrategy = readConfigFile('boss.json').blockCompan
 /**
  * AI 职位筛选。
  *
- * Prompt 非空即启用。启用后由大模型全权判定列表/详情，现有正则与城市/薪资/经验
- * 条件不参与（配置仍保留，清空 Prompt 即恢复）。配置检查在 worker 入口
- * `GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN` 里做——这里只负责使用。
+ * `jobFilterMatchType === 'ai'` 且 Prompt 非空时启用。启用后由大模型全权判定
+ * 列表/详情，现有正则与城市/薪资/经验条件不参与（配置仍保留，切回 regex 即恢复）。
+ * 配置检查在 worker 入口 `GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN` 里做——这里只负责使用。
  */
 const bossConfigForLlm = readConfigFile('boss.json') ?? {}
+const jobFilterMatchType =
+  bossConfigForLlm.jobFilterMatchType === 'ai' ? 'ai' : 'regex'
 const jobFilterLlmPrompt = typeof bossConfigForLlm.jobFilterLlmPrompt === 'string'
   ? bossConfigForLlm.jobFilterLlmPrompt.trim()
   : ''
-const isLlmJobFilterEnabled = jobFilterLlmPrompt.length > 0
+const isLlmJobFilterEnabled =
+  jobFilterMatchType === 'ai' && jobFilterLlmPrompt.length > 0
 const llmJobFilterConfig = isLlmJobFilterEnabled
   ? pickUsableLlmConfig(readConfigFile('llm.json'))
   : null
@@ -414,6 +417,7 @@ const llmJobFilterConfig = isLlmJobFilterEnabled
  * 每次标记都把同一个对象随 payload 发给 daemon，由 daemon 规范化 + 按内容去重。
  */
 const filterConditionSnapshot = buildFilterConditionSnapshot({
+  jobFilterMatchType,
   jobFilterLlmPrompt,
   fieldsForUseCommonConfig,
   normalizedJobSource,

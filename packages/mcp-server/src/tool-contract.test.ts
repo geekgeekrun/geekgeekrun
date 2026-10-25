@@ -45,7 +45,7 @@ beforeAll(async () => {
   // 仍然走**真实的 /api/tasks/known → spawn** 路径，而不是被 mock 掉。
   prevEntryArgs = process.env.GEEKGEEKRUN_UI_ENTRY_ARGS
   prevWorkerCommand = process.env.GEEKGEEKRUN_KNOWN_WORKER_COMMAND
-  process.env.GEEKGEEKRUN_UI_ENTRY_ARGS = JSON.stringify(['-e', 'setInterval(() => {}, 1000)'])
+  process.env.GEEKGEEKRUN_UI_ENTRY_ARGS = JSON.stringify(['-e', 'setInterval(() => {}, 1000)', '--'])
   process.env.GEEKGEEKRUN_KNOWN_WORKER_COMMAND = process.execPath
 
   const lockFilePath = path.join(tempDir, 'run', 'daemon.lock')

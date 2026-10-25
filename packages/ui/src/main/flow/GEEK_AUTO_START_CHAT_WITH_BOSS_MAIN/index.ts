@@ -56,9 +56,25 @@ const runRecordId = minimist(process.argv.slice(2))['run-record-id'] ?? null
  * 仍然不可用则由调用方以 LLM_UNAVAILABLE 终止。
  */
 async function ensureLlmConfigForPromptFilter(): Promise<boolean> {
-  const rawPrompt = readConfigFile('boss.json')?.jobFilterLlmPrompt
+  const bossConfig = readConfigFile('boss.json') ?? {}
+  if (bossConfig.jobFilterMatchType !== 'ai') return true
+
+  const rawPrompt = bossConfig.jobFilterLlmPrompt
   const prompt = typeof rawPrompt === 'string' ? rawPrompt.trim() : ''
-  if (!prompt) return true
+  if (!prompt) {
+    try {
+      await requestMessageBox({
+        type: 'warning',
+        message: 'AI 匹配模式需要填写 Prompt',
+        detail:
+          '请在“职位列表筛选条件”的「AI 匹配」标签页填写 Prompt，' +
+          '或切回「字符串/正则匹配」后重新运行。'
+      })
+    } catch {
+      // 弹窗不可用也必须终止，否则会静默使用旧规则
+    }
+    return false
+  }
 
   const { hasUsableLlmConfig } = await import(
     '@geekgeekrun/geek-auto-start-chat-with-boss/llm-job-filter.mjs'
@@ -79,8 +95,8 @@ async function ensureLlmConfigForPromptFilter(): Promise<boolean> {
       type: 'warning',
       message: 'AI 职位筛选需要先配置大语言模型',
       detail:
-        '当前已填写 AI 筛选 Prompt，但“大语言模型设置”里没有可用配置。\n' +
-        '请填写 API 地址、模型名与密钥后重新运行；或清空 Prompt 以使用原有规则。'
+        '当前选择的是 AI 匹配，但“大语言模型设置”里没有可用配置。\n' +
+        '请填写 API 地址、模型名与密钥后重新运行；或切回「字符串/正则匹配」。'
     })
   } catch {
     // 弹窗不可用也不能继续——否则筛选会静默失效

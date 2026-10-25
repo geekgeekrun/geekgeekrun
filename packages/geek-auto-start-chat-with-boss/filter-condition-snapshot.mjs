@@ -19,10 +19,12 @@ function sortStrings(values) {
 export function buildFilterConditionSnapshot(input) {
   const llmPrompt =
     typeof input.jobFilterLlmPrompt === 'string' ? input.jobFilterLlmPrompt.trim() : ''
+  const matchType = input.jobFilterMatchType === 'ai' ? 'ai' : 'regex'
   return {
     schemaVersion: 1,
     llmFilter: {
-      enabled: llmPrompt.length > 0,
+      matchType,
+      enabled: matchType === 'ai' && llmPrompt.length > 0,
       prompt: llmPrompt
     },
     fieldsForUseCommonConfig: input.fieldsForUseCommonConfig ?? {},

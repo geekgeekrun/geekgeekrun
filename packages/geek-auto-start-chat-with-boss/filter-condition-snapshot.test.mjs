@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { buildFilterConditionSnapshot } from './filter-condition-snapshot.mjs'
 
 const baseInput = {
+  jobFilterMatchType: 'ai',
   jobFilterLlmPrompt: '只看北京的前端',
   fieldsForUseCommonConfig: { city: true },
   normalizedJobSource: [{ type: 'recommend' }],
@@ -47,7 +48,11 @@ describe('buildFilterConditionSnapshot', () => {
   it('包含所有会参与筛选的字段，且不含易变值', () => {
     const snapshot = buildFilterConditionSnapshot(baseInput)
     expect(snapshot.schemaVersion).toBe(1)
-    expect(snapshot.llmFilter).toEqual({ enabled: true, prompt: '只看北京的前端' })
+    expect(snapshot.llmFilter).toEqual({
+      matchType: 'ai',
+      enabled: true,
+      prompt: '只看北京的前端'
+    })
     expect(snapshot.sources).toEqual([{ type: 'recommend' }])
     expect(snapshot.jobDetail).toMatchObject({
       nameRegExp: '前端',
@@ -59,6 +64,18 @@ describe('buildFilterConditionSnapshot', () => {
     expect(snapshot.combine).toMatchObject({ type: 1, skipEmpty: true })
     // 易变值不应出现
     expect(JSON.stringify(snapshot)).not.toMatch(/capturedAt|timestamp|Date\(/)
+  })
+
+  it('regex 模式下即使 Prompt 有内容也不启用 AI', () => {
+    const snapshot = buildFilterConditionSnapshot({
+      ...baseInput,
+      jobFilterMatchType: 'regex'
+    })
+    expect(snapshot.llmFilter).toMatchObject({
+      matchType: 'regex',
+      enabled: false,
+      prompt: '只看北京的前端'
+    })
   })
 
   it('同一份输入每次生成相同结构（可安全用于内容 hash）', () => {

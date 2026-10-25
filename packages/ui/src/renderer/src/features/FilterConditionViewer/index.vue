@@ -114,6 +114,14 @@ const sections = computed(() => {
     {
       title: 'AI 筛选',
       items: [
+        {
+          label: '匹配方式',
+          value:
+            data.llmFilter?.matchType === 'ai' ||
+            (!data.llmFilter?.matchType && data.llmFilter?.enabled)
+              ? 'AI 匹配'
+              : '字符串/正则匹配'
+        },
         { label: '状态', value: data.llmFilter?.enabled ? '启用' : '未启用' },
         ...(data.llmFilter?.enabled
           ? [{ label: 'Prompt', value: data.llmFilter.prompt || '' }]

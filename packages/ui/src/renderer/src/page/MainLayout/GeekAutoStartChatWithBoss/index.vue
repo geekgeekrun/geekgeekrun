@@ -241,29 +241,8 @@
             <el-form-item mb0>
               <div font-size-16px>职位列表筛选条件</div>
             </el-form-item>
-            <el-form-item prop="jobFilterLlmPrompt" mb0>
-              <div font-size-14px>
-                AI 筛选 Prompt（可选）
-                <div font-size-12px class="color-#999" line-height-1.6em>
-                  填写后启用 AI 筛选：职位列表与详情都由这段 Prompt 判断；下方“城市 / 薪资 / 经验 /
-                  正则”等筛选条件不参与。留空则使用原有规则。
-                </div>
-              </div>
-              <el-input
-                v-model="formContent.jobFilterLlmPrompt"
-                type="textarea"
-                :autosize="{ minRows: 4 }"
-                max-h-12lh
-                placeholder="例如：只要北京/上海的正式前端岗位，本科及以上，月薪 20K 以上；外包、驻场、需要频繁出差的不考虑。不符合且明确不符合我要求的，标记为不合适。"
-                @blur="
-                  formContent.jobFilterLlmPrompt = formContent.jobFilterLlmPrompt?.trim() ?? ''
-                "
-              />
-              <div font-size-12px class="color-#999" line-height-1.6em>
-                运行前会检查“大语言模型设置”是否已配置；没有会先引导你配置。列表阶段只看公司、经验、学历、薪资、工作地；符合的职位会进入详情继续判断职位名称、类型、描述与 BOSS
-                活跃度。
-              </div>
-            </el-form-item>
+            <el-tabs v-model="formContent.jobFilterMatchType">
+              <el-tab-pane label="字符串/正则匹配" name="regex">
             <el-form-item
               :key="!formContent.fieldsForUseCommonConfig.expectCompanies"
               :prop="
@@ -1677,6 +1656,32 @@
                 </el-form-item>
               </div>
             </div>
+              </el-tab-pane>
+              <el-tab-pane label="AI匹配" name="ai">
+                <el-form-item prop="jobFilterLlmPrompt" mb0>
+                  <div font-size-14px>
+                    AI 筛选 Prompt
+                    <div font-size-12px class="color-#999" line-height-1.6em>
+                      选择“AI 匹配”时生效且必须填写；职位列表与详情都由这段 Prompt 判断，传统城市/薪资/经验/正则条件不参与。
+                    </div>
+                  </div>
+                  <el-input
+                    v-model="formContent.jobFilterLlmPrompt"
+                    type="textarea"
+                    :autosize="{ minRows: 4 }"
+                    max-h-12lh
+                    placeholder="例如：只要北京/上海的正式前端岗位，本科及以上，月薪 20K 以上；外包、驻场、需要频繁出差的不考虑。不符合且明确不符合我要求的，标记为不合适。"
+                    @blur="
+                      formContent.jobFilterLlmPrompt = formContent.jobFilterLlmPrompt?.trim() ?? ''
+                    "
+                  />
+                  <div font-size-12px class="color-#999" line-height-1.6em>
+                    运行前会检查“大语言模型设置”是否已配置；没有会先引导你配置。列表阶段只看公司、经验、学历、薪资、工作地；符合的职位会进入详情继续判断职位名称、类型、描述与 BOSS
+                    活跃度。
+                  </div>
+                </el-form-item>
+              </el-tab-pane>
+            </el-tabs>
           </el-card>
         </el-form>
       </div>
@@ -1839,6 +1844,7 @@ const formContent = ref({
   blockCompanyNameRegExpStr: '',
   blockCompanyNameRegMatchStrategy: MarkAsNotSuitOp.NO_OP,
   jobFilterLlmPrompt: '',
+  jobFilterMatchType: 'regex',
   fieldsForUseCommonConfig: {}
 })
 
@@ -2003,6 +2009,8 @@ electron.ipcRenderer.invoke('fetch-config-file-content').then((res) => {
     res.config['boss.json'].blockCompanyNameRegMatchStrategy ?? MarkAsNotSuitOp.NO_OP
   formContent.value.jobFilterLlmPrompt =
     res.config['boss.json']?.jobFilterLlmPrompt?.trim() ?? ''
+  formContent.value.jobFilterMatchType =
+    res.config['boss.json']?.jobFilterMatchType === 'ai' ? 'ai' : 'regex'
   formContent.value.fieldsForUseCommonConfig =
     res.config['boss.json']?.fieldsForUseCommonConfig ?? {}
 
@@ -2130,6 +2138,20 @@ onMounted(async () => {
   }
 })
 
+function validateJobFilterMatchType(): boolean {
+  if (
+    formContent.value.jobFilterMatchType === 'ai' &&
+    !formContent.value.jobFilterLlmPrompt?.trim()
+  ) {
+    ElMessage.error({
+      message: 'AI 匹配模式需要填写 Prompt',
+      grouping: true
+    })
+    return false
+  }
+  return true
+}
+
 const handleSubmit = async () => {
   gtagRenderer('save_config_and_launch_clicked', {
     has_dingtalk_robot_token: !!formContent.value?.dingtalkRobotAccessToken,
@@ -2147,6 +2169,7 @@ const handleSubmit = async () => {
   // remove the obsolete filter - expectJobRegExpStr
   formContent.value.expectJobRegExpStr = undefined
   formContent.value.jobFilterLlmPrompt = (formContent.value.jobFilterLlmPrompt ?? '').trim()
+  if (!validateJobFilterMatchType()) return
   try {
     await formRef.value!.validate()
   } catch (err) {
@@ -2222,6 +2245,7 @@ const handleSave = async () => {
   })
   formContent.value.expectCompanies = normalizeCommaSplittedStr(formContent.value.expectCompanies)
   formContent.value.jobFilterLlmPrompt = (formContent.value.jobFilterLlmPrompt ?? '').trim()
+  if (!validateJobFilterMatchType()) return
   try {
     await formRef.value!.validate()
   } catch (err) {

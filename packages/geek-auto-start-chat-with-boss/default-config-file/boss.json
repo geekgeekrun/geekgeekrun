@@ -11,6 +11,7 @@
   "staticCombineRecommendJobFilterConditions": [],
   "isSkipEmptyConditionForCombineRecommendJobFilter": false,
   "jobFilterLlmPrompt": "",
+  "jobFilterMatchType": "regex",
   "expectJobRegExpStr": "",
   "expectJobNameRegExpStr": "",
   "expectJobTypeRegExpStr": "",

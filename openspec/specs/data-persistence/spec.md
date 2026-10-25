@@ -91,7 +91,7 @@ Boss/Company/Job 三类实体 SHALL 采用"快照表 + 变更日志表"双写模
 `id = sha256(canonicalJson(content))` 为主键，`content` 为规范化 JSON（对象键递归排序），
 `mark_as_not_suit_log.filterConditionSnapshotId` 引用该 id。语义相同、键序不同的条件
 MUST 命中同一个 id；相同内容 MUST 只保留一行。快照内容 SHALL 同时包含 AI 筛选 Prompt
-（`llmFilter`：是否启用与 Prompt 原文），以便回溯某条标记当时是正则还是大模型判定的。
+（`llmFilter`：匹配方式 `regex`/`ai`、是否启用与 Prompt 原文），以便回溯某条标记当时是正则还是大模型判定的。
 
 #### Scenario: 一次命中多个条件时记录全部原因
 

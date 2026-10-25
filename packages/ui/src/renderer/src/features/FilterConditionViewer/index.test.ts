@@ -4,7 +4,7 @@ import FilterConditionViewer from './index.vue'
 
 const content = JSON.stringify({
   schemaVersion: 1,
-  llmFilter: { enabled: true, prompt: '只看北京的前端' },
+  llmFilter: { matchType: 'ai', enabled: true, prompt: '只看北京的前端' },
   sources: [{ type: 'recommend' }, { type: 'search', keyword: '前端' }],
   jobDetail: { nameRegExp: '前端', typeRegExp: '', descRegExp: '', matchLogic: 1, notMatchStrategy: 1 },
   city: { values: ['北京', '上海'], notMatchStrategy: 3, scope: 2 },
@@ -21,6 +21,7 @@ describe('FilterConditionViewer', () => {
     const wrapper = mount(FilterConditionViewer, { props: { content } })
     const text = wrapper.text()
     expect(text).toContain('AI 筛选')
+    expect(text).toContain('AI 匹配')
     expect(text).toContain('只看北京的前端')
     expect(text).toContain('数据来源')
     expect(text).toContain('recommend、search: 前端')

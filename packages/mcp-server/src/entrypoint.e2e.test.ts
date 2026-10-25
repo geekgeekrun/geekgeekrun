@@ -57,7 +57,7 @@ function childEnv(): Record<string, string> {
     [RUNTIME_DIR_ENV_KEY]: tempDir,
     // 测试里没有 Electron：入口参数改成一个常驻 node 脚本。
     // 走的仍然是 /api/tasks/known → resolveKnownWorkerLaunch → spawn 的真实路径。
-    GEEKGEEKRUN_UI_ENTRY_ARGS: JSON.stringify(['-e', 'setInterval(() => {}, 1000)']),
+    GEEKGEEKRUN_UI_ENTRY_ARGS: JSON.stringify(['-e', 'setInterval(() => {}, 1000)', '--']),
     GEEKGEEKRUN_KNOWN_WORKER_COMMAND: process.execPath,
     GGR_MCP_WRITE_ENABLED: 'true'
   }
@@ -81,7 +81,7 @@ beforeAll(async () => {
 
   tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ggr-mcp-entry-'))
   process.env[RUNTIME_DIR_ENV_KEY] = tempDir
-  process.env.GEEKGEEKRUN_UI_ENTRY_ARGS = JSON.stringify(['-e', 'setInterval(() => {}, 1000)'])
+  process.env.GEEKGEEKRUN_UI_ENTRY_ARGS = JSON.stringify(['-e', 'setInterval(() => {}, 1000)', '--'])
   process.env.GEEKGEEKRUN_KNOWN_WORKER_COMMAND = process.execPath
   lockFilePath = path.join(tempDir, 'run', 'daemon.lock')
 

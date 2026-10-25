@@ -70,13 +70,23 @@ TBD - created by archiving change baseline-project-state. Update Purpose after a
 
 ### Requirement: Prompt 驱动的 AI 职位筛选
 
-当 `boss.json.jobFilterLlmPrompt` 非空时，系统 SHALL 以该 Prompt 与配置的大语言模型全权判定职位，MUST NOT 同时套用本地城市/经验/薪资列表预筛或职位详情正则；清空 Prompt 即恢复原有规则。启动前系统 SHALL 校验 `llm.json` 至少有一条可用配置，没有时 MUST 引导用户打开大语言模型配置助手，用户仍未配置则 MUST 以 `LLM_UNAVAILABLE` 终止。
+当 `boss.json.jobFilterMatchType === 'ai'` 且 `jobFilterLlmPrompt` 非空时，系统 SHALL 以该 Prompt 与配置的大语言模型全权判定职位，MUST NOT 同时套用本地城市/经验/薪资列表预筛或职位详情正则；切回 `regex` 即恢复原有规则。启动前系统 SHALL 校验 `llm.json` 至少有一条可用配置，没有时 MUST 引导用户打开大语言模型配置助手，用户仍未配置则 MUST 以 `LLM_UNAVAILABLE` 终止。
 
 列表阶段 SHALL 把当前列表职位（公司、职位名称、经验、学历、薪资、工作地）交给模型，模型返回 `match` / `mismatch` / `unknown` 三态；`unknown` MUST 跳过、不进入详情、不标记。`mismatch` SHALL 携带原因类别（company/experience/education/salary/city/other）与 `shouldMarkNotSuit`：仅当 Prompt 要求标记且该原因对应策略为 BOSS/本地标记时，系统才进入详情执行标记；否则直接跳过。
 
 详情阶段 SHALL 把职位名称、类型、描述、BOSS 活跃度（并附公司/经验/学历/薪资/工作地）交给模型；`match` 才开聊，`mismatch` 且 Prompt 要求标记时按 `jobNotActiveStrategy`（活跃度原因）或 `jobNotMatchStrategy`（其余原因）执行，`unknown` MUST 跳过。
 
 模型调用失败 SHALL 重试 2 次；仍失败 MUST 弹窗告知用户并以 `LLM_UNAVAILABLE` 终止任务，MUST NOT 静默放行或降级为「全部符合」。
+
+#### Scenario: 切回字符串/正则匹配
+
+- **WHEN** `jobFilterMatchType` 为 `regex`（即使 Prompt 仍有内容）
+- **THEN** 系统 MUST 使用传统正则/城市/薪资/经验条件，MUST NOT 调用大模型
+
+#### Scenario: AI 模式缺少 Prompt
+
+- **WHEN** `jobFilterMatchType === 'ai'` 但 `jobFilterLlmPrompt` 为空
+- **THEN** 系统 MUST 阻止启动并提示用户填写 Prompt 或切回字符串/正则匹配
 
 #### Scenario: 列表与详情都通过
 
