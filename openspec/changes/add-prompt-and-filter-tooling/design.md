@@ -57,7 +57,7 @@
 ### D4 · Prompt → 正则调用 LLM，严格 JSON + 字段级预览
 
 - 复用 `llm.json` 与 `llm-job-filter.mjs` 的配置校验/重试约定；
-- 要求模型返回固定 JSON：`{jobNameRegExpStr, jobTypeRegExpStr, jobDescRegExpStr, blockCompanyNameRegExpStr, expectCityList?, ...}`；
+- 要求模型返回固定 JSON，字段覆盖：期望投递公司、不希望投递公司正则、工作地、薪资上下限与计算方式、工作经验、职位名称/类型/描述正则、职位详情匹配逻辑、活跃度阈值；模型漏掉的字段由 `RULE_FIELD_DEFAULTS` 补齐，应用时显式重置为默认值；
 - 对每个字段做正则编译校验；空字符串表示“该字段不生成”，不回填；
 - 结果先以字段级 diff 预览，用户确认后逐字段写入；取消/解析失败/请求失败都不改表单；
 - 未配置模型时拉起 `llmConfig` 助手，与 AI 筛选启动检查同一条路径。

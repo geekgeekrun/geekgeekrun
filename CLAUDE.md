@@ -111,6 +111,10 @@ pnpm verify:typecheck-ratchet  # 类型错误棘轮：不得超过 scripts/typec
   会报 `An object could not be cloned.`，表现为点击后无反应/白屏但普通 console 未必有错误。
   统一先用 `toIpcPlain()`（`JSON.parse(JSON.stringify(value))`）转普通对象；新增 IPC 调用必须
   在 E2E 里真实点击一次对应按钮。
+- **Prompt→正则必须返回完整字段集合并显式重置缺失项**。字段与默认值集中在
+  `filter-rule-generator.mjs` 的 `RULE_FIELD_DEFAULTS`：期望公司、屏蔽公司正则、工作地、薪资上下限/
+  计算方式、工作经验、职位三正则、详情匹配逻辑、活跃度。模型漏掉的字段不能保留旧表单值，
+  必须用默认值覆盖；新增/修改字段要同步生成器、`FILTER_RULE_FIELD_KEYS`、预览标签和 E2E。
 
 ## 运行时数据与配置
 
