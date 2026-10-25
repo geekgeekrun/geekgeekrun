@@ -24,6 +24,47 @@ declare global {
         get: () => Promise<AutostartStatus>
         set: (enabled: boolean) => Promise<AutostartStatus>
       }
+      /** 职位筛选创作工具，模型密钥只在主进程读取 */
+      filterAuthoring: {
+        buildPrompt: (payload: {
+          form?: Record<string, unknown>
+          wizard?: Record<string, unknown>
+          mode?: 'local' | 'llm'
+        }) => Promise<{ prompt: string; warning: string | null }>
+        generateRules: (payload: {
+          prompt: string
+        }) => Promise<{ fields: Record<string, unknown>; errors: string[] }>
+        evaluate: (payload: {
+          config?: Record<string, unknown>
+          jobs?: Array<Record<string, unknown>>
+          skipMissingFields?: boolean
+        }) => Promise<
+          Array<{
+            job: Record<string, unknown>
+            result: {
+              matched: boolean
+              reasons: Array<{ code: string; label: string; detail: string }>
+              skipped: Array<{ code: string; label: string }>
+            }
+          }>
+        >
+        evaluateAi: (payload: {
+          config?: Record<string, unknown>
+          jobs?: Array<Record<string, unknown>>
+          prompt: string
+        }) => Promise<
+          Array<{
+            job: Record<string, unknown>
+            result: {
+              matched: boolean
+              status: 'match' | 'mismatch' | 'unknown'
+              reason: string
+              reasonType: string
+              reasons: Array<{ code: string; label: string; detail: string }>
+            }
+          }>
+        >
+      }
     }
   }
   declare const electron: Window['electron']

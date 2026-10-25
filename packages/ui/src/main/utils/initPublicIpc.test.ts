@@ -15,7 +15,8 @@ vi.mock('electron', () => ({
   ipcMain: {
     on: (channel: string, fn: (...args: unknown[]) => unknown) => onHandlers.set(channel, fn),
     handle: (channel: string, fn: (...args: unknown[]) => unknown) =>
-      handleHandlers.set(channel, fn)
+      handleHandlers.set(channel, fn),
+    removeHandler: (channel: string) => handleHandlers.delete(channel)
   },
   BrowserWindow: { fromWebContents: electronMock.fromWebContents },
   shell: { openExternal: electronMock.openExternal },

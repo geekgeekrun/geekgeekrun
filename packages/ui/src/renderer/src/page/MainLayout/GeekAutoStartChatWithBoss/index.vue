@@ -243,6 +243,22 @@
             </el-form-item>
             <el-tabs v-model="formContent.jobFilterMatchType">
               <el-tab-pane label="字符串/正则匹配" name="regex">
+                <PromptAuthoringPanel :form="formContent" />
+                <div class="filter-asset-grid">
+                  <FilterAssetList
+                    ref="regexHistoryRef"
+                    scope="history"
+                    kind="regex"
+                    title="历史字符串/正则"
+                    @use="handleRegexAssetUse"
+                  />
+                  <FilterAssetList
+                    scope="favorite"
+                    kind="regex"
+                    title="收藏的字符串/正则"
+                    @use="handleRegexAssetUse"
+                  />
+                </div>
             <el-form-item
               :key="!formContent.fieldsForUseCommonConfig.expectCompanies"
               :prop="
@@ -463,6 +479,7 @@
                 </el-form-item>
               </div>
               <div
+                v-if="false"
                 :style="{
                   width: '400px',
                   paddingLeft: '10px',
@@ -614,12 +631,7 @@
                   </div>
                 </el-form-item>
                 <div
-                  v-if="
-                    (!formContent.fieldsForUseCommonConfig.city
-                      ? formContent
-                      : commonJobConditionConfig
-                    ).expectCityList?.length
-                  "
+                  v-if="false"
                   :style="{
                     width: '400px',
                     borderLeft: '1px solid #f0f0f0',
@@ -1040,7 +1052,7 @@
                   </template>
                 </div>
                 <div
-                  v-if="isShowSalaryMarkAsNotSuitStrategy"
+                  v-if="false"
                   :style="{
                     width: '400px',
                     borderLeft: '1px solid #f0f0f0',
@@ -1142,7 +1154,7 @@
                   </div>
                 </el-form-item>
                 <div
-                  v-if="formContent.expectWorkExpList?.length"
+                  v-if="false"
                   :style="{
                     width: '400px',
                     borderLeft: '1px solid #f0f0f0',
@@ -1564,13 +1576,7 @@
                   </div>
                 </div>
                 <div
-                  v-if="
-                    !isJobDetailRegExpEmpty({
-                      formContent: !formContent.fieldsForUseCommonConfig.jobDetail
-                        ? formContent
-                        : commonJobConditionConfig
-                    })
-                  "
+                  v-if="false"
                   :style="{
                     width: '400px',
                     borderLeft: '1px solid #f0f0f0',
@@ -1639,7 +1645,7 @@
                   alignItems: 'end'
                 }"
               >
-                <el-form-item v-if="formContent.markAsNotActiveSelectedTimeRange > 0" mb0>
+                <el-form-item v-if="false" mb0>
                   <div font-size-12px>当前职位活跃度在如上范围内（即不活跃）时：</div>
                   <el-select
                     v-model="formContent.jobNotActiveStrategy"
@@ -1680,9 +1686,29 @@
                     活跃度。
                   </div>
                 </el-form-item>
+                <div class="filter-asset-grid">
+                  <FilterAssetList
+                    ref="promptHistoryRef"
+                    scope="history"
+                    kind="prompt"
+                    title="Prompt 历史"
+                    @use="handlePromptAssetUse"
+                  />
+                  <FilterAssetList
+                    scope="favorite"
+                    kind="prompt"
+                    title="收藏的 Prompt"
+                    @use="handlePromptAssetUse"
+                  />
+                </div>
               </el-tab-pane>
             </el-tabs>
           </el-card>
+          <NotSuitStrategyCard
+            v-if="formContent.jobFilterMatchType === 'regex'"
+            :form="formContent"
+            :common-config="commonJobConditionConfig"
+          />
         </el-form>
       </div>
       <div class="bg-#f8f8f8 pb10px pt10px">
@@ -1696,11 +1722,13 @@
             paddingRight: 'calc(20px + 16px)'
           }"
         >
+          <el-button @click="matchTestVisible = true">职位匹配测试</el-button>
           <el-button @click="handleSave">仅保存配置</el-button>
           <el-button type="primary" @click="handleSubmit"> 保存配置，并开始求职！ </el-button>
         </div>
       </div>
     </div>
+    <FilterMatchTestDialog v-model="matchTestVisible" :form="formContent" />
     <div
       class="running-overlay__wrap"
       :style="{
@@ -1766,6 +1794,17 @@ import {
 import { debounce } from 'lodash'
 import mittBus from '../../../utils/mitt'
 import CityChooser from './components/CityChooser.vue'
+import PromptAuthoringPanel from '@renderer/features/filter-authoring/PromptAuthoringPanel.vue'
+import FilterAssetList from '@renderer/features/filter-authoring/FilterAssetList.vue'
+import FilterMatchTestDialog from '@renderer/features/filter-authoring/FilterMatchTestDialog.vue'
+import NotSuitStrategyCard from '@renderer/features/filter-authoring/NotSuitStrategyCard.vue'
+import {
+  applyFilterRuleFields,
+  parseFilterAssetContent,
+  savePromptHistory,
+  saveRegexHistory
+} from '@renderer/features/filter-authoring/filter-assets'
+import type { FilterAsset } from '@geekgeekrun/client-sdk'
 import conditions from '@geekgeekrun/geek-auto-start-chat-with-boss/internal-config/job-filter-conditions-20241002.json'
 import JobSourceDragOrderer from '../../../features/JobSourceDragOrderer/index.vue'
 import expectJobFilterTemplateList from './expectJobFilterTemplateList'
@@ -1845,6 +1884,7 @@ const formContent = ref({
   blockCompanyNameRegMatchStrategy: MarkAsNotSuitOp.NO_OP,
   jobFilterLlmPrompt: '',
   jobFilterMatchType: 'regex',
+  filterPromptGenerationMode: 'local',
   fieldsForUseCommonConfig: {}
 })
 
@@ -2011,6 +2051,8 @@ electron.ipcRenderer.invoke('fetch-config-file-content').then((res) => {
     res.config['boss.json']?.jobFilterLlmPrompt?.trim() ?? ''
   formContent.value.jobFilterMatchType =
     res.config['boss.json']?.jobFilterMatchType === 'ai' ? 'ai' : 'regex'
+  formContent.value.filterPromptGenerationMode =
+    res.config['boss.json']?.filterPromptGenerationMode === 'llm' ? 'llm' : 'local'
   formContent.value.fieldsForUseCommonConfig =
     res.config['boss.json']?.fieldsForUseCommonConfig ?? {}
 
@@ -2152,6 +2194,28 @@ function validateJobFilterMatchType(): boolean {
   return true
 }
 
+const matchTestVisible = ref(false)
+const regexHistoryRef = ref<InstanceType<typeof FilterAssetList> | null>(null)
+const promptHistoryRef = ref<InstanceType<typeof FilterAssetList> | null>(null)
+
+function handlePromptAssetUse(asset: FilterAsset) {
+  const content = parseFilterAssetContent(asset)
+  formContent.value.jobFilterLlmPrompt = String(content.prompt ?? '')
+}
+
+function handleRegexAssetUse(asset: FilterAsset) {
+  const fields = parseFilterAssetContent(asset)
+  applyFilterRuleFields(formContent.value as Record<string, unknown>, fields)
+}
+
+function recordFilterHistory() {
+  void savePromptHistory(formContent.value.jobFilterLlmPrompt ?? '')
+  void saveRegexHistory(formContent.value as Record<string, unknown>).then(() => {
+    regexHistoryRef.value?.reload()
+    promptHistoryRef.value?.reload()
+  })
+}
+
 const handleSubmit = async () => {
   gtagRenderer('save_config_and_launch_clicked', {
     has_dingtalk_robot_token: !!formContent.value?.dingtalkRobotAccessToken,
@@ -2186,6 +2250,7 @@ const handleSubmit = async () => {
   )
   delete clonedFormContent.__jobSourceList
   await electron.ipcRenderer.invoke('save-config-file-from-ui', JSON.stringify(clonedFormContent))
+  recordFilterHistory()
   mittBus.emit('auto-start-chat-with-boss-config-saved')
   gtagRenderer('config_saved_and_launch_auto_start_chat', {
     has_dingtalk_robot_token: !!formContent.value?.dingtalkRobotAccessToken
@@ -2262,6 +2327,7 @@ const handleSave = async () => {
   )
   delete clonedFormContent.__jobSourceList
   await electron.ipcRenderer.invoke('save-config-file-from-ui', JSON.stringify(clonedFormContent))
+  recordFilterHistory()
   mittBus.emit('auto-start-chat-with-boss-config-saved')
   ElMessage.success('配置保存成功')
   gtagRenderer('config_saved')
@@ -2577,6 +2643,18 @@ const fillCommonConfigField = (field) => {
     }
   }
 }
+
+.filter-asset-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin: 8px 0 12px;
+}
+@media (max-width: 760px) {
+  .filter-asset-grid {
+    grid-template-columns: 1fr;
+  }
+}
 </style>
 
 <style lang="scss">
@@ -2615,5 +2693,17 @@ const fillCommonConfigField = (field) => {
 .running-overlay__wrap {
   position: absolute;
   inset: 0;
+}
+
+.filter-asset-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin: 8px 0 12px;
+}
+@media (max-width: 760px) {
+  .filter-asset-grid {
+    grid-template-columns: 1fr;
+  }
 }
 </style>

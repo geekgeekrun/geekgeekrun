@@ -1,0 +1,92 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import ElementPlus from 'element-plus'
+import PromptAuthoringPanel from './PromptAuthoringPanel.vue'
+
+const buildPrompt = vi.fn()
+const generateRules = vi.fn()
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  buildPrompt.mockResolvedValue({ prompt: '本地生成的 Prompt', warning: null })
+  generateRules.mockResolvedValue({
+    fields: { expectJobNameRegExpStr: '前端', expectCityList: ['北京'] },
+    errors: []
+  })
+  vi.stubGlobal('api', {
+    filterAuthoring: { buildPrompt, generateRules, evaluate: vi.fn(), evaluateAi: vi.fn() },
+    getDaemonEndpoint: vi.fn().mockResolvedValue(null)
+  })
+  vi.stubGlobal('electron', { ipcRenderer: { invoke: vi.fn().mockResolvedValue(undefined) } })
+})
+
+function mountPanel(form: Record<string, any>) {
+  return mount(PromptAuthoringPanel, {
+    props: { form },
+    global: {
+      plugins: [ElementPlus],
+      stubs: {
+        ElTable: { template: '<div><slot /></div>' },
+        ElTableColumn: { template: '<div><slot /></div>' },
+        ElDialog: {
+          props: ['modelValue'],
+          template: '<div v-if="modelValue" class="dialog-stub"><slot /><slot name="footer" /></div>'
+        }
+      }
+    }
+  })
+}
+
+describe('PromptAuthoringPanel', () => {
+  it('从当前正则生成草稿，确认后才回填', async () => {
+    const form: Record<string, any> = { jobFilterLlmPrompt: '旧 Prompt', filterPromptGenerationMode: 'local' }
+    const wrapper = mountPanel(form)
+    const button = wrapper.findAll('button').find((it) => it.text().includes('从当前正则生成 Prompt'))!
+    await button.trigger('click')
+    await flushPromises()
+    expect(buildPrompt).toHaveBeenCalledWith(
+      expect.objectContaining({ form, mode: 'local' })
+    )
+    expect(form.jobFilterLlmPrompt).toBe('旧 Prompt')
+
+    const apply = wrapper.findAll('button').find((it) => it.text() === '应用到 Prompt')!
+    await apply.trigger('click')
+    await flushPromises()
+    expect(form.jobFilterLlmPrompt).toBe('本地生成的 Prompt')
+  })
+
+  it('Prompt 转正则先预览，应用后只写生成字段', async () => {
+    const form: Record<string, any> = {
+      jobFilterLlmPrompt: '北京前端',
+      expectJobNameRegExpStr: '旧值',
+      expectJobDescRegExpStr: '旧描述'
+    }
+    const wrapper = mountPanel(form)
+    const button = wrapper.findAll('button').find((it) => it.text().includes('从 Prompt 生成正则'))!
+    await button.trigger('click')
+    await flushPromises()
+    expect(generateRules).toHaveBeenCalledWith({ prompt: '北京前端' })
+    const apply = wrapper.findAll('button').find((it) => it.text() === '应用到表单')!
+    await apply.trigger('click')
+    await flushPromises()
+    expect(form.expectJobNameRegExpStr).toBe('前端')
+    expect(form.expectCityList).toEqual(['北京'])
+    expect(form.expectJobDescRegExpStr).toBe('旧描述')
+  })
+
+  it('没有 Prompt 时不请求生成正则', async () => {
+    const wrapper = mountPanel({})
+    const button = wrapper.findAll('button').find((it) => it.text().includes('从 Prompt 生成正则'))!
+    await button.trigger('click')
+    await flushPromises()
+    expect(generateRules).not.toHaveBeenCalled()
+  })
+
+  it('打开向导并切换步骤', async () => {
+    const wrapper = mountPanel({})
+    const button = wrapper.findAll('button').find((it) => it.text().includes('用向导生成 Prompt'))!
+    await button.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('城市与薪资')
+  })
+})

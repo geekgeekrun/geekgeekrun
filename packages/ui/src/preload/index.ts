@@ -43,6 +43,50 @@ const api = {
    * 只被 `#/messageBox` 路由使用。IPC handler 在主进程的 messageBoxWindow
    * 工厂里通过 `ipcMain.handleOnce` 注册，拿到 params 后立即销毁，防止泄漏。
    */
+  /** 职位筛选创作工具：Prompt 生成/润色、Prompt→正则、匹配测试。 */
+  filterAuthoring: {
+    buildPrompt: (payload: {
+      form?: Record<string, unknown>
+      wizard?: Record<string, unknown>
+      mode?: 'local' | 'llm'
+    }): Promise<{ prompt: string; warning: string | null }> =>
+      ipcRenderer.invoke('filter-authoring:build-prompt', payload),
+    generateRules: (payload: {
+      prompt: string
+    }): Promise<{ fields: Record<string, unknown>; errors: string[] }> =>
+      ipcRenderer.invoke('filter-authoring:generate-rules', payload),
+    evaluate: (payload: {
+      config?: Record<string, unknown>
+      jobs?: Array<Record<string, unknown>>
+      skipMissingFields?: boolean
+    }): Promise<
+      Array<{
+        job: Record<string, unknown>
+        result: {
+          matched: boolean
+          reasons: Array<{ code: string; label: string; detail: string }>
+          skipped: Array<{ code: string; label: string }>
+        }
+      }>
+    > => ipcRenderer.invoke('filter-authoring:evaluate', payload),
+    evaluateAi: (payload: {
+      config?: Record<string, unknown>
+      jobs?: Array<Record<string, unknown>>
+      prompt: string
+    }): Promise<
+      Array<{
+        job: Record<string, unknown>
+        result: {
+          matched: boolean
+          status: 'match' | 'mismatch' | 'unknown'
+          reason: string
+          reasonType: string
+          reasons: Array<{ code: string; label: string; detail: string }>
+        }
+      }>
+    > => ipcRenderer.invoke('filter-authoring:evaluate-ai', payload)
+  },
+
   getMessageBoxParams: (): Promise<{
     type?: 'none' | 'info' | 'warning' | 'error' | 'question'
     message: string
