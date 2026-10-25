@@ -122,3 +122,8 @@ export function writeFilterRulePromptDraft(value: string): void {
   }
 }
 
+/** IPC 只接受可结构化克隆的普通对象；Vue reactive Proxy 必须先转 JSON。 */
+export function toIpcPlain<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T
+}
+

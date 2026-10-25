@@ -139,6 +139,86 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await expect(dialog).toBeHidden()
   })
 
+  test('从当前正则生成 Prompt：预览确认后才回填', async () => {
+    await launchWithBoss({ expectJobNameRegExpStr: '前端', expectCityList: ['北京'] })
+    await page.getByRole('tab', { name: 'AI匹配' }).click()
+    const aiPrompt = page.locator('textarea[placeholder^="例如：只要北京"]')
+    await expect(aiPrompt).toHaveValue('')
+
+    await page.getByRole('button', { name: '从当前正则生成 Prompt' }).click()
+    const preview = page.getByRole('dialog', { name: 'Prompt 预览' })
+    await expect(preview).toBeVisible()
+    await expect(preview.locator('textarea')).toHaveValue(/前端/)
+    await expect(aiPrompt).toHaveValue('')
+
+    await preview.getByRole('button', { name: '应用到 Prompt' }).click()
+    await expect(preview).toBeHidden()
+    await expect(aiPrompt).toHaveValue(/前端/)
+  })
+
+  test('手动输入 Prompt 生成正则：草稿回显并应用', async () => {
+    await launchWithBoss()
+    await app.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler('filter-authoring:generate-rules')
+      ipcMain.handle('filter-authoring:generate-rules', async (_event, payload: { prompt?: string }) => ({
+        fields: {
+          expectJobNameRegExpStr: String(payload?.prompt ?? '').includes('Java') ? 'Java' : '前端'
+        },
+        errors: []
+      }))
+    })
+
+    await page.getByRole('tab', { name: '字符串/正则匹配' }).click()
+    await page.getByRole('button', { name: '手动输入 Prompt 生成正则' }).click()
+    const manual = page.getByRole('dialog', { name: '输入 Prompt 生成正则' })
+    await expect(manual).toBeVisible()
+    await manual.locator('textarea').fill('Java 后端')
+    await manual.getByRole('button', { name: '生成规则' }).click()
+
+    const rules = page.getByRole('dialog', { name: '生成的正则/字符串预览' })
+    await expect(rules).toBeVisible()
+    await expect(rules).toContainText('Java')
+    await rules.getByRole('button', { name: '应用到表单' }).click()
+
+    await page.getByRole('button', { name: '仅保存配置' }).click()
+    await expect(page.locator('.el-message', { hasText: '配置保存成功' })).toBeVisible({
+      timeout: 10_000
+    })
+    expect(readSavedBoss().expectJobNameRegExpStr).toBe('Java')
+
+    await page.getByRole('button', { name: '手动输入 Prompt 生成正则' }).click()
+    await expect(
+      page.getByRole('dialog', { name: '输入 Prompt 生成正则' }).locator('textarea')
+    ).toHaveValue('Java 后端')
+  })
+
+  test('保存后 Prompt 进入历史并可收藏', async () => {
+    await launchWithBoss()
+    await page.getByRole('tab', { name: 'AI匹配' }).click()
+    await page
+      .locator('textarea[placeholder^="例如：只要北京"]')
+      .fill('只看北京的正式前端岗位')
+    await page.getByRole('button', { name: '仅保存配置' }).click()
+    await expect(page.locator('.el-message', { hasText: '配置保存成功' })).toBeVisible({
+      timeout: 10_000
+    })
+
+    const history = page
+      .locator('.filter-asset-list')
+      .filter({ hasText: 'Prompt 历史' })
+      .first()
+    await expect(history).toContainText('只看北京的正式前端岗位', { timeout: 10_000 })
+
+    const favorite = page
+      .locator('.filter-asset-list')
+      .filter({ hasText: '收藏的 Prompt' })
+      .first()
+    await history.getByRole('button', { name: '收藏' }).click()
+    await expect(page.locator('.el-message', { hasText: '已收藏' })).toBeVisible()
+    await favorite.getByRole('button', { name: '刷新' }).click()
+    await expect(favorite).toContainText('只看北京的正式前端岗位', { timeout: 10_000 })
+  })
+
   test('字段回显：固定组合遍历方式', async () => {
     await launchWithBoss({ combineRecommendJobFilterType: 2 })
     await expect(page.getByText('使用固定组合条件进行遍历').first()).toBeVisible()

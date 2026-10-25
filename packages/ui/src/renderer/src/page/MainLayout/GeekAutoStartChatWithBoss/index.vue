@@ -2209,12 +2209,13 @@ function handleRegexAssetUse(asset: FilterAsset) {
   applyFilterRuleFields(formContent.value as Record<string, unknown>, fields)
 }
 
-function recordFilterHistory() {
-  void savePromptHistory(formContent.value.jobFilterLlmPrompt ?? '')
-  void saveRegexHistory(formContent.value as Record<string, unknown>).then(() => {
-    regexHistoryRef.value?.reload()
-    promptHistoryRef.value?.reload()
-  })
+async function recordFilterHistory() {
+  await Promise.allSettled([
+    savePromptHistory(formContent.value.jobFilterLlmPrompt ?? ''),
+    saveRegexHistory(formContent.value as Record<string, unknown>)
+  ])
+  regexHistoryRef.value?.reload()
+  promptHistoryRef.value?.reload()
 }
 
 const handleSubmit = async () => {
@@ -2251,7 +2252,7 @@ const handleSubmit = async () => {
   )
   delete clonedFormContent.__jobSourceList
   await electron.ipcRenderer.invoke('save-config-file-from-ui', JSON.stringify(clonedFormContent))
-  recordFilterHistory()
+  void recordFilterHistory()
   mittBus.emit('auto-start-chat-with-boss-config-saved')
   gtagRenderer('config_saved_and_launch_auto_start_chat', {
     has_dingtalk_robot_token: !!formContent.value?.dingtalkRobotAccessToken
@@ -2328,7 +2329,7 @@ const handleSave = async () => {
   )
   delete clonedFormContent.__jobSourceList
   await electron.ipcRenderer.invoke('save-config-file-from-ui', JSON.stringify(clonedFormContent))
-  recordFilterHistory()
+  void recordFilterHistory()
   mittBus.emit('auto-start-chat-with-boss-config-saved')
   ElMessage.success('配置保存成功')
   gtagRenderer('config_saved')

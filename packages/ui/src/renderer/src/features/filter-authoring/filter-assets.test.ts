@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest'
+import { reactive } from 'vue'
 import {
   FILTER_RULE_PROMPT_DRAFT_KEY,
   applyFilterRuleFields,
   parseFilterAssetContent,
   pickFilterRuleFields,
   readFilterRulePromptDraft,
+  toIpcPlain,
   writeFilterRulePromptDraft
 } from './filter-assets'
 
@@ -38,6 +40,14 @@ describe('filter-assets 纯表单逻辑', () => {
     expect(form.expectJobNameRegExpStr).toBe('旧值')
     expect(form.expectCityList).toEqual(['北京', '上海'])
     expect(form.expectSalaryHigh).toBe(30)
+  })
+
+  it('reactive Proxy 可以转成 IPC 可克隆的普通对象', () => {
+    const source = reactive({ a: { b: 1 }, list: ['x'] })
+    const plain = toIpcPlain(source)
+    expect(plain).toEqual({ a: { b: 1 }, list: ['x'] })
+    expect(plain).not.toBe(source)
+    expect(plain.a).not.toBe(source.a)
   })
 
   it('手动 Prompt 草稿可读写，key 固定', () => {

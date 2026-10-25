@@ -203,6 +203,7 @@ import {
   readFilterRulePromptDraft,
   savePromptHistory,
   saveRegexHistory,
+  toIpcPlain,
   writeFilterRulePromptDraft
 } from './filter-assets'
 
@@ -221,7 +222,7 @@ async function buildPrompt(payload: Record<string, unknown>) {
   generating.value = true
   try {
     const result = await window.api.filterAuthoring.buildPrompt({
-      ...payload,
+      ...toIpcPlain(payload),
       mode: props.form.filterPromptGenerationMode === 'llm' ? 'llm' : 'local'
     })
     previewPrompt.value = result.prompt
@@ -235,7 +236,7 @@ async function buildPrompt(payload: Record<string, unknown>) {
 }
 
 function handleBuildFromForm() {
-  return buildPrompt({ form: props.form })
+  return buildPrompt({ form: toIpcPlain(props.form) })
 }
 
 function applyPreview() {

@@ -116,6 +116,7 @@ import { ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getDaemonClient } from '../daemon-client'
 import { PRESET_TEST_JOBS } from './preset-jobs'
+import { toIpcPlain } from './filter-assets'
 
 interface MatchResult {
   job: Record<string, any>
@@ -183,8 +184,8 @@ async function runRegexTest() {
   running.value = true
   try {
     results.value = await window.api.filterAuthoring.evaluate({
-      config: props.form,
-      jobs: selectedJobs.value,
+      config: toIpcPlain(props.form),
+      jobs: toIpcPlain(selectedJobs.value),
       skipMissingFields: source.value === 'library'
     })
   } catch (err) {
@@ -216,8 +217,8 @@ async function runAiTest() {
   runningAi.value = true
   try {
     results.value = await window.api.filterAuthoring.evaluateAi({
-      config: props.form,
-      jobs: selectedJobs.value,
+      config: toIpcPlain(props.form),
+      jobs: toIpcPlain(selectedJobs.value),
       prompt
     })
   } catch (err) {
