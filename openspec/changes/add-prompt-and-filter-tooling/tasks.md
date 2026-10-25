@@ -28,9 +28,9 @@
 
 ## 5. 历史与收藏持久化
 
-- [ ] 5.1 新增 `FilterHistory` 与 `FilterFavorite` 实体、两张表的迁移与 `initDb` 注册；跑 `initDb(':memory:')` 验证全新库与已有库都能迁移
-- [ ] 5.2 实现 `filter-history` 与 `filter-favorite` 服务/控制器：按 `kind` 查询、保存/去重、删除、按最近使用排序；补端点测试
-- [ ] 5.3 统一内容规范化与 `sha256(kind + canonicalJson(content))` 去重；单测覆盖键序不同、Prompt/正则不同 kind、两张表各自去重
+- [x] 5.1 新增 `FilterHistory` 与 `FilterFavorite` 实体、两张表的迁移与 `initDb` 注册；跑 `initDb(':memory:')` 验证全新库与已有库都能迁移
+- [x] 5.2 实现 `filter-history` 与 `filter-favorite` 服务/控制器：按 `kind` 查询、保存/去重、删除、按最近使用排序；补端点测试
+- [x] 5.3 统一内容规范化与 `sha256(kind + canonicalJson(content))` 去重；单测覆盖键序不同、Prompt/正则不同 kind、两张表各自去重
 - [ ] 5.4 校验 `data-persistence` delta 与主 spec 一致（17 张表、FilterHistory/FilterFavorite）；`openspec validate --all --strict` 无新增 delta 错误
 
 ## 6. 历史/收藏 UI

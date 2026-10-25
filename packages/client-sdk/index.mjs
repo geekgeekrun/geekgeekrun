@@ -60,6 +60,30 @@ export function createDaemonClient({ endpoint, token, fetchImpl } = {}) {
       return request(`/api/records/job-history/${encodeURIComponent(encryptJobId)}`)
     },
 
+    listFilterAssets(scope, kind, limit = 200) {
+      const query = new URLSearchParams({ kind, limit: String(limit) })
+      return request(`/api/filter/${encodeURIComponent(scope)}?${query}`)
+    },
+
+    saveFilterAsset(scope, kind, content) {
+      return request(`/api/filter/${encodeURIComponent(scope)}`, {
+        method: 'POST',
+        body: { kind, content }
+      })
+    },
+
+    useFilterAsset(scope, id) {
+      return request(`/api/filter/${encodeURIComponent(scope)}/${encodeURIComponent(id)}/use`, {
+        method: 'POST'
+      })
+    },
+
+    deleteFilterAsset(scope, id) {
+      return request(`/api/filter/${encodeURIComponent(scope)}/${encodeURIComponent(id)}`, {
+        method: 'DELETE'
+      })
+    },
+
     createRunRecord() {
       return request('/api/records/run-record', { method: 'POST' })
     },

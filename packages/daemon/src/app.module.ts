@@ -5,6 +5,7 @@ import { HealthController } from './health/health.controller.js'
 import { SessionRegistry } from './sessions/session-registry.js'
 import { SessionsController } from './sessions/sessions.controller.js'
 import { RecordsController } from './data/records.controller.js'
+import { FilterLibraryController } from './data/filter-library.controller.js'
 import { ConfigController } from './config/config.controller.js'
 import { ScheduleController } from './schedules/schedule.controller.js'
 import { ScheduleService } from './schedules/schedule.service.js'
@@ -22,7 +23,7 @@ export class AppModule {
   static register(ctx: DaemonContext): DynamicModule {
     return {
       module: AppModule,
-      controllers: [HealthController, SessionsController, ExitReportController, RecordsController, ConfigController, ScheduleController, UiRequestsController, RuntimesController, TasksController],
+      controllers: [HealthController, SessionsController, ExitReportController, RecordsController, FilterLibraryController, ConfigController, ScheduleController, UiRequestsController, RuntimesController, TasksController],
       providers: [
         ConfigService,
         ScheduleService,

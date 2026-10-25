@@ -42,6 +42,26 @@ describe('请求', () => {
     expect(fetchImpl.mock.calls[0][1].method).toBe('POST')
   })
 
+  it('筛选历史/收藏方法带正确路径与 body', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(okJson([]))
+    const client = makeClient(fetchImpl)
+    await client.listFilterAssets('history', 'prompt', 20)
+    expect(fetchImpl.mock.calls[0][0]).toBe(
+      'http://127.0.0.1:1234/api/filter/history?kind=prompt&limit=20'
+    )
+    await client.saveFilterAsset('favorite', 'regex', { a: 1 })
+    expect(fetchImpl.mock.calls[1][0]).toBe('http://127.0.0.1:1234/api/filter/favorite')
+    expect(fetchImpl.mock.calls[1][1].method).toBe('POST')
+    expect(JSON.parse(fetchImpl.mock.calls[1][1].body)).toEqual({
+      kind: 'regex',
+      content: { a: 1 }
+    })
+    await client.useFilterAsset('history', 'a/b')
+    expect(fetchImpl.mock.calls[2][0]).toContain('/api/filter/history/a%2Fb/use')
+    await client.deleteFilterAsset('favorite', 'x')
+    expect(fetchImpl.mock.calls[3][1].method).toBe('DELETE')
+  })
+
   it('非 2xx 抛出带状态码的错误', async () => {
     const fetchImpl = vi.fn().mockResolvedValue({ ok: false, status: 401, json: async () => ({}) })
     await expect(makeClient(fetchImpl).queryRecords('jobLibrary')).rejects.toMatchObject({

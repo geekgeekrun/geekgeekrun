@@ -15,6 +15,8 @@ import { CompanyInfo } from '../entities/CompanyInfo.js'
 import { CompanyInfoChangeLog } from '../entities/CompanyInfoChangeLog.js'
 import { JobHireStatusRecord } from '../entities/JobHireStatusRecord.js'
 import { FilterConditionSnapshot } from '../entities/FilterConditionSnapshot.js'
+import { FilterFavorite } from '../entities/FilterFavorite.js'
+import { FilterHistory } from '../entities/FilterHistory.js'
 import { JobInfo } from '../entities/JobInfo.js'
 import { JobInfoChangeLog } from '../entities/JobInfoChangeLog.js'
 import { LlmModelUsageRecord } from '../entities/LlmModelUsageRecord.js'
@@ -34,6 +36,7 @@ import { AddColumnForMarkAsNotSuitLog1746092370665 } from '../migrations/1746092
 import { AddJobSourceColumnForChatStartupLogAndMarkAsNotSuitLog1752380078526 } from '../migrations/1752380078526-AddJobSourceColumnForChatStartupLogAndMarkAsNotSuitLog.js'
 import { AddJobHireStatusTable1766466476822 } from '../migrations/1766466476822-AddJobHireStatusTable.js'
 import { AddNotSuitReasonsAndFilterConditionSnapshot1792870000000 } from '../migrations/1792870000000-AddNotSuitReasonsAndFilterConditionSnapshot.js'
+import { AddFilterLibraryTables1792870000001 } from '../migrations/1792870000001-AddFilterLibraryTables.js'
 
 export function initDb(dbFilePath: string) {
   const { DataSource } = typeorm
@@ -63,7 +66,9 @@ export function initDb(dbFilePath: string) {
       ChatMessageRecord,
       LlmModelUsageRecord,
       JobHireStatusRecord,
-      FilterConditionSnapshot
+      FilterConditionSnapshot,
+      FilterHistory,
+      FilterFavorite
     ],
     migrations: [
       Init1000000000000,
@@ -72,7 +77,8 @@ export function initDb(dbFilePath: string) {
       AddColumnForMarkAsNotSuitLog1746092370665,
       AddJobSourceColumnForChatStartupLogAndMarkAsNotSuitLog1752380078526,
       AddJobHireStatusTable1766466476822,
-      AddNotSuitReasonsAndFilterConditionSnapshot1792870000000
+      AddNotSuitReasonsAndFilterConditionSnapshot1792870000000,
+      AddFilterLibraryTables1792870000001
     ],
     migrationsRun: true
   })
