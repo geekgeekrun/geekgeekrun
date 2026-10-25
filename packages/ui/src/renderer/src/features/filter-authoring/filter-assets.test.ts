@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
+  FILTER_RULE_PROMPT_DRAFT_KEY,
   applyFilterRuleFields,
   parseFilterAssetContent,
-  pickFilterRuleFields
+  pickFilterRuleFields,
+  readFilterRulePromptDraft,
+  writeFilterRulePromptDraft
 } from './filter-assets'
 
 describe('filter-assets 纯表单逻辑', () => {
@@ -35,6 +38,16 @@ describe('filter-assets 纯表单逻辑', () => {
     expect(form.expectJobNameRegExpStr).toBe('旧值')
     expect(form.expectCityList).toEqual(['北京', '上海'])
     expect(form.expectSalaryHigh).toBe(30)
+  })
+
+  it('手动 Prompt 草稿可读写，key 固定', () => {
+    localStorage.removeItem(FILTER_RULE_PROMPT_DRAFT_KEY)
+    expect(readFilterRulePromptDraft()).toBe('')
+    writeFilterRulePromptDraft('北京前端')
+    expect(localStorage.getItem(FILTER_RULE_PROMPT_DRAFT_KEY)).toBe('北京前端')
+    expect(readFilterRulePromptDraft()).toBe('北京前端')
+    writeFilterRulePromptDraft('')
+    expect(readFilterRulePromptDraft()).toBe('')
   })
 
   it('解析 Prompt 与正则资产', () => {

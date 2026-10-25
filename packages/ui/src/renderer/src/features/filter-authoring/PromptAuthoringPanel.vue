@@ -13,6 +13,9 @@
       <el-button size="small" type="primary" :loading="ruleLoading" @click="handleGenerateRules"
         >从 Prompt 生成正则</el-button
       >
+      <el-button size="small" :loading="ruleLoading" @click="openManualRuleDialog"
+        >手动输入 Prompt 生成正则</el-button
+      >
     </div>
     <div font-size-12px class="color-#999" line-height-1.6em>
       生成方式为“本地模板”时不依赖模型；“LLM 润色”只改写措辞，不会增删条件。生成结果确认后才回填。
@@ -134,6 +137,30 @@
       </template>
     </el-dialog>
 
+    <el-dialog
+      v-model="manualRuleVisible"
+      title="输入 Prompt 生成正则"
+      width="680px"
+      @closed="persistManualRulePrompt"
+    >
+      <div font-size-12px class="color-#999" line-height-1.6em mb8px>
+        这里输入的 Prompt 只用于本次生成，不会覆盖职位筛选条件里的 Prompt；草稿会自动保留，下次打开窗口时回显。
+      </div>
+      <el-input
+        v-model="manualRulePrompt"
+        type="textarea"
+        :autosize="{ minRows: 6 }"
+        placeholder="直接输入要转换为正则/字符串的 Prompt，例如：北京/上海的前端岗位，3-5 年经验，本科及以上，排除外包公司。"
+        @input="persistManualRulePrompt"
+      />
+      <template #footer>
+        <el-button @click="manualRuleVisible = false">取消</el-button>
+        <el-button type="primary" :loading="ruleLoading" @click="generateManualRules"
+          >生成规则</el-button
+        >
+      </template>
+    </el-dialog>
+
     <el-dialog v-model="ruleVisible" title="生成的正则/字符串预览" width="680px">
       <el-alert
         v-if="ruleErrors.length"
@@ -159,12 +186,14 @@
 </template>
 
 <script setup lang="ts">
-import { reactive, ref } from 'vue'
+import { onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
   applyFilterRuleFields,
+  readFilterRulePromptDraft,
   savePromptHistory,
-  saveRegexHistory
+  saveRegexHistory,
+  writeFilterRulePromptDraft
 } from './filter-assets'
 
 const props = defineProps<{ form: Record<string, any> }>()
@@ -307,30 +336,26 @@ function describeRules(fields: Record<string, unknown>) {
   }))
 }
 
-async function requestRules() {
-  const result = await window.api.filterAuthoring.generateRules({
-    prompt: String(props.form.jobFilterLlmPrompt ?? '')
-  })
+async function requestRules(prompt: string) {
+  const result = await window.api.filterAuthoring.generateRules({ prompt })
   ruleFields.value = result.fields
   ruleEntries.value = describeRules(result.fields)
   ruleErrors.value = result.errors
   ruleVisible.value = true
 }
 
-async function handleGenerateRules() {
-  if (!String(props.form.jobFilterLlmPrompt ?? '').trim()) {
-    ElMessage.warning('请先填写或生成 Prompt')
-    return
-  }
+async function generateRulesForPrompt(prompt: string, closeManual = false) {
   ruleLoading.value = true
   try {
-    await requestRules()
+    await requestRules(prompt)
+    if (closeManual) manualRuleVisible.value = false
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
     if (message.includes('LLM_CONFIG_MISSING')) {
       try {
         await window.electron.ipcRenderer.invoke('llm-config')
-        await requestRules()
+        await requestRules(prompt)
+        if (closeManual) manualRuleVisible.value = false
       } catch {
         ElMessage.warning('未配置大语言模型，已取消生成')
       }
@@ -342,6 +367,38 @@ async function handleGenerateRules() {
   }
 }
 
+async function handleGenerateRules() {
+  const prompt = String(props.form.jobFilterLlmPrompt ?? '').trim()
+  if (!prompt) {
+    ElMessage.warning('请先填写或生成 Prompt')
+    return
+  }
+  await generateRulesForPrompt(prompt)
+}
+
+// ---- 手动输入 Prompt -> 规则（草稿本地回显） ----
+const manualRuleVisible = ref(false)
+const manualRulePrompt = ref('')
+
+function persistManualRulePrompt() {
+  writeFilterRulePromptDraft(manualRulePrompt.value)
+}
+
+function openManualRuleDialog() {
+  manualRulePrompt.value = readFilterRulePromptDraft()
+  manualRuleVisible.value = true
+}
+
+async function generateManualRules() {
+  const prompt = manualRulePrompt.value.trim()
+  if (!prompt) {
+    ElMessage.warning('请先输入 Prompt')
+    return
+  }
+  persistManualRulePrompt()
+  await generateRulesForPrompt(prompt, true)
+}
+
 function applyRules() {
   const applied = applyFilterRuleFields(props.form, ruleFields.value)
   ruleVisible.value = false
@@ -349,7 +406,22 @@ function applyRules() {
   ElMessage.success(`已应用 ${applied.length} 个字段`)
 }
 
-defineExpose({ wizard, wizardVisible, wizardStep, finishWizard, previewPrompt, previewVisible })
+onMounted(() => {
+  manualRulePrompt.value = readFilterRulePromptDraft()
+})
+
+defineExpose({
+  wizard,
+  wizardVisible,
+  wizardStep,
+  finishWizard,
+  previewPrompt,
+  previewVisible,
+  manualRulePrompt,
+  manualRuleVisible,
+  openManualRuleDialog,
+  generateManualRules
+})
 </script>
 
 <style scoped>

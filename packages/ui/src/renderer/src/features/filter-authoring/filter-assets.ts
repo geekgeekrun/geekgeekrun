@@ -102,3 +102,23 @@ export async function saveRegexHistory(form: Record<string, unknown>): Promise<v
     console.warn('[filter-authoring] 保存正则历史失败', err)
   }
 }
+
+/** 手动 Prompt→正则对话框的草稿 key；只存本地，不属于配置/历史。 */
+export const FILTER_RULE_PROMPT_DRAFT_KEY = 'geekgeekrun.filter-rule-generator-prompt'
+
+export function readFilterRulePromptDraft(): string {
+  try {
+    return globalThis.localStorage?.getItem(FILTER_RULE_PROMPT_DRAFT_KEY) ?? ''
+  } catch {
+    return ''
+  }
+}
+
+export function writeFilterRulePromptDraft(value: string): void {
+  try {
+    globalThis.localStorage?.setItem(FILTER_RULE_PROMPT_DRAFT_KEY, value)
+  } catch {
+    // 隐私模式/配额不足时不阻断生成流程
+  }
+}
+

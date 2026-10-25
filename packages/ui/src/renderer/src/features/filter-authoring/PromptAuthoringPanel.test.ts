@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
 import PromptAuthoringPanel from './PromptAuthoringPanel.vue'
+import { FILTER_RULE_PROMPT_DRAFT_KEY } from './filter-assets'
 
 const buildPrompt = vi.fn()
 const generateRules = vi.fn()
@@ -72,6 +73,34 @@ describe('PromptAuthoringPanel', () => {
     expect(form.expectJobNameRegExpStr).toBe('前端')
     expect(form.expectCityList).toEqual(['北京'])
     expect(form.expectJobDescRegExpStr).toBe('旧描述')
+  })
+
+  it('手动输入 Prompt 生成正则：回显草稿且不覆盖表单 Prompt', async () => {
+    localStorage.setItem(FILTER_RULE_PROMPT_DRAFT_KEY, '上次的草稿')
+    const form: Record<string, any> = { jobFilterLlmPrompt: '表单 Prompt' }
+    const wrapper = mountPanel(form)
+    const open = wrapper.findAll('button').find((it) => it.text().includes('手动输入 Prompt'))!
+    await open.trigger('click')
+    await flushPromises()
+    const textarea = wrapper
+      .findAll('textarea')
+      .find((it) => it.attributes('placeholder')?.includes('直接输入要转换为正则'))!
+    expect((textarea.element as HTMLTextAreaElement).value).toBe('上次的草稿')
+
+    await textarea.setValue('这次输入的 Prompt')
+    const generate = wrapper.findAll('button').find((it) => it.text() === '生成规则')!
+    await generate.trigger('click')
+    await flushPromises()
+    expect(generateRules).toHaveBeenCalledWith({ prompt: '这次输入的 Prompt' })
+    expect(form.jobFilterLlmPrompt).toBe('表单 Prompt')
+
+    const openAgain = wrapper.findAll('button').find((it) => it.text().includes('手动输入 Prompt'))!
+    await openAgain.trigger('click')
+    await flushPromises()
+    const textareaAgain = wrapper
+      .findAll('textarea')
+      .find((it) => it.attributes('placeholder')?.includes('直接输入要转换为正则'))!
+    expect((textareaAgain.element as HTMLTextAreaElement).value).toBe('这次输入的 Prompt')
   })
 
   it('没有 Prompt 时不请求生成正则', async () => {
