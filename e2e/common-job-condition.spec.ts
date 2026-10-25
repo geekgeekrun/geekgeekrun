@@ -83,4 +83,37 @@ test.describe('通用职位条件配置（非 BOSS）', () => {
     await expect(win2.getByPlaceholder(EXPECT_COMPANIES_PH)).toHaveValue('字节跳动,腾讯')
     await expect(win2.getByPlaceholder(BLOCK_COMPANY_PH)).toHaveValue('外包')
   })
+
+  test('职位类型正则：从 BOSS 枚举生成并写盘', async () => {
+    const win = await openConfigWindow(app, main)
+
+    await win.getByRole('button', { name: '从 BOSS 职位类型生成' }).click()
+    const dialog = win.getByRole('dialog', { name: '从 BOSS 职位类型生成正则' })
+    await expect(dialog).toBeVisible()
+
+    const frontendNode = dialog
+      .locator('.el-tree-node__content')
+      .filter({ hasText: /^前端\/移动开发$/ })
+      .first()
+    await expect(frontendNode).toBeVisible()
+    await frontendNode.locator('label.el-checkbox').click()
+    await expect(dialog.locator('textarea')).toHaveValue(/前端开发工程师/)
+
+    await dialog.getByRole('button', { name: '应用到职位类型正则' }).click()
+    await expect(dialog).toBeHidden()
+
+    const typeField = win
+      .locator('.el-form-item')
+      .filter({ hasText: '职位类型正则（推荐填写，不区分大小写）' })
+      .locator('textarea')
+    await expect(typeField).toHaveValue(/前端开发工程师/)
+
+    const closed = win.waitForEvent('close', { timeout: 15_000 })
+    await win.getByRole('button', { name: '保存' }).click()
+    await closed
+
+    const saved = readSaved()
+    expect(saved.expectJobTypeRegExpStr).toContain('前端开发工程师')
+    expect(() => new RegExp(saved.expectJobTypeRegExpStr, 'im')).not.toThrow()
+  })
 })

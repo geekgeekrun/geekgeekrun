@@ -1484,8 +1484,16 @@
                       mb0
                       prop="expectJobTypeRegExpStr"
                     >
-                      <div ref="jobDetailRegExpSectionEl" font-size-12px>
-                        职位类型正则（推荐填写，不区分大小写）
+                      <div ref="jobDetailRegExpSectionEl" font-size-12px flex items-center gap-6px>
+                        <span>职位类型正则（推荐填写，不区分大小写）</span>
+                        <el-button
+                          link
+                          type="primary"
+                          size="small"
+                          @click="jobTypePickerVisible = true"
+                        >
+                          从 BOSS 职位类型生成
+                        </el-button>
                       </div>
                       <el-input
                         v-model="formContent.expectJobTypeRegExpStr"
@@ -1730,6 +1738,7 @@
       </div>
     </div>
     <FilterMatchTestDialog v-model="matchTestVisible" :form="formContent" />
+    <JobTypePickerDialog v-model="jobTypePickerVisible" @apply="applyJobTypeRegExp" />
     <div
       class="running-overlay__wrap"
       :style="{
@@ -1798,6 +1807,7 @@ import CityChooser from './components/CityChooser.vue'
 import PromptAuthoringPanel from '@renderer/features/filter-authoring/PromptAuthoringPanel.vue'
 import FilterAssetList from '@renderer/features/filter-authoring/FilterAssetList.vue'
 import FilterMatchTestDialog from '@renderer/features/filter-authoring/FilterMatchTestDialog.vue'
+import JobTypePickerDialog from '@renderer/features/filter-authoring/JobTypePickerDialog.vue'
 import NotSuitStrategyCard from '@renderer/features/filter-authoring/NotSuitStrategyCard.vue'
 import {
   applyFilterRuleFields,
@@ -2196,8 +2206,13 @@ function validateJobFilterMatchType(): boolean {
 }
 
 const matchTestVisible = ref(false)
+const jobTypePickerVisible = ref(false)
 const regexHistoryRef = ref<InstanceType<typeof FilterAssetList> | null>(null)
 const promptHistoryRef = ref<InstanceType<typeof FilterAssetList> | null>(null)
+
+function applyJobTypeRegExp(pattern: string) {
+  formContent.value.expectJobTypeRegExpStr = pattern
+}
 
 function handlePromptAssetUse(asset: FilterAsset) {
   const content = parseFilterAssetContent(asset)

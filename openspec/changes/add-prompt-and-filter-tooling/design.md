@@ -110,9 +110,20 @@ filter_history / filter_favorite
   - `filter-evaluator.mjs`（职位 + 配置 → 结果/原因）；
   - daemon 侧 `filter-library.service.ts` + `FilterHistory` / `FilterFavorite` 实体 + migration。
 
+### D8 · 职位类型正则以 BOSS 官方枚举为唯一来源
+
+BOSS 的职位类型是一棵固定枚举（当前一级 28 个、二级 161 个、三级 1098 个），`jobInfo.positionName` 取的是其中某个名称。让模型自由写 `expectJobTypeRegExpStr` 会造出“Java 开发”“C++”这类不在枚举里的词，看起来匹配、实际拦掉全部职位。因此：
+
+- 数据：`packages/geek-auto-start-chat-with-boss/boss-position-types.json` 只保留 `code`/`name`/`subLevelModelList`；由 `scripts/sync-boss-position-types.mjs`（`pnpm run sync:boss-position-types`）手工从 BOSS 接口同步。运行时与测试一律读内置快照，不联网。
+- 纯函数：`boss-position-types.mjs` 提供展开（每一层 `name`）、按 code/名称查找、目录文本、正则拼装。正则固定为 `^(?:...)$`，名称长度倒序，元字符转义；这样 `Java` 不会命中 `JavaScript`。
+- UI：`JobTypePickerDialog` 用 `el-tree` 展示枚举，支持搜索与勾选；勾选一级/二级节点时收集它下面每一层的名称。主配置页与「通用职位条件配置」页的职位类型字段各有一个入口。枚举数据是深冻结的，传给 `el-tree` 前必须 clone（树会给节点数据挂 `$treeNodeId`）。
+- Prompt → 正则：系统提示词带上完整枚举目录；模型只应输出目录里的名称。解析端把模型返回的 `|`/顿号/锚点/分组/转义写法拆成名称，逐个做大小写不敏感精确匹配；匹配到的节点连同全部子类型重新拼装正则，未匹配的名称忽略并写入 `errors`。全部不匹配时职位类型字段回落为空（不筛选），其余字段仍按完整字段集合/默认值规则处理。
+- 取舍：没有为“C++ → C/C++”“Go → Golang”建别名表，避免把模型的近义词自由映射成错误分类；目录里已经给出官方写法，模型应照抄。若后续实际错配率高，再以显式、可测试的别名表增量补充。
+
 ## Risks / Trade-offs
 
 - **Prompt → 正则不可靠**：模型可能生成过宽/过窄或非法正则。缓解：字段级预览、`new RegExp` 编译校验、默认不写入、用户确认；失败不改变表单。
+- **BOSS 职位类型枚举会变**：平台新增/改名职位类型后，旧快照会把新名称判为“不在枚举中”。缓解：提供手工同步脚本与数据完整性单测；生成端对未知名称明确报错并保留其余字段，而不是静默放行。
 - **LLM 润色改变语义**：只允许改写措辞，提示词明确禁止增删条件；预览中同时展示原始表单摘要，用户可拒绝采用。
 - **评估器抽取导致行为漂移**：自动开聊主脚本是最敏感的一块。缓解：先逐字复制旧判断为纯函数，新旧跑同一 fixture 做等价性比对，全绿才替换；主脚本默认行为不变。
 - **AI 测试消耗模型额度**：首期只做正则测试；AI 测试必须由用户点击并二次确认，未配置时阻止；不自动运行。

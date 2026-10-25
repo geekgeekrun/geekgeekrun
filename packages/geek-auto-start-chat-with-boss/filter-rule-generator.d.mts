@@ -9,6 +9,11 @@ export declare function normalizeRuleGenerationResult(payload: unknown): {
   fields: Record<string, unknown>
   errors: string[]
 }
+export declare function normalizeJobTypeRegExpValue(value: unknown): {
+  pattern: string
+  names: string[]
+  errors: string[]
+}
 export declare function describeRuleFields(
   fields?: Record<string, unknown>
 ): Array<{ key: string; label: string; value: string }>

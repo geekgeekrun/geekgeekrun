@@ -525,8 +525,16 @@
                   {{ getJobDetailRegExpMatchLogicConfig({ formContent }).logicText }}
                 </div>
                 <el-form-item mb0 prop="expectJobTypeRegExpStr">
-                  <div ref="jobDetailRegExpSectionEl" font-size-12px>
-                    职位类型正则（推荐填写，不区分大小写）
+                  <div ref="jobDetailRegExpSectionEl" font-size-12px flex items-center gap-6px>
+                    <span>职位类型正则（推荐填写，不区分大小写）</span>
+                    <el-button
+                      link
+                      type="primary"
+                      size="small"
+                      @click="jobTypePickerVisible = true"
+                    >
+                      从 BOSS 职位类型生成
+                    </el-button>
                   </div>
                   <el-input
                     v-model="formContent.expectJobTypeRegExpStr"
@@ -591,6 +599,7 @@
         <el-button type="primary" @click="handleSave">保存</el-button>
       </div>
     </div>
+    <JobTypePickerDialog v-model="jobTypePickerVisible" @apply="applyJobTypeRegExp" />
   </div>
 </template>
 
@@ -619,6 +628,7 @@ import {
 } from '../MainLayout/GeekAutoStartChatWithBoss/common'
 import { computed, ref } from 'vue'
 import expectJobFilterTemplateList from '../MainLayout/GeekAutoStartChatWithBoss/expectJobFilterTemplateList'
+import JobTypePickerDialog from '@renderer/features/filter-authoring/JobTypePickerDialog.vue'
 const { ipcRenderer } = window.electron
 const gtagRenderer = (name, params?: object) => {
   return baseGtagRenderer(name, {
@@ -639,6 +649,12 @@ const formContent = ref({
   expectSalaryLow: null,
   blockCompanyNameRegExpStr: ''
 })
+
+const jobTypePickerVisible = ref(false)
+
+function applyJobTypeRegExp(pattern: string) {
+  formContent.value.expectJobTypeRegExpStr = pattern
+}
 
 const jobDetailRegExpSectionEl = ref<HTMLDivElement>()
 const blockCompanyNameRegExpSectionEl = ref<HTMLDivElement>()

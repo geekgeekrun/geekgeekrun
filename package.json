@@ -14,6 +14,7 @@
     "verify:worker-clean": "node scripts/verify-p5-worker-clean.mjs --strict",
     "verify:typecheck-ratchet": "node scripts/verify-typecheck-ratchet.mjs",
     "rebuild:better-sqlite3:node": "node scripts/rebuild-better-sqlite3-node.mjs",
+    "sync:boss-position-types": "node scripts/sync-boss-position-types.mjs",
     "test": "pnpm run test:unit",
     "test:unit": "pnpm run rebuild:better-sqlite3:node && vitest run",
     "test:watch": "pnpm run rebuild:better-sqlite3:node && vitest",

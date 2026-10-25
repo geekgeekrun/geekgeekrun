@@ -93,6 +93,37 @@
 - **WHEN** 表单里的 Prompt 为空或与对话框输入不同，用户在对话框输入内容并生成
 - **THEN** 系统 SHALL 使用对话框中的内容生成规则；MUST NOT 为生成而覆盖表单里的 Prompt
 
+### Requirement: 职位类型正则按 BOSS 官方枚举生成
+
+系统 SHALL 以 BOSS 官方职位类型枚举的 `name` 作为 `expectJobTypeRegExpStr` 的唯一来源。系统 SHALL 内置一份只保留 `code`/`name`/`subLevelModelList` 的一级/二级/三级枚举快照，并提供手工同步脚本；生成、预览、测试与运行时 MUST NOT 联网拉取该枚举。UI SHALL 在职位类型正则字段旁提供“从 BOSS 职位类型生成”选择器，支持按名称搜索与勾选任意层级；勾选一个节点 SHALL 把它自身与它下面每一层子节点的名称一起纳入正则。生成的正则 MUST 使用 `^(?:...)$` 精确匹配、对名称中的正则元字符转义、按名称长度倒序排列，避免 `Java` 命中 `JavaScript`。应用前 SHALL 展示生成结果，只有用户确认后才写入表单。
+
+Prompt→正则 SHALL 把模型返回的职位类型收敛到同一枚举：候选可以是枚举名称，也可以是带 `|`/顿号/锚点/分组/转义的名称列表；一级/二级名称 SHALL 展开为其下全部子类型；无法识别的名称 MUST 被忽略并在预览错误中报告；全部无法识别时 `expectJobTypeRegExpStr` MUST 回落为空（不筛选），其余字段仍按完整字段集合与默认值规则处理。
+
+#### Scenario: 勾选二级分类生成
+
+- **WHEN** 用户在“从 BOSS 职位类型生成”中勾选“后端开发”并应用
+- **THEN** 生成的正则 SHALL 精确匹配“后端开发”及其全部子类型（如 Java、Golang、C/C++），且 MUST NOT 匹配“前端开发工程师”
+
+#### Scenario: 勾选叶子节点
+
+- **WHEN** 用户勾选叶子职位类型“Java”并应用
+- **THEN** 生成的正则 MUST 只匹配 Java，MUST NOT 匹配 JavaScript
+
+#### Scenario: 模型返回非枚举名称
+
+- **WHEN** 模型返回 `Java|乱写`
+- **THEN** 预览 MUST 只保留 Java 的枚举正则，并报告“乱写”不在 BOSS 职位类型枚举中；应用后 MUST NOT 把“乱写”写入表单
+
+#### Scenario: 模型返回二级分类
+
+- **WHEN** 模型返回 `后端开发`
+- **THEN** 生成结果 SHALL 展开为该分类下每一层子类型的名称
+
+#### Scenario: 不联网
+
+- **WHEN** 用户打开职位类型选择器或生成职位类型正则
+- **THEN** 系统 MUST 只读内置枚举快照，MUST NOT 向 BOSS 发起网络请求
+
 ### Requirement: Prompt 历史与收藏
 
 系统 SHALL 把使用/生成过的 Prompt 分别持久化到本地数据库的**历史表**与**收藏表**（两张独立表），并提供历史与收藏两个视图。历史视图 SHALL 按最近使用倒序展示，支持将某条 Prompt 回填到输入框、删除历史；收藏视图 SHALL 支持收藏/取消收藏、回填与删除。两张表各自按内容去重并更新时间，MUST NOT 生成重复记录；删除历史 MUST NOT 删除收藏。

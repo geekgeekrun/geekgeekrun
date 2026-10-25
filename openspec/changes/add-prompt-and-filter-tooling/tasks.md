@@ -55,6 +55,14 @@
 ## 8. 验收
 
 - [x] 8.1 `pnpm test:unit` 全绿、`pnpm test:coverage` 不低于 80%、`pnpm verify` 与类型棘轮不超基线
-- [x] 8.2 `pnpm --filter geekgeekrun-ui build` 通过（12.0s）；`build:unpack` + E2E 未在本机执行（macOS 环境限制，待 Windows 验收）
+- [x] 8.2 `pnpm --filter geekgeekrun-ui build` 通过；`build:unpack` + `auto-chat-config.spec.ts` / `common-job-condition.spec.ts` 已在 macOS 本机通过（Windows 专项仍待 Windows 验收）
 - [ ] 8.3 手工走查：正则→Prompt→向导→反向生成→收藏/回填→匹配测试完整闭环；确认取消/失败不写配置、不写数据库
 - [x] 8.4 `openspec validate add-prompt-and-filter-tooling --strict` 通过，任务勾选与实现一致
+
+## 9. 职位类型枚举（增量）
+
+- [x] 9.1 内置 BOSS 职位类型快照（仅 `code`/`name`/`subLevelModelList`），提供 `pnpm run sync:boss-position-types` 手工同步脚本；数据单测断言结构、层级与名称
+- [x] 9.2 `boss-position-types.mjs`：展开每一层、按 code/名称查找、目录文本、`^(?:...)$` 精确正则（长度倒序/元字符转义）+ 单测
+- [x] 9.3 `JobTypePickerDialog`：搜索、勾选、预览、清空、应用；主配置页与「通用职位条件配置」页都有入口；组件单测
+- [x] 9.4 Prompt→正则接入枚举：模型只输出目录名称；一级/二级名称展开为全部子类型；非枚举名称忽略并报错；单测
+- [x] 9.5 E2E：主配置页勾选“后端开发”写回 `boss.json`；通用页勾选“前端/移动开发”写盘

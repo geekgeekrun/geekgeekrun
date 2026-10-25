@@ -230,6 +230,46 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     ).toHaveValue('Java 后端')
   })
 
+  test('职位类型正则：从 BOSS 枚举勾选二级分类并写回', async () => {
+    await launchWithBoss({ expectJobTypeRegExpStr: '旧类型' })
+    await page.getByRole('tab', { name: '字符串/正则匹配' }).click()
+
+    await page.getByRole('button', { name: '从 BOSS 职位类型生成' }).click()
+    const dialog = page.getByRole('dialog', { name: '从 BOSS 职位类型生成正则' })
+    await expect(dialog).toBeVisible()
+
+    // 一级分类默认展开，“后端开发”作为二级分类可见；勾选后应包含 Java/Golang 等叶子
+    const backendNode = dialog
+      .locator('.el-tree-node__content')
+      .filter({ hasText: /^后端开发$/ })
+      .first()
+    await expect(backendNode).toBeVisible()
+    await backendNode.locator('label.el-checkbox').click()
+    await expect(dialog.locator('textarea')).toHaveValue(/Java/)
+    await expect(dialog.locator('textarea')).toHaveValue(/Golang/)
+
+    await dialog.getByRole('button', { name: '应用到职位类型正则' }).click()
+    await expect(dialog).toBeHidden()
+
+    const typeField = page
+      .locator('.el-form-item')
+      .filter({ hasText: '职位类型正则（推荐填写，不区分大小写）' })
+      .locator('textarea')
+    await expect(typeField).toHaveValue(/Java/)
+
+    await page.getByRole('button', { name: '仅保存配置' }).click()
+    await expect(page.locator('.el-message', { hasText: '配置保存成功' })).toBeVisible({
+      timeout: 10_000
+    })
+    const saved = readSavedBoss()
+    expect(saved.expectJobTypeRegExpStr).toContain('Java')
+    expect(saved.expectJobTypeRegExpStr).toContain('Golang')
+    expect(saved.expectJobTypeRegExpStr.startsWith('^(?:')).toBe(true)
+    expect(() => new RegExp(saved.expectJobTypeRegExpStr, 'im')).not.toThrow()
+    // 正则只能来自 BOSS 枚举：不会把旧表单里的自由文本带进来
+    expect(saved.expectJobTypeRegExpStr).not.toContain('旧类型')
+  })
+
   test('保存后 Prompt 进入历史并可收藏', async () => {
     await launchWithBoss()
     await page.getByRole('tab', { name: 'AI匹配' }).click()
