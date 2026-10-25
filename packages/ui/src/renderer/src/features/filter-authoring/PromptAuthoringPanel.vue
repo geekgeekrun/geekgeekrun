@@ -329,22 +329,38 @@ const ruleEntries = ref<Array<{ key: string; label: string; value: string }>>([]
 const ruleErrors = ref<string[]>([])
 
 const RULE_LABELS: Record<string, string> = {
+  expectCompanies: '期望投递公司',
+  blockCompanyNameRegExpStr: '不希望投递公司正则',
+  expectCityList: '工作地',
+  expectSalaryLow: '薪资下限',
+  expectSalaryHigh: '薪资上限',
+  expectSalaryCalculateWay: '薪资计算方式',
+  expectWorkExpList: '工作经验',
+  jobDetailRegExpMatchLogic: '职位详情正则匹配逻辑',
   expectJobNameRegExpStr: '职位名称正则',
   expectJobTypeRegExpStr: '职位类型正则',
   expectJobDescRegExpStr: '职位描述正则',
-  blockCompanyNameRegExpStr: '屏蔽公司正则',
-  expectCityList: '期望城市',
-  expectWorkExpList: '工作经验',
-  expectSalaryLow: '薪资下限',
-  expectSalaryHigh: '薪资上限'
+  markAsNotActiveSelectedTimeRange: '活跃度阈值'
 }
 
 function describeRules(fields: Record<string, unknown>) {
-  return Object.entries(fields).map(([key, value]) => ({
-    key,
-    label: RULE_LABELS[key] ?? key,
-    value: Array.isArray(value) ? value.join('、') : String(value)
-  }))
+  return Object.entries(fields).map(([key, value]) => {
+    let display: string
+    if (value === null || value === undefined || value === '') {
+      display = '未设置'
+    } else if (Array.isArray(value)) {
+      display = value.length ? value.join('、') : '未设置'
+    } else if (key === 'expectSalaryCalculateWay') {
+      display = Number(value) === 2 ? '年包' : '月薪'
+    } else if (key === 'jobDetailRegExpMatchLogic') {
+      display = Number(value) === 2 ? '任一匹配' : '全部匹配'
+    } else if (key === 'markAsNotActiveSelectedTimeRange') {
+      display = Number(value) === 0 ? '关闭活跃度筛选' : `${value} 档`
+    } else {
+      display = String(value)
+    }
+    return { key, label: RULE_LABELS[key] ?? key, value: display }
+  })
 }
 
 async function requestRules(prompt: string) {

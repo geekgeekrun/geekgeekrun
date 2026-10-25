@@ -165,7 +165,13 @@ export default function initIpc() {
 
     if (hasOwn(payload, 'expectCompanies')) {
       promiseArr.push(
-        writeConfig('target-company-list.json', payload.expectCompanies?.split(',') ?? [])
+        writeConfig(
+          'target-company-list.json',
+          (payload.expectCompanies ?? '')
+            .split(',')
+            .map((it: string) => it.trim())
+            .filter(Boolean)
+        )
       )
     }
 

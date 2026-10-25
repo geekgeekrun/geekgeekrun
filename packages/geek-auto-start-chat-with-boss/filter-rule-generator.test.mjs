@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  RULE_FIELD_DEFAULTS,
   buildRuleGenerationMessages,
   describeRuleFields,
   normalizeRuleGenerationResult,
@@ -18,29 +19,69 @@ describe('filter-rule-generator', () => {
     expect(() => parseRuleGenerationJson('')).toThrow('EMPTY_RULE_RESPONSE')
   })
 
-  it('规范化并按字段类型校验', () => {
+  it('规范化所有支持的字段', () => {
     const { fields, errors } = normalizeRuleGenerationResult({
-      expectJobNameRegExpStr: ' 前端 ',
+      expectCompanies: [' 字节跳动 ', '美团', ''],
+      blockCompanyNameRegExpStr: ' 外包 ',
       expectCityList: [' 北京 ', ''],
       expectSalaryLow: '20',
+      expectSalaryHigh: 35,
+      expectSalaryCalculateWay: '2',
+      expectWorkExpList: ['3-5年'],
+      jobDetailRegExpMatchLogic: 2,
+      expectJobNameRegExpStr: ' 前端 ',
+      expectJobTypeRegExpStr: '开发',
+      expectJobDescRegExpStr: 'Vue',
+      markAsNotActiveSelectedTimeRange: '5',
       unknown: 'ignore'
     })
     expect(fields).toEqual({
-      expectJobNameRegExpStr: '前端',
+      expectCompanies: '字节跳动,美团',
+      blockCompanyNameRegExpStr: '外包',
       expectCityList: ['北京'],
-      expectSalaryLow: 20
+      expectSalaryLow: 20,
+      expectSalaryHigh: 35,
+      expectSalaryCalculateWay: 2,
+      expectWorkExpList: ['3-5年'],
+      jobDetailRegExpMatchLogic: 2,
+      expectJobNameRegExpStr: '前端',
+      expectJobTypeRegExpStr: '开发',
+      expectJobDescRegExpStr: 'Vue',
+      markAsNotActiveSelectedTimeRange: 5
     })
     expect(errors).toEqual([])
   })
 
-  it('非法正则/类型被丢弃并报告错误', () => {
+  it('缺失字段全部回落默认值', () => {
+    const { fields, errors } = normalizeRuleGenerationResult({})
+    expect(fields).toEqual(RULE_FIELD_DEFAULTS)
+    expect(errors).toEqual([])
+  })
+
+  it('非法值回落默认值并报告错误', () => {
     const { fields, errors } = normalizeRuleGenerationResult({
-      expectJobNameRegExpStr: '[',
+      expectCompanies: 123,
       expectCityList: ['北京', 1],
-      expectSalaryHigh: -1
+      expectSalaryLow: -1,
+      expectSalaryCalculateWay: 9,
+      jobDetailRegExpMatchLogic: 9,
+      markAsNotActiveSelectedTimeRange: -1,
+      expectJobNameRegExpStr: '['
     })
-    expect(fields).toEqual({})
-    expect(errors).toHaveLength(3)
+    expect(fields).toEqual(RULE_FIELD_DEFAULTS)
+    expect(errors).toHaveLength(7)
+  })
+
+  it('薪资/匹配逻辑/活跃度允许 0 或枚举值', () => {
+    const { fields, errors } = normalizeRuleGenerationResult({
+      expectSalaryCalculateWay: 1,
+      jobDetailRegExpMatchLogic: 1,
+      markAsNotActiveSelectedTimeRange: 0
+    })
+    expect(fields.expectSalaryCalculateWay).toBe(1)
+    expect(fields.jobDetailRegExpMatchLogic).toBe(1)
+    expect(fields.markAsNotActiveSelectedTimeRange).toBe(0)
+    expect(errors).toEqual([])
   })
 
   it('预览字段保留顺序和可读值', () => {
@@ -48,15 +89,29 @@ describe('filter-rule-generator', () => {
       describeRuleFields({ expectJobNameRegExpStr: '前端', expectCityList: ['北京', '上海'] })
     ).toEqual([
       { key: 'expectJobNameRegExpStr', label: '职位名称正则', value: '前端' },
-      { key: 'expectCityList', label: '期望城市', value: '北京、上海' }
+      { key: 'expectCityList', label: '工作地', value: '北京、上海' }
+    ])
+    expect(
+      describeRuleFields({
+        expectSalaryCalculateWay: 2,
+        jobDetailRegExpMatchLogic: 2,
+        markAsNotActiveSelectedTimeRange: 0
+      })
+    ).toEqual([
+      { key: 'expectSalaryCalculateWay', label: '薪资计算方式', value: '年包' },
+      { key: 'jobDetailRegExpMatchLogic', label: '职位详情正则匹配逻辑', value: '任一匹配' },
+      { key: 'markAsNotActiveSelectedTimeRange', label: '活跃度阈值', value: '0' }
     ])
   })
 
-  it('提示词要求严格 JSON 且禁止编造', () => {
+  it('提示词要求严格 JSON 且包含全部字段和默认值约定', () => {
     const messages = buildRuleGenerationMessages('北京前端，本科')
     expect(messages).toHaveLength(2)
     expect(messages[0].content).toContain('严格 JSON')
     expect(messages[0].content).toContain('不要编造')
+    expect(messages[0].content).toContain('expectCompanies')
+    expect(messages[0].content).toContain('markAsNotActiveSelectedTimeRange')
+    expect(messages[0].content).toContain('系统会用默认值补齐')
     expect(messages[1].content).toContain('北京前端，本科')
   })
 })

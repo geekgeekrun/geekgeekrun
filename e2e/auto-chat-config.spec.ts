@@ -90,6 +90,12 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     return JSON.parse(fs.readFileSync(path.join(runtimeDir, 'config', 'boss.json'), 'utf-8'))
   }
 
+  function readTargetCompanyList() {
+    return JSON.parse(
+      fs.readFileSync(path.join(runtimeDir, 'config', 'target-company-list.json'), 'utf-8')
+    )
+  }
+
   test.afterEach(async () => {
     if (app) await closeApp(app)
     try {
@@ -157,18 +163,40 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
   })
 
   test('手动输入 Prompt 生成正则：草稿回显并应用', async () => {
-    await launchWithBoss()
+    await launchWithBoss({
+      expectCityList: ['北京'],
+      expectJobTypeRegExpStr: '旧类型',
+      expectSalaryLow: 99,
+      expectSalaryCalculateWay: 2,
+      jobDetailRegExpMatchLogic: 2,
+      markAsNotActiveSelectedTimeRange: 3
+    })
     await app.evaluate(({ ipcMain }) => {
       ipcMain.removeHandler('filter-authoring:generate-rules')
       ipcMain.handle('filter-authoring:generate-rules', async (_event, payload: { prompt?: string }) => ({
         fields: {
-          expectJobNameRegExpStr: String(payload?.prompt ?? '').includes('Java') ? 'Java' : '前端'
+          // 模拟 normalizeRuleGenerationResult 的完整字段输出：缺失字段由主进程补默认值
+          expectCompanies: '',
+          blockCompanyNameRegExpStr: '',
+          expectCityList: [],
+          expectSalaryLow: null,
+          expectSalaryHigh: null,
+          expectSalaryCalculateWay: 1,
+          expectWorkExpList: [],
+          jobDetailRegExpMatchLogic: 1,
+          expectJobNameRegExpStr: String(payload?.prompt ?? '').includes('Java') ? 'Java' : '前端',
+          expectJobTypeRegExpStr: '',
+          expectJobDescRegExpStr: '',
+          markAsNotActiveSelectedTimeRange: 7
         },
         errors: []
       }))
     })
 
     await page.getByRole('tab', { name: '字符串/正则匹配' }).click()
+    await page
+      .getByPlaceholder('置空表示“不限公司，任意公司都可以投递”')
+      .fill('旧公司')
     await page.getByRole('button', { name: '手动输入 Prompt 生成正则' }).click()
     const manual = page.getByRole('dialog', { name: '输入 Prompt 生成正则' })
     await expect(manual).toBeVisible()
@@ -184,7 +212,16 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await expect(page.locator('.el-message', { hasText: '配置保存成功' })).toBeVisible({
       timeout: 10_000
     })
-    expect(readSavedBoss().expectJobNameRegExpStr).toBe('Java')
+    const saved = readSavedBoss()
+    expect(saved.expectJobNameRegExpStr).toBe('Java')
+    // 模型没返回的字段必须重置为默认值，而不是保留旧值
+    expect(readTargetCompanyList()).toEqual([])
+    expect(saved.expectCityList).toEqual([])
+    expect(saved.expectJobTypeRegExpStr).toBe('')
+    expect(saved.expectSalaryLow).toBeNull()
+    expect(saved.expectSalaryCalculateWay).toBe(1)
+    expect(saved.jobDetailRegExpMatchLogic).toBe(1)
+    expect(saved.markAsNotActiveSelectedTimeRange).toBe(7)
 
     await page.getByRole('button', { name: '手动输入 Prompt 生成正则' }).click()
     await expect(

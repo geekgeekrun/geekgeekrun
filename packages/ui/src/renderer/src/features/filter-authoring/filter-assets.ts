@@ -3,14 +3,18 @@ import { getDaemonClient } from '../daemon-client'
 
 /** 正则/字符串表单里允许进入历史/收藏、以及允许从生成结果回填的字段。 */
 export const FILTER_RULE_FIELD_KEYS = [
+  'expectCompanies',
+  'blockCompanyNameRegExpStr',
+  'expectCityList',
+  'expectSalaryLow',
+  'expectSalaryHigh',
+  'expectSalaryCalculateWay',
+  'expectWorkExpList',
+  'jobDetailRegExpMatchLogic',
   'expectJobNameRegExpStr',
   'expectJobTypeRegExpStr',
   'expectJobDescRegExpStr',
-  'blockCompanyNameRegExpStr',
-  'expectCityList',
-  'expectWorkExpList',
-  'expectSalaryLow',
-  'expectSalaryHigh'
+  'markAsNotActiveSelectedTimeRange'
 ] as const
 
 export type FilterRuleFields = Partial<Record<(typeof FILTER_RULE_FIELD_KEYS)[number], unknown>>
