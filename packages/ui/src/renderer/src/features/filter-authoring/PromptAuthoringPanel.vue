@@ -180,7 +180,7 @@
       >
         <div v-for="error in ruleErrors" :key="error" font-size-12px>{{ error }}</div>
       </el-alert>
-      <div v-if="!ruleEntries.length" mt10px color-#999>没有生成可用的字段</div>
+      <div v-if="!ruleEntries.length" mt10px class="color-#999">没有生成可用的字段</div>
       <el-table v-else :data="ruleEntries" size="small" mt10px>
         <el-table-column prop="label" label="字段" width="160" />
         <el-table-column prop="value" label="生成内容" />

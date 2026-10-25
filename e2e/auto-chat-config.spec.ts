@@ -129,6 +129,16 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await expect(page.getByRole('button', { name: '手动输入 Prompt 生成正则' })).toBeVisible()
   })
 
+  test('职位匹配测试弹窗可正常打开', async () => {
+    await launchWithBoss()
+    await page.getByRole('button', { name: '职位匹配测试' }).click()
+    const dialog = page.getByRole('dialog', { name: '职位匹配测试' })
+    await expect(dialog).toBeVisible()
+    await expect(dialog.getByRole('button', { name: '正则测试' })).toBeVisible()
+    await dialog.getByRole('button', { name: '关闭', exact: true }).click()
+    await expect(dialog).toBeHidden()
+  })
+
   test('字段回显：固定组合遍历方式', async () => {
     await launchWithBoss({ combineRecommendJobFilterType: 2 })
     await expect(page.getByText('使用固定组合条件进行遍历').first()).toBeVisible()

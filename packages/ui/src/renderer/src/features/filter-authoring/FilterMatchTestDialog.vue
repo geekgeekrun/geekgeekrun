@@ -15,7 +15,7 @@
         <el-radio-button label="preset">预置职位</el-radio-button>
         <el-radio-button label="library">已抓取职位</el-radio-button>
       </el-radio-group>
-      <span font-size-12px color-#999>已选 {{ selectedJobs.length }} 个</span>
+      <span font-size-12px class="color-#999">已选 {{ selectedJobs.length }} 个</span>
       <el-button size="small" type="primary" :loading="running" @click="runRegexTest"
         >正则测试</el-button
       >
@@ -99,7 +99,7 @@
             >
               {{ skip.label }}
             </el-tag>
-            <span v-if="row.result.reason" font-size-12px color-#999>{{ row.result.reason }}</span>
+            <span v-if="row.result.reason" font-size-12px class="color-#999">{{ row.result.reason }}</span>
           </template>
         </el-table-column>
       </el-table>
