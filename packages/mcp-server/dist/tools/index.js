@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { KNOWN_WORKER_MODES } from '@geekgeekrun/protocol/worker-modes.mjs';
 import { redact } from '../redactor.js';
 // ─── zod params schema ────────────────────────────────────────────────────
 const listTasksSchema = z.object({});
@@ -29,9 +30,9 @@ const tailLogsSchema = z.object({
     lines: z.number().int().positive().max(2000).optional().default(100)
 });
 const startTaskSchema = z.object({
-    workerId: z.string().describe('worker 标识'),
-    command: z.string().describe('可执行文件路径'),
-    args: z.array(z.string()).describe('命令参数'),
+    workerId: z
+        .enum([...KNOWN_WORKER_MODES])
+        .describe(`要启动的已知 worker：${KNOWN_WORKER_MODES.join(' / ')}`),
     persistent: z.boolean().optional().default(false).describe('是否常驻（不随 MCP 退出停止）')
 });
 const stopTaskSchema = z.object({
@@ -83,7 +84,9 @@ function ok(data) {
     return { content: [{ type: 'text', text: JSON.stringify(redact(data), null, 2) }] };
 }
 function fail(message) {
-    return { content: [{ type: 'text', text: `Error: ${message}` }] };
+    // 错误信息同样要脱敏：daemon 的 4xx/5xx body 可能回显调用方刚写入的内容
+    // （例如 update_config 的校验错误），规范要求「日志与错误信息同样不泄漏凭据」。
+    return { content: [{ type: 'text', text: `Error: ${redact(message)}` }] };
 }
 export function registerTools({ mcp, client, writeEnabled, pendingEndpointsReady = false }) {
     // ─── 只读工具（恒注册） ──────────────────────────────────────────────
@@ -149,9 +152,9 @@ export function registerTools({ mcp, client, writeEnabled, pendingEndpointsReady
     // ─── 写类工具（按需注册） ─────────────────────────────────────────────
     if (!writeEnabled)
         return;
-    mcp.tool('start_task', '启动一个 worker 任务。立即返回 taskId——任务长时运行，用轮询 get_task_status 跟进进展。默认归属当前 MCP 会话（进程退出时自动停止）；设 persistent=true 声明常驻。', startTaskSchema.shape, async ({ workerId, command, args, persistent }) => {
+    mcp.tool('start_task', `启动一个已知 worker 任务（${KNOWN_WORKER_MODES.join(' / ')}）。立即返回 taskId——任务长时运行，用轮询 get_task_status 跟进进展。默认归属当前 MCP 会话（进程退出时自动停止）；设 persistent=true 声明常驻。`, startTaskSchema.shape, async ({ workerId, persistent }) => {
         try {
-            return ok(await client.startTask({ workerId, command, args, persistent }));
+            return ok(await client.startKnownTask({ workerId, persistent }));
         }
         catch (e) {
             return fail(e.message);

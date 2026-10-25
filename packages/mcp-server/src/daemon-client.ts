@@ -8,7 +8,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import os from 'node:os'
+import { getRuntimeFolderPath } from '@geekgeekrun/utils/runtime-dir.mjs'
 
 export interface DaemonLockFile {
   pid: number
@@ -73,13 +73,25 @@ export interface DaemonClientOpts {
 }
 
 function defaultLockFilePath(): string {
-  return path.join(os.tmpdir(), 'geekgeekrun-daemon.lock')
+  // 必须与守护进程的 getLockFilePath() 同一条路径。
+  //
+  // 曾经这里写的是 `os.tmpdir()/geekgeekrun-daemon.lock`——那是旧实现的遗留，
+  // 而守护进程早已把锁文件放到运行时目录（`GEEKGEEKRUN_HOME/run/daemon.lock`，
+  // 缺省 `~/.geekgeekrun/run/daemon.lock`）。两边不一致的后果是：MCP 永远认为
+  // daemon 不在运行，所有工具调用都报 "daemon not reachable"。
+  // 单测全都注入了 lockFilePath，所以这个生产路径的问题一直没被发现。
+  return path.join(getRuntimeFolderPath(), 'run', 'daemon.lock')
+}
+
+export interface DaemonConnectionInfo {
+  endpoint: string
+  token: string
 }
 
 export class DaemonClient {
   private baseUrl: string | null = null
   private token: string | null = null
-  private readonly owner: string
+  private owner: string
   private readonly lockFilePath: string
   private connected = false
 
@@ -93,8 +105,24 @@ export class DaemonClient {
     }
   }
 
-  /** 从锁文件读取连接参数 */
+  /** 当前 owner。接上 WS 会话后由 session-established 下发的 sessionId 覆盖 */
   getOwner(): string { return this.owner }
+
+  /**
+   * 切换 owner。
+   *
+   * 用途：MCP 连上守护进程的 `/events` 后，真正的事件会话 id 才由服务端下发；
+   * 之后启动的任务必须归属这个 id，守护进程才能在进程被 SIGKILL 时回收它们。
+   */
+  setOwner(owner: string): void {
+    this.owner = owner
+  }
+
+  /** 已连接时返回 HTTP 端点与令牌，供 WS 会话复用同一份发现结果 */
+  getConnectionInfo(): DaemonConnectionInfo | null {
+    if (!this.connected || !this.baseUrl || !this.token) return null
+    return { endpoint: this.baseUrl, token: this.token }
+  }
 
   /** 从锁文件读取连接参数 */
   connect(): boolean {
@@ -144,6 +172,23 @@ export class DaemonClient {
       args: req.args,
       env: req.env,
       owner,
+      persistent: req.persistent ?? false
+    })
+  }
+
+  /**
+   * 启动一个**已知 worker**。
+   *
+   * 与 startTask 的差别是调用方不传 command/args：守护进程按界面链路同一套
+   * 约定拼出 Electron 入口参数。MCP 只用这一条，避免把「任意命令执行」暴露给 Agent。
+   */
+  async startKnownTask(req: {
+    workerId: string
+    persistent?: boolean
+  }): Promise<StartTaskResponse> {
+    return this._fetch<StartTaskResponse>('POST', '/api/tasks/known', {
+      workerId: req.workerId,
+      owner: req.persistent ? 'detached' : this.owner,
       persistent: req.persistent ?? false
     })
   }

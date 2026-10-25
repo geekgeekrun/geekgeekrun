@@ -28,7 +28,7 @@
 | KI-9 | 🟡 中低 | geek-auto 隐式依赖 `@geekgeekrun/sqlite-plugin`（未声明） | FIXED | 声明补齐；幽灵依赖全量补齐见 `2026-09-27` 的整洁度提交 |
 | KI-10 | 🟢 低 | find-chrome-bin 版本正则认不出 Chrome for Testing（POSIX） | 判定暂不修（职责边界） | 见正文 |
 | KI-11 | 🟠 中高 | 落库失败处置策略从未定过，客户端抛异常沿 hook 链冒泡 | OPEN | — |
-| KI-12 | 🟠 中高 | MCP 不是真会话（未接 WS），被 SIGKILL 时其任务无人回收 | OPEN | — |
+| KI-12 | 🟠 中高 | MCP 不是真会话（未接 WS），被 SIGKILL 时其任务无人回收 | FIXED（2026-10-25） | 见正文（WS 会话 + 入口 E2E） |
 | KI-13 | 🟠 中高 | 熔断的「征询用户」整条链路未接通，实际是静默自动重启 | 已随机制移除（2026-10-24） | 见正文 |
 | KI-14 | 🟡 中低 | 写入端点无 workerId 归属校验（设计要求，未实现且未记录） | OPEN | — |
 | KI-15 | 🟡 低 | 依赖下载仍用数字退出码 80，未转为退出原因上报 | OPEN | — |
@@ -46,6 +46,9 @@
 | KI-27 | 🔴 高 | 外部终止（任务管理器「退出」）worker 被记成「正常退出」且不重启：Electron 收到 SIGTERM 默认以 0 退出 | FIXED | 见正文 |
 | KI-28 | 🟡 低 | macOS 上无界面的进程（守护进程、任务 worker 等）启动后在 Dock 里冒出 Electron 图标 | FIXED | 见正文 |
 | KI-29 | 🔴 高 | 浏览器启动失败时 worker 固定 5 秒无限重试，且每次失败泄漏一个临时 profile 目录 | FIXED | 见正文 |
+| KI-30 | 🔴 高 | MCP 入口层三处 bug（ESM `__dirname` / 锁文件读 `os.tmpdir()` / 拉起路径少一层）：启动即崩或永远连不上 daemon | FIXED（2026-10-25） | 见正文（入口 E2E） |
+| KI-31 | 🟠 中高 | MCP `start_task` 接受任意 `command` / `args`，是规范禁止的「任意命令执行」逃生舱 | FIXED（2026-10-25） | 见正文（已知 worker 白名单） |
+| KI-32 | 🟠 中高 | daemon `dist/index.js` 只有导出、没有启动逻辑：`pnpm start` 立即以 0 退出，MCP 自动拉起也失败 | FIXED（2026-10-25） | 见正文 |
 
 > KI-6 ~ KI-8 由 `add-testing-infrastructure` 变更编写单测时发现，当时**用测试锁定现状**（断言当前行为，未改产品源码）。KI-5 亦在该变更中被单测复现确认。
 > 2026-09-27 修复这几条时，那些「锁定现状」的断言已一并改为断言修复后的行为——否则它们会把缺陷永久钉住。
@@ -220,7 +223,7 @@
 - **修复方向**：先定策略（丢弃并记录 / 本地缓冲补写 / 阻塞重试三选一），
   写进代码注释，再补「守护进程不可达」的用例。
 
-### KI-12 · MCP 不是真会话，硬杀时任务成孤儿 🟠
+### KI-12 · MCP 不是真会话，硬杀时任务成孤儿 🟠 · ✅ FIXED（2026-10-25）
 
 - **位置**：`packages/mcp-server/src/daemon-client.ts`（无 WS 连接）、`index.ts:125`（客户端自清理）
 - **问题**：规范 `mcp-integration`「Agent 会话的归属与回收」写的是
@@ -231,6 +234,15 @@
   也就不会触发 `onSessionGone` 回收 → 任务成为孤儿。
 - **修复方向**：让 MCP 接入 WS `/events`，用服务端下发的 sessionId 作 owner
   （该握手已于 2026-09-27 的 `wire-session-ownership` 建好，接上即可）。
+- **已落地（2026-10-25）**：
+  - `packages/mcp-server/src/session.ts` 连 `/events`，收到 `session-established` 后才
+    返回；owner 用服务端下发的 `session:<id>`（不再自己编）。
+  - 事件通道建不起来时**降级**为客户端自清理，并在 stderr 明说「SIGKILL 时无法回收」，
+    不假装成功。
+  - `entrypoint.e2e.test.ts` 用真实子进程验证：`start_task` 后 `SIGKILL` MCP，
+    守护进程在 5 秒内回收该任务；同时断言 owner 确实是 `session:<uuid>`。
+  - 同时修掉入口层三个阻断问题：ESM 下 `__dirname`、锁文件读成 `os.tmpdir()`、
+    拉起路径少算一层（详见 `mcp-server/README.md` 与提交记录）。
 
 ### KI-13 · 熔断的「征询用户」整条链路未接通 🟠 · ⛔ 机制已移除（2026-10-24）
 
@@ -658,3 +670,52 @@
   步骤清单改为 5 步；协议测试里的「不可重启清单」同步改为七条。
 - **进程级一侧**：`RestartPolicy`（60s→30min 退避 + 熔断）已按用户要求整体删除，
   worker 退出后固定 2 秒重启；详见 KI-13 的说明。
+
+### KI-30 · MCP 入口层三处 bug：启动即崩或永远连不上 daemon 🔴 · ✅ FIXED（2026-10-25）
+
+- **位置**：`packages/mcp-server/src/index.ts`、`packages/mcp-server/src/daemon-client.ts`
+- **现象**：`node packages/mcp-server/dist/index.js` 直接
+  `fatal: ReferenceError: __dirname is not defined` 退出 1；即使绕过，也读
+  `os.tmpdir()/geekgeekrun-daemon.lock`（daemon 实际写
+  `$GEEKGEEKRUN_HOME/run/daemon.lock`），所有工具报 `daemon not reachable`；
+  自动拉起又把 dist 的上一层当成仓库根（实际只到 `packages/`），找不到
+  `packages/daemon/dist/index.js`。
+- **为什么之前 40 条测试全绿**：测试都注入 `lockFilePath`、在进程内直接调
+  client / handler，从不 spawn 入口；`mcp-server` 也不在覆盖率 include 里。
+  这是本项目反复出现的「两边都有测试、中间那根线没人测」的又一例。
+- **修复**：
+  - 用 `fileURLToPath(import.meta.url)` 取代 `__dirname`，向上三层定位仓库根；
+    `fs.existsSync` 取代 ESM 里不存在的 `require.resolve`。
+  - 锁文件改走 `@geekgeekrun/utils/runtime-dir.mjs` 的 `getRuntimeFolderPath()`；
+    `normalizeRuntimeDirEnv()` 让 spawn 出的 daemon 继承同一目录。
+  - 新增 `entrypoint.e2e.test.ts`（真子进程 stdio + 临时 HOME + 真 daemon）
+    与 `entrypoint-autolaunch.e2e.test.ts`（无 daemon 时自动拉起），
+    并断言锁文件落在运行时目录、工具真能调用。
+  - `mcp-server/src/**/*.ts` 加入覆盖率 include，避免同类问题再次隐身。
+
+### KI-31 · MCP `start_task` 是任意命令逃生舱 🟠 · ✅ FIXED（2026-10-25）
+
+- **位置**：`packages/mcp-server/src/tools/index.ts` 的 `startTaskSchema`
+- **问题**：工具 schema 直接收 `command` + `args`，daemon 的 `POST /api/tasks`
+  也不校验白名单——Agent（或任何拿到令牌的客户端）可以以用户身份执行任意命令。
+  这与规范 `mcp-integration`「接口只暴露既有能力，不提供逃生舱」直接冲突；
+  契约测试自己就用 `node -e 'setInterval(...)'` 起任务，等于把洞当成正常路径。
+- **修复**：
+  - MCP 工具只接受 `workerId` + `persistent`，不再暴露 `command` / `args`。
+  - 新增 `POST /api/tasks/known`：daemon 用与界面链路相同的约定拼
+    `[...UI_ENTRY_ARGS, --mode=<workerId>]`；未知 worker 返回 400。
+  - `packages/protocol/worker-modes.mjs` 维护唯一白名单
+    （`geekAutoStartWithBossMain` / `readNoReplyAutoReminderMain`）。
+  - 契约测试改为走真实的 `/api/tasks/known → spawn` 路径，并断言
+    `launchBossSite` 这类内部辅助进程被 400 拒绝。
+
+### KI-32 · daemon CLI 没有启动逻辑 🟠 · ✅ FIXED（2026-10-25）
+
+- **位置**：`packages/daemon/src/index.ts`
+- **问题**：`dist/index.js` 只有导出，没有「被直接执行时启动」的入口；
+  `pnpm start` 跑完构建后执行它，**立即以 0 退出**。MCP 自动拉起也因此
+  看到 `daemon exited immediately`。
+- **修复**：入口按 `process.argv[1]` 判断是否被直接执行，是则调
+  `startSingletonDaemonService()`；`pnpm start` 加 `--keep-alive`，
+  手工起的 daemon 不会因空转 40 秒后退出。`entrypoint-autolaunch.e2e.test.ts`
+  覆盖了这条路径。

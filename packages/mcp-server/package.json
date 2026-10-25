@@ -11,17 +11,20 @@
   "scripts": {
     "build": "rimraf dist && tsc --outDir dist",
     "dev": "rimraf dist && tsc --outDir dist --watch true",
-    "start": "node dist/index.js"
+    "start": "node dist/index.js",
+    "postinstall": "npm run build || exit 0"
   },
   "dependencies": {
     "@geekgeekrun/protocol": "workspace:*",
+    "@geekgeekrun/utils": "workspace:*",
     "@modelcontextprotocol/sdk": "^1.0.1",
+    "ws": "^8.21.3",
     "zod": "^3.23.8"
   },
   "devDependencies": {
     "@geekgeekrun/daemon": "workspace:*",
-    "@geekgeekrun/utils": "workspace:*",
     "@types/node": "^20.14.8",
+    "@types/ws": "^8.5.10",
     "rimraf": "^5.0.5",
     "typescript": "^5.3.3"
   }

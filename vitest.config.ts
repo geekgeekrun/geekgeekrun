@@ -85,6 +85,9 @@ export default defineConfig({
         'packages/protocol/**/*.{mjs,js,ts}',
         'packages/utils/**/*.{mjs,js,ts}',
         'packages/sqlite-plugin/src/**/*.ts',
+        // MCP 曾经不在覆盖范围内：40 条测试全绿，入口却 `__dirname is not defined`。
+        // 加进来不是为了让数字好看，而是让「有代码没被任何测试加载」这件事在门槛上可见。
+        'packages/mcp-server/src/**/*.ts',
         'packages/dingtalk-plugin/**/*.mjs',
         'packages/laodeng/**/*.js',
         'packages/geek-auto-start-chat-with-boss/**/*.mjs',

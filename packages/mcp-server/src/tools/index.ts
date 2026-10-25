@@ -1,15 +1,17 @@
 /**
  * tools/index.ts —— MCP 工具集（McpServer 高层 API）
  *
- * 只读 7 个 + 写类 4 个。写类工具通过 `writeEnabled` 开关控制：
+ * 只读 6 个 + 写类 4 个，另有 1 个 `tail_logs` 因对端端点尚未实现而不注册。
+ * 写类工具通过 `writeEnabled` 开关控制：
  * - 默认关闭：工具不注册，listTools 时不会出现（design D3）
  * - 开启后才注册
  *
  * paramsSchema 用 zod 定义，McpServer 会自动转 JSON Schema 暴露给客户端。
- * 所有 handler 的输出经 `redact()` 脱敏后返回。
+ * 所有 handler 的**成功输出与错误信息**都经 `redact()` 脱敏后返回。
  */
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
+import { KNOWN_WORKER_MODES } from '@geekgeekrun/protocol/worker-modes.mjs'
 import { DaemonClient } from '../daemon-client.js'
 import { redact } from '../redactor.js'
 
@@ -51,9 +53,9 @@ const tailLogsSchema = z.object({
 })
 
 const startTaskSchema = z.object({
-  workerId: z.string().describe('worker 标识'),
-  command: z.string().describe('可执行文件路径'),
-  args: z.array(z.string()).describe('命令参数'),
+  workerId: z
+    .enum([...KNOWN_WORKER_MODES] as [string, ...string[]])
+    .describe(`要启动的已知 worker：${KNOWN_WORKER_MODES.join(' / ')}`),
   persistent: z.boolean().optional().default(false).describe('是否常驻（不随 MCP 退出停止）')
 })
 
@@ -88,11 +90,10 @@ export interface RegisterOptions {
   client: DaemonClient
   writeEnabled: boolean
   /**
-   * 是否注册依赖「尚未落地端点」的工具（config / schedules / logs）。
+   * 是否注册依赖「尚未落地端点」的工具。
    *
-   * 默认 false。这些工具对应的 daemon 端点要等 `daemon-config-api` 与
-   * `schedules-engine` 两个变更落地，在那之前注册它们只会骗人：
-   * listTools 里看得见、一调就报错，而 LLM 客户端会反复重试并据此编造结论。
+   * 目前只剩 `tail_logs`（`/api/logs/tail` 不存在）。默认 false：
+   * listTools 里看得见、一调就报错，会诱导 LLM 客户端反复重试并据此编造结论。
    * 宁可少一个工具，不要留一个会骗人的工具。
    */
   pendingEndpointsReady?: boolean
@@ -135,7 +136,9 @@ function ok(data: unknown): ToolResult {
 }
 
 function fail(message: string): ToolResult {
-  return { content: [{ type: 'text', text: `Error: ${message}` }] }
+  // 错误信息同样要脱敏：daemon 的 4xx/5xx body 可能回显调用方刚写入的内容
+  // （例如 update_config 的校验错误），规范要求「日志与错误信息同样不泄漏凭据」。
+  return { content: [{ type: 'text', text: `Error: ${redact(message)}` }] }
 }
 
 export function registerTools({
@@ -197,11 +200,11 @@ export function registerTools({
 
   mcp.tool(
     'start_task',
-    '启动一个 worker 任务。立即返回 taskId——任务长时运行，用轮询 get_task_status 跟进进展。默认归属当前 MCP 会话（进程退出时自动停止）；设 persistent=true 声明常驻。',
+    `启动一个已知 worker 任务（${KNOWN_WORKER_MODES.join(' / ')}）。立即返回 taskId——任务长时运行，用轮询 get_task_status 跟进进展。默认归属当前 MCP 会话（进程退出时自动停止）；设 persistent=true 声明常驻。`,
     startTaskSchema.shape,
-    async ({ workerId, command, args, persistent }) => {
+    async ({ workerId, persistent }) => {
       try {
-        return ok(await client.startTask({ workerId, command, args, persistent }))
+        return ok(await client.startKnownTask({ workerId, persistent }))
       } catch (e) { return fail((e as Error).message) }
     }
   )

@@ -9,6 +9,11 @@ import {
   Post
 } from '@nestjs/common'
 import { TaskManagerService, type StartTaskRequest, type TaskStatusItem } from './task-manager.service.js'
+import {
+  UnknownWorkerModeError,
+  WorkerLaunchUnavailableError,
+  resolveKnownWorkerLaunch
+} from './known-worker.js'
 
 @Controller('api/tasks')
 export class TasksController {
@@ -32,6 +37,45 @@ export class TasksController {
       command: body.command,
       args: body.args,
       env: body.env,
+      owner: body.owner,
+      persistent: body.persistent ?? false
+    })
+  }
+
+  /**
+   * 按 worker 名启动**已知任务**（MCP 专用）。
+   *
+   * 与 `POST /api/tasks` 的区别：调用方不提供 command/args，只提供 workerId。
+   * 这不是「多一个方便端点」，而是安全边界——MCP 面向 Agent，规范禁止它拿到
+   * 任意命令执行能力；命令与入口参数由守护进程按界面链路同一套约定拼出来。
+   */
+  @Post('known')
+  @HttpCode(HttpStatus.ACCEPTED)
+  startKnownTask(
+    @Body() body: { workerId?: string; owner?: string; persistent?: boolean }
+  ) {
+    if (!body || typeof body.workerId !== 'string' || body.workerId.length === 0) {
+      throw new HttpException('workerId is required', HttpStatus.BAD_REQUEST)
+    }
+
+    let launch
+    try {
+      launch = resolveKnownWorkerLaunch(body.workerId)
+    } catch (err) {
+      if (err instanceof UnknownWorkerModeError) {
+        throw new HttpException(err.message, HttpStatus.BAD_REQUEST)
+      }
+      if (err instanceof WorkerLaunchUnavailableError) {
+        throw new HttpException(err.message, HttpStatus.CONFLICT)
+      }
+      throw err
+    }
+
+    return this.taskManager.startTask({
+      workerId: body.workerId,
+      command: launch.command,
+      args: launch.args,
+      env: launch.env,
       owner: body.owner,
       persistent: body.persistent ?? false
     })

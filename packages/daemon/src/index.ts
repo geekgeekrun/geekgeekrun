@@ -1,6 +1,9 @@
 import 'reflect-metadata'
 import { randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import type { AddressInfo } from 'node:net'
 import type { Server as HttpServer } from 'node:http'
 import { NestFactory } from '@nestjs/core'
@@ -327,4 +330,42 @@ export async function startSingletonDaemonService(
     acquired.release()
     throw err
   }
+}
+
+/**
+ * CLI 入口：`node packages/daemon/dist/index.js [--keep-alive]`。
+ *
+ * 之前 dist/index.js 只有导出、没有启动逻辑，`pnpm start` 会**立即以 0 退出**；
+ * MCP 的自动拉起也因此判定「daemon exited immediately」。只有本文件被直接执行时
+ * 才启动服务——被 `@geekgeekrun/daemon` import 时保持纯导出，供测试与界面使用。
+ */
+const invokedDirectly = (() => {
+  if (typeof process.argv[1] !== 'string') return false
+  try {
+    return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))
+  } catch {
+    return false
+  }
+})()
+
+if (invokedDirectly) {
+  void (async () => {
+    const started = await startSingletonDaemonService({
+      keepAlive: process.argv.includes('--keep-alive')
+    })
+    if (started.outcome === 'serving') {
+      console.log(`[daemon] listening on 127.0.0.1:${started.handle.port}`)
+    } else if (started.outcome === 'reuse') {
+      console.log(
+        `[daemon] 已有实例在服务（pid ${started.lock.pid}, port ${started.lock.port}），本实例退出`
+      )
+      process.exit(0)
+    } else {
+      console.error(`[daemon] 未能取得单例锁，本实例退出：${started.reason}`)
+      process.exit(1)
+    }
+  })().catch((err) => {
+    console.error('[daemon] 启动失败:', err)
+    process.exit(1)
+  })
 }

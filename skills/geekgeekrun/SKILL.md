@@ -33,19 +33,23 @@ geekgeekrun 的核心操作（爬开聊、投简历、抓 BOSS 直聘消息）�
 
 geekgeekrun 存着用户的 BOSS cookie 和简历原文。MCP 层**永远不会把这些内容**返回给你：
 
-- `get_config` 不会返回 cookie——只会说"凭据有效，过期时间 2026-12-31"
-- `tail_logs` 里出现的 cookie/JWT/hex 串会被自动替换成 `[REDACTED]`
-- 不存在 `read_cookie`、`export_resume`、`exec_sql`、`read_file` 这类工具
+- `get_config` 只返回配置文件的**清单与修改时间**，不含文件内容，因此也不会带出 cookie
+- MCP 目前**没有** `tail_logs` 工具（依赖的端点尚未实现），不要假装能读日志
+- 不存在的工具一律不要尝试编造结果：`read_cookie`、`export_resume`、`exec_sql`、`read_file` 这类工具都没有
 
-**请不要尝试绕过**。这些脱敏是服务端硬做的，不是文档里的礼貌要求。
+**请不要尝试绕过**。脱敏与写权限边界做在工具层，不是文档里的礼貌要求。
 
 ## 写权限：默认关闭
 
 只读模式可用的工具：`list_tasks`、`get_task_status`、`query_chat_records`、
-`query_job_library`、`get_config`、`list_schedules`、`tail_logs`。
+`query_job_library`、`get_config`、`list_schedules`。
 
 要 `start_task` / `stop_task` / `update_config` / `upsert_schedule`，
 MCP 进程启动时必须显式开写权限（`--write` 或 `GGR_MCP_WRITE_ENABLED=true`）。
+
+`start_task` 只接受已知 worker：`geekAutoStartWithBossMain`（自动开聊）、
+`readNoReplyAutoReminderMain`（已读不回催单）。它**不接受** `command` / `args`——
+这是安全边界，不要试图从别处找命令执行入口。
 
 如果你在工具列表里没看到写类工具，说明 MCP 是以只读模式启动的——
 如实告诉用户"当前是只读模式，要写操作请加 --write 重启 MCP"。
@@ -54,9 +58,9 @@ MCP 进程启动时必须显式开写权限（`--write` 或 `GGR_MCP_WRITE_ENABL
 
 | 症状 | 先查什么 |
 |---|---|
-| 工具调用报连接错 | `tail_logs` 看 daemon 日志末尾。或 `list_tasks` 试其他工具确认是单点还是全局 |
+| 工具调用报连接错 | 用 `list_tasks` 试一下确认是单点还是全局；再查守护进程是否在跑、`GEEKGEEKRUN_HOME` 是否与界面一致 |
 | 任务立即退出 | `get_task_status` 的 exit_report。detail 字段通常有原因 |
-| 任务反复重启 | `tail_logs` 搜 "restart"。看是不是 exit code 判定为 restartable 的 |
+| 任务反复重启 | 看守护进程日志（`~/.geekgeekrun/log/`）；MCP 目前没有 `tail_logs` 工具 |
 | Agent 进程被停后任务还在跑 | 那个任务声明了 `persistent=true`——这是预期行为，不是 bug |
 
 ## 坦白局限
@@ -65,6 +69,8 @@ MCP 进程启动时必须显式开写权限（`--write` 或 `GGR_MCP_WRITE_ENABL
 
 - **MCP 与 daemon 共用令牌**：如果 Agent 进程被攻破，攻击者能做的事 = 令牌能做的事。
   我们用"写权限默认关闭 + 凭据不出口"缓解，不是假装令牌不会泄漏。
-- **任务状态有几秒延迟**：daemon 广播到 MCP client 需要经过 HTTP 轮询，不是即时推送。
-- **非常驻任务在 Agent 进程被杀时也会停**：进程退出 handler 需要几百毫秒来发 stop 请求——
-  SIGKILL 来不及。这是设计上的取舍（宁可少跑一个任务，也不留无人认领的进程树）。
+- **任务状态有几秒延迟**：MCP 通过 HTTP 轮询守护进程，不是守护进程推送。
+- **非常驻任务在 Agent 进程退出时会被回收**：MCP 以 WS 会话接入守护进程，
+  `SIGTERM` 与 `SIGKILL` 都会让守护进程看到会话断开并停掉其名下任务。
+  例外是事件通道建不起来时（stderr 会明确写「降级为客户端自清理」），
+  此时 `SIGKILL` 可能留下任务——遇到这种情况要如实告诉用户，不要假装已清理。

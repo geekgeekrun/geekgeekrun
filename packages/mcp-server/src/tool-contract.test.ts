@@ -23,6 +23,8 @@ import { registerTools, ALL_TOOL_NAMES } from './tools/index.js'
 let daemon: DaemonServiceHandle
 let tempDir: string
 let prevRuntimeDir: string | undefined
+let prevEntryArgs: string | undefined
+let prevWorkerCommand: string | undefined
 let client: DaemonClient
 /** name -> handler，由 registerTools 经 mock McpServer 收集 */
 const handlers = new Map<string, (args: Record<string, unknown>) => Promise<ToolResult>>()
@@ -37,6 +39,15 @@ beforeAll(async () => {
   // readScheduleCount() > 0、守护进程不再空转退出（实际踩过）。
   prevRuntimeDir = process.env[RUNTIME_DIR_ENV_KEY]
   process.env[RUNTIME_DIR_ENV_KEY] = tempDir
+
+  // 已知 worker 的启动参数由「界面链路」提供。测试里没有 Electron，
+  // 用 test-only 覆盖把入口参数换成一段会常驻的 node 脚本——这样 start_task
+  // 仍然走**真实的 /api/tasks/known → spawn** 路径，而不是被 mock 掉。
+  prevEntryArgs = process.env.GEEKGEEKRUN_UI_ENTRY_ARGS
+  prevWorkerCommand = process.env.GEEKGEEKRUN_KNOWN_WORKER_COMMAND
+  process.env.GEEKGEEKRUN_UI_ENTRY_ARGS = JSON.stringify(['-e', 'setInterval(() => {}, 1000)'])
+  process.env.GEEKGEEKRUN_KNOWN_WORKER_COMMAND = process.execPath
+
   const lockFilePath = path.join(tempDir, 'run', 'daemon.lock')
   daemon = await bootstrapDaemonService({
     version: '0.0.0-tool-contract',
@@ -67,6 +78,10 @@ afterAll(async () => {
   }
   if (prevRuntimeDir === undefined) delete process.env[RUNTIME_DIR_ENV_KEY]
   else process.env[RUNTIME_DIR_ENV_KEY] = prevRuntimeDir
+  if (prevEntryArgs === undefined) delete process.env.GEEKGEEKRUN_UI_ENTRY_ARGS
+  else process.env.GEEKGEEKRUN_UI_ENTRY_ARGS = prevEntryArgs
+  if (prevWorkerCommand === undefined) delete process.env.GEEKGEEKRUN_KNOWN_WORKER_COMMAND
+  else process.env.GEEKGEEKRUN_KNOWN_WORKER_COMMAND = prevWorkerCommand
   fs.rmSync(tempDir, { recursive: true, force: true })
 })
 
@@ -82,16 +97,15 @@ describe('每个已注册工具都打得通真实 daemon', () => {
   /** 各工具的最小可用入参 */
   const ARGS: Record<string, Record<string, unknown>> = {
     list_tasks: {},
-    get_task_status: { workerId: 'contract-probe' },
+    get_task_status: { workerId: 'geekAutoStartWithBossMain' },
     query_chat_records: { pageNo: 1, pageSize: 5 },
     query_job_library: { pageNo: 1, pageSize: 5 },
     start_task: {
-      workerId: 'contract-probe',
-      command: process.execPath,
-      args: ['-e', 'setInterval(() => {}, 1000)'],
+      // 只报 worker 名——工具层不再接受 command/args（规范禁止任意命令逃生舱）
+      workerId: 'geekAutoStartWithBossMain',
       persistent: true
     },
-    stop_task: { workerId: 'contract-probe' },
+    stop_task: { workerId: 'geekAutoStartWithBossMain' },
     get_config: {},
     list_schedules: {},
     update_config: { name: 'llm.json', data: { model: 'contract-test' } },
@@ -142,5 +156,21 @@ describe('记录查询名与 daemon 侧一致', () => {
       headers: { authorization: `Bearer ${daemon.token}` }
     })
     expect(res.status).toBe(404)
+  })
+})
+
+describe('已知 worker 端点拒绝白名单之外的入口', () => {
+  it('launchBossSite 是内部辅助进程，不能由 Agent 启动', async () => {
+    const res = await fetch(`http://127.0.0.1:${daemon.port}/api/tasks/known`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${daemon.token}`,
+        'content-type': 'application/json'
+      },
+      body: JSON.stringify({ workerId: 'launchBossSite', persistent: false })
+    })
+    expect(res.status).toBe(400)
+    const body = (await res.json()) as { message?: string }
+    expect(body.message).toContain('未知的 worker')
   })
 })

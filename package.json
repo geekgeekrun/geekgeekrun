@@ -6,7 +6,7 @@
   "module": "./main/index.mjs",
   "type": "module",
   "scripts": {
-    "start": "pnpm --filter @geekgeekrun/daemon build && node ./packages/daemon/dist/index.js",
+    "start": "pnpm --filter @geekgeekrun/daemon build && node ./packages/daemon/dist/index.js --keep-alive",
     "clean": "node scripts/clean-node-modules.mjs",
     "clean:trash": "node scripts/clean-node-modules.mjs --purge-trash",
     "verify": "pnpm run verify:modules && pnpm run verify:worker-clean",

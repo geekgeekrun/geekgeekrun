@@ -200,9 +200,15 @@ importers:
       '@geekgeekrun/protocol':
         specifier: workspace:*
         version: link:../protocol
+      '@geekgeekrun/utils':
+        specifier: workspace:*
+        version: link:../utils
       '@modelcontextprotocol/sdk':
         specifier: ^1.0.1
         version: 1.30.0(zod@3.25.76)
+      ws:
+        specifier: ^8.21.3
+        version: 8.21.3
       zod:
         specifier: ^3.23.8
         version: 3.25.76
@@ -210,12 +216,12 @@ importers:
       '@geekgeekrun/daemon':
         specifier: workspace:*
         version: link:../daemon
-      '@geekgeekrun/utils':
-        specifier: workspace:*
-        version: link:../utils
       '@types/node':
         specifier: ^20.14.8
         version: 20.19.43
+      '@types/ws':
+        specifier: ^8.5.10
+        version: 8.18.1
       rimraf:
         specifier: ^5.0.5
         version: 5.0.10
