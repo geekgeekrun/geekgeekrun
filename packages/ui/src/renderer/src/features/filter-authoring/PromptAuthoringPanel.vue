@@ -51,7 +51,7 @@
               filterable
               allow-create
               default-first-option
-              w100%
+              class="w100%"
               placeholder="可输入城市后回车"
             >
               <el-option v-for="city in cityOptions" :key="city" :label="city" :value="city" />
@@ -75,12 +75,12 @@
       <div v-else-if="wizardStep === 1">
         <el-form label-width="90px">
           <el-form-item label="工作经验">
-            <el-select v-model="wizard.workExp" multiple allow-create filterable w100%>
+            <el-select v-model="wizard.workExp" multiple allow-create filterable class="w100%">
               <el-option v-for="it in workExpOptions" :key="it" :label="it" :value="it" />
             </el-select>
           </el-form-item>
           <el-form-item label="学历">
-            <el-select v-model="wizard.degrees" multiple allow-create filterable w100%>
+            <el-select v-model="wizard.degrees" multiple allow-create filterable class="w100%">
               <el-option v-for="it in degreeOptions" :key="it" :label="it" :value="it" />
             </el-select>
           </el-form-item>

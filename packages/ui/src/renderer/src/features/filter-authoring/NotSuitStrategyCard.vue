@@ -10,7 +10,7 @@
     <div class="not-suit-strategy-grid">
       <div v-if="effective('expectCityList')?.length" class="not-suit-strategy-item">
         <div font-size-12px>当前职位工作地与选择的工作地不匹配时：</div>
-        <el-select v-model="form.expectCityNotMatchStrategy" w100%>
+        <el-select v-model="form.expectCityNotMatchStrategy" class="w100%">
           <el-option
             v-for="op in strategyOptions"
             :key="op.value"
@@ -24,7 +24,7 @@
           mt6px
         >
           <div font-size-12px>标记不合适针对的职位范围：</div>
-          <el-select v-model="form.strategyScopeOptionWhenMarkJobCityNotMatch" w100%>
+          <el-select v-model="form.strategyScopeOptionWhenMarkJobCityNotMatch" class="w100%">
             <el-option
               v-for="op in scopeOptions"
               :key="op.value"
@@ -37,7 +37,7 @@
 
       <div v-if="isSalaryFilterEnabled" class="not-suit-strategy-item">
         <div font-size-12px>当前职位薪资与期望薪资不匹配时：</div>
-        <el-select v-model="form.expectSalaryNotMatchStrategy" w100%>
+        <el-select v-model="form.expectSalaryNotMatchStrategy" class="w100%">
           <el-option
             v-for="op in strategyOptions"
             :key="op.value"
@@ -51,7 +51,7 @@
           mt6px
         >
           <div font-size-12px>标记不合适针对的职位范围：</div>
-          <el-select v-model="form.strategyScopeOptionWhenMarkSalaryNotMatch" w100%>
+          <el-select v-model="form.strategyScopeOptionWhenMarkSalaryNotMatch" class="w100%">
             <el-option
               v-for="op in scopeOptions"
               :key="op.value"
@@ -64,7 +64,7 @@
 
       <div v-if="effective('expectWorkExpList')?.length" class="not-suit-strategy-item">
         <div font-size-12px>当前职位工作经验与期望经验不匹配时：</div>
-        <el-select v-model="form.expectWorkExpNotMatchStrategy" w100%>
+        <el-select v-model="form.expectWorkExpNotMatchStrategy" class="w100%">
           <el-option
             v-for="op in strategyOptions"
             :key="op.value"
@@ -78,7 +78,7 @@
           mt6px
         >
           <div font-size-12px>标记不合适针对的职位范围：</div>
-          <el-select v-model="form.strategyScopeOptionWhenMarkJobWorkExpNotMatch" w100%>
+          <el-select v-model="form.strategyScopeOptionWhenMarkJobWorkExpNotMatch" class="w100%">
             <el-option
               v-for="op in scopeOptions"
               :key="op.value"
@@ -91,7 +91,7 @@
 
       <div v-if="effective('blockCompanyNameRegExpStr')?.trim?.()" class="not-suit-strategy-item">
         <div font-size-12px>当前职位公司名命中屏蔽公司正则时：</div>
-        <el-select v-model="form.blockCompanyNameRegMatchStrategy" w100%>
+        <el-select v-model="form.blockCompanyNameRegMatchStrategy" class="w100%">
           <el-option
             v-for="op in strategyOptions"
             :key="op.value"
@@ -103,7 +103,7 @@
 
       <div class="not-suit-strategy-item">
         <div font-size-12px>当前职位名称/类型/描述不符合投递条件时：</div>
-        <el-select v-model="form.jobNotMatchStrategy" w100%>
+        <el-select v-model="form.jobNotMatchStrategy" class="w100%">
           <el-option
             v-for="op in strategyOptions"
             :key="op.value"
@@ -115,7 +115,7 @@
 
       <div v-if="form.markAsNotActiveSelectedTimeRange > 0" class="not-suit-strategy-item">
         <div font-size-12px>当前职位活跃度在所选范围内（即不活跃）时：</div>
-        <el-select v-model="form.jobNotActiveStrategy" w100%>
+        <el-select v-model="form.jobNotActiveStrategy" class="w100%">
           <el-option
             v-for="op in strategyOptions"
             :key="op.value"
