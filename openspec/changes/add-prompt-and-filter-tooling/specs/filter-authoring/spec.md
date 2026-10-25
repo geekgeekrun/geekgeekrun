@@ -56,6 +56,8 @@
 
 系统 SHALL 允许用户基于当前 Prompt 生成一组职位筛选正则/字符串，并在应用前以字段级预览展示。生成 SHALL 复用本程序已配置的大语言模型；没有可用模型时 MUST 引导用户先配置，MUST NOT 静默失败。用户确认前 MUST NOT 写入表单或配置；模型返回无法解析时 MUST 提示失败并保持表单不变。
 
+系统 SHALL 另外提供一个“手动输入 Prompt 生成正则”的独立对话框：用户可直接输入一段 Prompt 并生成规则，MUST NOT 要求先修改职位配置里的 Prompt。输入内容作为草稿持久化，用户下次打开该对话框时 MUST 回显上次内容；关闭/取消对话框 MUST NOT 丢失草稿。草稿只存在本地，MUST NOT 自动写入 `boss.json`、MUST NOT 自动进入 Prompt 历史；只有生成结果经用户确认后才写入表单。
+
 #### Scenario: 生成并预览
 
 - **WHEN** 用户已有 Prompt 并点击“生成正则”
@@ -75,6 +77,16 @@
 
 - **WHEN** 模型输出无法解析为约定的字段结构
 - **THEN** 系统 MUST 提示生成失败，且 MUST NOT 修改任何表单字段
+
+#### Scenario: 手动输入 Prompt 并回显草稿
+
+- **WHEN** 用户打开“手动输入 Prompt 生成正则”对话框，输入一段 Prompt 后关闭
+- **THEN** 本次输入 MUST 被持久化；用户再次打开同一对话框时 MUST 回显该内容
+
+#### Scenario: 手动输入 Prompt 不要求修改表单 Prompt
+
+- **WHEN** 表单里的 Prompt 为空或与对话框输入不同，用户在对话框输入内容并生成
+- **THEN** 系统 SHALL 使用对话框中的内容生成规则；MUST NOT 为生成而覆盖表单里的 Prompt
 
 ### Requirement: Prompt 历史与收藏
 

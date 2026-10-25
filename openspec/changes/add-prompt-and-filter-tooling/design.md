@@ -60,6 +60,7 @@
 - 对每个字段做正则编译校验；空字符串表示“该字段不生成”，不回填；
 - 结果先以字段级 diff 预览，用户确认后逐字段写入；取消/解析失败/请求失败都不改表单；
 - 未配置模型时拉起 `llmConfig` 助手，与 AI 筛选启动检查同一条路径。
+- 另提供“手动输入 Prompt 生成正则”对话框：不要求先修改表单里的 Prompt；输入草稿写入 renderer `localStorage`（key `geekgeekrun.filter-rule-generator-prompt`），每次打开对话框回显，关闭不丢；生成/应用仍走同一套预览与字段校验；草稿不写入 boss.json、不自动进历史，避免把“临时输入”当成配置。
 
 不把“调用 SKILL”当成运行时机制：`skills/geekgeekrun/SKILL.md` 是 Agent 使用说明，不是可调用 API。可复用的是其中的安全边界与提示词约定。
 
