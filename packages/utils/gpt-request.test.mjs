@@ -42,6 +42,25 @@ describe('completes', () => {
     expect(OpenAICtor.mock.calls[0][0]).not.toHaveProperty('model')
   })
 
+  it('兼容 llm.json 的 providerCompleteApiUrl/providerApiSecret 字段', async () => {
+    createMock.mockResolvedValue(makeCompletion())
+    await completes(
+      {
+        providerCompleteApiUrl: 'https://llm.example.com/v1',
+        providerApiSecret: 'sk-provider',
+        model: 'provider-model'
+      },
+      []
+    )
+    expect(OpenAICtor).toHaveBeenCalledWith({
+      baseURL: 'https://llm.example.com/v1',
+      apiKey: 'sk-provider'
+    })
+    expect(createMock).toHaveBeenCalledWith(
+      expect.objectContaining({ model: 'provider-model' })
+    )
+  })
+
   it('以固定的采样参数发起 chat.completions.create', async () => {
     createMock.mockResolvedValue(makeCompletion())
     const messages = [{ role: 'user', content: 'ping' }]

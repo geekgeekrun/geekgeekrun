@@ -4,7 +4,10 @@ export async function completes(
   {
     baseURL,
     apiKey,
-    model
+    model,
+    // llm.json 的历史字段名；早于本适配层，不能要求所有调用方自己改名。
+    providerCompleteApiUrl,
+    providerApiSecret
   },
   messages,
   /**
@@ -14,8 +17,8 @@ export async function completes(
   { maxTokens = 100, temperature = 0.1 } = {}
 ) {
   const openai = new OpenAI({
-    baseURL,
-    apiKey,
+    baseURL: baseURL ?? providerCompleteApiUrl,
+    apiKey: apiKey ?? providerApiSecret,
   });
 
   const completion = await openai.chat.completions.create({
