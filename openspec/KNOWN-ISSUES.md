@@ -49,6 +49,7 @@
 | KI-30 | 🔴 高 | MCP 入口层三处 bug（ESM `__dirname` / 锁文件读 `os.tmpdir()` / 拉起路径少一层）：启动即崩或永远连不上 daemon | FIXED（2026-10-25） | 见正文（入口 E2E） |
 | KI-31 | 🟠 中高 | MCP `start_task` 接受任意 `command` / `args`，是规范禁止的「任意命令执行」逃生舱 | FIXED（2026-10-25） | 见正文（已知 worker 白名单） |
 | KI-32 | 🟠 中高 | daemon `dist/index.js` 只有导出、没有启动逻辑：`pnpm start` 立即以 0 退出，MCP 自动拉起也失败 | FIXED（2026-10-25） | 见正文 |
+| KI-33 | 🔴 高 | 配置页保存时主进程按字段白名单写 `boss.json`，漏了 `jobFilterMatchType` / `jobFilterLlmPrompt`：选了 AI 匹配、填了 Prompt，保存后全部丢失，运行时永远走正则 | FIXED（2026-10-27） | 见正文 |
 
 > KI-6 ~ KI-8 由 `add-testing-infrastructure` 变更编写单测时发现，当时**用测试锁定现状**（断言当前行为，未改产品源码）。KI-5 亦在该变更中被单测复现确认。
 > 2026-09-27 修复这几条时，那些「锁定现状」的断言已一并改为断言修复后的行为——否则它们会把缺陷永久钉住。
@@ -719,3 +720,16 @@
   `startSingletonDaemonService()`；`pnpm start` 加 `--keep-alive`，
   手工起的 daemon 不会因空转 40 秒后退出。`entrypoint-autolaunch.e2e.test.ts`
   覆盖了这条路径。
+
+### KI-33 · 筛选方式与 AI Prompt 从未被保存 🔴 · ✅ FIXED（2026-10-27）
+
+- **位置**：`packages/ui/src/main/flow/OPEN_SETTING_WINDOW/ipc/index.ts` 的 `save-config-file-from-ui`
+- **问题**：该处理器对 `boss.json` 逐字段 `hasOwn` 白名单写入，**没有** `jobFilterMatchType`
+  与 `jobFilterLlmPrompt`。界面上选「AI匹配」、填 Prompt、点保存都显示成功，
+  但落盘的文件里没有这两个字段；重开页面回到「字符串/正则匹配」、Prompt 为空，
+  运行时读到的也是默认 `regex`。自 `5f7d171` / `00b3f3a` 引入 AI 筛选起即如此。
+- **为什么没被发现**：回显链路（读 `boss.json`）有测试，而写链路只测了别的字段；
+  渲染层单测不经过这个主进程处理器。
+- **发现方式**：给选项卡标题加 radio 指示时，补的 E2E 断言「保存后 `boss.json` 里是 `ai`」，读到 `undefined`。
+- **修复**：处理器补写两个字段（`jobFilterMatchType` 收敛到 `ai`/`regex`，Prompt 去首尾空白）；
+  `e2e/auto-chat-config.spec.ts` 的「筛选方式标签带 radio」用例覆盖保存 → 写盘 → 回显。

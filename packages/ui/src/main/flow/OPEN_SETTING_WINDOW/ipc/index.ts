@@ -132,6 +132,13 @@ export default function initIpc() {
       bossConfig.isSkipEmptyConditionForCombineRecommendJobFilter =
         payload.isSkipEmptyConditionForCombineRecommendJobFilter
     }
+    if (hasOwn(payload, 'jobFilterMatchType')) {
+      bossConfig.jobFilterMatchType = payload.jobFilterMatchType === 'ai' ? 'ai' : 'regex'
+    }
+    if (hasOwn(payload, 'jobFilterLlmPrompt')) {
+      bossConfig.jobFilterLlmPrompt =
+        typeof payload.jobFilterLlmPrompt === 'string' ? payload.jobFilterLlmPrompt.trim() : ''
+    }
     if (hasOwn(payload, 'jobSourceList')) {
       bossConfig.jobSourceList = payload.jobSourceList
     }
