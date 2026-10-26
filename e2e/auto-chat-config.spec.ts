@@ -162,7 +162,7 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await expect(page.locator('.el-message', { hasText: '配置保存成功' })).toBeVisible({
       timeout: 10_000
     })
-    expect(readSavedBoss().jobFilterMatchType).toBe('ai')
+    await expect.poll(() => readSavedBoss().jobFilterMatchType, { timeout: 10_000 }).toBe('ai')
 
     // 切回去再存：回到 regex
     await regexTab.click()
@@ -172,7 +172,8 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await expect(page.locator('.el-message', { hasText: '配置保存成功' }).last()).toBeVisible({
       timeout: 10_000
     })
-    expect(readSavedBoss().jobFilterMatchType).toBe('regex')
+    // 上一次的成功提示可能还没消失，不能只看提示——以读盘轮询为准
+    await expect.poll(() => readSavedBoss().jobFilterMatchType, { timeout: 10_000 }).toBe('regex')
   })
 
   test('已保存为 AI 匹配时重新打开，radio 回显在 AI 上', async () => {
@@ -320,31 +321,74 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     expect(saved.expectJobTypeRegExpStr).not.toContain('旧类型')
   })
 
-  test('保存后 Prompt 进入历史并可收藏', async () => {
-    await launchWithBoss()
+  // 历史记录 / 收藏在右上角的入口里，点开是抽屉；抽屉标题带当前筛选方式，列表随单选切换
+  async function openAssetDrawer(entry: 'history' | 'favorite', title: string) {
+    await page.getByTestId(`open-filter-${entry}`).click()
+    const drawer = page.getByRole('dialog', { name: title })
+    await expect(drawer).toBeVisible()
+    return drawer
+  }
+  async function closeAssetDrawer(title: string) {
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog', { name: title })).toBeHidden()
+  }
+  async function saveWithPrompt(prompt: string) {
     await page.getByRole('tab', { name: 'AI匹配' }).click()
-    await page
-      .locator('textarea[placeholder^="例如：只要北京"]')
-      .fill('只看北京的正式前端岗位')
+    await page.locator('textarea[placeholder^="例如：只要北京"]').fill(prompt)
     await page.getByRole('button', { name: '仅保存配置' }).click()
     await expect(page.locator('.el-message', { hasText: '配置保存成功' })).toBeVisible({
       timeout: 10_000
     })
+  }
 
-    const history = page
-      .locator('.filter-asset-list')
-      .filter({ hasText: 'Prompt 历史' })
-      .first()
-    await expect(history).toContainText('只看北京的正式前端岗位', { timeout: 10_000 })
+  test('历史记录/收藏入口在右上角，抽屉内容随单选的筛选方式切换', async () => {
+    await launchWithBoss()
+    // 入口不在选项卡面板里：切到哪个标签都在
+    await expect(page.getByTestId('open-filter-history')).toBeVisible()
+    await expect(page.getByTestId('open-filter-favorite')).toBeVisible()
+    // 原先内联在面板里的列表不再直接出现
+    await expect(page.locator('.filter-asset-list')).toHaveCount(0)
 
-    const favorite = page
-      .locator('.filter-asset-list')
-      .filter({ hasText: '收藏的 Prompt' })
-      .first()
-    await history.getByRole('button', { name: '收藏' }).click()
+    // 字符串/正则匹配（默认）→ 正则的历史 / 收藏
+    let drawer = await openAssetDrawer('history', '历史记录 · 字符串/正则匹配')
+    await expect(drawer).toContainText('历史字符串/正则')
+    await closeAssetDrawer('历史记录 · 字符串/正则匹配')
+    drawer = await openAssetDrawer('favorite', '收藏 · 字符串/正则匹配')
+    await expect(drawer).toContainText('收藏的字符串/正则')
+    await closeAssetDrawer('收藏 · 字符串/正则匹配')
+
+    // 改选 AI匹配 → 同一个入口，打开的是 Prompt 的历史 / 收藏
+    await page.getByRole('tab', { name: 'AI匹配' }).click()
+    drawer = await openAssetDrawer('history', '历史记录 · AI匹配')
+    await expect(drawer).toContainText('Prompt 历史')
+    await expect(drawer).not.toContainText('历史字符串/正则')
+    await closeAssetDrawer('历史记录 · AI匹配')
+    drawer = await openAssetDrawer('favorite', '收藏 · AI匹配')
+    await expect(drawer).toContainText('收藏的 Prompt')
+    await closeAssetDrawer('收藏 · AI匹配')
+  })
+
+  test('保存后 Prompt 进入历史，可收藏，回填会关闭抽屉并写入输入框', async () => {
+    await launchWithBoss()
+    await saveWithPrompt('只看北京的正式前端岗位')
+
+    let drawer = await openAssetDrawer('history', '历史记录 · AI匹配')
+    await expect(drawer).toContainText('只看北京的正式前端岗位', { timeout: 10_000 })
+    await drawer.getByRole('button', { name: '收藏', exact: true }).click()
     await expect(page.locator('.el-message', { hasText: '已收藏' })).toBeVisible()
-    await favorite.getByRole('button', { name: '刷新' }).click()
-    await expect(favorite).toContainText('只看北京的正式前端岗位', { timeout: 10_000 })
+    await closeAssetDrawer('历史记录 · AI匹配')
+
+    drawer = await openAssetDrawer('favorite', '收藏 · AI匹配')
+    await expect(drawer).toContainText('只看北京的正式前端岗位', { timeout: 10_000 })
+    await closeAssetDrawer('收藏 · AI匹配')
+
+    // 回填：先把输入框改掉，再从历史里回填——抽屉应随之关闭，输入框回到历史内容
+    const aiPrompt = page.locator('textarea[placeholder^="例如：只要北京"]')
+    await aiPrompt.fill('另一段不相干的 Prompt')
+    drawer = await openAssetDrawer('history', '历史记录 · AI匹配')
+    await drawer.getByRole('button', { name: '回填' }).first().click()
+    await expect(page.getByRole('dialog', { name: '历史记录 · AI匹配' })).toBeHidden()
+    await expect(aiPrompt).toHaveValue('只看北京的正式前端岗位')
   })
 
   // 注意：这条守不住 CORS——打包产物页面是 file:// 来源，Chromium 对它不拦 DELETE 的 preflight，
@@ -352,36 +396,29 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
   // 这里补的是「删除历史 / 取消收藏」这两个按钮此前从未被真实点击过。
   test('历史可删除、收藏可取消', async () => {
     await launchWithBoss()
-    await page.getByRole('tab', { name: 'AI匹配' }).click()
-    await page
-      .locator('textarea[placeholder^="例如：只要北京"]')
-      .fill('只看北京的正式前端岗位')
-    await page.getByRole('button', { name: '仅保存配置' }).click()
-    const history = page
-      .locator('.filter-asset-list')
-      .filter({ hasText: 'Prompt 历史' })
-      .first()
-    const favorite = page
-      .locator('.filter-asset-list')
-      .filter({ hasText: '收藏的 Prompt' })
-      .first()
-    await expect(history).toContainText('只看北京的正式前端岗位', { timeout: 10_000 })
+    await saveWithPrompt('只看北京的正式前端岗位')
 
     // 先收藏，再取消收藏
-    await history.getByRole('button', { name: '收藏' }).click()
-    await favorite.getByRole('button', { name: '刷新' }).click()
-    await expect(favorite).toContainText('只看北京的正式前端岗位', { timeout: 10_000 })
-    await favorite.getByRole('button', { name: '取消收藏' }).click()
-    await page.getByRole('dialog').getByRole('button', { name: '确定' }).click()
+    let drawer = await openAssetDrawer('history', '历史记录 · AI匹配')
+    await expect(drawer).toContainText('只看北京的正式前端岗位', { timeout: 10_000 })
+    await drawer.getByRole('button', { name: '收藏', exact: true }).click()
+    await closeAssetDrawer('历史记录 · AI匹配')
+
+    drawer = await openAssetDrawer('favorite', '收藏 · AI匹配')
+    await expect(drawer).toContainText('只看北京的正式前端岗位', { timeout: 10_000 })
+    await drawer.getByRole('button', { name: '取消收藏' }).click()
+    await page.locator('.el-message-box').getByRole('button', { name: '确定' }).click()
     await expect(page.locator('.el-message', { hasText: '已删除' }).first()).toBeVisible({
       timeout: 10_000
     })
-    await expect(favorite).not.toContainText('只看北京的正式前端岗位')
+    await expect(drawer).not.toContainText('只看北京的正式前端岗位')
+    await closeAssetDrawer('收藏 · AI匹配')
 
     // 删除历史：不得只是弹了确认框——记录要真的消失，且不弹「删除失败」
-    await history.getByRole('button', { name: '删除历史' }).click()
-    await page.getByRole('dialog').getByRole('button', { name: '确定' }).click()
-    await expect(history).not.toContainText('只看北京的正式前端岗位', { timeout: 10_000 })
+    drawer = await openAssetDrawer('history', '历史记录 · AI匹配')
+    await drawer.getByRole('button', { name: '删除历史' }).click()
+    await page.locator('.el-message-box').getByRole('button', { name: '确定' }).click()
+    await expect(drawer).not.toContainText('只看北京的正式前端岗位', { timeout: 10_000 })
     await expect(page.locator('.el-message', { hasText: '删除失败' })).toHaveCount(0)
   })
 

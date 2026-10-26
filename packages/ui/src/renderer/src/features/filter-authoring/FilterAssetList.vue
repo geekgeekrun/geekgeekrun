@@ -1,5 +1,5 @@
 <template>
-  <div class="filter-asset-list" v-loading="loading">
+  <div class="filter-asset-list" :class="{ 'is-fill': fill }" v-loading="loading">
     <div class="filter-asset-list__header">
       <span font-size-13px>{{ title }}</span>
       <el-button link size="small" @click="reload">刷新</el-button>
@@ -50,6 +50,8 @@ const props = defineProps<{
   scope: FilterLibraryScope
   kind: FilterAssetKind
   title: string
+  /** 放进抽屉这类自带滚动的容器时用：去掉边框与内部限高，由容器负责滚动 */
+  fill?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -152,6 +154,13 @@ defineExpose({ reload })
   margin-top: 8px;
   max-height: 240px;
   overflow: auto;
+}
+.filter-asset-list.is-fill {
+  max-height: none;
+  overflow: visible;
+  border: none;
+  padding: 0;
+  margin-top: 0;
 }
 .filter-asset-list__header {
   display: flex;

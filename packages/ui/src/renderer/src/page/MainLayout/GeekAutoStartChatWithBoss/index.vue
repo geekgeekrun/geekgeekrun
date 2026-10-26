@@ -241,6 +241,24 @@
             <el-form-item mb0>
               <div font-size-16px>职位列表筛选条件</div>
             </el-form-item>
+            <div class="job-filter-mode-wrap">
+              <!-- 历史记录 / 收藏的入口：点开抽屉，内容随当前选中的筛选方式（单选）切换 -->
+              <div class="job-filter-mode-entries">
+                <el-button
+                  link
+                  type="primary"
+                  data-testid="open-filter-history"
+                  @click="openAssetDrawer('history')"
+                  >历史记录</el-button
+                >
+                <el-button
+                  link
+                  type="primary"
+                  data-testid="open-filter-favorite"
+                  @click="openAssetDrawer('favorite')"
+                  >收藏</el-button
+                >
+              </div>
             <el-tabs v-model="formContent.jobFilterMatchType">
               <el-tab-pane name="regex">
                 <template #label>
@@ -254,21 +272,6 @@
                   </span>
                 </template>
                 <PromptAuthoringPanel :form="formContent" section="rule" />
-                <div class="filter-asset-grid">
-                  <FilterAssetList
-                    ref="regexHistoryRef"
-                    scope="history"
-                    kind="regex"
-                    title="历史字符串/正则"
-                    @use="handleRegexAssetUse"
-                  />
-                  <FilterAssetList
-                    scope="favorite"
-                    kind="regex"
-                    title="收藏的字符串/正则"
-                    @use="handleRegexAssetUse"
-                  />
-                </div>
             <el-form-item
               :key="!formContent.fieldsForUseCommonConfig.expectCompanies"
               :prop="
@@ -1715,23 +1718,15 @@
                     活跃度。
                   </div>
                 </el-form-item>
-                <div class="filter-asset-grid">
-                  <FilterAssetList
-                    ref="promptHistoryRef"
-                    scope="history"
-                    kind="prompt"
-                    title="Prompt 历史"
-                    @use="handlePromptAssetUse"
-                  />
-                  <FilterAssetList
-                    scope="favorite"
-                    kind="prompt"
-                    title="收藏的 Prompt"
-                    @use="handlePromptAssetUse"
-                  />
-                </div>
               </el-tab-pane>
             </el-tabs>
+            </div>
+            <FilterAssetDrawer
+              v-model="assetDrawerVisible"
+              :scope="assetDrawerScope"
+              :kind="assetDrawerKind"
+              @use="handleAssetUse"
+            />
           </el-card>
           <NotSuitStrategyCard
             v-if="formContent.jobFilterMatchType === 'regex'"
@@ -1825,7 +1820,7 @@ import { debounce } from 'lodash'
 import mittBus from '../../../utils/mitt'
 import CityChooser from './components/CityChooser.vue'
 import PromptAuthoringPanel from '@renderer/features/filter-authoring/PromptAuthoringPanel.vue'
-import FilterAssetList from '@renderer/features/filter-authoring/FilterAssetList.vue'
+import FilterAssetDrawer from '@renderer/features/filter-authoring/FilterAssetDrawer.vue'
 import FilterMatchTestDialog from '@renderer/features/filter-authoring/FilterMatchTestDialog.vue'
 import JobTypePickerDialog from '@renderer/features/filter-authoring/JobTypePickerDialog.vue'
 import NotSuitStrategyCard from '@renderer/features/filter-authoring/NotSuitStrategyCard.vue'
@@ -1835,7 +1830,7 @@ import {
   savePromptHistory,
   saveRegexHistory
 } from '@renderer/features/filter-authoring/filter-assets'
-import type { FilterAsset } from '@geekgeekrun/client-sdk'
+import type { FilterAsset, FilterAssetKind, FilterLibraryScope } from '@geekgeekrun/client-sdk'
 import conditions from '@geekgeekrun/geek-auto-start-chat-with-boss/internal-config/job-filter-conditions-20241002.json'
 import JobSourceDragOrderer from '../../../features/JobSourceDragOrderer/index.vue'
 import expectJobFilterTemplateList from './expectJobFilterTemplateList'
@@ -2227,8 +2222,23 @@ function validateJobFilterMatchType(): boolean {
 
 const matchTestVisible = ref(false)
 const jobTypePickerVisible = ref(false)
-const regexHistoryRef = ref<InstanceType<typeof FilterAssetList> | null>(null)
-const promptHistoryRef = ref<InstanceType<typeof FilterAssetList> | null>(null)
+
+// 历史记录 / 收藏抽屉：展示哪一类由当前选中的筛选方式决定（regex → 正则，ai → Prompt）
+const assetDrawerVisible = ref(false)
+const assetDrawerScope = ref<FilterLibraryScope>('history')
+const assetDrawerKind = computed<FilterAssetKind>(() =>
+  formContent.value.jobFilterMatchType === 'ai' ? 'prompt' : 'regex'
+)
+
+function openAssetDrawer(scope: FilterLibraryScope) {
+  assetDrawerScope.value = scope
+  assetDrawerVisible.value = true
+}
+
+function handleAssetUse(asset: FilterAsset) {
+  if (asset.kind === 'prompt') handlePromptAssetUse(asset)
+  else handleRegexAssetUse(asset)
+}
 
 function applyJobTypeRegExp(pattern: string) {
   formContent.value.expectJobTypeRegExpStr = pattern
@@ -2245,12 +2255,11 @@ function handleRegexAssetUse(asset: FilterAsset) {
 }
 
 async function recordFilterHistory() {
+  // 抽屉每次打开都会重新拉取，这里只负责写入，不必再手动刷新列表
   await Promise.allSettled([
     savePromptHistory(formContent.value.jobFilterLlmPrompt ?? ''),
     saveRegexHistory(formContent.value as Record<string, unknown>)
   ])
-  regexHistoryRef.value?.reload()
-  promptHistoryRef.value?.reload()
 }
 
 const handleSubmit = async () => {
@@ -2681,16 +2690,21 @@ const fillCommonConfigField = (field) => {
   }
 }
 
-.filter-asset-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-  margin: 8px 0 12px;
+
+// 历史记录 / 收藏入口：绝对定位到选项卡标题行的右侧（el-tabs 没有右侧插槽）。
+// 标题行高 40px，入口与标签文字垂直居中对齐。
+.job-filter-mode-wrap {
+  position: relative;
 }
-@media (max-width: 760px) {
-  .filter-asset-grid {
-    grid-template-columns: 1fr;
-  }
+.job-filter-mode-entries {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 1;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 // 「筛选方式」是单选：标签标题里放一个与 el-radio 同款的圆点，标明当前生效的是哪一种。
@@ -2755,15 +2769,4 @@ const fillCommonConfigField = (field) => {
   inset: 0;
 }
 
-.filter-asset-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-  margin: 8px 0 12px;
-}
-@media (max-width: 760px) {
-  .filter-asset-grid {
-    grid-template-columns: 1fr;
-  }
-}
 </style>
