@@ -135,6 +135,56 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await expect(page.getByRole('button', { name: '手动输入 Prompt 生成正则' })).toBeVisible()
   })
 
+  test('筛选方式标签带 radio：选中态跟随标签，并写回 jobFilterMatchType', async () => {
+    await launchWithBoss()
+    const regexRadio = page.getByTestId('job-filter-mode-radio-regex')
+    const aiRadio = page.getByTestId('job-filter-mode-radio-ai')
+    const regexTab = page.getByRole('tab', { name: '字符串/正则匹配' })
+    const aiTab = page.getByRole('tab', { name: 'AI匹配' })
+
+    // 默认是字符串/正则：该 radio 选中、AI 的未选中
+    await expect(regexTab).toBeVisible()
+    await expect(aiTab).toBeVisible()
+    await expect(regexRadio).toHaveClass(/is-checked/)
+    await expect(aiRadio).not.toHaveClass(/is-checked/)
+
+    // 点另一个标签 = 改选：选中态互换，且不是只切了视图
+    await aiTab.click()
+    await expect(aiRadio).toHaveClass(/is-checked/)
+    await expect(regexRadio).not.toHaveClass(/is-checked/)
+    await expect(aiTab).toHaveAttribute('aria-selected', 'true')
+
+    // 写回配置：AI 模式须填 Prompt 才能保存
+    await page
+      .locator('textarea[placeholder^="例如：只要北京"]')
+      .fill('只要北京的前端岗位')
+    await page.getByRole('button', { name: '仅保存配置' }).click()
+    await expect(page.locator('.el-message', { hasText: '配置保存成功' })).toBeVisible({
+      timeout: 10_000
+    })
+    expect(readSavedBoss().jobFilterMatchType).toBe('ai')
+
+    // 切回去再存：回到 regex
+    await regexTab.click()
+    await expect(regexRadio).toHaveClass(/is-checked/)
+    await expect(aiRadio).not.toHaveClass(/is-checked/)
+    await page.getByRole('button', { name: '仅保存配置' }).click()
+    await expect(page.locator('.el-message', { hasText: '配置保存成功' }).last()).toBeVisible({
+      timeout: 10_000
+    })
+    expect(readSavedBoss().jobFilterMatchType).toBe('regex')
+  })
+
+  test('已保存为 AI 匹配时重新打开，radio 回显在 AI 上', async () => {
+    await launchWithBoss({ jobFilterMatchType: 'ai', jobFilterLlmPrompt: '只要北京的前端岗位' })
+    await expect(page.getByTestId('job-filter-mode-radio-ai')).toHaveClass(/is-checked/)
+    await expect(page.getByTestId('job-filter-mode-radio-regex')).not.toHaveClass(/is-checked/)
+    await expect(page.getByRole('tab', { name: 'AI匹配' })).toHaveAttribute(
+      'aria-selected',
+      'true'
+    )
+  })
+
   test('职位匹配测试弹窗可正常打开', async () => {
     await launchWithBoss()
     await page.getByRole('button', { name: '职位匹配测试' }).click()

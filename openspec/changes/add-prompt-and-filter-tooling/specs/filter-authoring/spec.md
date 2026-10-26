@@ -195,6 +195,11 @@ Prompt→正则 SHALL 把模型返回的职位类型收敛到同一枚举：候�
 - **WHEN** 用户切换到「AI匹配」
 - **THEN** 页面 SHALL 展示 Prompt、生成 Prompt 的工具与其说明，传统正则/城市/薪资/策略字段 MUST 不可见
 
+#### Scenario: 选项卡即单选
+
+- **WHEN** 用户查看「职位列表筛选条件」的两个选项卡
+- **THEN** 每个选项卡标题 SHALL 带一个 radio 样式的圆点，且恰有一个处于选中态，对应 `boss.json` 的 `jobFilterMatchType`（`regex` / `ai`）；点击选项卡 MUST 同时改选该筛选方式（选项卡外观保持不变，圆点只是状态指示），重新打开配置页时圆点 MUST 回显已保存的方式
+
 #### Scenario: 标注策略独立
 
 - **WHEN** 用户浏览「字符串/正则匹配」

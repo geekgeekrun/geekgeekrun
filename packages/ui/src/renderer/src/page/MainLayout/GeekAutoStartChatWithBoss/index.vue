@@ -242,7 +242,17 @@
               <div font-size-16px>职位列表筛选条件</div>
             </el-form-item>
             <el-tabs v-model="formContent.jobFilterMatchType">
-              <el-tab-pane label="字符串/正则匹配" name="regex">
+              <el-tab-pane name="regex">
+                <template #label>
+                  <span class="job-filter-mode-label">
+                    <span
+                      class="job-filter-mode-radio"
+                      :class="{ 'is-checked': formContent.jobFilterMatchType === 'regex' }"
+                      data-testid="job-filter-mode-radio-regex"
+                      aria-hidden="true"
+                    />字符串/正则匹配
+                  </span>
+                </template>
                 <PromptAuthoringPanel :form="formContent" section="rule" />
                 <div class="filter-asset-grid">
                   <FilterAssetList
@@ -1671,7 +1681,17 @@
               </div>
             </div>
               </el-tab-pane>
-              <el-tab-pane label="AI匹配" name="ai">
+              <el-tab-pane name="ai">
+                <template #label>
+                  <span class="job-filter-mode-label">
+                    <span
+                      class="job-filter-mode-radio"
+                      :class="{ 'is-checked': formContent.jobFilterMatchType === 'ai' }"
+                      data-testid="job-filter-mode-radio-ai"
+                      aria-hidden="true"
+                    />AI匹配
+                  </span>
+                </template>
                 <PromptAuthoringPanel :form="formContent" section="prompt" />
                 <el-form-item prop="jobFilterLlmPrompt" mb0>
                   <div font-size-14px>
@@ -2670,6 +2690,29 @@ const fillCommonConfigField = (field) => {
 @media (max-width: 760px) {
   .filter-asset-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+// 「筛选方式」是单选：标签标题里放一个与 el-radio 同款的圆点，标明当前生效的是哪一种。
+// 点击仍由 el-tabs 接管（切标签即改 jobFilterMatchType），圆点只是状态指示。
+.job-filter-mode-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.job-filter-mode-radio {
+  box-sizing: border-box;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--el-border-color);
+  border-radius: 50%;
+  background-color: var(--el-fill-color-blank);
+  transition:
+    border-color 0.15s,
+    background-color 0.15s;
+  &.is-checked {
+    border: 4px solid var(--el-color-primary);
   }
 }
 </style>

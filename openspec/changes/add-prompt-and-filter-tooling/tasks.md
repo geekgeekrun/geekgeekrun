@@ -12,6 +12,8 @@
 - [x] 2.3 已拆出 `PromptAuthoringPanel` / `FilterAssetList`（历史+收藏）/ `NotSuitStrategyCard` / `FilterMatchTestDialog`；`FilterModeTabs` 保留在页面内联（两个 pane 的 slot 内容占该文件绝大部分，单独拆出无收益，已在实现说明中记录偏离）
 - [x] 2.4 为拆分后的组件补最小挂载测试，确保原有字段仍能读写 `formContent`，保存/校验入口不变
 
+- [x] 2.5 两个选项卡本质是「筛选方式」单选：标题里加 radio 圆点（纯指示，点击仍由 `el-tabs` 接管，`jobFilterMatchType` 与运行时读取不变）；E2E 覆盖圆点选中态随标签互换、保存写回 `ai`/`regex`、已存 AI 时重开回显。**没有**把 `el-tabs` 换成 `el-radio-group`——用户要求外观保持选项卡
+
 ## 3. Prompt 辅助生成
 
 - [x] 3.1 在 `boss.json` 增加 `filterPromptGenerationMode`（默认 `local`）与生成方式选择 UI；读取当前表单（含通用配置合并后的有效值）生成草稿，展示可编辑预览；单元测试断言空条件、完整条件与取消不覆盖原 Prompt
