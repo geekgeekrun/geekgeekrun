@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import net from 'node:net'
+import { fileURLToPath } from 'node:url'
 import { WebSocket } from 'ws'
 import { bootstrapDaemonService, type DaemonServiceHandle } from './index.js'
 import { readLockFile } from './runtime/lock-file.js'
@@ -134,6 +135,57 @@ describe('鉴权：令牌与来源', () => {
       headers: { authorization: `Bearer ${h.token}`, origin: 'https://evil.example.com' }
     })
     expect(res.status).toBe(403)
+  })
+})
+
+describe('CORS：渲染层跨域直连的 preflight', () => {
+  const preflight = (h: DaemonServiceHandle, method: string) =>
+    api(h, '/api/filter/history/abc', {
+      method: 'OPTIONS',
+      headers: {
+        origin: 'http://localhost:5173',
+        'access-control-request-method': method,
+        'access-control-request-headers': 'authorization,content-type'
+      }
+    })
+
+  it.each(['GET', 'POST', 'PUT', 'DELETE'])('preflight 允许 %s', async (method) => {
+    const h = await boot()
+    const res = await preflight(h, method)
+    expect(res.status).toBeLessThan(300)
+    const allowed = (res.headers.get('access-control-allow-methods') ?? '')
+      .split(',')
+      .map((m) => m.trim())
+    expect(allowed).toContain(method)
+  })
+
+  it('控制器里用到的每个 HTTP 动词都在 preflight 允许列表内', async () => {
+    // 源码扫描：新增 @Patch 之类的路由却忘了放行动词，会让该路由在浏览器里永远发不出去，
+    // 而守护进程侧的单测（直接 fetch、不走 preflight）完全察觉不到
+    const srcDir = path.dirname(fileURLToPath(import.meta.url))
+    const used = new Set<string>()
+    const walk = (dir: string) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name)
+        if (entry.isDirectory()) walk(full)
+        else if (/\.controller\.ts$/.test(entry.name)) {
+          for (const m of fs.readFileSync(full, 'utf-8').matchAll(/@(Get|Post|Put|Patch|Delete)\(/g)) {
+            used.add(m[1].toUpperCase())
+          }
+        }
+      }
+    }
+    walk(srcDir)
+    expect(used.size).toBeGreaterThan(0)
+
+    const h = await boot()
+    for (const method of used) {
+      const res = await preflight(h, method)
+      const allowed = (res.headers.get('access-control-allow-methods') ?? '')
+        .split(',')
+        .map((m) => m.trim())
+      expect(allowed, `${method} 未在 CORS 允许列表中`).toContain(method)
+    }
   })
 })
 

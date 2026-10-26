@@ -347,6 +347,44 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await expect(favorite).toContainText('只看北京的正式前端岗位', { timeout: 10_000 })
   })
 
+  // 注意：这条守不住 CORS——打包产物页面是 file:// 来源，Chromium 对它不拦 DELETE 的 preflight，
+  // 修复前它也是绿的（实测）。CORS 由 packages/daemon/src/service.test.ts 的 preflight 用例把关；
+  // 这里补的是「删除历史 / 取消收藏」这两个按钮此前从未被真实点击过。
+  test('历史可删除、收藏可取消', async () => {
+    await launchWithBoss()
+    await page.getByRole('tab', { name: 'AI匹配' }).click()
+    await page
+      .locator('textarea[placeholder^="例如：只要北京"]')
+      .fill('只看北京的正式前端岗位')
+    await page.getByRole('button', { name: '仅保存配置' }).click()
+    const history = page
+      .locator('.filter-asset-list')
+      .filter({ hasText: 'Prompt 历史' })
+      .first()
+    const favorite = page
+      .locator('.filter-asset-list')
+      .filter({ hasText: '收藏的 Prompt' })
+      .first()
+    await expect(history).toContainText('只看北京的正式前端岗位', { timeout: 10_000 })
+
+    // 先收藏，再取消收藏
+    await history.getByRole('button', { name: '收藏' }).click()
+    await favorite.getByRole('button', { name: '刷新' }).click()
+    await expect(favorite).toContainText('只看北京的正式前端岗位', { timeout: 10_000 })
+    await favorite.getByRole('button', { name: '取消收藏' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: '确定' }).click()
+    await expect(page.locator('.el-message', { hasText: '已删除' }).first()).toBeVisible({
+      timeout: 10_000
+    })
+    await expect(favorite).not.toContainText('只看北京的正式前端岗位')
+
+    // 删除历史：不得只是弹了确认框——记录要真的消失，且不弹「删除失败」
+    await history.getByRole('button', { name: '删除历史' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: '确定' }).click()
+    await expect(history).not.toContainText('只看北京的正式前端岗位', { timeout: 10_000 })
+    await expect(page.locator('.el-message', { hasText: '删除失败' })).toHaveCount(0)
+  })
+
   test('字段回显：固定组合遍历方式', async () => {
     await launchWithBoss({ combineRecommendJobFilterType: 2 })
     await expect(page.getByText('使用固定组合条件进行遍历').first()).toBeVisible()

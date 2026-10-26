@@ -50,6 +50,7 @@
 | KI-31 | 🟠 中高 | MCP `start_task` 接受任意 `command` / `args`，是规范禁止的「任意命令执行」逃生舱 | FIXED（2026-10-25） | 见正文（已知 worker 白名单） |
 | KI-32 | 🟠 中高 | daemon `dist/index.js` 只有导出、没有启动逻辑：`pnpm start` 立即以 0 退出，MCP 自动拉起也失败 | FIXED（2026-10-25） | 见正文 |
 | KI-33 | 🔴 高 | 配置页保存时主进程按字段白名单写 `boss.json`，漏了 `jobFilterMatchType` / `jobFilterLlmPrompt`：选了 AI 匹配、填了 Prompt，保存后全部丢失，运行时永远走正则 | FIXED（2026-10-27） | 见正文 |
+| KI-34 | 🟡 低 | daemon 的 CORS 只放行 `GET,POST,OPTIONS`：dev 模式（页面来源 `http://localhost:5173`）下，筛选历史「删除历史」/收藏「取消收藏」的 DELETE 在 preflight 被拦 | FIXED（2026-10-27） | 见正文 |
 
 > KI-6 ~ KI-8 由 `add-testing-infrastructure` 变更编写单测时发现，当时**用测试锁定现状**（断言当前行为，未改产品源码）。KI-5 亦在该变更中被单测复现确认。
 > 2026-09-27 修复这几条时，那些「锁定现状」的断言已一并改为断言修复后的行为——否则它们会把缺陷永久钉住。
@@ -733,3 +734,19 @@
 - **发现方式**：给选项卡标题加 radio 指示时，补的 E2E 断言「保存后 `boss.json` 里是 `ai`」，读到 `undefined`。
 - **修复**：处理器补写两个字段（`jobFilterMatchType` 收敛到 `ai`/`regex`，Prompt 去首尾空白）；
   `e2e/auto-chat-config.spec.ts` 的「筛选方式标签带 radio」用例覆盖保存 → 写盘 → 回显。
+
+### KI-34 · daemon CORS 漏放 DELETE/PUT 🟡 · ✅ FIXED（2026-10-27）
+
+- **位置**：`packages/daemon/src/index.ts` 的 `app.enableCors({ methods })`
+- **现象**：`pnpm dev` 下点「删除历史」/「取消收藏」，控制台报
+  `Method DELETE is not allowed by Access-Control-Allow-Methods in preflight response`，
+  记录删不掉。
+- **范围**：只影响 **dev 模式**。打包产物的页面是 `file://` 来源，实测（对修复前的 daemon
+  从渲染层发 DELETE）直接放行、返回 404 而非 CORS 错误，所以 E2E 与生产环境都看不到它。
+  渲染层经 client-sdk 直连的 PUT/DELETE 目前只有这一个调用点；配置 PUT、调度 PUT/DELETE
+  走主进程 / MCP，不经浏览器 preflight。
+- **修复**：`methods` 放行 `GET,POST,PUT,PATCH,DELETE,OPTIONS`；`service.test.ts` 加 preflight
+  用例，并**扫描全部 `*.controller.ts` 用到的动词**逐个断言被放行——以后新增路由动词忘了放行会红。
+  已在修复前的代码上确认这 3 条会红。
+- **注意**：修复要重新构建 daemon（`pnpm --filter @geekgeekrun/daemon build`），并让旧 daemon
+  退出——单例锁会让新进程复用仍在跑的旧 daemon。

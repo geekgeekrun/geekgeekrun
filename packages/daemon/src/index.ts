@@ -104,10 +104,13 @@ export async function bootstrapDaemonService(
   // （origin 为 null），fetch 127.0.0.1:<port> 都属跨域——不开 CORS 的话所有
   // 数据页请求都会在 preflight 被 Chromium 拦下，页面只能拿到空数据。
   // 安全性不受影响：daemon 只绑 127.0.0.1，鉴权仍靠 Bearer token。
+  // methods 必须覆盖所有控制器用到的动词：渲染层是跨域直连，少一个动词就是
+  // 该动词的全部请求在 preflight 被拦（曾漏 DELETE/PUT，筛选历史删不掉）。
+  // service.test.ts 有扫描控制器的断言，新增动词忘了在这里补会红。
   app.enableCors({
     origin: '*',
     allowedHeaders: 'Authorization, Content-Type',
-    methods: 'GET,POST,OPTIONS'
+    methods: 'GET,POST,PUT,PATCH,DELETE,OPTIONS'
   })
 
   await app.listen(0, '127.0.0.1')
