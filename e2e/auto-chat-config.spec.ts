@@ -186,6 +186,36 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     )
   })
 
+  test('「不考虑外包、兼职」模板：带否定识别的正则能通过配置页校验并写盘', async () => {
+    await launchWithBoss()
+    await page.getByRole('button', { name: '职位详情筛选模板（按职类区分）' }).click()
+    await page.getByRole('menuitem', { name: '前端开发工程师（不考虑外包、兼职）' }).click()
+    // 模板里的排除词是识别「非外包 / 不接受外包」的断言（含 lookbehind），不是朴素的字面排除
+    // （textarea 的内容是 value 而不是文本节点，hasText 看不到，所以直接读 value）
+    await expect
+      .poll(() =>
+        page.locator('textarea').evaluateAll((els) =>
+          els.some((el) => (el as HTMLTextAreaElement).value.includes('(?<!'))
+        )
+      )
+      .toBe(true)
+
+    await page.getByRole('button', { name: '仅保存配置' }).click()
+    // 能保存 = 配置页自己的 new RegExp(value, 'ig') 校验通过了 lookbehind
+    await expect(page.locator('.el-message', { hasText: '配置保存成功' })).toBeVisible({
+      timeout: 10_000
+    })
+    await expect
+      .poll(() => readSavedBoss().expectJobDescRegExpStr, { timeout: 10_000 })
+      .toContain('(?<!')
+
+    // 写盘的正则在运行时语义下真的生效：说自己不是外包的放行，真外包被排除
+    const saved = readSavedBoss()
+    const reg = new RegExp(saved.expectJobDescRegExpStr, 'im')
+    expect(reg.test('前端开发，公司自研产品，非外包，不驻场。')).toBe(true)
+    expect(reg.test('前端开发，外包项目，需要驻场。')).toBe(false)
+  })
+
   test('职位匹配测试弹窗可正常打开', async () => {
     await launchWithBoss()
     await page.getByRole('button', { name: '职位匹配测试' }).click()

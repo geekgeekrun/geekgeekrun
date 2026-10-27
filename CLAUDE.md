@@ -126,6 +126,10 @@ pnpm verify:typecheck-ratchet  # 类型错误棘轮：不得超过 scripts/typec
   不要在生成器里另抄一份。系统提示词里的示例是回归样本（`RULE_GENERATION_EXAMPLES`）：
   测试会让它们零错误通过校验，改示例或字段时一起改。描述/名称正则运行时是「命中才通过」，
   排除必须写负向先行断言，别单独写 `外包|驻场`。
+  排除词要识别否定说法（描述里的「非外包 / 不是外包 / 不接受外包」不能算外包）：用
+  `exclude-keyword-regexp.mjs` 的 `buildExcludeKeywordsLookahead` 构造，不要手写朴素的
+  `(?!.*(外包|驻场))`；生成器会用 `upgradeExcludeLookaheads` 自动升级模型写的朴素版本。
+  它是启发式（否定词须在关键词前 4 字内、同一分句），改它要跑 `exclude-keyword-regexp.test.mjs`。
 - **职位类型正则只能由 BOSS 官方职位类型枚举生成**。快照在
   `packages/geek-auto-start-chat-with-boss/boss-position-types.json`（只保留
   `code`/`name`/`subLevelModelList`），用 `pnpm run sync:boss-position-types` 手工同步；

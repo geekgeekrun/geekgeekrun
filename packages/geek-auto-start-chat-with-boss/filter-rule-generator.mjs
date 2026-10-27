@@ -16,6 +16,7 @@ import {
   collectBossPositionTypeNames,
   findBossPositionTypeNodesByName
 } from './boss-position-types.mjs'
+import { upgradeExcludeLookaheads } from './exclude-keyword-regexp.mjs'
 import cityGroupData from './cityGroup.mjs'
 import jobFilterConditions from './internal-config/job-filter-conditions-20241002.json' with { type: 'json' }
 
@@ -99,6 +100,7 @@ const REGEX_FIELDS = new Set([
   'blockCompanyNameRegExpStr'
 ])
 const ARRAY_FIELDS = new Set(['expectCityList', 'expectWorkExpList'])
+const NEGATION_AWARE_FIELDS = new Set(['expectJobNameRegExpStr', 'expectJobDescRegExpStr'])
 const NUMBER_FIELDS = new Set(['expectSalaryLow', 'expectSalaryHigh'])
 
 function defaultFields() {
@@ -411,6 +413,9 @@ function buildRuleGenerationSystemPrompt() {
     '- 表达“不能包含 C 或 D”（排除）：**不能**单独写 C|D——那会变成只保留含 C/D 的职位，和用户意思相反。' +
       '必须用负向先行断言：^(?!.*(C|D))。',
     '- 同时要求“包含 A 或 B 且不含 C 或 D”：^(?=.*(A|B))(?!.*(C|D))。',
+    '- 排除词只管按朴素写法输出（如 ^(?!.*(外包|驻场))）。系统会自动把它升级成能识别否定说法的版本——' +
+      '职位描述里常写“非外包”“不是外包”“不接受外包”“无需出差”，这些说的是“不是外包/不出差”，不会被误排除；' +
+      '所以不要自己写 lookbehind 之类的否定处理。',
     '- “外包、驻场、出差、兼职、短期”这类描述里的词用描述正则的负向断言排除；' +
       '“某类公司不要”才用 blockCompanyNameRegExpStr。',
     '- expectJobTypeRegExpStr 是固定枚举字段，不能自造正则：只能用下面「BOSS 职位类型目录」里出现过的名称（不区分层级），' +
@@ -494,7 +499,10 @@ export function normalizeRuleGenerationResult(payload) {
       if (!pattern) continue
       try {
         new RegExp(pattern, 'im')
-        fields[key] = pattern
+        // 只有名称/描述是“命中才通过”，排除写成负向断言；把朴素写法升级成识别否定说法的版本
+        const upgraded = NEGATION_AWARE_FIELDS.has(key) ? upgradeExcludeLookaheads(pattern) : pattern
+        new RegExp(upgraded, 'im')
+        fields[key] = upgraded
       } catch (err) {
         errors.push(`${RULE_FIELD_LABELS[key]}不是合法正则，已重置默认值：${err?.message ?? err}`)
       }

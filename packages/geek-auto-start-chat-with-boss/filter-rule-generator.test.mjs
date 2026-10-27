@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { evaluateJobForRegexFilters } from './filter-evaluator.mjs'
+import { upgradeExcludeLookaheads } from './exclude-keyword-regexp.mjs'
 import {
   BOSS_CITY_NAMES,
   RULE_FIELD_DEFAULTS,
@@ -244,6 +245,11 @@ describe('filter-rule-generator', () => {
       expect(system()).toContain('不能**单独写 C|D')
     })
 
+    it('提示词告诉模型：朴素写法即可，系统会自动处理否定说法', () => {
+      expect(system()).toContain('自动把它升级成能识别否定说法的版本')
+      expect(system()).toContain('非外包')
+    })
+
     it('薪资单位随计算方式变：月薪 K、年包万元', () => {
       expect(system()).toContain('月薪(1)是 K')
       expect(system()).toContain('年包(2)是万元')
@@ -268,7 +274,12 @@ describe('filter-rule-generator', () => {
         expect(errors, example.用户要求).toEqual([])
         for (const [key, value] of Object.entries(example.输出)) {
           if (key === 'expectJobTypeRegExpStr') continue // 职位类型由枚举重新拼装
-          expect(fields[key], `${example.用户要求} / ${key}`).toEqual(value)
+          // 名称/描述里朴素的排除断言会被升级成识别否定说法的版本，其余原样保留
+          const expected =
+            key === 'expectJobNameRegExpStr' || key === 'expectJobDescRegExpStr'
+              ? upgradeExcludeLookaheads(value)
+              : value
+          expect(fields[key], `${example.用户要求} / ${key}`).toEqual(expected)
         }
       }
     })
@@ -286,11 +297,57 @@ describe('filter-rule-generator', () => {
       expect(evaluateJobForRegexFilters({ job: clean, config }).matched).toBe(true)
       expect(evaluateJobForRegexFilters({ job: outsourced, config }).matched).toBe(false)
       expect(evaluateJobForRegexFilters({ job: travelling, config }).matched).toBe(false)
+      // 说的是“不是外包/不驻场/无需出差”的职位不该被误拦——排除断言已被升级成识别否定说法
+      expect(fields.expectJobDescRegExpStr).toContain('(?<!')
+      for (const description of [
+        '自研产品，非外包，不驻场。',
+        '不是外包岗位，无需出差。',
+        '本岗位不接受外包。'
+      ]) {
+        expect(evaluateJobForRegexFilters({ job: { description }, config }).matched, description).toBe(
+          true
+        )
+      }
 
       // 反面教材：提示词明说“不能单独写 C|D”，这里钉住它为什么——干净的职位反而被拦掉
       const wrongWay = { expectJobDescRegExpStr: '外包|驻场|出差', jobDetailRegExpMatchLogic: 1 }
       expect(evaluateJobForRegexFilters({ job: clean, config: wrongWay }).matched).toBe(false)
       expect(evaluateJobForRegexFilters({ job: outsourced, config: wrongWay }).matched).toBe(true)
+    })
+  })
+
+  describe('排除断言自动升级：不把“非外包 / 不是外包”当外包', () => {
+    it('名称/描述正则里朴素的排除写法被升级，运行时对否定说法放行', () => {
+      const { fields, errors } = normalizeRuleGenerationResult({
+        expectJobDescRegExpStr: '^(?!.*(外包|驻场))',
+        expectJobNameRegExpStr: '^(?=.*(前端))(?!.*(?:兼职|外包))'
+      })
+      expect(errors).toEqual([])
+      expect(fields.expectJobDescRegExpStr).toContain('(?<!')
+      expect(fields.expectJobNameRegExpStr.startsWith('^(?=.*(前端))')).toBe(true)
+
+      const config = {
+        expectJobDescRegExpStr: fields.expectJobDescRegExpStr,
+        jobDetailRegExpMatchLogic: 1
+      }
+      const run = (description) =>
+        evaluateJobForRegexFilters({ job: { description }, config }).matched
+      expect(run('我们是非外包团队，不驻场。')).toBe(true)
+      expect(run('外包项目，需要驻场。')).toBe(false)
+    })
+
+    it('只升级名称/描述：屏蔽公司正则、带正则语法的断言保持原样', () => {
+      const { fields } = normalizeRuleGenerationResult({
+        blockCompanyNameRegExpStr: '^(?!.*(外包))',
+        expectJobDescRegExpStr: '^(?!.*(\\bFE\\b|外包))'
+      })
+      expect(fields.blockCompanyNameRegExpStr).toBe('^(?!.*(外包))')
+      expect(fields.expectJobDescRegExpStr).toBe('^(?!.*(\\bFE\\b|外包))')
+    })
+
+    it('不含排除断言的正则不受影响', () => {
+      const { fields } = normalizeRuleGenerationResult({ expectJobDescRegExpStr: '微服务|Vue' })
+      expect(fields.expectJobDescRegExpStr).toBe('微服务|Vue')
     })
   })
 
