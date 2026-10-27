@@ -1,6 +1,12 @@
 export declare const RULE_FIELD_LABELS: Record<string, string>
 export declare const ACTIVE_TIME_RANGE_LABELS: readonly string[]
 export declare const RULE_FIELD_DEFAULTS: Record<string, unknown>
+export declare const WORK_EXP_OPTIONS: readonly string[]
+export declare const BOSS_CITY_NAMES: readonly string[]
+export declare const RULE_GENERATION_EXAMPLES: ReadonlyArray<{
+  用户要求: string
+  输出: Record<string, unknown>
+}>
 export declare function buildRuleGenerationMessages(
   prompt: string
 ): Array<{ role: string; content: string }>

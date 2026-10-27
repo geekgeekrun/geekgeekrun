@@ -119,6 +119,13 @@ pnpm verify:typecheck-ratchet  # 类型错误棘轮：不得超过 scripts/typec
   `filter-rule-generator.mjs` 的 `RULE_FIELD_DEFAULTS`：期望公司、屏蔽公司正则、工作地、薪资上下限/
   计算方式、工作经验、职位三正则、详情匹配逻辑、活跃度。模型漏掉的字段不能保留旧表单值，
   必须用默认值覆盖；新增/修改字段要同步生成器、`FILTER_RULE_FIELD_KEYS`、预览标签和 E2E。
+- **Prompt→正则的取值必须收敛到配置页真实可选的范围**：工作经验只能是下拉里能选的 7 项
+  （不含「不限」与被禁用的「在校生」）、城市只能是城市选择器里的名字（「杭州市」→「杭州」）、
+  薪资单位随计算方式变（月薪 K、年包万元，别把年包按 K 写）。这些清单在 `filter-rule-generator.mjs`
+  的 `WORK_EXP_OPTIONS` / `BOSS_CITY_NAMES`，与配置页同源——配置页的选项变了要同步校验，
+  不要在生成器里另抄一份。系统提示词里的示例是回归样本（`RULE_GENERATION_EXAMPLES`）：
+  测试会让它们零错误通过校验，改示例或字段时一起改。描述/名称正则运行时是「命中才通过」，
+  排除必须写负向先行断言，别单独写 `外包|驻场`。
 - **职位类型正则只能由 BOSS 官方职位类型枚举生成**。快照在
   `packages/geek-auto-start-chat-with-boss/boss-position-types.json`（只保留
   `code`/`name`/`subLevelModelList`），用 `pnpm run sync:boss-position-types` 手工同步；

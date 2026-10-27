@@ -16,6 +16,8 @@ import {
   collectBossPositionTypeNames,
   findBossPositionTypeNodesByName
 } from './boss-position-types.mjs'
+import cityGroupData from './cityGroup.mjs'
+import jobFilterConditions from './internal-config/job-filter-conditions-20241002.json' with { type: 'json' }
 
 export const RULE_FIELD_DEFAULTS = Object.freeze({
   expectCompanies: '',
@@ -51,8 +53,8 @@ export const RULE_FIELD_LABELS = {
   expectCompanies: '期望投递公司',
   blockCompanyNameRegExpStr: '不希望投递公司正则',
   expectCityList: '工作地',
-  expectSalaryLow: '薪资下限（K）',
-  expectSalaryHigh: '薪资上限（K）',
+  expectSalaryLow: '薪资下限',
+  expectSalaryHigh: '薪资上限',
   expectSalaryCalculateWay: '薪资计算方式',
   expectWorkExpList: '工作经验',
   jobDetailRegExpMatchLogic: '职位详情正则匹配逻辑',
@@ -61,6 +63,33 @@ export const RULE_FIELD_LABELS = {
   expectJobDescRegExpStr: '职位描述正则',
   markAsNotActiveSelectedTimeRange: '不活跃时间'
 }
+
+/**
+ * 配置页「认为匹配的工作经验」下拉里**真能选**的选项。
+ * 过滤条件与 GeekAutoStartChatWithBoss/index.vue 的 `<el-option>` 一致：
+ * 去掉「不限」（code 0）与被禁用的「在校生」（code 108）。
+ */
+export const WORK_EXP_OPTIONS = Object.freeze(
+  jobFilterConditions.experienceList
+    .filter((op) => !!op.code && op.code !== 108 && op.name !== '在校生')
+    .map((op) => op.name)
+)
+
+/**
+ * 配置页城市选择器（CityChooser）里的全部城市名，存进 boss.json 的就是这个 name。
+ * 热门城市里的「全国」（code 100010000）选择器本身就过滤掉，这里同样不收。
+ */
+export const BOSS_CITY_NAMES = Object.freeze(
+  [
+    ...new Set(
+      [
+        ...cityGroupData.zpData.cityGroup.flatMap((group) => group.cityList),
+        ...cityGroupData.zpData.hotCityList.filter((city) => city.code !== 100010000)
+      ].map((city) => city.name)
+    )
+  ]
+)
+const BOSS_CITY_NAME_SET = new Set(BOSS_CITY_NAMES)
 
 const RULE_FIELD_KEYS = Object.keys(RULE_FIELD_LABELS)
 const REGEX_FIELDS = new Set([
@@ -96,6 +125,62 @@ function normalizeCompanyList(value) {
       .join(',')
   }
   return null
+}
+
+const CITY_NO_LIMIT_RE = /^(全国|不限|不限城市|城市不限)$/
+
+/** 配置页的城市存的是不带“市”的 name；模型常写成“杭州市”，只做这一种宽容。 */
+function resolveCityName(raw) {
+  if (BOSS_CITY_NAME_SET.has(raw)) return raw
+  if (raw.endsWith('市') && BOSS_CITY_NAME_SET.has(raw.slice(0, -1))) return raw.slice(0, -1)
+  return null
+}
+
+/**
+ * 工作地收敛到城市选择器里的城市名：不在目录里的名称忽略并报告，
+ * 而不是原样回填——回填了选择器也认不出，运行时则永远匹配不上。
+ *
+ * @returns {{ names: string[], errors: string[] }}
+ */
+function normalizeCityListValue(list) {
+  const names = []
+  const errors = []
+  for (const item of list) {
+    const raw = item.trim()
+    if (!raw || CITY_NO_LIMIT_RE.test(raw)) continue
+    const name = resolveCityName(raw)
+    if (!name) {
+      errors.push(`城市“${raw}”不在 BOSS 城市目录中，已忽略`)
+      continue
+    }
+    if (!names.includes(name)) names.push(name)
+  }
+  return { names, errors }
+}
+
+/**
+ * 工作经验收敛到配置页下拉里能选的选项，并按下拉的顺序排列。
+ * “不限”表示不限制（空数组），“在校生”在配置页被禁用，其余不在选项里的忽略并报告。
+ *
+ * @returns {{ names: string[], errors: string[] }}
+ */
+function normalizeWorkExpListValue(list) {
+  const picked = new Set()
+  const errors = []
+  for (const item of list) {
+    const raw = item.trim()
+    if (!raw || raw === '不限') continue
+    if (raw === '在校生') {
+      errors.push('工作经验“在校生”在配置页不可选，已忽略')
+      continue
+    }
+    if (!WORK_EXP_OPTIONS.includes(raw)) {
+      errors.push(`工作经验“${raw}”不在可选项（${WORK_EXP_OPTIONS.join('/')}）中，已忽略`)
+      continue
+    }
+    picked.add(raw)
+  }
+  return { names: WORK_EXP_OPTIONS.filter((name) => picked.has(name)), errors }
 }
 
 /** 模型提示词里的职位类型目录；模块加载时算一次。 */
@@ -246,26 +331,111 @@ export function normalizeJobTypeRegExpValue(value) {
   return { pattern: buildJobTypeRegExpFromNames(names), names, errors }
 }
 
+/**
+ * 给模型看的示例。它们同时是回归样本：测试会让每条「输出」走一遍
+ * `normalizeRuleGenerationResult` 并要求零错误——示例本身写错（取值不在
+ * 配置页的可选项里、正则语义反了）就会红，不会悄悄教坏模型。
+ */
+export const RULE_GENERATION_EXAMPLES = Object.freeze([
+  {
+    用户要求: '只要北京/上海的前端岗位，月薪 20K 以上，3 年以上经验；外包、驻场、需要频繁出差的不考虑。',
+    输出: {
+      expectCityList: ['北京', '上海'],
+      expectSalaryCalculateWay: 1,
+      expectSalaryLow: 20,
+      expectWorkExpList: ['3-5年', '5-10年', '10年以上'],
+      expectJobTypeRegExpStr: '前端开发工程师',
+      expectJobDescRegExpStr: '^(?!.*(外包|驻场|出差))',
+      blockCompanyNameRegExpStr: '外包|人力资源|劳务派遣'
+    }
+  },
+  {
+    用户要求: '杭州的应届生岗位，年薪 30 万到 50 万。',
+    输出: {
+      expectCityList: ['杭州'],
+      expectSalaryCalculateWay: 2,
+      expectSalaryLow: 30,
+      expectSalaryHigh: 50,
+      expectWorkExpList: ['应届生']
+    }
+  },
+  {
+    用户要求: '做 Java 或 Golang 后端，北上广深都行，15K 到 30K，没做过的 1 年以内不要；描述里要提到微服务，但别要外包公司。',
+    输出: {
+      expectCityList: ['北京', '上海', '广州', '深圳'],
+      expectSalaryCalculateWay: 1,
+      expectSalaryLow: 15,
+      expectSalaryHigh: 30,
+      expectWorkExpList: ['1-3年', '3-5年', '5-10年', '10年以上'],
+      expectJobNameRegExpStr: 'java|golang',
+      expectJobDescRegExpStr: '微服务',
+      jobDetailRegExpMatchLogic: 1,
+      blockCompanyNameRegExpStr: '外包'
+    }
+  }
+])
+
+function buildRuleGenerationSystemPrompt() {
+  const examples = RULE_GENERATION_EXAMPLES.map(
+    (it, index) =>
+      `示例 ${index + 1}\n用户要求：${it.用户要求}\n输出：${JSON.stringify(it.输出)}`
+  ).join('\n')
+  return [
+    '你是职位筛选规则生成器。根据用户的自然语言要求，只输出严格 JSON 对象，不要 Markdown，不要解释。',
+    '只允许这些键：expectCompanies、blockCompanyNameRegExpStr、expectCityList、expectSalaryLow、' +
+      'expectSalaryHigh、expectSalaryCalculateWay、expectWorkExpList、jobDetailRegExpMatchLogic、' +
+      'expectJobNameRegExpStr、expectJobTypeRegExpStr、expectJobDescRegExpStr、' +
+      'markAsNotActiveSelectedTimeRange。',
+    '',
+    '【字段含义与取值】',
+    '- expectCompanies：期望投递的公司（白名单），公司名数组；职位的公司名包含其中任一个才通过。用户没限定具体公司就省略。',
+    '- blockCompanyNameRegExpStr：不希望投递的公司**名称**正则，命中即排除，只作用于公司名（不看职位描述）。' +
+      '不带斜杠，不区分大小写，如 外包|人力资源|劳务派遣。',
+    '- expectCityList：工作地，字符串数组。必须取自下面的「城市目录」，用不带“市”的简称（杭州，不是杭州市）。' +
+      '用户没限定城市、或说“全国”，就省略。',
+    '- expectSalaryCalculateWay：1=月薪，2=年包（总包）。用户没说明且给的是 K 数就取 1。',
+    '- expectSalaryLow / expectSalaryHigh：数字，**单位随计算方式变**——月薪(1)是 K（千元）：“月薪 20K”写 20；' +
+      '年包(2)是万元：“年薪 30 万”写 30，不要写成 300。只给一侧就只写那一侧，另一侧省略；上限不得小于下限。',
+    '- expectWorkExpList：只能从下面的「工作经验可选项」里原样挑选，不要写“3年以上”“应届”这类自己的说法。' +
+      '用户说的是区间或“以上/以下”，就把被覆盖到的所有选项都列出来（“3 年以上”→ 3-5年、5-10年、10年以上）。' +
+      '“经验不限”是岗位自己标注无经验要求，只有用户明确接受这类岗位时才选。不限制经验就省略。',
+    '- jobDetailRegExpMatchLogic：只在同时给了多个职位详情正则（名称/类型/描述）时有意义；' +
+      '1=这几个正则要全部命中，2=任一命中即可。默认 1，只有用户明确说“或”才写 2。',
+    '- markAsNotActiveSelectedTimeRange 用项目表达：不筛选、半年前活跃、近半年活跃、5月内活跃、4月内活跃、' +
+      '3月内活跃、2月内活跃、本月活跃、2周内活跃、本周活跃、3日内活跃（也接受 0-10 数字）。',
+    '',
+    '【职位名称 / 描述正则怎么写——最容易写反】',
+    '- expectJobNameRegExpStr（对岗位名称）、expectJobDescRegExpStr（对职位描述全文）都是**命中才通过**，不是黑名单。' +
+      '匹配时不区分大小写，文本里的换行已被去掉，所以 .* 可以跨整段文本。',
+    '- 表达“必须包含 A 或 B”：写 A|B。',
+    '- 表达“不能包含 C 或 D”（排除）：**不能**单独写 C|D——那会变成只保留含 C/D 的职位，和用户意思相反。' +
+      '必须用负向先行断言：^(?!.*(C|D))。',
+    '- 同时要求“包含 A 或 B 且不含 C 或 D”：^(?=.*(A|B))(?!.*(C|D))。',
+    '- “外包、驻场、出差、兼职、短期”这类描述里的词用描述正则的负向断言排除；' +
+      '“某类公司不要”才用 blockCompanyNameRegExpStr。',
+    '- expectJobTypeRegExpStr 是固定枚举字段，不能自造正则：只能用下面「BOSS 职位类型目录」里出现过的名称（不区分层级），' +
+      '多个名称用 | 连接；系统会把一级/二级名称展开为它下面的全部子类型。用户没有提到职位类型时省略该字段。',
+    '',
+    '【可选取值】',
+    `工作经验可选项：${WORK_EXP_OPTIONS.join('、')}`,
+    `城市目录：${BOSS_CITY_NAMES.join('、')}`,
+    'BOSS 职位类型目录：\n' + BOSS_JOB_TYPE_CATALOG_TEXT,
+    '',
+    '【示例】',
+    examples,
+    '',
+    '配置页里没有的条件（学历、公司规模、行业等）直接忽略。' +
+      '无法确定的字段直接省略，不要编造；系统会用默认值补齐缺失字段。'
+  ].join('\n')
+}
+
+const RULE_GENERATION_SYSTEM_PROMPT = buildRuleGenerationSystemPrompt()
+
 export function buildRuleGenerationMessages(prompt) {
   return [
     {
       role: 'system',
-      content:
-        '你是职位筛选规则生成器。根据用户的自然语言要求，只输出严格 JSON 对象，' +
-        '不要 Markdown，不要解释。只允许这些键：expectCompanies、blockCompanyNameRegExpStr、' +
-        'expectCityList、expectSalaryLow、expectSalaryHigh、expectSalaryCalculateWay、' +
-        'expectWorkExpList、jobDetailRegExpMatchLogic、expectJobNameRegExpStr、' +
-        'expectJobTypeRegExpStr、expectJobDescRegExpStr、markAsNotActiveSelectedTimeRange。' +
-        'expectCompanies 输出公司名数组（或逗号分隔字符串）；正则字段输出不带斜杠的正则字符串；' +
-        'expectCityList/expectWorkExpList 输出字符串数组；薪资字段输出数字（K）。' +
-        'expectSalaryCalculateWay：1=月薪，2=年包；jobDetailRegExpMatchLogic：1=全部匹配，2=任一匹配；' +
-        'markAsNotActiveSelectedTimeRange 用项目表达：不筛选、半年前活跃、近半年活跃、5月内活跃、' +
-        '4月内活跃、3月内活跃、2月内活跃、本月活跃、2周内活跃、本周活跃、3日内活跃（也接受 0-10 数字）。' +
-        'expectJobTypeRegExpStr 是固定枚举字段，不能自造正则：只能用下面目录里出现过的名称（不区分层级），' +
-        '多个名称用 | 连接；系统会把一级/二级名称展开为它下面的全部子类型。用户没有提到职位类型时省略该字段。' +
-        'BOSS 职位类型目录：\n' +
-        BOSS_JOB_TYPE_CATALOG_TEXT +
-        '\n无法确定的字段直接省略，不要编造；系统会用默认值补齐缺失字段。'
+      content: RULE_GENERATION_SYSTEM_PROMPT
     },
     {
       role: 'user',
@@ -346,7 +516,12 @@ export function normalizeRuleGenerationResult(payload) {
         errors.push(`${RULE_FIELD_LABELS[key]}必须是字符串数组，已重置默认值`)
         continue
       }
-      fields[key] = value.map((it) => it.trim()).filter(Boolean)
+      const normalized =
+        key === 'expectCityList'
+          ? normalizeCityListValue(value)
+          : normalizeWorkExpListValue(value)
+      fields[key] = normalized.names
+      errors.push(...normalized.errors)
       continue
     }
 
@@ -399,11 +574,45 @@ export function normalizeRuleGenerationResult(payload) {
     }
   }
 
+  normalizeSalaryRange(fields, errors)
   return { fields, errors }
 }
 
+/**
+ * 薪资上下限的收尾，口径对齐配置页：保留两位小数（ensureSalaryRangeCorrect）；
+ * 上下限颠倒时互换（运行时 normalizeExpectInterval 也是互换）。
+ * 另外给“单位可能写错”报个警——月薪是 K、年包是万，模型最容易把年包按 K 写（30 万写成 300）。
+ * 只报告、不改值：改了就等于替用户猜数字。
+ */
+function normalizeSalaryRange(fields, errors) {
+  for (const key of ['expectSalaryLow', 'expectSalaryHigh']) {
+    if (typeof fields[key] === 'number') fields[key] = Math.round(fields[key] * 100) / 100
+  }
+  const { expectSalaryLow: low, expectSalaryHigh: high } = fields
+  if (typeof low === 'number' && typeof high === 'number' && low > high) {
+    fields.expectSalaryLow = high
+    fields.expectSalaryHigh = low
+    errors.push('薪资下限大于上限，已互换')
+  }
+
+  const isAnnual = fields.expectSalaryCalculateWay === 2
+  const limit = isAnnual ? SALARY_SUSPICIOUS_ABOVE.annual : SALARY_SUSPICIOUS_ABOVE.month
+  for (const key of ['expectSalaryLow', 'expectSalaryHigh']) {
+    const value = fields[key]
+    if (typeof value === 'number' && value > limit) {
+      errors.push(
+        `${RULE_FIELD_LABELS[key]} ${value} 偏大，请确认单位：${isAnnual ? '年包按万元(W)' : '月薪按 K'}填写`
+      )
+    }
+  }
+}
+
+/** 现实里很少出现的量级；超过就提醒一下单位，不当成错误。 */
+const SALARY_SUSPICIOUS_ABOVE = Object.freeze({ month: 300, annual: 200 })
+
 /** 预览：把完整字段值转成可读文本，供 UI 展示。 */
 export function describeRuleFields(fields = {}) {
+  const salaryUnit = Number(fields.expectSalaryCalculateWay) === 2 ? '万' : 'K'
   return Object.entries(fields).map(([key, value]) => {
     let display
     if (value === null || value === undefined || value === '') {
@@ -419,6 +628,10 @@ export function describeRuleFields(fields = {}) {
     } else {
       display = String(value)
     }
-    return { key, label: RULE_FIELD_LABELS[key] ?? key, value: display }
+    const isSalaryBound = key === 'expectSalaryLow' || key === 'expectSalaryHigh'
+    const label = isSalaryBound
+      ? `${RULE_FIELD_LABELS[key]}（${salaryUnit}）`
+      : (RULE_FIELD_LABELS[key] ?? key)
+    return { key, label, value: display }
   })
 }

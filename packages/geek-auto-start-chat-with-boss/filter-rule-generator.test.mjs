@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
+import { evaluateJobForRegexFilters } from './filter-evaluator.mjs'
 import {
+  BOSS_CITY_NAMES,
   RULE_FIELD_DEFAULTS,
+  RULE_GENERATION_EXAMPLES,
+  WORK_EXP_OPTIONS,
   buildRuleGenerationMessages,
   describeRuleFields,
   normalizeJobTypeRegExpValue,
@@ -227,5 +231,171 @@ describe('filter-rule-generator', () => {
     expect(messages[0].content).toContain('后端开发')
     expect(messages[0].content).toContain('Java')
     expect(messages[1].content).toContain('北京前端，本科')
+  })
+
+  describe('提示词：语义、取值清单与示例', () => {
+    const system = () => buildRuleGenerationMessages('x')[0].content
+
+    it('讲清正则是“命中才通过”，排除要用负向先行断言', () => {
+      expect(system()).toContain('命中才通过')
+      expect(system()).toContain('^(?!.*(C|D))')
+      expect(system()).toContain('^(?=.*(A|B))(?!.*(C|D))')
+      // 把最容易写反的那一种明说出来
+      expect(system()).toContain('不能**单独写 C|D')
+    })
+
+    it('薪资单位随计算方式变：月薪 K、年包万元', () => {
+      expect(system()).toContain('月薪(1)是 K')
+      expect(system()).toContain('年包(2)是万元')
+    })
+
+    it('给出配置页的工作经验可选项与城市目录', () => {
+      for (const name of WORK_EXP_OPTIONS) expect(system()).toContain(name)
+      expect(system()).toContain('城市目录：')
+      for (const name of ['北京', '杭州', '深圳']) expect(system()).toContain(name)
+    })
+
+    it('示例原样出现在提示词里', () => {
+      for (const example of RULE_GENERATION_EXAMPLES) {
+        expect(system()).toContain(example.用户要求)
+        expect(system()).toContain(JSON.stringify(example.输出))
+      }
+    })
+
+    it('示例本身是合法配置：走一遍校验零错误，且取值原样保留', () => {
+      for (const example of RULE_GENERATION_EXAMPLES) {
+        const { fields, errors } = normalizeRuleGenerationResult(example.输出)
+        expect(errors, example.用户要求).toEqual([])
+        for (const [key, value] of Object.entries(example.输出)) {
+          if (key === 'expectJobTypeRegExpStr') continue // 职位类型由枚举重新拼装
+          expect(fields[key], `${example.用户要求} / ${key}`).toEqual(value)
+        }
+      }
+    })
+
+    it('示例里的排除写法在运行时真的能排除（而“单独写 C|D”会反过来）', () => {
+      const [first] = RULE_GENERATION_EXAMPLES
+      const { fields } = normalizeRuleGenerationResult(first.输出)
+      const config = {
+        expectJobDescRegExpStr: fields.expectJobDescRegExpStr,
+        jobDetailRegExpMatchLogic: 1
+      }
+      const clean = { description: '负责前端工程化，使用 Vue 与 TypeScript。' }
+      const outsourced = { description: '负责前端开发，需要驻场办公。' }
+      const travelling = { description: '岗位需要频繁出差。' }
+      expect(evaluateJobForRegexFilters({ job: clean, config }).matched).toBe(true)
+      expect(evaluateJobForRegexFilters({ job: outsourced, config }).matched).toBe(false)
+      expect(evaluateJobForRegexFilters({ job: travelling, config }).matched).toBe(false)
+
+      // 反面教材：提示词明说“不能单独写 C|D”，这里钉住它为什么——干净的职位反而被拦掉
+      const wrongWay = { expectJobDescRegExpStr: '外包|驻场|出差', jobDetailRegExpMatchLogic: 1 }
+      expect(evaluateJobForRegexFilters({ job: clean, config: wrongWay }).matched).toBe(false)
+      expect(evaluateJobForRegexFilters({ job: outsourced, config: wrongWay }).matched).toBe(true)
+    })
+  })
+
+  describe('校验收敛到配置页的合法取值', () => {
+    it('工作经验可选项与配置页下拉一致（不含“不限”与被禁用的“在校生”）', () => {
+      expect([...WORK_EXP_OPTIONS]).toEqual([
+        '应届生',
+        '经验不限',
+        '1年以内',
+        '1-3年',
+        '3-5年',
+        '5-10年',
+        '10年以上'
+      ])
+    })
+
+    it('工作经验：原样选项保留，按下拉顺序排列并去重', () => {
+      const { fields, errors } = normalizeRuleGenerationResult({
+        expectWorkExpList: ['10年以上', '3-5年', '3-5年', ' 1-3年 ']
+      })
+      expect(fields.expectWorkExpList).toEqual(['1-3年', '3-5年', '10年以上'])
+      expect(errors).toEqual([])
+    })
+
+    it('工作经验：“不限”表示不限制；“在校生”与自造说法被忽略并报告', () => {
+      const { fields, errors } = normalizeRuleGenerationResult({
+        expectWorkExpList: ['不限', '在校生', '3年以上', '1-3年']
+      })
+      expect(fields.expectWorkExpList).toEqual(['1-3年'])
+      expect(errors).toHaveLength(2)
+      expect(errors[0]).toContain('在校生')
+      expect(errors[1]).toContain('3年以上')
+    })
+
+    it('工作经验：全是不可识别的值 → 回落为不限制，而不是原样放行', () => {
+      const { fields, errors } = normalizeRuleGenerationResult({
+        expectWorkExpList: ['三年左右']
+      })
+      expect(fields.expectWorkExpList).toEqual([])
+      expect(errors).toHaveLength(1)
+    })
+
+    it('城市目录取自城市选择器：含常见城市，不含“全国”', () => {
+      expect(BOSS_CITY_NAMES).toEqual(expect.arrayContaining(['北京', '上海', '杭州', '深圳']))
+      expect(BOSS_CITY_NAMES).not.toContain('全国')
+      expect(new Set(BOSS_CITY_NAMES).size).toBe(BOSS_CITY_NAMES.length)
+    })
+
+    it('城市：“杭州市”收敛成“杭州”，去重；“全国/不限”按不限制处理', () => {
+      const { fields, errors } = normalizeRuleGenerationResult({
+        expectCityList: ['杭州市', '杭州', '北京', '全国']
+      })
+      expect(fields.expectCityList).toEqual(['杭州', '北京'])
+      expect(errors).toEqual([])
+    })
+
+    it('城市：不在目录里的名称被忽略并报告', () => {
+      const { fields, errors } = normalizeRuleGenerationResult({
+        expectCityList: ['北京', '火星']
+      })
+      expect(fields.expectCityList).toEqual(['北京'])
+      expect(errors).toEqual(['城市“火星”不在 BOSS 城市目录中，已忽略'])
+    })
+
+    it('薪资：保留两位小数，上下限颠倒时互换并提示', () => {
+      const { fields, errors } = normalizeRuleGenerationResult({
+        expectSalaryLow: 35.126,
+        expectSalaryHigh: 20
+      })
+      expect(fields.expectSalaryLow).toBe(20)
+      expect(fields.expectSalaryHigh).toBe(35.13)
+      expect(errors).toEqual(['薪资下限大于上限，已互换'])
+    })
+
+    it('薪资：年包按万元，数值像是把 K 写进来了就提醒单位（不改值）', () => {
+      const suspicious = normalizeRuleGenerationResult({
+        expectSalaryCalculateWay: 2,
+        expectSalaryLow: 300
+      })
+      expect(suspicious.fields.expectSalaryLow).toBe(300)
+      expect(suspicious.errors).toHaveLength(1)
+      expect(suspicious.errors[0]).toContain('万元')
+
+      const normal = normalizeRuleGenerationResult({
+        expectSalaryCalculateWay: 2,
+        expectSalaryLow: 30,
+        expectSalaryHigh: 50
+      })
+      expect(normal.errors).toEqual([])
+    })
+
+    it('薪资：月薪的合理数值不报警', () => {
+      const { errors } = normalizeRuleGenerationResult({
+        expectSalaryCalculateWay: 1,
+        expectSalaryLow: 20,
+        expectSalaryHigh: 35
+      })
+      expect(errors).toEqual([])
+    })
+
+    it('预览：薪资标签的单位跟着计算方式走', () => {
+      const month = describeRuleFields({ expectSalaryCalculateWay: 1, expectSalaryLow: 20 })
+      const annual = describeRuleFields({ expectSalaryCalculateWay: 2, expectSalaryLow: 30 })
+      expect(month.find((it) => it.key === 'expectSalaryLow')?.label).toBe('薪资下限（K）')
+      expect(annual.find((it) => it.key === 'expectSalaryLow')?.label).toBe('薪资下限（万）')
+    })
   })
 })
