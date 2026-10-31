@@ -564,11 +564,16 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await expect(rules).toBeVisible()
     await expect(rules).toContainText('Java')
     await expect(rules).toContainText('本月活跃')
-    // 公司数据不足：两个公司字段保持空，并说明原因
+    // 公司数据不足：两个公司字段保持空，原因用橙色说明
     for (const label of ['期望投递公司', '不希望投递公司正则']) {
-      await expect(
-        rules.locator('.el-table__body tr', { hasText: label })
-      ).toContainText('未生成（暂无可用的公司数据，请手动填写）')
+      const row = rules.locator('.el-table__body tr', { hasText: label })
+      await expect(row).toContainText(
+        '未生成（部分公司注册的主体较多，不便枚举；请手动维护）'
+      )
+      await expect(row.locator('.rule-preview__unavailable')).toHaveCSS(
+        'color',
+        'rgb(230, 162, 60)'
+      )
     }
     // 年包按万元展示，不能只显示裸数字
     await expect(rules).toContainText('30万')

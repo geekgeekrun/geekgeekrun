@@ -97,7 +97,11 @@
       <div v-if="!ruleEntries.length" mt10px class="color-#999">没有生成可用的字段</div>
       <el-table v-else :data="ruleEntries" size="small" mt10px>
         <el-table-column prop="label" label="字段" width="160" />
-        <el-table-column prop="value" label="生成内容" />
+        <el-table-column prop="value" label="生成内容">
+          <template #default="{ row }">
+            <span :class="{ 'rule-preview__unavailable': row.unavailable }">{{ row.value }}</span>
+          </template>
+        </el-table-column>
       </el-table>
       <template #footer>
         <el-button @click="ruleVisible = false">取消</el-button>
@@ -222,7 +226,9 @@ const ruleLoading = ref(false)
 const ruleVisible = ref(false)
 const explanationVisible = ref(false)
 const ruleFields = ref<Record<string, unknown>>({})
-const ruleEntries = ref<Array<{ key: string; label: string; value: string }>>([])
+const ruleEntries = ref<
+  Array<{ key: string; label: string; value: string; unavailable?: boolean }>
+>([])
 const ruleErrors = ref<string[]>([])
 
 async function requestRules(prompt: string) {
@@ -316,5 +322,9 @@ defineExpose({
   display: flex;
   align-items: center;
   justify-content: space-between;
+}
+
+.rule-preview__unavailable {
+  color: var(--el-color-warning);
 }
 </style>

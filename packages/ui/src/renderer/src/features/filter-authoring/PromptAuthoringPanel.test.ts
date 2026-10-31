@@ -37,7 +37,8 @@ function mountPanel(form: Record<string, any>) {
       plugins: [ElementPlus],
       stubs: {
         ElTable: { template: '<div><slot /></div>' },
-        ElTableColumn: { template: '<div><slot /></div>' },
+        // 生成内容列用了作用域插槽；stub 里给一个空 row，避免测试环境没有行数据
+        ElTableColumn: { template: '<div><slot :row="{}" /></div>' },
         ElDialog: {
           props: ['modelValue'],
           template:

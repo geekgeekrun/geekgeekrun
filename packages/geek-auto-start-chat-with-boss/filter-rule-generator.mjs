@@ -70,8 +70,8 @@ export const RULE_FIELD_LABELS = {
  * 预览用这里的原因替代笼统的「未设置」，让用户知道不是漏生成。
  */
 export const RULE_FIELD_UNAVAILABLE_REASONS = Object.freeze({
-  expectCompanies: '未生成（暂无可用的公司数据，请手动填写）',
-  blockCompanyNameRegExpStr: '未生成（暂无可用的公司数据，请手动填写）'
+  expectCompanies: '未生成（部分公司注册的主体较多，不便枚举；请手动维护）',
+  blockCompanyNameRegExpStr: '未生成（部分公司注册的主体较多，不便枚举；请手动维护）'
 })
 
 const GENERATION_DISABLED_FIELDS = new Set(Object.keys(RULE_FIELD_UNAVAILABLE_REASONS))

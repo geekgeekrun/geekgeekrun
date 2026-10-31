@@ -30,14 +30,18 @@ describe('describeGeneratedRuleFields', () => {
     expect(valueOf({ expectSalaryLow: 20 }, 'expectSalaryLow')).toBe('20K')
   })
 
-  it('公司字段为空时说明无法生成的原因', () => {
-    const fields = { expectCompanies: '', blockCompanyNameRegExpStr: '' }
-    expect(valueOf(fields, 'expectCompanies')).toBe(
-      '未生成（暂无可用的公司数据，请手动填写）'
-    )
-    expect(valueOf(fields, 'blockCompanyNameRegExpStr')).toBe(
-      '未生成（暂无可用的公司数据，请手动填写）'
-    )
+  it('公司字段为空时说明无法生成的原因，并标记为提示行', () => {
+    const entries = describeGeneratedRuleFields({
+      expectCompanies: '',
+      blockCompanyNameRegExpStr: ''
+    })
+    for (const key of ['expectCompanies', 'blockCompanyNameRegExpStr']) {
+      const entry = entries.find((it) => it.key === key)
+      expect(entry?.value).toBe('未生成（部分公司注册的主体较多，不便枚举；请手动维护）')
+      expect(entry?.unavailable).toBe(true)
+    }
+    // 其它字段的空值仍显示「未设置」，不套提示色
+    expect(describeGeneratedRuleFields({ expectCityList: [] })[0].unavailable).toBe(false)
   })
 
   it('其余字段的展示不变', () => {

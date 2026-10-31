@@ -27,11 +27,18 @@ export function describeGeneratedRuleFields(fields: Record<string, unknown>) {
   const salaryUnit = resolveSalaryUnit(fields)
   return Object.entries(fields).map(([key, value]) => {
     let display: string
+    let unavailable = false
     const unavailableReason = RULE_FIELD_UNAVAILABLE_REASONS[key]
     if (value === null || value === undefined || value === '') {
+      unavailable = Boolean(unavailableReason)
       display = unavailableReason ?? '未设置'
     } else if (Array.isArray(value)) {
-      display = value.length ? value.join('、') : (unavailableReason ?? '未设置')
+      if (value.length) {
+        display = value.join('、')
+      } else {
+        unavailable = Boolean(unavailableReason)
+        display = unavailableReason ?? '未设置'
+      }
     } else if (key === 'expectSalaryCalculateWay') {
       display = Number(value) === 2 ? '年包' : '月薪'
     } else if (key === 'expectSalaryLow' || key === 'expectSalaryHigh') {
@@ -43,6 +50,6 @@ export function describeGeneratedRuleFields(fields: Record<string, unknown>) {
     } else {
       display = String(value)
     }
-    return { key, label: RULE_PREVIEW_LABELS[key] ?? key, value: display }
+    return { key, label: RULE_PREVIEW_LABELS[key] ?? key, value: display, unavailable }
   })
 }
