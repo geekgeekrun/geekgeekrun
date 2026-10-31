@@ -56,6 +56,8 @@
 
 向导允许一个条件都不填：不拦截、不提示必填；此时 `buildPromptDraftFromWizard` 返回固定草稿「不筛选任何职位，看到就投递」，而不是正则表单空态那句“请至少补充条件”。
 
+第五步「查看生成结果」用同一个 `buildPromptDraftFromWizard` 在本地计算只读草稿，保证展示内容与最终交给调用方的一致；「上一步」可回到活跃度修改，草稿随条件响应式更新；只有点「完成」才 emit `finish` 并关闭向导，此时才出现 Prompt 预览（AI 匹配）或填入对话框（字符串/正则）。
+
 ### D4 · Prompt → 正则调用 LLM，严格 JSON + 字段级预览
 
 - 复用 `llm.json` 与 `llm-job-filter.mjs` 的配置校验/重试约定；
