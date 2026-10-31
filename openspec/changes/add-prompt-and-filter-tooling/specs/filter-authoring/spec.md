@@ -149,6 +149,8 @@
 
 Prompt→正则 SHALL 把模型返回的职位类型收敛到同一枚举：候选可以是枚举名称，也可以是带 `|`/顿号/锚点/分组/转义的名称列表；一级/二级名称 SHALL 展开为其下全部子类型；无法识别的名称 MUST 被忽略并在预览错误中报告；全部无法识别时 `expectJobTypeRegExpStr` MUST 回落为空（不筛选），其余字段仍按完整字段集合与默认值规则处理。
 
+当模型未返回 `expectJobTypeRegExpStr`、或返回的名称全部无法识别时，系统 SHALL 根据用户 Prompt 从同一枚举匹配一个或多个职位类型（可用模型给出的职位名称正则作为提示），并用命中的枚举名称生成精确正则；MUST NOT 把未命中的词写进正则；确实匹配不上时 `expectJobTypeRegExpStr` MUST 保持为空串。匹配 MUST NOT 依赖运行时联网：默认使用内置枚举快照，调用方可传入更新后的枚举树（线上列表优先、本地兜底）；枚举更新仍通过手工同步脚本完成。
+
 #### Scenario: 勾选二级分类生成
 
 - **WHEN** 用户在“从 BOSS 职位类型生成”中勾选“后端开发”并应用
@@ -169,10 +171,26 @@ Prompt→正则 SHALL 把模型返回的职位类型收敛到同一枚举：候�
 - **WHEN** 模型返回 `后端开发`
 - **THEN** 生成结果 SHALL 展开为该分类下每一层子类型的名称
 
+#### Scenario: 模型漏掉职位类型时从 Prompt 兜底
+
+- **WHEN** 用户 Prompt 写“前端”且模型没有返回职位类型
+- **THEN** 生成结果 SHALL 是“前端开发工程师”的精确正则
+- **AND** MUST NOT 包含“数字前端设计师”或 Android / iOS
+
+#### Scenario: 兜底按单词边界匹配英文
+
+- **WHEN** 用户 Prompt 写“Java”且模型没有返回职位类型
+- **THEN** 生成的正则 MUST 匹配 Java，MUST NOT 匹配 JavaScript
+
+#### Scenario: 兜底匹配不上保持空
+
+- **WHEN** 用户 Prompt 里没有可识别的职位类型
+- **THEN** `expectJobTypeRegExpStr` MUST 保持为空串，MUST NOT 编造类型
+
 #### Scenario: 不联网
 
-- **WHEN** 用户打开职位类型选择器或生成职位类型正则
-- **THEN** 系统 MUST 只读内置枚举快照，MUST NOT 向 BOSS 发起网络请求
+- **WHEN** 用户打开职位类型选择器、生成职位类型正则或执行 Prompt 兜底匹配
+- **THEN** 系统 MUST 只读内置枚举快照或调用方注入的枚举树，MUST NOT 向 BOSS 发起网络请求
 
 ### Requirement: Prompt→正则的取值约束与提示词语义
 
