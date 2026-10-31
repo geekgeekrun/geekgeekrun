@@ -11,10 +11,14 @@ import {
   configFileNameList,
   readConfigFile,
   readLegacyCommonConfigFile,
+  readLegacyTargetCompanyListFile,
   readStorageFile
 } from '@geekgeekrun/geek-auto-start-chat-with-boss/runtime-file-utils.mjs'
 import {
-  applyLegacyCommonConfig,
+  needsTargetCompanyListMigration,
+  resolveBossConfigForDisplay
+} from '@geekgeekrun/geek-auto-start-chat-with-boss/boss-config-migration.mjs'
+import {
   getEnabledCommonConfigGroups,
   isCommonConfigCompaniesEnabled
 } from '@geekgeekrun/geek-auto-start-chat-with-boss/common-job-condition-migration.mjs'
@@ -157,18 +161,23 @@ export default function initPublicIpc() {
       result.config[fileName] = configFileContentList[index]
     })
 
-    // 共享配置退役迁移的 UI 回填：只改返回值，不写盘。开关保留，供主配置页
-    // 在保存时据此完成落盘。
+    // 配置迁移的 UI 回填：只改返回值，不写盘。版本号与共享开关保留，供保存时
+    // 真正完成迁移。公司名单版本迁移在前，共享值可覆盖旧名单。
     const bossConfig = result.config['boss.json']
-    const switches = bossConfig?.fieldsForUseCommonConfig
-    if (
-      getEnabledCommonConfigGroups(switches).length ||
-      isCommonConfigCompaniesEnabled(switches)
-    ) {
-      const resolved = applyLegacyCommonConfig(bossConfig, readLegacyCommonConfigFile())
-      result.config['boss.json'] = resolved.bossConfig
-      if (resolved.targetCompanyList !== null) {
-        result.config['target-company-list.json'] = resolved.targetCompanyList
+    if (bossConfig) {
+      const targetMigrationPending = needsTargetCompanyListMigration(bossConfig)
+      const switches = bossConfig.fieldsForUseCommonConfig
+      const commonMigrationPending =
+        getEnabledCommonConfigGroups(switches).length ||
+        isCommonConfigCompaniesEnabled(switches)
+      if (targetMigrationPending || commonMigrationPending) {
+        const resolved = resolveBossConfigForDisplay(bossConfig, {
+          legacyTargetCompanyList: targetMigrationPending
+            ? readLegacyTargetCompanyListFile()
+            : null,
+          sharedCommonConfig: commonMigrationPending ? readLegacyCommonConfigFile() : null
+        })
+        result.config['boss.json'] = resolved.bossConfig
       }
     }
 

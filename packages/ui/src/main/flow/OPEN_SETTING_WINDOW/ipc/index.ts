@@ -40,9 +40,16 @@ import {
   waitForUserApproveAgreement
 } from '../../../features/first-launch-notice-window'
 import { getLastUsedAndAvailableBrowser } from '../../DOWNLOAD_DEPENDENCIES/utils/browser-history'
-import { ensureConfigFileExist } from '@geekgeekrun/geek-auto-start-chat-with-boss/runtime-file-utils.mjs'
+import {
+  ensureConfigFileExist,
+  readLegacyTargetCompanyListFile
+} from '@geekgeekrun/geek-auto-start-chat-with-boss/runtime-file-utils.mjs'
 import { writeConfig } from '../../../features/config-store'
 import { completeCommonConfigMigration } from '../../../features/common-config-migration'
+import {
+  applyTargetCompanyListMigration,
+  needsTargetCompanyListMigration
+} from '@geekgeekrun/geek-auto-start-chat-with-boss/boss-config-migration.mjs'
 
 export default function initIpc() {
   ipcMain.handle('save-config-file-from-ui', async (ev, payload) => {
@@ -57,7 +64,14 @@ export default function initIpc() {
     }
     promiseArr.push(writeConfig('dingtalk.json', dingtalkConfig))
 
-    const bossConfig = readConfigFile('boss.json')
+    let bossConfig = readConfigFile('boss.json')
+    // 保存前先完成公司名单版本迁移，再由表单值覆盖。
+    if (needsTargetCompanyListMigration(bossConfig)) {
+      bossConfig = applyTargetCompanyListMigration(
+        bossConfig,
+        readLegacyTargetCompanyListFile()
+      ).bossConfig
+    }
     if (hasOwn(payload, 'anyCombineRecommendJobFilter')) {
       bossConfig.anyCombineRecommendJobFilter = payload.anyCombineRecommendJobFilter
     }
@@ -164,22 +178,16 @@ export default function initIpc() {
     if (hasOwn(payload, 'blockCompanyNameRegMatchStrategy')) {
       bossConfig.blockCompanyNameRegMatchStrategy = payload.blockCompanyNameRegMatchStrategy
     }
+    if (hasOwn(payload, 'expectCompanies')) {
+      bossConfig.expectCompanies = (payload.expectCompanies ?? '')
+        .split(',')
+        .map((it: string) => it.trim())
+        .filter(Boolean)
+    }
     // 主配置页保存时完成共享配置退役迁移；催单页等不带此标记的保存不能删开关。
     completeCommonConfigMigration(bossConfig, payload)
 
     promiseArr.push(writeConfig('boss.json', bossConfig))
-
-    if (hasOwn(payload, 'expectCompanies')) {
-      promiseArr.push(
-        writeConfig(
-          'target-company-list.json',
-          (payload.expectCompanies ?? '')
-            .split(',')
-            .map((it: string) => it.trim())
-            .filter(Boolean)
-        )
-      )
-    }
 
     return await Promise.all(promiseArr)
   })

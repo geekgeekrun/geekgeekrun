@@ -43,7 +43,7 @@ describe('applyLegacyCommonConfig', () => {
       'blockCompanyNameRegExpStr'
     ])
     expect(resolved.useCommonCompanies).toBe(true)
-    expect(resolved.targetCompanyList).toEqual(['公司A', '公司B'])
+    expect(resolved.bossConfig.expectCompanies).toEqual(['公司A', '公司B'])
     expect(resolved.bossConfig.expectCityList).toEqual(['北京', '上海'])
     expect(resolved.bossConfig.expectSalaryCalculateWay).toBe(2)
     expect(resolved.bossConfig.expectSalaryLow).toBe(30)
@@ -75,7 +75,7 @@ describe('applyLegacyCommonConfig', () => {
     expect(resolved.bossConfig.expectCityList).toEqual(['旧城市'])
     expect(resolved.bossConfig.expectJobNameRegExpStr).toBe('旧正则')
     expect(resolved.bossConfig.blockCompanyNameRegExpStr).toBe('旧屏蔽')
-    expect(resolved.targetCompanyList).toBeNull()
+    expect(resolved.companiesApplied).toBe(false)
   })
 
   it('共享文件不可用时不做任何覆盖，公司名单返回 null', () => {
@@ -86,7 +86,7 @@ describe('applyLegacyCommonConfig', () => {
     const resolved = applyLegacyCommonConfig(bossConfig, null)
     expect(resolved.applied).toBe(false)
     expect(resolved.bossConfig.expectCityList).toEqual(['旧城市'])
-    expect(resolved.targetCompanyList).toBeNull()
+    expect(resolved.bossConfig).not.toHaveProperty('expectCompanies')
   })
 
   it('共享配置缺少某字段时用运行时默认值补齐', () => {

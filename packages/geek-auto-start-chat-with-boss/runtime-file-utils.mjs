@@ -2,26 +2,20 @@ import fs from 'node:fs'
 import fsPromise from 'node:fs/promises'
 import path from 'node:path'
 import { getRuntimeFolderPath } from '@geekgeekrun/utils/runtime-dir.mjs'
-import {
-  applyLegacyCommonConfig,
-  getEnabledCommonConfigGroups,
-  isCommonConfigCompaniesEnabled
-} from './common-job-condition-migration.mjs'
+import { applyBossConfigMigrations } from './boss-config-migration.mjs'
 
 import defaultDingtalkConf from './default-config-file/dingtalk.json' assert {type: 'json'}
 import defaultBossConf from './default-config-file/boss.json' assert {type: 'json'}
-import defaultTargetCompanyListConf from './default-config-file/target-company-list.json' assert {type: 'json'}
 import defaultLlmConf from './default-config-file/llm.json' assert { type: 'json' }
 
 import defaultBossCookieStorage from './default-storage-file/boss-cookies.json' assert { type: 'json' }
 import defaultBossLocalStorageStorage from './default-storage-file/boss-local-storage.json' assert { type: 'json' }
 import defaultJobNotSuitReasonCodeToTextCacheStorage from './default-storage-file/job-not-suit-reason-code-to-text-cache.json' assert { type: 'json' }
-export const configFileNameList = ['boss.json', 'dingtalk.json', 'target-company-list.json', 'llm.json']
+export const configFileNameList = ['boss.json', 'dingtalk.json', 'llm.json']
 
 const defaultConfigFileContentMap = {
   'boss.json': JSON.stringify(defaultBossConf),
   'dingtalk.json': JSON.stringify(defaultDingtalkConf),
-  'target-company-list.json': JSON.stringify(defaultTargetCompanyListConf),
   'llm.json': JSON.stringify(defaultLlmConf)
 }
 const runtimeFolderPath = getRuntimeFolderPath()
@@ -43,12 +37,20 @@ function readJsonIfExists(filePath) {
     if (!fs.existsSync(filePath)) return { ok: false, value: null }
     return { ok: true, value: JSON.parse(fs.readFileSync(filePath, 'utf8')) }
   } catch (err) {
-    console.warn(
-      `[runtime-file-utils] 读取 ${path.basename(filePath)} 失败，跳过共享配置合并：`,
-      err
-    )
+    console.warn(`[runtime-file-utils] 读取 ${path.basename(filePath)} 失败，跳过迁移：`, err)
     return { ok: false, value: null }
   }
+}
+
+/**
+ * 安全读取已退役的公司名单文件。
+ *
+ * 不走 readConfigFile：该文件已从配置清单移除，损坏时 readConfigFile 会删除它；
+ * 这里只读取，保留用户备份。文件缺失或损坏均返回 null。
+ */
+export function readLegacyTargetCompanyListFile() {
+  const result = readJsonIfExists(path.join(configFolderPath, 'target-company-list.json'))
+  return Array.isArray(result.value) ? result.value : null
 }
 
 /**
@@ -73,14 +75,13 @@ export function readLegacyCommonConfigFile() {
 }
 
 /**
- * 共享配置退役迁移：把曾经生效的共享值合并回各流程私有配置。
+ * boss.json 启动迁移：公司名单版本迁移 + 共享配置退役合并。
  *
  * 只在 worker 启动时显式调用；UI 路径由 fetch-config-file-content 只读回填、
- * 保存时完成落盘。顺序：先写 target-company-list.json，最后写 boss.json（并
- * 移除 fieldsForUseCommonConfig），中途失败时下次调用仍会重试。
- * 共享文件本身保留，作为迁移前的备份。
+ * 保存时完成落盘。只写 boss.json，不写旧的 target-company-list.json。
+ * 没有需要迁移的内容时返回 changed=false，不写盘。
  */
-export function migrateRetiredCommonJobConditionConfig() {
+export function migrateBossConfigFile() {
   const bossPath = path.join(configFolderPath, 'boss.json')
   if (!fs.existsSync(bossPath)) return { migrated: false, reason: 'no-boss-config' }
 
@@ -94,28 +95,21 @@ export function migrateRetiredCommonJobConditionConfig() {
   ) {
     return { migrated: false, reason: 'invalid-boss-config' }
   }
-  if (!Object.hasOwn(bossConfig, 'fieldsForUseCommonConfig')) {
-    return { migrated: false, reason: 'no-switch' }
-  }
 
-  const switches = bossConfig.fieldsForUseCommonConfig
-  const groups = getEnabledCommonConfigGroups(switches)
-  const useCommonCompanies = isCommonConfigCompaniesEnabled(switches)
-  const shared =
-    groups.length || useCommonCompanies ? readLegacyCommonConfigFile() : null
-  const resolved = applyLegacyCommonConfig(bossConfig, shared)
+  const resolved = applyBossConfigMigrations(bossConfig, {
+    legacyTargetCompanyList: readLegacyTargetCompanyListFile(),
+    sharedCommonConfig: Object.hasOwn(bossConfig, 'fieldsForUseCommonConfig')
+      ? readLegacyCommonConfigFile()
+      : null
+  })
+  if (!resolved.changed) return { migrated: false, reason: 'up-to-date' }
 
-  if (resolved.targetCompanyList !== null) {
-    writeConfigFile('target-company-list.json', resolved.targetCompanyList, { isSync: true })
-  }
-
-  delete resolved.bossConfig.fieldsForUseCommonConfig
   writeConfigFile('boss.json', resolved.bossConfig, { isSync: true })
-
   return {
     migrated: true,
-    groups: resolved.groups,
-    mergedCompanies: resolved.targetCompanyList !== null
+    targetCompanyListMigrated: resolved.targetCompanyListMigrated,
+    commonGroups: resolved.commonGroups,
+    configVersion: resolved.bossConfig.configVersion
   }
 }
 

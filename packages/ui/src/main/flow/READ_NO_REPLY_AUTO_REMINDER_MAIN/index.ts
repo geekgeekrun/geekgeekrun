@@ -18,10 +18,7 @@ import {
   requestBrowserAssistant,
   requestCookieAssistant
 } from '../../features/ui-request-client.js'
-import {
-  migrateRetiredCommonJobConditionConfig,
-  readConfigFile
-} from '@geekgeekrun/geek-auto-start-chat-with-boss/runtime-file-utils.mjs'
+import { migrateBossConfigFile, readConfigFile } from '@geekgeekrun/geek-auto-start-chat-with-boss/runtime-file-utils.mjs'
 import { ChatMessageRecord } from '@geekgeekrun/sqlite-plugin/dist/entity/ChatMessageRecord'
 import {
   saveChatMessageRecord,
@@ -52,8 +49,8 @@ import { exitWithReason } from '@geekgeekrun/utils/exit-report.mjs'
 import { getLastUsedAndAvailableBrowser } from '../DOWNLOAD_DEPENDENCIES/utils/browser-history'
 import { DEFAULT_CONSTANT_OPEN_CONTENT_SEGS } from '../../../common/constant'
 
-// 读取任何配置之前先完成共享配置退役迁移；没有遗留开关时是 no-op。
-migrateRetiredCommonJobConditionConfig()
+// 读取任何配置之前先完成 boss.json 版本迁移与共享配置退役合并。
+migrateBossConfigFile()
 
 const throttleIntervalMinutes =
   readConfigFile('boss.json').autoReminder?.throttleIntervalMinutes ?? 10

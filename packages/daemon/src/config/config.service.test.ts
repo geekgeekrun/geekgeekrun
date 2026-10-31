@@ -73,6 +73,11 @@ describe('白名单与路径穿越', () => {
     expect(() => svc.get('boss-cookies.json')).toThrow(InvalidConfigNameError)
   })
 
+  it('已并入 boss.json 的旧公司名单文件不再允许经端点读写', () => {
+    expect(ALLOWED_CONFIG_FILES).not.toContain('target-company-list.json')
+    expect(() => svc.get('target-company-list.json')).toThrow(InvalidConfigNameError)
+  })
+
   it('路径穿越被拒绝', () => {
     for (const bad of ['../boss.json', 'a/b.json', 'a\\b.json', '..']) {
       expect(() => svc.get(bad), bad).toThrow(InvalidConfigNameError)

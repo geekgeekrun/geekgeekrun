@@ -63,12 +63,7 @@ afterEach(() => {
 describe('configFileNameList', () => {
   it('导出既定的配置文件名清单', async () => {
     const m = await loadModule()
-    expect(m.configFileNameList).toEqual([
-      'boss.json',
-      'dingtalk.json',
-      'target-company-list.json',
-      'llm.json'
-    ])
+    expect(m.configFileNameList).toEqual(['boss.json', 'dingtalk.json', 'llm.json'])
   })
 })
 
@@ -80,7 +75,7 @@ describe('首次初始化', () => {
 
   it('ensureConfigFileExist 用模板补齐所有缺失的配置文件', async () => {
     const m = await loadModule()
-    for (const name of ['boss.json', 'dingtalk.json', 'target-company-list.json', 'llm.json']) {
+    for (const name of ['boss.json', 'dingtalk.json', 'llm.json']) {
       expect(fs.existsSync(path.join(ctx.configDir, name))).toBe(false)
     }
     m.ensureConfigFileExist()
@@ -91,7 +86,12 @@ describe('首次初始化', () => {
     expect(readJson(path.join(ctx.configDir, 'boss.json'))).toEqual(
       readTemplate('default-config-file/boss.json')
     )
+    expect(readJson(path.join(ctx.configDir, 'boss.json'))).toMatchObject({
+      configVersion: 1,
+      expectCompanies: []
+    })
     expect(fs.existsSync(path.join(ctx.configDir, 'common-job-condition-config.json'))).toBe(false)
+    expect(fs.existsSync(path.join(ctx.configDir, 'target-company-list.json'))).toBe(false)
   })
 })
 
@@ -210,11 +210,11 @@ const targetCompanyListPath = () => path.join(ctx.configDir, 'target-company-lis
 
 async function loadAndMigrate(opts) {
   const m = await loadModule(opts)
-  const result = m.migrateRetiredCommonJobConditionConfig()
+  const result = m.migrateBossConfigFile()
   return { m, result }
 }
 
-describe('共享配置退役时的一次性合并迁移', () => {
+describe('boss.json 配置版本与公司名单迁移', () => {
   it('模块加载不自动迁移，显式调用才迁移', async () => {
     const m = await loadModule({
       config: {
@@ -227,15 +227,79 @@ describe('共享配置退役时的一次性合并迁移', () => {
     })
     expect(readJson(bossConfigPath()).fieldsForUseCommonConfig).toEqual({ city: true })
 
-    expect(m.migrateRetiredCommonJobConditionConfig()).toEqual({
+    expect(m.migrateBossConfigFile()).toEqual({
       migrated: true,
-      groups: ['city'],
-      mergedCompanies: false
+      targetCompanyListMigrated: true,
+      commonGroups: ['city'],
+      configVersion: 1
     })
-    expect(readJson(bossConfigPath())).toEqual({ expectCityList: ['新'] })
+    expect(readJson(bossConfigPath())).toEqual({
+      expectCityList: ['新'],
+      expectCompanies: [],
+      configVersion: 1
+    })
   })
 
-  it('全部字段组勾选：共享值写入私有配置，移除开关，保留共享文件', async () => {
+  it('公司名单版本迁移：旧 target 写入 boss，target 保留', async () => {
+    const { result } = await loadAndMigrate({
+      config: {
+        'boss.json': { expectCityList: ['北京'] },
+        'target-company-list.json': [' 公司A ', '公司B', '']
+      }
+    })
+    expect(result).toEqual({
+      migrated: true,
+      targetCompanyListMigrated: true,
+      commonGroups: [],
+      configVersion: 1
+    })
+    expect(readJson(bossConfigPath())).toEqual({
+      expectCityList: ['北京'],
+      expectCompanies: ['公司A', '公司B'],
+      configVersion: 1
+    })
+    expect(readJson(targetCompanyListPath())).toEqual([' 公司A ', '公司B', ''])
+  })
+
+  it('版本号已满足时不再被旧文件覆盖', async () => {
+    const { result } = await loadAndMigrate({
+      config: {
+        'boss.json': { configVersion: 1, expectCompanies: ['现有'] },
+        'target-company-list.json': ['旧文件']
+      }
+    })
+    expect(result).toEqual({ migrated: false, reason: 'up-to-date' })
+    expect(readJson(bossConfigPath())).toEqual({
+      configVersion: 1,
+      expectCompanies: ['现有']
+    })
+    expect(readJson(targetCompanyListPath())).toEqual(['旧文件'])
+  })
+
+  it('旧文件缺失且无已有值时写空数组', async () => {
+    await loadAndMigrate({ config: { 'boss.json': {} } })
+    expect(readJson(bossConfigPath())).toEqual({
+      expectCompanies: [],
+      configVersion: 1
+    })
+    expect(fs.existsSync(targetCompanyListPath())).toBe(false)
+  })
+
+  it('旧文件损坏时保留已有公司名单，文件不删除', async () => {
+    await loadAndMigrate({
+      config: {
+        'boss.json': { expectCompanies: ['已有'] },
+        'target-company-list.json': '{ 半截'
+      }
+    })
+    expect(readJson(bossConfigPath())).toEqual({
+      expectCompanies: ['已有'],
+      configVersion: 1
+    })
+    expect(fs.readFileSync(targetCompanyListPath(), 'utf8')).toBe('{ 半截')
+  })
+
+  it('全部字段组勾选：共享值写入 boss，共享公司覆盖旧文件', async () => {
     const shared = {
       expectCityList: ['北京', '上海'],
       expectSalaryCalculateWay: 2,
@@ -278,17 +342,19 @@ describe('共享配置退役时的一次性合并迁移', () => {
     expect(boss.expectJobTypeRegExpStr).toBe('后端开发')
     expect(boss.expectJobDescRegExpStr).toBe('微服务')
     expect(boss.blockCompanyNameRegExpStr).toBe('外包')
+    expect(boss.expectCompanies).toEqual(['公司A', '公司B'])
+    expect(boss.configVersion).toBe(1)
     expect(boss).not.toHaveProperty('fieldsForUseCommonConfig')
-    expect(boss).not.toHaveProperty('expectCompanies')
 
-    expect(readJson(targetCompanyListPath())).toEqual(['公司A', '公司B'])
+    // 旧文件只作为备份，不被改写
+    expect(readJson(targetCompanyListPath())).toEqual(['旧公司'])
     // 共享文件保留
     expect(readJson(sharedConfigPath())).toEqual(shared)
 
     // 运行期只读私有配置：删掉共享文件后仍能读到合并值
     fs.rmSync(sharedConfigPath(), { force: true })
     expect(m.readConfigFile('boss.json').expectCityList).toEqual(['北京', '上海'])
-    expect(m.readConfigFile('target-company-list.json')).toEqual(['公司A', '公司B'])
+    expect(m.readConfigFile('boss.json').expectCompanies).toEqual(['公司A', '公司B'])
   })
 
   it('只勾选部分字段组：未勾选字段保持原值', async () => {
@@ -319,23 +385,24 @@ describe('共享配置退役时的一次性合并迁移', () => {
     expect(boss.expectCityList).toEqual(['北京'])
     expect(boss.expectJobNameRegExpStr).toBe('旧正则')
     expect(boss.blockCompanyNameRegExpStr).toBe('旧屏蔽')
+    expect(boss.expectCompanies).toEqual(['新公司'])
+    expect(boss.configVersion).toBe(1)
     expect(boss).not.toHaveProperty('fieldsForUseCommonConfig')
-    expect(readJson(targetCompanyListPath())).toEqual(['新公司'])
+    expect(readJson(targetCompanyListPath())).toEqual(['旧公司'])
   })
 
-  it('没有开关时不写盘', async () => {
+  it('没有迁移事项时不写盘', async () => {
     const { result } = await loadAndMigrate({
       config: {
-        'boss.json': { foo: 42 },
+        'boss.json': { configVersion: 1, foo: 42 },
         'common-job-condition-config.json': { expectCityList: ['北京'] }
       }
     })
-    expect(result).toEqual({ migrated: false, reason: 'no-switch' })
-    expect(readJson(bossConfigPath())).toEqual({ foo: 42 })
-    expect(fs.existsSync(targetCompanyListPath())).toBe(false)
+    expect(result).toEqual({ migrated: false, reason: 'up-to-date' })
+    expect(readJson(bossConfigPath())).toEqual({ configVersion: 1, foo: 42 })
   })
 
-  it('空开关或全假：只移除开关，不改业务字段', async () => {
+  it('空开关或全假：移除开关并完成版本迁移', async () => {
     await loadAndMigrate({
       config: {
         'boss.json': {
@@ -345,10 +412,14 @@ describe('共享配置退役时的一次性合并迁移', () => {
         'common-job-condition-config.json': { expectCityList: ['上海'] }
       }
     })
-    expect(readJson(bossConfigPath())).toEqual({ expectCityList: ['北京'] })
+    expect(readJson(bossConfigPath())).toEqual({
+      expectCityList: ['北京'],
+      expectCompanies: [],
+      configVersion: 1
+    })
   })
 
-  it('共享文件缺失：不写业务字段，只移除开关', async () => {
+  it('共享文件缺失：保留旧公司名单，只移除开关', async () => {
     await loadAndMigrate({
       config: {
         'boss.json': {
@@ -358,11 +429,15 @@ describe('共享配置退役时的一次性合并迁移', () => {
         'target-company-list.json': ['旧公司']
       }
     })
-    expect(readJson(bossConfigPath())).toEqual({ expectCityList: ['北京'] })
+    const boss = readJson(bossConfigPath())
+    expect(boss.expectCityList).toEqual(['北京'])
+    expect(boss.expectCompanies).toEqual(['旧公司'])
+    expect(boss.configVersion).toBe(1)
+    expect(boss).not.toHaveProperty('fieldsForUseCommonConfig')
     expect(readJson(targetCompanyListPath())).toEqual(['旧公司'])
   })
 
-  it('共享文件损坏：不抛错、不写业务字段，只移除开关', async () => {
+  it('共享文件损坏：不抛错、保留旧公司名单，只移除开关', async () => {
     await loadAndMigrate({
       config: {
         'boss.json': {
@@ -372,12 +447,16 @@ describe('共享配置退役时的一次性合并迁移', () => {
         'common-job-condition-config.json': '{ 半截'
       }
     })
-    expect(readJson(bossConfigPath())).toEqual({ expectSalaryLow: 10 })
+    expect(readJson(bossConfigPath())).toEqual({
+      expectSalaryLow: 10,
+      expectCompanies: [],
+      configVersion: 1
+    })
     // 损坏文件不删除，保留人工恢复的可能
     expect(fs.readFileSync(sharedConfigPath(), 'utf8')).toBe('{ 半截')
   })
 
-  it('重复加载保持幂等', async () => {
+  it('重复调用保持幂等', async () => {
     const { m } = await loadAndMigrate({
       config: {
         'boss.json': {
@@ -389,19 +468,23 @@ describe('共享配置退役时的一次性合并迁移', () => {
     })
     const afterFirst = fs.readFileSync(bossConfigPath(), 'utf8')
     const second = await importCurrentHome()
-    expect(readJson(bossConfigPath())).toEqual({ expectCityList: ['新'] })
-    expect(fs.readFileSync(bossConfigPath(), 'utf8')).toBe(afterFirst)
-    expect(second.migrateRetiredCommonJobConditionConfig()).toEqual({
-      migrated: false,
-      reason: 'no-switch'
+    expect(readJson(bossConfigPath())).toEqual({
+      expectCityList: ['新'],
+      expectCompanies: [],
+      configVersion: 1
     })
-    expect(m.migrateRetiredCommonJobConditionConfig()).toEqual({
+    expect(fs.readFileSync(bossConfigPath(), 'utf8')).toBe(afterFirst)
+    expect(second.migrateBossConfigFile()).toEqual({
       migrated: false,
-      reason: 'no-switch'
+      reason: 'up-to-date'
+    })
+    expect(m.migrateBossConfigFile()).toEqual({
+      migrated: false,
+      reason: 'up-to-date'
     })
   })
 
-  it('写 boss.json 失败时保留开关，下次调用可重试', async () => {
+  it('写 boss.json 失败时保留旧内容，下次调用可重试', async () => {
     freshHome({
       config: {
         'boss.json': {
@@ -421,19 +504,22 @@ describe('共享配置退役时的一次性合并迁移', () => {
       if (String(file) === bossConfigPath()) throw new Error('disk full')
       return originalWrite.call(fs, file, ...args)
     })
-    expect(() => m.migrateRetiredCommonJobConditionConfig()).toThrow('disk full')
+    expect(() => m.migrateBossConfigFile()).toThrow('disk full')
     spy.mockRestore()
 
-    // 公司名单已先写入，boss.json 因失败仍是旧内容且开关还在
-    expect(readJson(targetCompanyListPath())).toEqual(['新公司'])
+    // boss.json 因失败仍是旧内容，target 备份未被动过
     expect(readJson(bossConfigPath())).toEqual({
       expectSalaryLow: 10,
       fieldsForUseCommonConfig: { salary: true, expectCompanies: true }
     })
+    expect(readJson(targetCompanyListPath())).toEqual(['旧公司'])
 
-    m.migrateRetiredCommonJobConditionConfig()
+    m.migrateBossConfigFile()
     const boss = readJson(bossConfigPath())
     expect(boss.expectSalaryLow).toBe(30)
+    expect(boss.expectCompanies).toEqual(['新公司'])
+    expect(boss.configVersion).toBe(1)
     expect(boss).not.toHaveProperty('fieldsForUseCommonConfig')
+    expect(readJson(targetCompanyListPath())).toEqual(['旧公司'])
   })
 })

@@ -16,6 +16,8 @@ import { createIsolatedRuntimeDir, launchApp, closeApp } from './fixtures/electr
 
 // 与 default-config-file/boss.json 对齐的最小基线（combineRecommendJobFilterType=1 自由组合）
 const DEFAULT_BOSS = {
+  configVersion: 1,
+  expectCompanies: [],
   combineRecommendJobFilterType: 1,
   anyCombineRecommendJobFilter: {
     cityList: [],
@@ -155,6 +157,7 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     }
     await launchWithBoss(
       {
+        configVersion: 0,
         fieldsForUseCommonConfig: switches,
         expectCityList: ['旧城市'],
         expectSalaryCalculateWay: 1,
@@ -170,6 +173,7 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
 
     // 打开页面只回填，不改磁盘
     expect(readSavedBoss().fieldsForUseCommonConfig).toEqual(switches)
+    expect(readSavedBoss().configVersion).toBe(0)
     expect(readTargetCompanyList()).toEqual(['旧公司'])
 
     await expect(page.getByPlaceholder('置空表示“不限公司，任意公司都可以投递”')).toHaveValue(
@@ -206,6 +210,7 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
 
     const saved = readSavedBoss()
     expect(saved).not.toHaveProperty('fieldsForUseCommonConfig')
+    expect(saved.configVersion).toBe(1)
     expect(saved.expectCityList).toEqual(['北京', '上海'])
     expect(saved.expectSalaryCalculateWay).toBe(2)
     expect(saved.expectSalaryLow).toBe(30)
@@ -215,7 +220,32 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     expect(saved.expectJobTypeRegExpStr).toBe('后端开发')
     expect(saved.expectJobDescRegExpStr).toBe('微服务')
     expect(saved.blockCompanyNameRegExpStr).toBe('外包')
-    expect(readTargetCompanyList()).toEqual(['新公司A', '新公司B'])
+    expect(saved.expectCompanies).toEqual(['新公司A', '新公司B'])
+    // target 只作为备份，保存不再写它
+    expect(readTargetCompanyList()).toEqual(['旧公司'])
+  })
+
+  test('旧公司名单文件迁移进 boss.json 并写入配置版本', async () => {
+    await launchWithBoss(
+      { configVersion: 0 },
+      { 'target-company-list.json': ['公司A', '公司B'] }
+    )
+
+    // 打开页面只回填，不写盘
+    expect(readSavedBoss().configVersion).toBe(0)
+    await expect(page.getByPlaceholder('置空表示“不限公司，任意公司都可以投递”')).toHaveValue(
+      '公司A,公司B'
+    )
+
+    await page.getByRole('button', { name: '仅保存配置' }).click()
+    await expect(page.locator('.el-message', { hasText: '配置保存成功' })).toBeVisible({
+      timeout: 10_000
+    })
+
+    const saved = readSavedBoss()
+    expect(saved.configVersion).toBe(1)
+    expect(saved.expectCompanies).toEqual(['公司A', '公司B'])
+    expect(readTargetCompanyList()).toEqual(['公司A', '公司B'])
   })
 
   test('Prompt 生成工具在 AI匹配，Prompt→正则工具在字符串/正则', async () => {
@@ -517,7 +547,7 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     const saved = readSavedBoss()
     expect(saved.expectJobNameRegExpStr).toBe('Java')
     // 模型没返回的字段必须重置为默认值，而不是保留旧值
-    expect(readTargetCompanyList()).toEqual([])
+    expect(saved.expectCompanies).toEqual([])
     expect(saved.expectCityList).toEqual([])
     expect(saved.expectJobTypeRegExpStr).toBe('')
     expect(saved.expectSalaryLow).toBe(30)

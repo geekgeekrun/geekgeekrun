@@ -1526,7 +1526,7 @@ electron.ipcRenderer.invoke('fetch-config-file-content').then((res) => {
     'fieldsForUseCommonConfig'
   )
   formContent.value.dingtalkRobotAccessToken = res.config['dingtalk.json']['groupRobotAccessToken']
-  formContent.value.expectCompanies = res.config['target-company-list.json'].join(',')
+  formContent.value.expectCompanies = (res.config['boss.json']?.expectCompanies ?? []).join(',')
   formContent.value.anyCombineRecommendJobFilter = res.config['boss.json']
     ?.anyCombineRecommendJobFilter ?? {
     salaryList: [],

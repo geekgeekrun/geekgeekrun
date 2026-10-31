@@ -207,7 +207,7 @@ async function launchBrowserOnce (taskMarker) {
 }
 
 const targetCompanyList = (
-  readConfigFile('target-company-list.json') ?? []
+  readConfigFile('boss.json').expectCompanies ?? []
 ).filter(it => !!it.trim());
 const combineRecommendJobFilterType = readConfigFile('boss.json').combineRecommendJobFilterType ?? CombineRecommendJobFilterType.ANY_COMBINE
 

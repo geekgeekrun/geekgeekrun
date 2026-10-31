@@ -55,9 +55,9 @@ export function normalizeCommonConfigCompanies(shared) {
  *   groups: string[],
  *   useCommonCompanies: boolean,
  *   applied: boolean,
- *   targetCompanyList: string[] | null
+ *   companiesApplied: boolean
  * }}
- * `targetCompanyList` 为 null 表示“不要改公司名单”（未启用或共享文件不可用）。
+ * `companiesApplied` 为 true 表示 `bossConfig.expectCompanies` 已被共享值覆盖。
  */
 export function applyLegacyCommonConfig(bossConfig, sharedConfig) {
   const switches = bossConfig?.fieldsForUseCommonConfig
@@ -70,6 +70,9 @@ export function applyLegacyCommonConfig(bossConfig, sharedConfig) {
     for (const group of groups) {
       Object.assign(resolved, COMMON_CONFIG_FIELD_GROUPS[group](shared))
     }
+    if (useCommonCompanies) {
+      resolved.expectCompanies = normalizeCommonConfigCompanies(shared)
+    }
   }
 
   return {
@@ -77,7 +80,6 @@ export function applyLegacyCommonConfig(bossConfig, sharedConfig) {
     groups,
     useCommonCompanies,
     applied: !!shared,
-    targetCompanyList:
-      useCommonCompanies && shared ? normalizeCommonConfigCompanies(shared) : null
+    companiesApplied: useCommonCompanies && !!shared
   }
 }

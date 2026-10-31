@@ -1,4 +1,6 @@
 {
+  "configVersion": 1,
+  "expectCompanies": [],
   "combineRecommendJobFilterType": 1,
   "anyCombineRecommendJobFilter": {
     "cityList": [],
