@@ -138,14 +138,20 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     // 两处说明文字已删除
     await expect(page.getByText('本地模板生成不依赖模型')).toHaveCount(0)
     await expect(page.getByText('选择“AI 匹配”时生效且必须填写')).toHaveCount(0)
-    await expect(page.getByRole('button', { name: '从 Prompt 生成正则' })).not.toBeVisible()
+    await expect(page.getByRole('button', { name: '使用大模型生成筛选条件' })).not.toBeVisible()
 
     await page.getByRole('tab', { name: '字符串/正则匹配' }).click()
     await expect(
       page.getByRole('button', { name: '从当前正则生成 Prompt' })
     ).not.toBeVisible()
-    await expect(page.getByRole('button', { name: '从 Prompt 生成正则' })).toBeVisible()
-    await expect(page.getByRole('button', { name: '手动输入 Prompt 生成正则' })).toBeVisible()
+    await expect(page.getByRole('button', { name: '使用大模型生成筛选条件' })).toBeVisible()
+    // 直接基于表单 Prompt 生成的入口已删除，只剩对话框入口
+    await expect(page.getByRole('button', { name: '从 Prompt 生成正则' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: '手动输入 Prompt 生成正则' })).toHaveCount(0)
+    // 工具下方的说明文字已删除
+    await expect(
+      page.getByText('从当前 Prompt 或手动输入的 Prompt 生成正则/字符串')
+    ).toHaveCount(0)
   })
 
   test('筛选方式标签带 radio：选中态跟随标签，并写回 jobFilterMatchType', async () => {
@@ -355,7 +361,7 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await expect(aiPrompt).toHaveValue(/前端/)
   })
 
-  test('手动输入 Prompt 生成正则：草稿回显并应用', async () => {
+  test('使用大模型生成筛选条件：草稿回显并应用', async () => {
     await launchWithBoss({
       expectCityList: ['北京'],
       expectJobTypeRegExpStr: '旧类型',
@@ -390,7 +396,7 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await page
       .getByPlaceholder('置空表示“不限公司，任意公司都可以投递”')
       .fill('旧公司')
-    await page.getByRole('button', { name: '手动输入 Prompt 生成正则' }).click()
+    await page.getByRole('button', { name: '使用大模型生成筛选条件' }).click()
     const manual = page.getByRole('dialog', { name: '输入 Prompt 生成正则' })
     await expect(manual).toBeVisible()
     await manual.locator('textarea').fill('Java 后端')
@@ -417,7 +423,7 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     expect(saved.jobDetailRegExpMatchLogic).toBe(1)
     expect(saved.markAsNotActiveSelectedTimeRange).toBe(7)
 
-    await page.getByRole('button', { name: '手动输入 Prompt 生成正则' }).click()
+    await page.getByRole('button', { name: '使用大模型生成筛选条件' }).click()
     await expect(
       page.getByRole('dialog', { name: '输入 Prompt 生成正则' }).locator('textarea')
     ).toHaveValue('Java 后端')

@@ -84,15 +84,22 @@ describe('PromptAuthoringPanel', () => {
     expect(form.jobFilterLlmPrompt).toBeUndefined()
   })
 
-  it('Prompt 转正则先预览，应用后只写生成字段', async () => {
+  it('使用大模型生成筛选条件：对话框输入后先预览，应用后只写生成字段', async () => {
     const form: Record<string, any> = {
       jobFilterLlmPrompt: '北京前端',
       expectJobNameRegExpStr: '旧值',
       expectJobDescRegExpStr: '旧描述'
     }
     const wrapper = mountPanel(form)
-    const button = wrapper.findAll('button').find((it) => it.text().includes('从 Prompt 生成正则'))!
-    await button.trigger('click')
+    const open = wrapper.findAll('button').find((it) => it.text() === '使用大模型生成筛选条件')!
+    await open.trigger('click')
+    await flushPromises()
+    const textarea = wrapper
+      .findAll('textarea')
+      .find((it) => it.attributes('placeholder')?.includes('直接输入要转换为正则'))!
+    await textarea.setValue('北京前端')
+    const generate = wrapper.findAll('button').find((it) => it.text() === '生成规则')!
+    await generate.trigger('click')
     await flushPromises()
     expect(generateRules).toHaveBeenCalledWith({ prompt: '北京前端' })
     const apply = wrapper.findAll('button').find((it) => it.text() === '应用到表单')!
@@ -103,11 +110,11 @@ describe('PromptAuthoringPanel', () => {
     expect(form.expectJobDescRegExpStr).toBe('旧描述')
   })
 
-  it('手动输入 Prompt 生成正则：回显草稿且不覆盖表单 Prompt', async () => {
+  it('使用大模型生成筛选条件：回显草稿且不覆盖表单 Prompt', async () => {
     localStorage.setItem(FILTER_RULE_PROMPT_DRAFT_KEY, '上次的草稿')
     const form: Record<string, any> = { jobFilterLlmPrompt: '表单 Prompt' }
     const wrapper = mountPanel(form)
-    const open = wrapper.findAll('button').find((it) => it.text().includes('手动输入 Prompt'))!
+    const open = wrapper.findAll('button').find((it) => it.text() === '使用大模型生成筛选条件')!
     await open.trigger('click')
     await flushPromises()
     const textarea = wrapper
@@ -122,7 +129,7 @@ describe('PromptAuthoringPanel', () => {
     expect(generateRules).toHaveBeenCalledWith({ prompt: '这次输入的 Prompt' })
     expect(form.jobFilterLlmPrompt).toBe('表单 Prompt')
 
-    const openAgain = wrapper.findAll('button').find((it) => it.text().includes('手动输入 Prompt'))!
+    const openAgain = wrapper.findAll('button').find((it) => it.text() === '使用大模型生成筛选条件')!
     await openAgain.trigger('click')
     await flushPromises()
     const textareaAgain = wrapper
@@ -131,30 +138,36 @@ describe('PromptAuthoringPanel', () => {
     expect((textareaAgain.element as HTMLTextAreaElement).value).toBe('这次输入的 Prompt')
   })
 
-  it('没有 Prompt 时不请求生成正则', async () => {
+  it('对话框没有输入时不请求生成规则', async () => {
+    localStorage.removeItem(FILTER_RULE_PROMPT_DRAFT_KEY)
     const wrapper = mountPanel({})
-    const button = wrapper.findAll('button').find((it) => it.text().includes('从 Prompt 生成正则'))!
-    await button.trigger('click')
+    const open = wrapper.findAll('button').find((it) => it.text() === '使用大模型生成筛选条件')!
+    await open.trigger('click')
+    await flushPromises()
+    const generate = wrapper.findAll('button').find((it) => it.text() === '生成规则')!
+    await generate.trigger('click')
     await flushPromises()
     expect(generateRules).not.toHaveBeenCalled()
   })
 
-  it('section=prompt 只显示生成 Prompt 工具；section=rule 只显示 Prompt→正则工具', async () => {
+  it('section=prompt 只显示生成 Prompt 工具；section=rule 只显示大模型生成筛选条件', async () => {
     const promptWrapper = mount(PromptAuthoringPanel, {
       props: { form: {}, section: 'prompt' },
       global: { plugins: [ElementPlus] }
     })
     await flushPromises()
     expect(promptWrapper.text()).toContain('从当前正则生成 Prompt')
-    expect(promptWrapper.text()).not.toContain('从 Prompt 生成正则')
+    expect(promptWrapper.text()).not.toContain('使用大模型生成筛选条件')
 
     const ruleWrapper = mount(PromptAuthoringPanel, {
       props: { form: {}, section: 'rule' },
       global: { plugins: [ElementPlus] }
     })
     await flushPromises()
-    expect(ruleWrapper.text()).toContain('从 Prompt 生成正则')
-    expect(ruleWrapper.text()).toContain('手动输入 Prompt 生成正则')
+    expect(ruleWrapper.text()).toContain('使用大模型生成筛选条件')
+    // 直接基于表单 Prompt 生成的入口已删除，只剩对话框入口
+    expect(ruleWrapper.text()).not.toContain('从 Prompt 生成正则')
+    expect(ruleWrapper.text()).not.toContain('手动输入 Prompt')
     expect(ruleWrapper.text()).not.toContain('从当前正则生成 Prompt')
   })
 

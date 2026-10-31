@@ -10,16 +10,10 @@
         >
       </template>
       <template v-if="section !== 'prompt'">
-        <el-button size="small" type="primary" :loading="ruleLoading" @click="handleGenerateRules"
-          >从 Prompt 生成正则</el-button
-        >
         <el-button size="small" :loading="ruleLoading" @click="openManualRuleDialog"
-          >手动输入 Prompt 生成正则</el-button
+          >使用大模型生成筛选条件</el-button
         >
       </template>
-    </div>
-    <div v-if="section !== 'prompt'" font-size-12px class="color-#999" line-height-1.6em>
-      从当前 Prompt 或手动输入的 Prompt 生成正则/字符串；应用前会先预览并校验。
     </div>
 
     <el-dialog v-if="section !== 'rule'" v-model="previewVisible" title="Prompt 预览" width="680px">
@@ -255,16 +249,7 @@ async function generateRulesForPrompt(prompt: string, closeManual = false) {
   }
 }
 
-async function handleGenerateRules() {
-  const prompt = String(props.form.jobFilterLlmPrompt ?? '').trim()
-  if (!prompt) {
-    ElMessage.warning('请先填写或生成 Prompt')
-    return
-  }
-  await generateRulesForPrompt(prompt)
-}
-
-// ---- 手动输入 Prompt -> 规则（草稿本地回显） ----
+// ---- 对话框输入 Prompt -> 规则（草稿本地回显） ----
 const manualRuleVisible = ref(false)
 const manualRulePrompt = ref('')
 
