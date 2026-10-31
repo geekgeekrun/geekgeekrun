@@ -5,7 +5,7 @@
         <el-button size="small" :loading="generating" @click="handleBuildFromForm"
           >从当前正则生成 Prompt</el-button
         >
-        <el-button size="small" :loading="generating" @click="openWizard"
+        <el-button size="small" :loading="generating" @click="openWizard('prompt')"
           >用向导生成 Prompt</el-button
         >
       </template>
@@ -35,11 +35,7 @@
       </template>
     </el-dialog>
 
-    <PromptWizardDialog
-      v-if="section !== 'rule'"
-      v-model="wizardVisible"
-      @finish="handleWizardFinish"
-    />
+    <PromptWizardDialog v-model="wizardVisible" @finish="handleWizardFinish" />
 
     <el-dialog
       v-if="section !== 'prompt'"
@@ -56,14 +52,21 @@
         v-model="manualRulePrompt"
         type="textarea"
         :autosize="{ minRows: 6 }"
-        placeholder="直接输入要转换为正则/字符串的 Prompt，例如：北京/上海的前端岗位，3-5 年经验，本科及以上，排除外包公司。"
+        placeholder="这里不知道怎么填？试试下方 用向导生成Prompt 按钮"
         @input="persistManualRulePrompt"
       />
       <template #footer>
-        <el-button @click="manualRuleVisible = false">取消</el-button>
-        <el-button type="primary" :loading="ruleLoading" @click="generateManualRules"
-          >生成规则</el-button
-        >
+        <div class="manual-rule__footer">
+          <el-button :loading="generating" @click="openWizard('rule')"
+            >用向导生成Prompt</el-button
+          >
+          <div>
+            <el-button @click="manualRuleVisible = false">取消</el-button>
+            <el-button type="primary" :loading="ruleLoading" @click="generateManualRules"
+              >生成规则</el-button
+            >
+          </div>
+        </div>
       </template>
     </el-dialog>
 
@@ -128,13 +131,17 @@ const previewVisible = ref(false)
 const previewPrompt = ref('')
 const previewWarning = ref<string | null>(null)
 
+async function requestPromptDraft(payload: { form?: unknown; wizard?: unknown }) {
+  return window.api.filterAuthoring.buildPrompt({
+    ...(toIpcPlain(payload) as Record<string, unknown>),
+    mode: 'local'
+  })
+}
+
 async function buildPrompt(payload: { form?: unknown; wizard?: unknown }) {
   generating.value = true
   try {
-    const result = await window.api.filterAuthoring.buildPrompt({
-      ...(toIpcPlain(payload) as Record<string, unknown>),
-      mode: 'local'
-    })
+    const result = await requestPromptDraft(payload)
     previewPrompt.value = result.prompt
     previewWarning.value = result.warning
     previewVisible.value = true
@@ -177,13 +184,33 @@ function applyPreview() {
 
 // ---- 向导 ----
 const wizardVisible = ref(false)
+const wizardPurpose = ref<'prompt' | 'rule'>('prompt')
 
-function openWizard() {
+function openWizard(purpose: 'prompt' | 'rule' = 'prompt') {
+  wizardPurpose.value = purpose
   wizardVisible.value = true
 }
 
 function handleWizardFinish(conditions: WizardConditions) {
+  if (wizardPurpose.value === 'rule') {
+    void fillManualPromptFromWizard(conditions)
+    return
+  }
   void buildPrompt({ wizard: conditions })
+}
+
+async function fillManualPromptFromWizard(conditions: WizardConditions) {
+  generating.value = true
+  try {
+    const result = await requestPromptDraft({ wizard: conditions })
+    manualRulePrompt.value = result.prompt
+    persistManualRulePrompt()
+    if (result.warning) ElMessage.warning(result.warning)
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : '生成 Prompt 失败')
+  } finally {
+    generating.value = false
+  }
 }
 
 // ---- Prompt -> 规则 ----
@@ -280,7 +307,8 @@ defineExpose({
   margin: 4px 0;
 }
 
-.prompt-preview__footer {
+.prompt-preview__footer,
+.manual-rule__footer {
   display: flex;
   align-items: center;
   justify-content: space-between;

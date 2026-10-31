@@ -591,6 +591,46 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     ).toHaveValue('Java 后端')
   })
 
+  test('使用大模型生成筛选条件：对话框内用向导生成 Prompt', async () => {
+    await launchWithBoss()
+    await page.getByRole('tab', { name: '字符串/正则匹配' }).click()
+    await page.getByRole('button', { name: '使用大模型生成筛选条件' }).click()
+    const manual = page.getByRole('dialog', { name: '输入 Prompt 生成正则' })
+    await expect(manual).toBeVisible()
+    const promptInput = manual.locator('textarea')
+    await expect(promptInput).toHaveAttribute(
+      'placeholder',
+      '这里不知道怎么填？试试下方 用向导生成Prompt 按钮'
+    )
+    await expect(promptInput).toHaveValue('')
+
+    await manual.getByRole('button', { name: '用向导生成Prompt' }).click()
+    const wizard = page.getByRole('dialog', { name: 'Prompt 生成向导' })
+    await expect(wizard).toBeVisible()
+    // 只填一个职位关键词就满足「至少一个条件」，其余步骤直接下一步
+    await wizard.getByRole('button', { name: '下一步' }).click()
+    await wizard.getByRole('button', { name: '下一步' }).click()
+    await wizard.getByPlaceholder('例如：前端、Vue、TypeScript').fill('前端')
+    await wizard.getByRole('button', { name: '下一步' }).click()
+    await wizard.getByRole('button', { name: '生成草稿' }).click()
+
+    await expect(wizard).toBeHidden()
+    await expect(promptInput).toHaveValue(/职位关键词：前端/)
+
+    // 草稿持久化：关闭再打开仍回显
+    await manual.getByRole('button', { name: '取消' }).click()
+    await expect(manual).toBeHidden()
+    await page.getByRole('button', { name: '使用大模型生成筛选条件' }).click()
+    await expect(
+      page.getByRole('dialog', { name: '输入 Prompt 生成正则' }).locator('textarea')
+    ).toHaveValue(/职位关键词：前端/)
+    await page.getByRole('dialog', { name: '输入 Prompt 生成正则' }).getByRole('button', { name: '取消' }).click()
+
+    // 只填对话框草稿，不覆盖 AI 筛选 Prompt
+    await page.getByRole('tab', { name: 'AI匹配' }).click()
+    await expect(page.locator('textarea[placeholder^="例如：只要北京"]')).toHaveValue('')
+  })
+
   test('职位类型正则：从 BOSS 枚举勾选二级分类并写回', async () => {
     await launchWithBoss({ expectJobTypeRegExpStr: '旧类型' })
     await page.getByRole('tab', { name: '字符串/正则匹配' }).click()

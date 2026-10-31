@@ -104,7 +104,7 @@ describe('PromptAuthoringPanel', () => {
     await flushPromises()
     const textarea = wrapper
       .findAll('textarea')
-      .find((it) => it.attributes('placeholder')?.includes('直接输入要转换为正则'))!
+      .find((it) => it.attributes('placeholder')?.includes('这里不知道怎么填'))!
     await textarea.setValue('北京前端')
     const generate = wrapper.findAll('button').find((it) => it.text() === '生成规则')!
     await generate.trigger('click')
@@ -127,7 +127,7 @@ describe('PromptAuthoringPanel', () => {
     await flushPromises()
     const textarea = wrapper
       .findAll('textarea')
-      .find((it) => it.attributes('placeholder')?.includes('直接输入要转换为正则'))!
+      .find((it) => it.attributes('placeholder')?.includes('这里不知道怎么填'))!
     expect((textarea.element as HTMLTextAreaElement).value).toBe('上次的草稿')
 
     await textarea.setValue('这次输入的 Prompt')
@@ -142,7 +142,7 @@ describe('PromptAuthoringPanel', () => {
     await flushPromises()
     const textareaAgain = wrapper
       .findAll('textarea')
-      .find((it) => it.attributes('placeholder')?.includes('直接输入要转换为正则'))!
+      .find((it) => it.attributes('placeholder')?.includes('这里不知道怎么填'))!
     expect((textareaAgain.element as HTMLTextAreaElement).value).toBe('这次输入的 Prompt')
   })
 
@@ -196,6 +196,44 @@ describe('PromptAuthoringPanel', () => {
       })
     })
     expect(wrapper.text()).toContain('当前条件总览')
+  })
+
+  it('输入对话框为空时提示向导入口，且可用同一向导生成草稿', async () => {
+    localStorage.removeItem(FILTER_RULE_PROMPT_DRAFT_KEY)
+    const form: Record<string, any> = { jobFilterLlmPrompt: '表单 Prompt' }
+    const wrapper = mountPanel(form)
+    const open = wrapper.findAll('button').find((it) => it.text() === '使用大模型生成筛选条件')!
+    await open.trigger('click')
+    await flushPromises()
+
+    const manualTextarea = wrapper
+      .findAll('textarea')
+      .find((it) => it.attributes('placeholder')?.includes('这里不知道怎么填'))!
+    expect(manualTextarea.attributes('placeholder')).toBe(
+      '这里不知道怎么填？试试下方 用向导生成Prompt 按钮'
+    )
+
+    const wizardButton = wrapper.findAll('button').find((it) => it.text() === '用向导生成Prompt')!
+    expect(wizardButton).toBeTruthy()
+    await wizardButton.trigger('click')
+    await flushPromises()
+
+    const wizard = wrapper.findComponent(PromptWizardDialog)
+    const vm = wizard.vm as any
+    vm.state.keywordsText = '前端'
+    vm.finish()
+    await flushPromises()
+
+    expect(buildPrompt).toHaveBeenCalledWith(
+      expect.objectContaining({
+        wizard: expect.objectContaining({ keywords: ['前端'] }),
+        mode: 'local'
+      })
+    )
+    expect((manualTextarea.element as HTMLTextAreaElement).value).toBe('本地生成的 Prompt')
+    expect(localStorage.getItem(FILTER_RULE_PROMPT_DRAFT_KEY)).toBe('本地生成的 Prompt')
+    // 只填对话框草稿，不碰表单里的 Prompt
+    expect(form.jobFilterLlmPrompt).toBe('表单 Prompt')
   })
 
   it('打开向导：显示四个步骤', async () => {
