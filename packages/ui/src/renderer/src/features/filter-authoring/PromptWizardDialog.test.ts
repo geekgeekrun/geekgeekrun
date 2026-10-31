@@ -287,14 +287,23 @@ describe('PromptWizardDialog', () => {
   })
 
   describe('完成', () => {
-    it('一个条件都没填：提示并且不抛出 finish', async () => {
+    it('一个条件都没填：仍然产出空条件并关闭向导', async () => {
       const warn = vi.spyOn(ElMessage, 'warning').mockImplementation((() => {}) as never)
       const wrapper = mountWizard()
       ;(wrapper.vm as any).step = 3
       await flushPromises()
       await button(wrapper, '生成草稿').trigger('click')
-      expect(warn).toHaveBeenCalledWith('请至少填写一个条件')
-      expect(wrapper.emitted('finish')).toBeUndefined()
+      expect(warn).not.toHaveBeenCalledWith('请至少填写一个条件')
+      expect(wrapper.emitted('finish')?.[0]?.[0]).toEqual({
+        cities: [],
+        salaryLow: null,
+        salaryHigh: null,
+        salaryCalculateWay: 1,
+        workExpYears: { min: null, max: null },
+        companyDescription: '',
+        keywords: [],
+        activeRange: 0
+      })
     })
 
     it('抛出结构化条件并关闭向导', async () => {

@@ -487,6 +487,41 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await expect(aiPrompt).toHaveValue(/年包 30万-48万/)
   })
 
+  test('Prompt 生成向导：不填任何条件生成“看到就投递”草稿', async () => {
+    await launchWithBoss()
+
+    // 字符串/正则场景：从对话框打开向导，完成后填入对话框
+    await page.getByRole('tab', { name: '字符串/正则匹配' }).click()
+    await page.getByRole('button', { name: '使用大模型生成筛选条件' }).click()
+    const manual = page.getByRole('dialog', { name: '输入 Prompt 生成正则' })
+    await manual.getByRole('button', { name: '用向导生成Prompt' }).click()
+    const wizard = page.getByRole('dialog', { name: 'Prompt 生成向导' })
+    await expect(wizard).toBeVisible()
+    for (let i = 0; i < 3; i += 1) {
+      await wizard.getByRole('button', { name: '下一步' }).click()
+    }
+    await wizard.getByRole('button', { name: '生成草稿' }).click()
+    await expect(wizard).toBeHidden()
+    await expect(manual.locator('textarea')).toHaveValue('不筛选任何职位，看到就投递')
+    await manual.getByRole('button', { name: '取消' }).click()
+    await expect(manual).toBeHidden()
+
+    // AI 匹配场景：从工具栏打开向导，完成后进 Prompt 预览
+    await page.getByRole('tab', { name: 'AI匹配' }).click()
+    await page.getByRole('button', { name: '用向导生成 Prompt' }).click()
+    const aiWizard = page.getByRole('dialog', { name: 'Prompt 生成向导' })
+    await expect(aiWizard).toBeVisible()
+    for (let i = 0; i < 3; i += 1) {
+      await aiWizard.getByRole('button', { name: '下一步' }).click()
+    }
+    await aiWizard.getByRole('button', { name: '生成草稿' }).click()
+    const preview = page.getByRole('dialog', { name: 'Prompt 预览' })
+    await expect(preview).toBeVisible()
+    await expect(preview.locator('textarea')).toHaveValue('不筛选任何职位，看到就投递')
+    await preview.getByRole('button', { name: '取消' }).click()
+    await expect(preview).toBeHidden()
+  })
+
   test('职位匹配测试弹窗可正常打开', async () => {
     await launchWithBoss()
     await page.getByRole('button', { name: '职位匹配测试' }).click()

@@ -380,26 +380,9 @@ function next() {
   step.value += 1
 }
 
-function hasAnyCondition() {
-  return Boolean(
-    state.cities.length ||
-      state.salaryLow ||
-      state.salaryHigh ||
-      state.expMin ||
-      state.expMax != null ||
-      (props.showCompanyDescription && state.companyDescription.trim()) ||
-      keywordList.value.length ||
-      state.activeRange
-  )
-}
-
 function finish() {
   if (hasInvalidExperience()) {
     ElMessage.warning('「最少」年限不能大于「最多」年限')
-    return
-  }
-  if (!hasAnyCondition()) {
-    ElMessage.warning('请至少填写一个条件')
     return
   }
   emit('finish', {

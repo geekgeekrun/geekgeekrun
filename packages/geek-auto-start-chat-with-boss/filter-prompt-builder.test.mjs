@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   EMPTY_PROMPT_DRAFT,
+  WIZARD_EMPTY_PROMPT_DRAFT,
   buildPromptDraftFromRegexForm,
   buildPromptDraftFromWizard,
   buildPromptPolishMessages,
@@ -117,9 +118,15 @@ describe('filter-prompt-builder', () => {
     expect(prompt).not.toContain('学历')
   })
 
-  it('空态文案不再提学历', () => {
+  it('空态：向导用固定“看到就投递”，正则表单保留引导文案', () => {
     expect(EMPTY_PROMPT_DRAFT).not.toContain('学历')
-    expect(buildPromptDraftFromWizard({})).toBe(EMPTY_PROMPT_DRAFT)
+    expect(WIZARD_EMPTY_PROMPT_DRAFT).toBe('不筛选任何职位，看到就投递')
+    expect(buildPromptDraftFromRegexForm({})).toBe(EMPTY_PROMPT_DRAFT)
+    expect(buildPromptDraftFromWizard({})).toBe(WIZARD_EMPTY_PROMPT_DRAFT)
+    // 只填了 0 / 空数组也视为没有条件
+    expect(buildPromptDraftFromWizard({ cities: [], activeRange: 0 })).toBe(
+      WIZARD_EMPTY_PROMPT_DRAFT
+    )
   })
 
   describe('薪资单位', () => {

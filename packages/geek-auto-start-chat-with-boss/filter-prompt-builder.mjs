@@ -107,6 +107,9 @@ function formatRegex(label, pattern) {
 export const EMPTY_PROMPT_DRAFT =
   '当前没有配置任何职位筛选条件。请至少补充城市、薪资、经验、公司或职位关键词后再生成 Prompt。'
 
+/** 向导允许不填任何条件；此时固定产出这句 Prompt。 */
+export const WIZARD_EMPTY_PROMPT_DRAFT = '不筛选任何职位，看到就投递'
+
 /**
  * 把表单里的实际值转成结构化条件。
  * @param {object} form
@@ -243,9 +246,10 @@ export function buildPromptDraftFromRegexForm(form = {}) {
   return renderPromptFromConditions(normalizeRegexFormToPromptConditions(form))
 }
 
-/** 向导结构化条件 → Prompt 草稿。 */
+/** 向导结构化条件 → Prompt 草稿；没有任何条件时用固定的“看到就投递”草稿。 */
 export function buildPromptDraftFromWizard(conditions = {}) {
-  return renderPromptFromConditions(normalizeWizardToPromptConditions(conditions))
+  const draft = renderPromptFromConditions(normalizeWizardToPromptConditions(conditions))
+  return draft === EMPTY_PROMPT_DRAFT ? WIZARD_EMPTY_PROMPT_DRAFT : draft
 }
 
 /**

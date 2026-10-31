@@ -1,4 +1,5 @@
 export declare const EMPTY_PROMPT_DRAFT: string
+export declare const WIZARD_EMPTY_PROMPT_DRAFT: string
 export declare function formatSalaryText(
   low: unknown,
   high: unknown,
