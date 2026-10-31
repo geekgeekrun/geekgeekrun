@@ -35,7 +35,7 @@
 
 - `字符串/正则匹配`：原有全部输入 + 详情筛选；
 - `AI匹配`：保留 Prompt、生成 Prompt 的工具栏（从当前正则生成/向导）与说明；AI 润色放在 Prompt 预览弹窗内；传统筛选字段全部隐藏。
-- `字符串/正则匹配`：保留传统字段，并承载 Prompt→正则/手动输入 Prompt 生成正则工具。
+- `字符串/正则匹配`：保留传统字段，并承载唯一的「使用大模型生成筛选条件」入口（点击打开 Prompt 对话框）。
 
 字符串/正则模式里的所有“不匹配时 / 标记范围”策略移出该 Card，放到页面底部独立的「不合适标注」Card。原因：这些策略属于“动作”，不属于“筛选条件”，混排会让用户以为 AI 模式也要逐个配策略。
 
@@ -61,7 +61,9 @@
 - 对每个字段做正则编译校验；空字符串表示“该字段不生成”，不回填；
 - 结果先以字段级 diff 预览，用户确认后逐字段写入；取消/解析失败/请求失败都不改表单；
 - 未配置模型时拉起 `llmConfig` 助手，与 AI 筛选启动检查同一条路径。
-- 另提供“手动输入 Prompt 生成正则”对话框：不要求先修改表单里的 Prompt；输入草稿写入 renderer `localStorage`（key `geekgeekrun.filter-rule-generator-prompt`），每次打开对话框回显，关闭不丢；生成/应用仍走同一套预览与字段校验；草稿不写入 boss.json、不自动进历史，避免把“临时输入”当成配置。
+- 唯一的生成入口是「使用大模型生成筛选条件」对话框：不要求先修改表单里的 Prompt；输入草稿写入 renderer `localStorage`（key `geekgeekrun.filter-rule-generator-prompt`），每次打开对话框回显，关闭不丢；生成/应用仍走同一套预览与字段校验；草稿不写入 boss.json、不自动进历史，避免把“临时输入”当成配置。
+
+> 2026-10-31 调整（用户拍板）：原先除对话框外，正则工具栏还有一个「从 Prompt 生成正则」按钮，直接以表单里的 Prompt 生成。它和对话框入口职责重叠、容易误点，已删除；「手动输入 Prompt 生成正则」按钮更名为「使用大模型生成筛选条件」，工具栏只保留这一个入口。
 
 不把“调用 SKILL”当成运行时机制：`skills/geekgeekrun/SKILL.md` 是 Agent 使用说明，不是可调用 API。可复用的是其中的安全边界与提示词约定。
 
@@ -101,7 +103,7 @@ filter_history / filter_favorite
 
 - 页面只保留编排：`GeekAutoStartChatWithBoss/index.vue` 拆出
   - `FilterModeTabs`（两个 tab 的容器）；
-  - `PromptAuthoringPanel`（生成草稿/向导/从 Prompt 生成正则）；
+  - `PromptAuthoringPanel`（生成草稿/向导/大模型生成筛选条件）；
   - `FilterHistoryPanel` / `FilterFavoritePanel`（Prompt 与正则两个视角）；
   - `NotSuitStrategyCard`（独立标注 Card）；
   - `FilterMatchTestDialog`（匹配测试）。
