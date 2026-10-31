@@ -1518,8 +1518,13 @@ const unwatchAnyCombineRecommendJobFilter = ref<null | (() => void)>(null)
 onBeforeUnmount(() => {
   unwatchAnyCombineRecommendJobFilter.value?.()
 })
+const pendingCommonConfigMigration = ref(false)
 electron.ipcRenderer.invoke('fetch-config-file-content').then((res) => {
   console.log(res)
+  pendingCommonConfigMigration.value = Object.hasOwn(
+    res.config['boss.json'] ?? {},
+    'fieldsForUseCommonConfig'
+  )
   formContent.value.dingtalkRobotAccessToken = res.config['dingtalk.json']['groupRobotAccessToken']
   formContent.value.expectCompanies = res.config['target-company-list.json'].join(',')
   formContent.value.anyCombineRecommendJobFilter = res.config['boss.json']
@@ -1830,7 +1835,9 @@ const handleSubmit = async () => {
     clonedFormContent.__jobSourceList
   )
   delete clonedFormContent.__jobSourceList
+  clonedFormContent.__completeCommonConfigMigration = pendingCommonConfigMigration.value
   await electron.ipcRenderer.invoke('save-config-file-from-ui', JSON.stringify(clonedFormContent))
+  pendingCommonConfigMigration.value = false
   void recordFilterHistory()
   mittBus.emit('auto-start-chat-with-boss-config-saved')
   gtagRenderer('config_saved_and_launch_auto_start_chat', {
@@ -1907,7 +1914,9 @@ const handleSave = async () => {
     clonedFormContent.__jobSourceList
   )
   delete clonedFormContent.__jobSourceList
+  clonedFormContent.__completeCommonConfigMigration = pendingCommonConfigMigration.value
   await electron.ipcRenderer.invoke('save-config-file-from-ui', JSON.stringify(clonedFormContent))
+  pendingCommonConfigMigration.value = false
   void recordFilterHistory()
   mittBus.emit('auto-start-chat-with-boss-config-saved')
   ElMessage.success('配置保存成功')

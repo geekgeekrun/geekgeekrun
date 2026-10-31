@@ -208,7 +208,33 @@ const sharedConfigPath = () => path.join(ctx.configDir, 'common-job-condition-co
 const bossConfigPath = () => path.join(ctx.configDir, 'boss.json')
 const targetCompanyListPath = () => path.join(ctx.configDir, 'target-company-list.json')
 
+async function loadAndMigrate(opts) {
+  const m = await loadModule(opts)
+  const result = m.migrateRetiredCommonJobConditionConfig()
+  return { m, result }
+}
+
 describe('共享配置退役时的一次性合并迁移', () => {
+  it('模块加载不自动迁移，显式调用才迁移', async () => {
+    const m = await loadModule({
+      config: {
+        'boss.json': {
+          expectCityList: ['旧'],
+          fieldsForUseCommonConfig: { city: true }
+        },
+        'common-job-condition-config.json': { expectCityList: ['新'] }
+      }
+    })
+    expect(readJson(bossConfigPath()).fieldsForUseCommonConfig).toEqual({ city: true })
+
+    expect(m.migrateRetiredCommonJobConditionConfig()).toEqual({
+      migrated: true,
+      groups: ['city'],
+      mergedCompanies: false
+    })
+    expect(readJson(bossConfigPath())).toEqual({ expectCityList: ['新'] })
+  })
+
   it('全部字段组勾选：共享值写入私有配置，移除开关，保留共享文件', async () => {
     const shared = {
       expectCityList: ['北京', '上海'],
@@ -222,7 +248,7 @@ describe('共享配置退役时的一次性合并迁移', () => {
       blockCompanyNameRegExpStr: '外包',
       expectCompanies: [' 公司A ', '公司B', '']
     }
-    const m = await loadModule({
+    const { m } = await loadAndMigrate({
       config: {
         'boss.json': {
           expectCityList: ['旧城市'],
@@ -266,7 +292,7 @@ describe('共享配置退役时的一次性合并迁移', () => {
   })
 
   it('只勾选部分字段组：未勾选字段保持原值', async () => {
-    await loadModule({
+    await loadAndMigrate({
       config: {
         'boss.json': {
           expectCityList: ['北京'],
@@ -298,18 +324,19 @@ describe('共享配置退役时的一次性合并迁移', () => {
   })
 
   it('没有开关时不写盘', async () => {
-    await loadModule({
+    const { result } = await loadAndMigrate({
       config: {
         'boss.json': { foo: 42 },
         'common-job-condition-config.json': { expectCityList: ['北京'] }
       }
     })
+    expect(result).toEqual({ migrated: false, reason: 'no-switch' })
     expect(readJson(bossConfigPath())).toEqual({ foo: 42 })
     expect(fs.existsSync(targetCompanyListPath())).toBe(false)
   })
 
   it('空开关或全假：只移除开关，不改业务字段', async () => {
-    await loadModule({
+    await loadAndMigrate({
       config: {
         'boss.json': {
           expectCityList: ['北京'],
@@ -322,7 +349,7 @@ describe('共享配置退役时的一次性合并迁移', () => {
   })
 
   it('共享文件缺失：不写业务字段，只移除开关', async () => {
-    await loadModule({
+    await loadAndMigrate({
       config: {
         'boss.json': {
           expectCityList: ['北京'],
@@ -336,7 +363,7 @@ describe('共享配置退役时的一次性合并迁移', () => {
   })
 
   it('共享文件损坏：不抛错、不写业务字段，只移除开关', async () => {
-    await loadModule({
+    await loadAndMigrate({
       config: {
         'boss.json': {
           expectSalaryLow: 10,
@@ -346,10 +373,12 @@ describe('共享配置退役时的一次性合并迁移', () => {
       }
     })
     expect(readJson(bossConfigPath())).toEqual({ expectSalaryLow: 10 })
+    // 损坏文件不删除，保留人工恢复的可能
+    expect(fs.readFileSync(sharedConfigPath(), 'utf8')).toBe('{ 半截')
   })
 
-  it('重复加载幂等：迁移后不再写文件', async () => {
-    await loadModule({
+  it('重复加载保持幂等', async () => {
+    const { m } = await loadAndMigrate({
       config: {
         'boss.json': {
           expectCityList: ['旧'],
@@ -366,9 +395,13 @@ describe('共享配置退役时的一次性合并迁移', () => {
       migrated: false,
       reason: 'no-switch'
     })
+    expect(m.migrateRetiredCommonJobConditionConfig()).toEqual({
+      migrated: false,
+      reason: 'no-switch'
+    })
   })
 
-  it('写 boss.json 失败时保留开关，下次加载可重试', async () => {
+  it('写 boss.json 失败时保留开关，下次调用可重试', async () => {
     freshHome({
       config: {
         'boss.json': {
@@ -382,12 +415,13 @@ describe('共享配置退役时的一次性合并迁移', () => {
         }
       }
     })
+    const m = await importCurrentHome()
     const originalWrite = fs.writeFileSync
     const spy = vi.spyOn(fs, 'writeFileSync').mockImplementation((file, ...args) => {
       if (String(file) === bossConfigPath()) throw new Error('disk full')
       return originalWrite.call(fs, file, ...args)
     })
-    const m = await importCurrentHome()
+    expect(() => m.migrateRetiredCommonJobConditionConfig()).toThrow('disk full')
     spy.mockRestore()
 
     // 公司名单已先写入，boss.json 因失败仍是旧内容且开关还在

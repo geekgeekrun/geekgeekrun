@@ -10,8 +10,14 @@ import {
   writeStorageFile,
   configFileNameList,
   readConfigFile,
+  readLegacyCommonConfigFile,
   readStorageFile
 } from '@geekgeekrun/geek-auto-start-chat-with-boss/runtime-file-utils.mjs'
+import {
+  applyLegacyCommonConfig,
+  getEnabledCommonConfigGroups,
+  isCommonConfigCompaniesEnabled
+} from '@geekgeekrun/geek-auto-start-chat-with-boss/common-job-condition-migration.mjs'
 
 /**
  * 本进程是否已注册过。
@@ -150,6 +156,21 @@ export default function initPublicIpc() {
     configFileNameList.forEach((fileName, index) => {
       result.config[fileName] = configFileContentList[index]
     })
+
+    // 共享配置退役迁移的 UI 回填：只改返回值，不写盘。开关保留，供主配置页
+    // 在保存时据此完成落盘。
+    const bossConfig = result.config['boss.json']
+    const switches = bossConfig?.fieldsForUseCommonConfig
+    if (
+      getEnabledCommonConfigGroups(switches).length ||
+      isCommonConfigCompaniesEnabled(switches)
+    ) {
+      const resolved = applyLegacyCommonConfig(bossConfig, readLegacyCommonConfigFile())
+      result.config['boss.json'] = resolved.bossConfig
+      if (resolved.targetCompanyList !== null) {
+        result.config['target-company-list.json'] = resolved.targetCompanyList
+      }
+    }
 
     return result
   })

@@ -63,12 +63,21 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
   let app: ElectronApplication
   let page: Page
 
-  async function launchWithBoss(override: Record<string, unknown> = {}) {
+  async function launchWithBoss(
+    override: Record<string, unknown> = {},
+    extraConfig: Record<string, unknown> = {}
+  ) {
     runtimeDir = createIsolatedRuntimeDir()
     fs.writeFileSync(
       path.join(runtimeDir, 'config', 'boss.json'),
       JSON.stringify({ ...DEFAULT_BOSS, ...override })
     )
+    for (const [name, content] of Object.entries(extraConfig)) {
+      fs.writeFileSync(
+        path.join(runtimeDir, 'config', name),
+        JSON.stringify(content)
+      )
+    }
     app = await launchApp(runtimeDir)
     page = await app.firstWindow()
     // 强制路由到配置页（对抗 BootstrapSplash 自动跳转），等“仅保存配置”出现即渲染完成
@@ -122,6 +131,91 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     })
     // boss.json 已写回，遍历方式仍为自由组合
     expect(readSavedBoss().combineRecommendJobFilterType).toBe(1)
+  })
+
+  test('遗留公共配置：打开时回填，保存时完成迁移', async () => {
+    const switches = {
+      city: true,
+      salary: true,
+      jobDetail: true,
+      blockCompanyNameRegExpStr: true,
+      expectCompanies: true
+    }
+    const shared = {
+      expectCityList: ['北京', '上海'],
+      expectSalaryCalculateWay: 2,
+      expectSalaryLow: 30,
+      expectSalaryHigh: 50,
+      jobDetailRegExpMatchLogic: 2,
+      expectJobNameRegExpStr: 'Java',
+      expectJobTypeRegExpStr: '后端开发',
+      expectJobDescRegExpStr: '微服务',
+      blockCompanyNameRegExpStr: '外包',
+      expectCompanies: ['新公司A', '新公司B']
+    }
+    await launchWithBoss(
+      {
+        fieldsForUseCommonConfig: switches,
+        expectCityList: ['旧城市'],
+        expectSalaryCalculateWay: 1,
+        expectSalaryLow: 10,
+        expectJobNameRegExpStr: '旧名称',
+        blockCompanyNameRegExpStr: '旧屏蔽'
+      },
+      {
+        'common-job-condition-config.json': shared,
+        'target-company-list.json': ['旧公司']
+      }
+    )
+
+    // 打开页面只回填，不改磁盘
+    expect(readSavedBoss().fieldsForUseCommonConfig).toEqual(switches)
+    expect(readTargetCompanyList()).toEqual(['旧公司'])
+
+    await expect(page.getByPlaceholder('置空表示“不限公司，任意公司都可以投递”')).toHaveValue(
+      '新公司A,新公司B'
+    )
+    await expect(page.locator('.el-tag').filter({ hasText: '北京' })).toBeVisible()
+    await expect(
+      page
+        .locator('.el-form-item')
+        .filter({ hasText: '职位名称正则（不区分大小写）' })
+        .locator('textarea')
+    ).toHaveValue('Java')
+    await expect(
+      page
+        .locator('.el-form-item')
+        .filter({ hasText: '职位类型正则（推荐填写，不区分大小写）' })
+        .locator('textarea')
+    ).toHaveValue('后端开发')
+    await expect(
+      page
+        .locator('.el-form-item')
+        .filter({ hasText: '职位描述正则（不区分大小写）' })
+        .locator('textarea')
+    ).toHaveValue('微服务')
+    await expect(
+      page.locator('.el-form-item').filter({ hasText: '期望薪资范围' }).locator('input').first()
+    ).toHaveValue('30')
+    await expect(page.getByPlaceholder(/不会被标记为不合适/)).toHaveValue('外包')
+
+    await page.getByRole('button', { name: '仅保存配置' }).click()
+    await expect(page.locator('.el-message', { hasText: '配置保存成功' })).toBeVisible({
+      timeout: 10_000
+    })
+
+    const saved = readSavedBoss()
+    expect(saved).not.toHaveProperty('fieldsForUseCommonConfig')
+    expect(saved.expectCityList).toEqual(['北京', '上海'])
+    expect(saved.expectSalaryCalculateWay).toBe(2)
+    expect(saved.expectSalaryLow).toBe(30)
+    expect(saved.expectSalaryHigh).toBe(50)
+    expect(saved.jobDetailRegExpMatchLogic).toBe(2)
+    expect(saved.expectJobNameRegExpStr).toBe('Java')
+    expect(saved.expectJobTypeRegExpStr).toBe('后端开发')
+    expect(saved.expectJobDescRegExpStr).toBe('微服务')
+    expect(saved.blockCompanyNameRegExpStr).toBe('外包')
+    expect(readTargetCompanyList()).toEqual(['新公司A', '新公司B'])
   })
 
   test('Prompt 生成工具在 AI匹配，Prompt→正则工具在字符串/正则', async () => {

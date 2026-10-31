@@ -2,6 +2,11 @@ import fs from 'node:fs'
 import fsPromise from 'node:fs/promises'
 import path from 'node:path'
 import { getRuntimeFolderPath } from '@geekgeekrun/utils/runtime-dir.mjs'
+import {
+  applyLegacyCommonConfig,
+  getEnabledCommonConfigGroups,
+  isCommonConfigCompaniesEnabled
+} from './common-job-condition-migration.mjs'
 
 import defaultDingtalkConf from './default-config-file/dingtalk.json' assert {type: 'json'}
 import defaultBossConf from './default-config-file/boss.json' assert {type: 'json'}
@@ -33,26 +38,6 @@ export const writeConfigFile = (fileName, content, { isSync } = {}) => {
   }
   return fsPromise.writeFile(filePath, fileContent)
 }
-const COMMON_CONFIG_FIELD_GROUPS = {
-  city: (shared) => ({
-    expectCityList: Array.isArray(shared.expectCityList) ? shared.expectCityList : []
-  }),
-  salary: (shared) => ({
-    expectSalaryCalculateWay: shared.expectSalaryCalculateWay ?? 1,
-    expectSalaryLow: shared.expectSalaryLow ?? null,
-    expectSalaryHigh: shared.expectSalaryHigh ?? null
-  }),
-  jobDetail: (shared) => ({
-    jobDetailRegExpMatchLogic: shared.jobDetailRegExpMatchLogic ?? 1,
-    expectJobNameRegExpStr: shared.expectJobNameRegExpStr ?? '',
-    expectJobTypeRegExpStr: shared.expectJobTypeRegExpStr ?? '',
-    expectJobDescRegExpStr: shared.expectJobDescRegExpStr ?? ''
-  }),
-  blockCompanyNameRegExpStr: (shared) => ({
-    blockCompanyNameRegExpStr: shared.blockCompanyNameRegExpStr ?? ''
-  })
-}
-
 function readJsonIfExists(filePath) {
   try {
     if (!fs.existsSync(filePath)) return { ok: false, value: null }
@@ -67,11 +52,33 @@ function readJsonIfExists(filePath) {
 }
 
 /**
+ * 安全读取已退役的共享配置文件。
+ *
+ * 不走 readConfigFile：该文件已从模板表移除，损坏时 readConfigFile 会删除它；
+ * 这里只读取，保留用户备份。
+ */
+export function readLegacyCommonConfigFile() {
+  const result = readJsonIfExists(
+    path.join(configFolderPath, 'common-job-condition-config.json')
+  )
+  if (
+    !result.ok ||
+    result.value === null ||
+    typeof result.value !== 'object' ||
+    Array.isArray(result.value)
+  ) {
+    return null
+  }
+  return result.value
+}
+
+/**
  * 共享配置退役迁移：把曾经生效的共享值合并回各流程私有配置。
  *
- * 顺序：先写 target-company-list.json，最后写 boss.json（并移除
- * fieldsForUseCommonConfig）。开关是"迁移完成"的标记，最后移除；中途失败时
- * 下次加载仍会重试。共享文件本身保留，作为迁移前的备份。
+ * 只在 worker 启动时显式调用；UI 路径由 fetch-config-file-content 只读回填、
+ * 保存时完成落盘。顺序：先写 target-company-list.json，最后写 boss.json（并
+ * 移除 fieldsForUseCommonConfig），中途失败时下次调用仍会重试。
+ * 共享文件本身保留，作为迁移前的备份。
  */
 export function migrateRetiredCommonJobConditionConfig() {
   const bossPath = path.join(configFolderPath, 'boss.json')
@@ -92,55 +99,24 @@ export function migrateRetiredCommonJobConditionConfig() {
   }
 
   const switches = bossConfig.fieldsForUseCommonConfig
-  const switchMap =
-    switches && typeof switches === 'object' && !Array.isArray(switches) ? switches : {}
-  const groups = Object.keys(COMMON_CONFIG_FIELD_GROUPS).filter((key) => !!switchMap[key])
-  const useCommonCompanies = !!switchMap.expectCompanies
+  const groups = getEnabledCommonConfigGroups(switches)
+  const useCommonCompanies = isCommonConfigCompaniesEnabled(switches)
+  const shared =
+    groups.length || useCommonCompanies ? readLegacyCommonConfigFile() : null
+  const resolved = applyLegacyCommonConfig(bossConfig, shared)
 
-  let shared = null
-  if (groups.length || useCommonCompanies) {
-    const sharedRead = readJsonIfExists(
-      path.join(configFolderPath, 'common-job-condition-config.json')
-    )
-    if (
-      sharedRead.ok &&
-      sharedRead.value !== null &&
-      typeof sharedRead.value === 'object' &&
-      !Array.isArray(sharedRead.value)
-    ) {
-      shared = sharedRead.value
-    }
+  if (resolved.targetCompanyList !== null) {
+    writeConfigFile('target-company-list.json', resolved.targetCompanyList, { isSync: true })
   }
 
-  if (useCommonCompanies && shared) {
-    const expectedCompanies = Array.isArray(shared.expectCompanies)
-      ? shared.expectCompanies
-          .filter((it) => typeof it === 'string')
-          .map((it) => it.trim())
-          .filter(Boolean)
-      : []
-    writeConfigFile('target-company-list.json', expectedCompanies, { isSync: true })
-  }
-
-  if (shared) {
-    for (const group of groups) {
-      Object.assign(bossConfig, COMMON_CONFIG_FIELD_GROUPS[group](shared))
-    }
-  }
-  delete bossConfig.fieldsForUseCommonConfig
-  writeConfigFile('boss.json', bossConfig, { isSync: true })
+  delete resolved.bossConfig.fieldsForUseCommonConfig
+  writeConfigFile('boss.json', resolved.bossConfig, { isSync: true })
 
   return {
     migrated: true,
-    groups,
-    mergedCompanies: useCommonCompanies && !!shared
+    groups: resolved.groups,
+    mergedCompanies: resolved.targetCompanyList !== null
   }
-}
-
-try {
-  migrateRetiredCommonJobConditionConfig()
-} catch (err) {
-  console.warn('[runtime-file-utils] 共享配置迁移失败，将在下次启动重试：', err)
 }
 
 const ensureRuntimeFolderPathExist = () => {

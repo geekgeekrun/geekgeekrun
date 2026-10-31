@@ -46,14 +46,16 @@ const runtimeMock = vi.hoisted(() => ({
   ensureStorageFileExist: vi.fn(),
   writeStorageFile: vi.fn(),
   readConfigFile: vi.fn(),
+  readLegacyCommonConfigFile: vi.fn(),
   readStorageFile: vi.fn(),
-  configFileNameList: ['boss.json', 'llm.json']
+  configFileNameList: ['boss.json', 'target-company-list.json', 'llm.json']
 }))
 vi.mock('@geekgeekrun/geek-auto-start-chat-with-boss/runtime-file-utils.mjs', () => ({
   ensureStorageFileExist: runtimeMock.ensureStorageFileExist,
   writeStorageFile: runtimeMock.writeStorageFile,
   readStorageFile: runtimeMock.readStorageFile,
   readConfigFile: runtimeMock.readConfigFile,
+  readLegacyCommonConfigFile: runtimeMock.readLegacyCommonConfigFile,
   configFileNameList: runtimeMock.configFileNameList
 }))
 
@@ -72,6 +74,7 @@ beforeEach(() => {
   runtimeMock.writeStorageFile.mockReset().mockResolvedValue(undefined)
   runtimeMock.readStorageFile.mockReset().mockResolvedValue({ ok: true })
   runtimeMock.readConfigFile.mockReset().mockImplementation((name: string) => ({ name }))
+  runtimeMock.readLegacyCommonConfigFile.mockReset().mockReturnValue(null)
   // initPublicIpc 现在在进程内只注册一次（它有两个调用方：设置窗流程与独立助手引导），
   // 每个用例都要重新注册才能拿到新的假 handler
   __resetPublicIpcForTest()
@@ -226,7 +229,68 @@ describe('fetch-config-file-content', () => {
     expect(runtimeMock.readConfigFile).toHaveBeenCalledWith('llm.json')
     expect(res.config).toEqual({
       'boss.json': { name: 'boss.json' },
+      'target-company-list.json': { name: 'target-company-list.json' },
       'llm.json': { name: 'llm.json' }
     })
+  })
+
+  it('存在遗留开关时把共享值回填进返回值，但不修改开关', async () => {
+    runtimeMock.readConfigFile.mockImplementation((name: string) => {
+      if (name === 'boss.json') {
+        return {
+          expectCityList: ['旧城市'],
+          expectSalaryLow: 10,
+          fieldsForUseCommonConfig: { city: true, salary: true, expectCompanies: true }
+        }
+      }
+      if (name === 'target-company-list.json') return ['旧公司']
+      return { name }
+    })
+    runtimeMock.readLegacyCommonConfigFile.mockReturnValue({
+      expectCityList: ['北京', '上海'],
+      expectSalaryCalculateWay: 2,
+      expectSalaryLow: 30,
+      expectSalaryHigh: 50,
+      expectCompanies: ['新公司A', '新公司B']
+    })
+
+    const res = (await handleHandlers.get('fetch-config-file-content')!()) as {
+      config: Record<string, any>
+    }
+    expect(res.config['boss.json'].expectCityList).toEqual(['北京', '上海'])
+    expect(res.config['boss.json'].expectSalaryLow).toBe(30)
+    expect(res.config['boss.json'].expectSalaryHigh).toBe(50)
+    // 开关保留，渲染层据此在保存时完成迁移
+    expect(res.config['boss.json'].fieldsForUseCommonConfig).toEqual({
+      city: true,
+      salary: true,
+      expectCompanies: true
+    })
+    expect(res.config['target-company-list.json']).toEqual(['新公司A', '新公司B'])
+  })
+
+  it('没有遗留开关时不读取共享文件', async () => {
+    await handleHandlers.get('fetch-config-file-content')!()
+    expect(runtimeMock.readLegacyCommonConfigFile).not.toHaveBeenCalled()
+  })
+
+  it('共享文件缺失时保持私有值不变', async () => {
+    runtimeMock.readConfigFile.mockImplementation((name: string) => {
+      if (name === 'boss.json') {
+        return {
+          expectCityList: ['旧城市'],
+          fieldsForUseCommonConfig: { city: true, expectCompanies: true }
+        }
+      }
+      if (name === 'target-company-list.json') return ['旧公司']
+      return { name }
+    })
+    runtimeMock.readLegacyCommonConfigFile.mockReturnValue(null)
+
+    const res = (await handleHandlers.get('fetch-config-file-content')!()) as {
+      config: Record<string, any>
+    }
+    expect(res.config['boss.json'].expectCityList).toEqual(['旧城市'])
+    expect(res.config['target-company-list.json']).toEqual(['旧公司'])
   })
 })

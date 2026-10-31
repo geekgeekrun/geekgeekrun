@@ -7,6 +7,7 @@ import {
 } from '../../features/ui-request-client.js'
 import { SyncHook, AsyncSeriesHook } from 'tapable'
 import {
+  migrateRetiredCommonJobConditionConfig,
   readConfigFile,
   getPublicDbFilePath
 } from '@geekgeekrun/geek-auto-start-chat-with-boss/runtime-file-utils.mjs'
@@ -28,6 +29,8 @@ import { CookieInvalidHandlePlugin } from '../../features/cookie-invalid-handle-
 import { getLastUsedAndAvailableBrowser } from '../DOWNLOAD_DEPENDENCIES/utils/browser-history'
 const { default: SqlitePlugin } = SqlitePluginModule
 
+// 读取任何配置之前先完成共享配置退役迁移；没有遗留开关时是 no-op。
+migrateRetiredCommonJobConditionConfig()
 
 const rerunInterval = (() => {
   let v = Number(process.env.MAIN_BOSSGEEKGO_RERUN_INTERVAL)
