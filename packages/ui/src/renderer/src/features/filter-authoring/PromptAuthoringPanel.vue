@@ -18,9 +18,6 @@
         >
       </template>
     </div>
-    <div v-if="section !== 'rule'" font-size-12px class="color-#999" line-height-1.6em>
-      本地模板生成不依赖模型；需要更自然的措辞时，可在预览中点「AI 润色」——它只改写措辞，不会增删条件。生成结果确认后才回填。
-    </div>
     <div v-if="section !== 'prompt'" font-size-12px class="color-#999" line-height-1.6em>
       从当前 Prompt 或手动输入的 Prompt 生成正则/字符串；应用前会先预览并校验。
     </div>

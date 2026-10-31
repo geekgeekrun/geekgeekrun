@@ -126,6 +126,18 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
       page.getByRole('button', { name: '从当前正则生成 Prompt' })
     ).toBeVisible()
     await expect(page.getByText('生成方式')).toHaveCount(0)
+    // 工具栏在「AI 筛选 Prompt」表单内：标签之下、输入框之上（挪下来）
+    const promptFormItem = page.locator('.el-form-item', {
+      has: page.locator('textarea[placeholder^="例如：只要北京"]')
+    })
+    await expect(promptFormItem).toHaveCount(1)
+    await expect(promptFormItem.getByText('AI 筛选 Prompt')).toBeVisible()
+    await expect(
+      promptFormItem.getByRole('button', { name: '从当前正则生成 Prompt' })
+    ).toBeVisible()
+    // 两处说明文字已删除
+    await expect(page.getByText('本地模板生成不依赖模型')).toHaveCount(0)
+    await expect(page.getByText('选择“AI 匹配”时生效且必须填写')).toHaveCount(0)
     await expect(page.getByRole('button', { name: '从 Prompt 生成正则' })).not.toBeVisible()
 
     await page.getByRole('tab', { name: '字符串/正则匹配' }).click()

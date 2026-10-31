@@ -1695,14 +1695,11 @@
                     />AI匹配
                   </span>
                 </template>
-                <PromptAuthoringPanel :form="formContent" section="prompt" />
                 <el-form-item prop="jobFilterLlmPrompt" mb0>
-                  <div font-size-14px>
+                  <div font-size-14px class="w100%">
                     AI 筛选 Prompt
-                    <div font-size-12px class="color-#999" line-height-1.6em>
-                      选择“AI 匹配”时生效且必须填写；职位列表与详情都由这段 Prompt 判断，传统城市/薪资/经验/正则条件不参与。
-                    </div>
                   </div>
+                  <PromptAuthoringPanel :form="formContent" section="prompt" />
                   <el-input
                     v-model="formContent.jobFilterLlmPrompt"
                     type="textarea"
