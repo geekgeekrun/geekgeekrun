@@ -9,7 +9,7 @@
 
 系统 SHALL 在「字符串/正则匹配」的筛选条件工具栏提供「使用大模型解读筛选条件」入口。点击后 MUST 打开「筛选条件解读」窗口，并把当前筛选条件的规范化 JSON、字段含义与本程序正则模式的匹配过程发送给用户已配置的大语言模型。
 
-发送内容 MUST 只包含筛选字段白名单（职位匹配方式、Prompt、期望公司、屏蔽公司正则、城市、薪资计算方式与上下限、工作经验、职位名称/类型/描述正则、详情匹配逻辑、活跃度），MUST NOT 包含钉钉 token、cookie、LLM 密钥或其它凭据。
+发送内容 MUST 只包含以下字段白名单：期望公司、屏蔽公司正则、工作地、薪资计算方式与上下限、工作经验、职位名称/类型/描述正则、职位详情匹配逻辑、活跃度。MUST NOT 发送 `jobFilterMatchType`、`jobFilterLlmPrompt`、推荐流组合条件、钉钉 token、cookie、LLM 密钥或其它凭据。
 
 模型输出 MUST 按章节说明：当前条件总览、逐字段含义、可能匹配的职位示例、可能不匹配的职位示例及原因、边界与注意事项。示例职位 MUST 明确为模型根据条件构造的说明性例子，不得冒充实时职位。解释结果 MUST 以纯文本展示，MUST NOT 执行 HTML/Markdown 中的脚本或修改表单。
 
@@ -32,6 +32,12 @@
 - **WHEN** 用户点击解读，表单中包含钉钉 token 等非筛选字段
 - **THEN** 发送给模型的 JSON MUST 只包含筛选字段白名单
 - **AND** MUST NOT 包含 `dingtalkRobotAccessToken`、cookie 或 LLM 配置
+
+#### Scenario: 不发送匹配方式与 AI Prompt
+
+- **WHEN** 表单中存在 `jobFilterMatchType` 或 `jobFilterLlmPrompt`
+- **THEN** 发送给模型的 JSON MUST NOT 包含这两个字段
+- **AND** 系统提示词 MUST NOT 描述 AI 匹配模式；匹配过程只解释正则模式
 
 #### Scenario: 未配置模型时引导配置
 
