@@ -175,7 +175,7 @@
       </template>
 
       <!-- 4 · 活跃度 -->
-      <template v-else>
+      <template v-else-if="step === 3">
         <section class="wizard-field">
           <div class="wizard-field__label">活跃度</div>
           <div class="wizard-field__hint">
@@ -197,12 +197,29 @@
           <div v-else class="wizard-field__empty">不按活跃度筛选</div>
         </section>
       </template>
+
+      <!-- 5 · 查看生成结果 -->
+      <template v-else>
+        <section class="wizard-field">
+          <div class="wizard-field__label">生成结果</div>
+          <div class="wizard-field__hint">
+            确认无误后点「完成」；想改条件可以点「上一步」。
+          </div>
+          <el-input
+            :model-value="reviewPrompt"
+            type="textarea"
+            :autosize="{ minRows: 10, maxRows: 16 }"
+            readonly
+            class="wizard-review"
+          />
+        </section>
+      </template>
     </div>
 
     <template #footer>
       <el-button v-if="step > 0" @click="step -= 1">上一步</el-button>
       <el-button v-if="step < STEPS.length - 1" type="primary" @click="next">下一步</el-button>
-      <el-button v-else type="primary" @click="finish">生成草稿</el-button>
+      <el-button v-else type="primary" @click="finish">完成</el-button>
       <el-button @click="emit('update:modelValue', false)">取消</el-button>
     </template>
   </el-dialog>
@@ -227,6 +244,7 @@ import { computed, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { activeDescList } from '@geekgeekrun/geek-auto-start-chat-with-boss/constant.mjs'
 import {
+  buildPromptDraftFromWizard,
   formatActiveRangeText,
   formatSalaryText,
   formatWorkExpYearsText
@@ -253,7 +271,8 @@ const STEPS = [
   { title: '工作地与薪资', description: '去哪里、拿多少' },
   { title: '工作经验', description: '要几年经验' },
   { title: '公司与关键词', description: '想去什么公司' },
-  { title: '活跃度', description: '多久没上线算不活跃' }
+  { title: '活跃度', description: '多久没上线算不活跃' },
+  { title: '查看生成结果', description: '确认后生成' }
 ]
 
 const EXP_PRESETS: Array<{ label: string; min: number | undefined; max: number | undefined }> = [
@@ -380,12 +399,8 @@ function next() {
   step.value += 1
 }
 
-function finish() {
-  if (hasInvalidExperience()) {
-    ElMessage.warning('「最少」年限不能大于「最多」年限')
-    return
-  }
-  emit('finish', {
+function collectConditions(): WizardConditions {
+  return {
     cities: [...state.cities],
     salaryLow: state.salaryLow ?? null,
     salaryHigh: state.salaryHigh ?? null,
@@ -394,7 +409,18 @@ function finish() {
     companyDescription: props.showCompanyDescription ? state.companyDescription.trim() : '',
     keywords: [...keywordList.value],
     activeRange: state.activeRange
-  })
+  }
+}
+
+/** 结果页与最终生成共用同一份结构化条件，确保展示的就是将要交出去的。 */
+const reviewPrompt = computed(() => buildPromptDraftFromWizard(collectConditions()))
+
+function finish() {
+  if (hasInvalidExperience()) {
+    ElMessage.warning('「最少」年限不能大于「最多」年限')
+    return
+  }
+  emit('finish', collectConditions())
   emit('update:modelValue', false)
 }
 
@@ -403,7 +429,7 @@ function handleClosed() {
   step.value = 0
 }
 
-defineExpose({ state, step, next, finish })
+defineExpose({ state, step, next, finish, reviewPrompt })
 </script>
 
 <style scoped lang="scss">

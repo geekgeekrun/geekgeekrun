@@ -393,7 +393,7 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     expect(reg.test('前端开发，外包项目，需要驻场。')).toBe(false)
   })
 
-  test('Prompt 生成向导：四步走完，城市选择器多选、薪资单位切换、经验自填、活跃度拉杆', async () => {
+  test('Prompt 生成向导：五步走完，城市/薪资/经验/活跃度与结果页确认', async () => {
     await launchWithBoss()
     await page.getByRole('tab', { name: 'AI匹配' }).click()
     await page.getByRole('button', { name: '用向导生成 Prompt' }).click()
@@ -462,8 +462,20 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await expect(wizard).not.toContainText('遇到明确不符合')
     await expect(wizard).not.toContainText('标记不合适')
 
-    // 生成草稿：先进预览，确认后才回填
-    await wizard.getByRole('button', { name: '生成草稿' }).click()
+    // 5 · 查看生成结果：先展示草稿，可返回上一步修改
+    await wizard.getByRole('button', { name: '下一步' }).click()
+    await expect(wizard).toContainText('生成结果')
+    const review = wizard.locator('.wizard-review textarea')
+    await expect(review).toHaveValue(/工作城市：北京、上海/)
+    await expect(review).toHaveValue(/年包 30万-48万/)
+    await expect(review).toHaveValue(/半年前活跃～本月活跃/)
+    await wizard.getByRole('button', { name: '上一步' }).click()
+    await expect(wizard).toContainText('活跃度')
+    await wizard.getByRole('button', { name: '下一步' }).click()
+    await expect(review).toHaveValue(/半年前活跃～本月活跃/)
+
+    // 只有点「完成」才出现 Prompt 预览
+    await wizard.getByRole('button', { name: '完成' }).click()
     const preview = page.getByRole('dialog', { name: 'Prompt 预览' })
     await expect(preview).toBeVisible()
     const draft = preview.locator('textarea')
@@ -497,10 +509,13 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await manual.getByRole('button', { name: '用向导生成Prompt' }).click()
     const wizard = page.getByRole('dialog', { name: 'Prompt 生成向导' })
     await expect(wizard).toBeVisible()
-    for (let i = 0; i < 3; i += 1) {
+    for (let i = 0; i < 4; i += 1) {
       await wizard.getByRole('button', { name: '下一步' }).click()
     }
-    await wizard.getByRole('button', { name: '生成草稿' }).click()
+    await expect(wizard.locator('.wizard-review textarea')).toHaveValue(
+      '不筛选任何职位，看到就投递'
+    )
+    await wizard.getByRole('button', { name: '完成' }).click()
     await expect(wizard).toBeHidden()
     await expect(manual.locator('textarea')).toHaveValue('不筛选任何职位，看到就投递')
     await manual.getByRole('button', { name: '取消' }).click()
@@ -511,10 +526,13 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await page.getByRole('button', { name: '用向导生成 Prompt' }).click()
     const aiWizard = page.getByRole('dialog', { name: 'Prompt 生成向导' })
     await expect(aiWizard).toBeVisible()
-    for (let i = 0; i < 3; i += 1) {
+    for (let i = 0; i < 4; i += 1) {
       await aiWizard.getByRole('button', { name: '下一步' }).click()
     }
-    await aiWizard.getByRole('button', { name: '生成草稿' }).click()
+    await expect(aiWizard.locator('.wizard-review textarea')).toHaveValue(
+      '不筛选任何职位，看到就投递'
+    )
+    await aiWizard.getByRole('button', { name: '完成' }).click()
     const preview = page.getByRole('dialog', { name: 'Prompt 预览' })
     await expect(preview).toBeVisible()
     await expect(preview.locator('textarea')).toHaveValue('不筛选任何职位，看到就投递')
@@ -661,7 +679,10 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await wizard.getByRole('button', { name: '下一步' }).click()
     await wizard.getByPlaceholder('例如：前端、Vue、TypeScript').fill('前端')
     await wizard.getByRole('button', { name: '下一步' }).click()
-    await wizard.getByRole('button', { name: '生成草稿' }).click()
+    await expect(wizard).toContainText('不按活跃度筛选')
+    await wizard.getByRole('button', { name: '下一步' }).click()
+    await expect(wizard.locator('.wizard-review textarea')).toHaveValue(/职位关键词：前端/)
+    await wizard.getByRole('button', { name: '完成' }).click()
 
     await expect(wizard).toBeHidden()
     await expect(promptInput).toHaveValue(/职位关键词：前端/)

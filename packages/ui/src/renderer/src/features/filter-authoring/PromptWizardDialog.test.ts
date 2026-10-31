@@ -38,7 +38,7 @@ beforeEach(() => {
 })
 
 describe('PromptWizardDialog', () => {
-  it('四步：工作地与薪资 → 工作经验 → 公司与关键词 → 活跃度', async () => {
+  it('五步：工作地与薪资 → 工作经验 → 公司与关键词 → 活跃度 → 查看生成结果', async () => {
     const wrapper = mountWizard()
     const vm = wrapper.vm as any
     expect(wrapper.text()).toContain('期望城市')
@@ -56,10 +56,36 @@ describe('PromptWizardDialog', () => {
     await button(wrapper, '下一步').trigger('click')
     expect(vm.step).toBe(3)
     expect(wrapper.text()).toContain('活跃度')
-    expect(button(wrapper, '生成草稿')).toBeTruthy()
+    expect(button(wrapper, '下一步')).toBeTruthy()
+
+    await button(wrapper, '下一步').trigger('click')
+    expect(vm.step).toBe(4)
+    expect(wrapper.text()).toContain('生成结果')
+    expect(button(wrapper, '完成')).toBeTruthy()
 
     await button(wrapper, '上一步').trigger('click')
-    expect(vm.step).toBe(2)
+    expect(vm.step).toBe(3)
+  })
+
+  it('结果页展示将要生成的 Prompt，返回修改后同步更新', async () => {
+    const wrapper = mountWizard()
+    const vm = wrapper.vm as any
+    vm.state.cities = ['杭州']
+    vm.state.keywordsText = '前端'
+    vm.step = 4
+    await flushPromises()
+
+    const reviewText = () =>
+      (wrapper.find('.wizard-review textarea').element as HTMLTextAreaElement).value
+    expect(reviewText()).toContain('工作城市：杭州')
+    expect(reviewText()).toContain('职位关键词：前端')
+
+    await button(wrapper, '上一步').trigger('click')
+    expect(vm.step).toBe(3)
+    vm.state.keywordsText = '后端'
+    await button(wrapper, '下一步').trigger('click')
+    await flushPromises()
+    expect(reviewText()).toContain('职位关键词：后端')
   })
 
   it('不再有学历；公司只有一个「期望公司描述」，没有单独的屏蔽公司', async () => {
@@ -242,7 +268,7 @@ describe('PromptWizardDialog', () => {
   it('暂不提供「遇到明确不符合的职位时」的处理方式', async () => {
     const wrapper = mountWizard()
     const vm = wrapper.vm as any
-    for (let step = 0; step < 4; step += 1) {
+    for (let step = 0; step < 5; step += 1) {
       vm.step = step
       await flushPromises()
       expect(wrapper.text()).not.toContain('遇到明确不符合')
@@ -290,9 +316,12 @@ describe('PromptWizardDialog', () => {
     it('一个条件都没填：仍然产出空条件并关闭向导', async () => {
       const warn = vi.spyOn(ElMessage, 'warning').mockImplementation((() => {}) as never)
       const wrapper = mountWizard()
-      ;(wrapper.vm as any).step = 3
+      ;(wrapper.vm as any).step = 4
       await flushPromises()
-      await button(wrapper, '生成草稿').trigger('click')
+      expect(
+        (wrapper.find('.wizard-review textarea').element as HTMLTextAreaElement).value
+      ).toBe('不筛选任何职位，看到就投递')
+      await button(wrapper, '完成').trigger('click')
       expect(warn).not.toHaveBeenCalledWith('请至少填写一个条件')
       expect(wrapper.emitted('finish')?.[0]?.[0]).toEqual({
         cities: [],
@@ -318,9 +347,12 @@ describe('PromptWizardDialog', () => {
       vm.state.companyDescription = '  世界500强  '
       vm.state.keywordsText = '前端、Vue'
       vm.state.activeRange = 7
-      vm.step = 3
+      vm.step = 4
       await flushPromises()
-      await button(wrapper, '生成草稿').trigger('click')
+      expect(
+        (wrapper.find('.wizard-review textarea').element as HTMLTextAreaElement).value
+      ).toContain('半年前活跃～本月活跃')
+      await button(wrapper, '完成').trigger('click')
 
       expect(wrapper.emitted('finish')?.[0]?.[0]).toEqual({
         cities: ['杭州'],

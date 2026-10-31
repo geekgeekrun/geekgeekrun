@@ -245,12 +245,12 @@ describe('PromptAuthoringPanel', () => {
     expect(form.jobFilterLlmPrompt).toBe('表单 Prompt')
   })
 
-  it('打开向导：显示四个步骤', async () => {
+  it('打开向导：显示五个步骤', async () => {
     const wrapper = mountPanel({})
     const button = wrapper.findAll('button').find((it) => it.text().includes('用向导生成 Prompt'))!
     await button.trigger('click')
     await flushPromises()
-    for (const title of ['工作地与薪资', '工作经验', '公司与关键词', '活跃度']) {
+    for (const title of ['工作地与薪资', '工作经验', '公司与关键词', '活跃度', '查看生成结果']) {
       expect(wrapper.text()).toContain(title)
     }
     // AI 匹配场景仍然展示期望公司描述（步骤 3 才有）
