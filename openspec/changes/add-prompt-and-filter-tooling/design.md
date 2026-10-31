@@ -62,7 +62,7 @@
 - 结果先以字段级 diff 预览，用户确认后逐字段写入；取消/解析失败/请求失败都不改表单；
 - 未配置模型时拉起 `llmConfig` 助手，与 AI 筛选启动检查同一条路径。
 - 唯一的生成入口是「使用大模型生成筛选条件」对话框：不要求先修改表单里的 Prompt；输入草稿写入 renderer `localStorage`（key `geekgeekrun.filter-rule-generator-prompt`），每次打开对话框回显，关闭不丢；生成/应用仍走同一套预览与字段校验；草稿不写入 boss.json、不自动进历史，避免把“临时输入”当成配置。
-- 公司库数据不足：`expectCompanies` 与 `blockCompanyNameRegExpStr` 在提示词里要求省略，`normalizeRuleGenerationResult` 对这两个键无条件跳过（模型返回也不采用），保持默认空值；预览显示「未生成（暂无可用的公司数据，请手动填写）」，说明不是漏生成。
+- 公司库数据不足：`expectCompanies` 与 `blockCompanyNameRegExpStr` 在提示词里要求省略，`normalizeRuleGenerationResult` 对这两个键无条件跳过（模型返回也不采用），保持默认空值；预览用橙色显示「未生成（部分公司注册的主体较多，不便枚举；请手动维护）」，说明不是漏生成。
 
 > 2026-10-31 调整（用户拍板）：原先除对话框外，正则工具栏还有一个「从 Prompt 生成正则」按钮，直接以表单里的 Prompt 生成。它和对话框入口职责重叠、容易误点，已删除；「手动输入 Prompt 生成正则」按钮更名为「使用大模型生成筛选条件」，工具栏只保留这一个入口。
 
