@@ -8,7 +8,7 @@
   >
     <el-steps :active="step" align-center finish-status="success" class="prompt-wizard__steps">
       <el-step
-        v-for="it in STEPS"
+        v-for="it in steps"
         :key="it.title"
         :title="it.title"
         :description="it.description"
@@ -132,7 +132,7 @@
 
       <!-- 3 · 公司与关键词 -->
       <template v-else-if="step === 2">
-        <section class="wizard-field">
+        <section v-if="showCompanyDescription" class="wizard-field">
           <div class="wizard-field__label">期望公司描述</div>
           <div class="wizard-field__hint">
             描述你想去（或不想去）什么样的公司即可，不必是精确的公司名。AI
@@ -240,7 +240,10 @@ import CityChooser from '@renderer/page/MainLayout/GeekAutoStartChatWithBoss/com
  * 刻意不用 el-form / el-form-item：向导嵌在主配置表单里，嵌套的表单项会触发 Element Plus
  * 的 updateLabelWidth 循环（见 CLAUDE.md），这里只需要「标题 + 说明 + 控件」的布局。
  */
-defineProps<{ modelValue: boolean }>()
+const props = withDefaults(
+  defineProps<{ modelValue: boolean; showCompanyDescription?: boolean }>(),
+  { showCompanyDescription: true }
+)
 const emit = defineEmits<{
   'update:modelValue': [value: boolean]
   finish: [conditions: WizardConditions]
@@ -269,6 +272,14 @@ const COMPANY_EXAMPLES = [
   '不要外包',
   '不要人力资源 / 劳务派遣公司'
 ]
+
+const steps = computed(() =>
+  props.showCompanyDescription
+    ? STEPS
+    : STEPS.map((it, index) =>
+        index === 2 ? { ...it, title: '职位关键词', description: '想找什么岗位' } : it
+      )
+)
 
 const step = ref(0)
 const state = reactive({
@@ -376,7 +387,7 @@ function hasAnyCondition() {
       state.salaryHigh ||
       state.expMin ||
       state.expMax != null ||
-      state.companyDescription.trim() ||
+      (props.showCompanyDescription && state.companyDescription.trim()) ||
       keywordList.value.length ||
       state.activeRange
   )
@@ -397,7 +408,7 @@ function finish() {
     salaryHigh: state.salaryHigh ?? null,
     salaryCalculateWay: state.salaryCalculateWay,
     workExpYears: { min: state.expMin ?? null, max: state.expMax ?? null },
-    companyDescription: state.companyDescription.trim(),
+    companyDescription: props.showCompanyDescription ? state.companyDescription.trim() : '',
     keywords: [...keywordList.value],
     activeRange: state.activeRange
   })

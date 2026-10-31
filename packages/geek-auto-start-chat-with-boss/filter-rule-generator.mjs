@@ -66,6 +66,17 @@ export const RULE_FIELD_LABELS = {
 }
 
 /**
+ * 这些字段依赖公司库数据；当前版本没有足够数据，生成与规范化都一律留空。
+ * 预览用这里的原因替代笼统的「未设置」，让用户知道不是漏生成。
+ */
+export const RULE_FIELD_UNAVAILABLE_REASONS = Object.freeze({
+  expectCompanies: '未生成（暂无可用的公司数据，请手动填写）',
+  blockCompanyNameRegExpStr: '未生成（暂无可用的公司数据，请手动填写）'
+})
+
+const GENERATION_DISABLED_FIELDS = new Set(Object.keys(RULE_FIELD_UNAVAILABLE_REASONS))
+
+/**
  * 配置页「认为匹配的工作经验」下拉里**真能选**的选项。
  * 过滤条件与 GeekAutoStartChatWithBoss/index.vue 的 `<el-option>` 一致：
  * 去掉「不限」（code 0）与被禁用的「在校生」（code 108）。
@@ -109,24 +120,6 @@ function defaultFields() {
     expectCityList: [...RULE_FIELD_DEFAULTS.expectCityList],
     expectWorkExpList: [...RULE_FIELD_DEFAULTS.expectWorkExpList]
   }
-}
-
-function normalizeCompanyList(value) {
-  if (Array.isArray(value)) {
-    return value
-      .filter((it) => typeof it === 'string')
-      .map((it) => it.trim())
-      .filter(Boolean)
-      .join(',')
-  }
-  if (typeof value === 'string') {
-    return value
-      .split(/[,，\n]/)
-      .map((it) => it.trim())
-      .filter(Boolean)
-      .join(',')
-  }
-  return null
 }
 
 const CITY_NO_LIMIT_RE = /^(全国|不限|不限城市|城市不限)$/
@@ -347,8 +340,7 @@ export const RULE_GENERATION_EXAMPLES = Object.freeze([
       expectSalaryLow: 20,
       expectWorkExpList: ['3-5年', '5-10年', '10年以上'],
       expectJobTypeRegExpStr: '前端开发工程师',
-      expectJobDescRegExpStr: '^(?!.*(外包|驻场|出差))',
-      blockCompanyNameRegExpStr: '外包|人力资源|劳务派遣'
+      expectJobDescRegExpStr: '^(?!.*(外包|驻场|出差))'
     }
   },
   {
@@ -371,8 +363,7 @@ export const RULE_GENERATION_EXAMPLES = Object.freeze([
       expectWorkExpList: ['1-3年', '3-5年', '5-10年', '10年以上'],
       expectJobNameRegExpStr: 'java|golang',
       expectJobDescRegExpStr: '微服务',
-      jobDetailRegExpMatchLogic: 1,
-      blockCompanyNameRegExpStr: '外包'
+      jobDetailRegExpMatchLogic: 1
     }
   }
 ])
@@ -390,9 +381,9 @@ function buildRuleGenerationSystemPrompt() {
       'markAsNotActiveSelectedTimeRange。',
     '',
     '【字段含义与取值】',
-    '- expectCompanies：期望投递的公司（白名单），公司名数组；职位的公司名包含其中任一个才通过。用户没限定具体公司就省略。',
-    '- blockCompanyNameRegExpStr：不希望投递的公司**名称**正则，命中即排除，只作用于公司名（不看职位描述）。' +
-      '不带斜杠，不区分大小写，如 外包|人力资源|劳务派遣。',
+    '- expectCompanies：期望投递的公司（白名单）。**当前版本没有可用的公司库数据，必须省略该键或留空**，不要根据用户描述编造公司名单。',
+    '- blockCompanyNameRegExpStr：不希望投递的公司**名称**正则。**当前版本没有可用的公司库数据，必须省略该键或留空**；' +
+      '用户说“不要外包 / 不要某类公司”时忽略这项公司条件，不要编造公司名或外包关键词正则。',
     '- expectCityList：工作地，字符串数组。必须取自下面的「城市目录」，用不带“市”的简称（杭州，不是杭州市）。' +
       '用户没限定城市、或说“全国”，就省略。',
     '- expectSalaryCalculateWay：1=月薪，2=年包（总包）。用户没说明且给的是 K 数就取 1。',
@@ -416,8 +407,8 @@ function buildRuleGenerationSystemPrompt() {
     '- 排除词只管按朴素写法输出（如 ^(?!.*(外包|驻场))）。系统会自动把它升级成能识别否定说法的版本——' +
       '职位描述里常写“非外包”“不是外包”“不接受外包”“无需出差”，这些说的是“不是外包/不出差”，不会被误排除；' +
       '所以不要自己写 lookbehind 之类的否定处理。',
-    '- “外包、驻场、出差、兼职、短期”这类描述里的词用描述正则的负向断言排除；' +
-      '“某类公司不要”才用 blockCompanyNameRegExpStr。',
+    '- “外包、驻场、出差、兼职、短期”这类**职位描述**里的词用描述正则的负向断言排除；' +
+      '“某类公司不要”属于公司条件，当前版本不生成（公司库数据不足），忽略即可。',
     '- expectJobTypeRegExpStr 是固定枚举字段，不能自造正则：只能用下面「BOSS 职位类型目录」里出现过的名称（不区分层级），' +
       '多个名称用 | 连接；系统会把一级/二级名称展开为它下面的全部子类型。用户没有提到职位类型时省略该字段。',
     '',
@@ -430,7 +421,8 @@ function buildRuleGenerationSystemPrompt() {
     examples,
     '',
     '配置页里没有的条件（学历、公司规模、行业等）直接忽略。' +
-      '无法确定的字段直接省略，不要编造；系统会用默认值补齐缺失字段。'
+      '无法确定的字段直接省略，不要编造；系统会用默认值补齐缺失字段。' +
+      'expectCompanies 与 blockCompanyNameRegExpStr 当前版本不生成，始终留空。'
   ].join('\n')
 }
 
@@ -482,6 +474,8 @@ export function normalizeRuleGenerationResult(payload) {
     if (!Object.prototype.hasOwnProperty.call(payload, key)) continue
     const value = payload[key]
     if (value === null || value === undefined) continue
+    // 公司数据不足：模型就算返回了也不采用，保持默认空值
+    if (GENERATION_DISABLED_FIELDS.has(key)) continue
 
     if (key === 'expectJobTypeRegExpStr') {
       const normalized = normalizeJobTypeRegExpValue(value)
@@ -506,16 +500,6 @@ export function normalizeRuleGenerationResult(payload) {
       } catch (err) {
         errors.push(`${RULE_FIELD_LABELS[key]}不是合法正则，已重置默认值：${err?.message ?? err}`)
       }
-      continue
-    }
-
-    if (key === 'expectCompanies') {
-      const normalized = normalizeCompanyList(value)
-      if (normalized === null) {
-        errors.push(`${RULE_FIELD_LABELS[key]}必须是字符串数组或逗号分隔字符串，已重置默认值`)
-        continue
-      }
-      fields[key] = normalized
       continue
     }
 
@@ -623,10 +607,11 @@ export function describeRuleFields(fields = {}) {
   const salaryUnit = Number(fields.expectSalaryCalculateWay) === 2 ? '万' : 'K'
   return Object.entries(fields).map(([key, value]) => {
     let display
+    const unavailableReason = RULE_FIELD_UNAVAILABLE_REASONS[key]
     if (value === null || value === undefined || value === '') {
-      display = '未设置'
+      display = unavailableReason ?? '未设置'
     } else if (Array.isArray(value)) {
-      display = value.length ? value.join('、') : '未设置'
+      display = value.length ? value.join('、') : (unavailableReason ?? '未设置')
     } else if (key === 'expectSalaryCalculateWay') {
       display = Number(value) === 2 ? '年包' : '月薪'
     } else if (key === 'jobDetailRegExpMatchLogic') {

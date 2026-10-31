@@ -35,7 +35,11 @@
       </template>
     </el-dialog>
 
-    <PromptWizardDialog v-model="wizardVisible" @finish="handleWizardFinish" />
+    <PromptWizardDialog
+      v-model="wizardVisible"
+      :show-company-description="wizardPurpose !== 'rule'"
+      @finish="handleWizardFinish"
+    />
 
     <el-dialog
       v-if="section !== 'prompt'"

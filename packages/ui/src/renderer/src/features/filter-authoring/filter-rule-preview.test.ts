@@ -30,6 +30,16 @@ describe('describeGeneratedRuleFields', () => {
     expect(valueOf({ expectSalaryLow: 20 }, 'expectSalaryLow')).toBe('20K')
   })
 
+  it('公司字段为空时说明无法生成的原因', () => {
+    const fields = { expectCompanies: '', blockCompanyNameRegExpStr: '' }
+    expect(valueOf(fields, 'expectCompanies')).toBe(
+      '未生成（暂无可用的公司数据，请手动填写）'
+    )
+    expect(valueOf(fields, 'blockCompanyNameRegExpStr')).toBe(
+      '未生成（暂无可用的公司数据，请手动填写）'
+    )
+  })
+
   it('其余字段的展示不变', () => {
     const fields = {
       expectCityList: ['北京', '上海'],

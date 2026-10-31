@@ -1,4 +1,7 @@
-import { ACTIVE_TIME_RANGE_LABELS } from '@geekgeekrun/geek-auto-start-chat-with-boss/filter-rule-generator.mjs'
+import {
+  ACTIVE_TIME_RANGE_LABELS,
+  RULE_FIELD_UNAVAILABLE_REASONS
+} from '@geekgeekrun/geek-auto-start-chat-with-boss/filter-rule-generator.mjs'
 
 export const RULE_PREVIEW_LABELS: Record<string, string> = {
   expectCompanies: '期望投递公司',
@@ -24,10 +27,11 @@ export function describeGeneratedRuleFields(fields: Record<string, unknown>) {
   const salaryUnit = resolveSalaryUnit(fields)
   return Object.entries(fields).map(([key, value]) => {
     let display: string
+    const unavailableReason = RULE_FIELD_UNAVAILABLE_REASONS[key]
     if (value === null || value === undefined || value === '') {
-      display = '未设置'
+      display = unavailableReason ?? '未设置'
     } else if (Array.isArray(value)) {
-      display = value.length ? value.join('、') : '未设置'
+      display = value.length ? value.join('、') : (unavailableReason ?? '未设置')
     } else if (key === 'expectSalaryCalculateWay') {
       display = Number(value) === 2 ? '年包' : '月薪'
     } else if (key === 'expectSalaryLow' || key === 'expectSalaryHigh') {

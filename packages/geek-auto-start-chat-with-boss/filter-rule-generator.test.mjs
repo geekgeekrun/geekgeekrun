@@ -4,6 +4,7 @@ import { upgradeExcludeLookaheads } from './exclude-keyword-regexp.mjs'
 import {
   BOSS_CITY_NAMES,
   RULE_FIELD_DEFAULTS,
+  RULE_FIELD_UNAVAILABLE_REASONS,
   RULE_GENERATION_EXAMPLES,
   WORK_EXP_OPTIONS,
   buildRuleGenerationMessages,
@@ -42,8 +43,9 @@ describe('filter-rule-generator', () => {
       unknown: 'ignore'
     })
     expect(fields).toEqual({
-      expectCompanies: '字节跳动,美团',
-      blockCompanyNameRegExpStr: '外包',
+      // 公司数据不足：模型返回了也不采用
+      expectCompanies: '',
+      blockCompanyNameRegExpStr: '',
       expectCityList: ['北京'],
       expectSalaryLow: 20,
       expectSalaryHigh: 35,
@@ -75,7 +77,8 @@ describe('filter-rule-generator', () => {
       expectJobNameRegExpStr: '['
     })
     expect(fields).toEqual(RULE_FIELD_DEFAULTS)
-    expect(errors).toHaveLength(7)
+    // expectCompanies 不再生成，不参与校验；其余 6 个非法值各报一条
+    expect(errors).toHaveLength(6)
   })
 
   it('薪资/匹配逻辑/活跃度允许 0 或枚举值', () => {
@@ -261,6 +264,25 @@ describe('filter-rule-generator', () => {
       for (const name of ['北京', '杭州', '深圳']) expect(system()).toContain(name)
     })
 
+    it('公司字段因数据不足不生成，预览里说明原因', () => {
+      expect(system()).toContain('当前版本没有可用的公司库数据')
+      expect(system()).toContain('始终留空')
+      expect(
+        describeRuleFields({ expectCompanies: '', blockCompanyNameRegExpStr: '' })
+      ).toEqual([
+        {
+          key: 'expectCompanies',
+          label: '期望投递公司',
+          value: RULE_FIELD_UNAVAILABLE_REASONS.expectCompanies
+        },
+        {
+          key: 'blockCompanyNameRegExpStr',
+          label: '不希望投递公司正则',
+          value: RULE_FIELD_UNAVAILABLE_REASONS.blockCompanyNameRegExpStr
+        }
+      ])
+    })
+
     it('示例原样出现在提示词里', () => {
       for (const example of RULE_GENERATION_EXAMPLES) {
         expect(system()).toContain(example.用户要求)
@@ -336,13 +358,23 @@ describe('filter-rule-generator', () => {
       expect(run('外包项目，需要驻场。')).toBe(false)
     })
 
-    it('只升级名称/描述：屏蔽公司正则、带正则语法的断言保持原样', () => {
+    it('只升级名称/描述；屏蔽公司正则不再生成，保持空', () => {
       const { fields } = normalizeRuleGenerationResult({
         blockCompanyNameRegExpStr: '^(?!.*(外包))',
         expectJobDescRegExpStr: '^(?!.*(\\bFE\\b|外包))'
       })
-      expect(fields.blockCompanyNameRegExpStr).toBe('^(?!.*(外包))')
+      expect(fields.blockCompanyNameRegExpStr).toBe('')
       expect(fields.expectJobDescRegExpStr).toBe('^(?!.*(\\bFE\\b|外包))')
+    })
+
+    it('公司字段始终留空：模型返回公司名单与屏蔽正则也不采用', () => {
+      const { fields, errors } = normalizeRuleGenerationResult({
+        expectCompanies: ['字节跳动', '美团'],
+        blockCompanyNameRegExpStr: '外包|人力资源'
+      })
+      expect(fields.expectCompanies).toBe('')
+      expect(fields.blockCompanyNameRegExpStr).toBe('')
+      expect(errors).toEqual([])
     })
 
     it('不含排除断言的正则不受影响', () => {

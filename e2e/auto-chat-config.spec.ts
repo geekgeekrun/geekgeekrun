@@ -564,6 +564,12 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await expect(rules).toBeVisible()
     await expect(rules).toContainText('Java')
     await expect(rules).toContainText('本月活跃')
+    // 公司数据不足：两个公司字段保持空，并说明原因
+    for (const label of ['期望投递公司', '不希望投递公司正则']) {
+      await expect(
+        rules.locator('.el-table__body tr', { hasText: label })
+      ).toContainText('未生成（暂无可用的公司数据，请手动填写）')
+    }
     // 年包按万元展示，不能只显示裸数字
     await expect(rules).toContainText('30万')
     await expect(rules).toContainText('50万')
@@ -607,6 +613,9 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await manual.getByRole('button', { name: '用向导生成Prompt' }).click()
     const wizard = page.getByRole('dialog', { name: 'Prompt 生成向导' })
     await expect(wizard).toBeVisible()
+    // 字符串/正则场景不收集公司描述；步骤 3 只留职位关键词
+    await expect(wizard).not.toContainText('期望公司描述')
+    await expect(wizard).toContainText('职位关键词')
     // 只填一个职位关键词就满足「至少一个条件」，其余步骤直接下一步
     await wizard.getByRole('button', { name: '下一步' }).click()
     await wizard.getByRole('button', { name: '下一步' }).click()

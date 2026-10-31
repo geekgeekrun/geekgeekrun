@@ -220,13 +220,21 @@ describe('PromptAuthoringPanel', () => {
 
     const wizard = wrapper.findComponent(PromptWizardDialog)
     const vm = wizard.vm as any
+    // 跳到步骤 3：字符串/正则场景不收集公司描述，只留职位关键词
+    vm.step = 2
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('期望公司描述')
+    expect(wrapper.text()).toContain('职位关键词')
+
+    // 即使向导状态里残留了上次在 AI 场景填的公司描述，也不能带进来
+    vm.state.companyDescription = '旧描述'
     vm.state.keywordsText = '前端'
     vm.finish()
     await flushPromises()
 
     expect(buildPrompt).toHaveBeenCalledWith(
       expect.objectContaining({
-        wizard: expect.objectContaining({ keywords: ['前端'] }),
+        wizard: expect.objectContaining({ keywords: ['前端'], companyDescription: '' }),
         mode: 'local'
       })
     )
@@ -244,6 +252,11 @@ describe('PromptAuthoringPanel', () => {
     for (const title of ['工作地与薪资', '工作经验', '公司与关键词', '活跃度']) {
       expect(wrapper.text()).toContain(title)
     }
+    // AI 匹配场景仍然展示期望公司描述（步骤 3 才有）
+    const vm = wrapper.findComponent(PromptWizardDialog).vm as any
+    vm.step = 2
+    await flushPromises()
+    expect(wrapper.text()).toContain('期望公司描述')
   })
 
   it('向导完成后用结构化条件生成本地草稿（只在确认前不写表单）', async () => {
