@@ -70,7 +70,7 @@ Electron 主进程 MUST 以 `packages/ui/src/main/index.ts` 为单一入口：�
 
 主进程 MUST 由 `features/first-launch-notice-window.ts` 把守首启协议门槛：以标志文件 `~/.geekgeekrun/storage/ui-first-launch-notice-flag` 是否存在决定是否弹出 `#/first-run-readme` 窗口；用户同意后 MUST 写入标志文件（含 `buildInfo.version`），用户拒绝（关窗且未同意）时调用方 MUST 直接退出应用。
 
-项目全部模态窗口 MUST 遵循统一惯用法：以 Promise 包裹一次性 IPC 事件（`ipcMain.once`）+ 窗口 `closed` 收尾，成功置 `processDone` 后 `resolve`，否则 `reject`（用户取消）；`login-with-cookie-assistant`、`config-with-browser-assistant`、`common-job-condition`、`open-browser-download-window` 均如此。
+项目全部模态窗口 MUST 遵循统一惯用法：以 Promise 包裹一次性 IPC 事件（`ipcMain.once`）+ 窗口 `closed` 收尾，成功置 `processDone` 后 `resolve`，否则 `reject`（用户取消）；`login-with-cookie-assistant`、`config-with-browser-assistant`、`open-browser-download-window` 均如此。
 
 自本变更起，该惯用法中的**父窗口与模态属性 SHALL 是可选的**：有父窗口时保持既有模态行为，无父窗口时以独立窗口呈现（见 `standalone-ui-modes`）。Promise 决议语义、一次性 IPC 与 `closed` 收尾均不变。
 

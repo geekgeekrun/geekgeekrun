@@ -12,7 +12,7 @@ TBD - created by archiving change baseline-project-state. Update Purpose after a
 #### Scenario: 首次运行填充模板到用户目录
 
 - **WHEN** 进程首次启动、未设置 `GEEKGEEKRUN_HOME`，且 `~/.geekgeekrun/config/boss.json` 尚不存在
-- **THEN** 系统创建 `~/.geekgeekrun/{config,storage}` 目录，并把 `boss.json`、`dingtalk.json`、`target-company-list.json`、`llm.json`、`common-job-condition-config.json` 的模板内容写入 `config/`
+- **THEN** 系统创建 `~/.geekgeekrun/{config,storage}` 目录，并把 `boss.json`、`dingtalk.json`、`target-company-list.json`、`llm.json` 的模板内容写入 `config/`
 
 #### Scenario: 环境变量指定运行时根目录
 
@@ -35,6 +35,11 @@ TBD - created by archiving change baseline-project-state. Update Purpose after a
 - **WHEN** 仅以 CLI 方式运行、未经过 UI 的 Chromium 下载逻辑
 - **THEN** 系统只创建 `config` 与 `storage`，运行时根目录下的 `cache` 不被创建
 
+#### Scenario: 共享配置退役后不再生成旧文件
+
+- **WHEN** 全新安装或旧版本升级后首次启动
+- **THEN** 系统 MUST NOT 创建 `common-job-condition-config.json`；已存在的同名文件 SHALL 保留在磁盘上，但不再被任何流程读取
+
 ### Requirement: 运行时目录在进程树内的一致继承
 
 主进程 SHALL 在进程**入口最早时机**（早于任何带模块加载期副作用、会计算运行时目录的模块被 import）调用 `normalizeRuntimeDirEnv()`，将解析出的**绝对**运行时根目录写回 `process.env.GEEKGEEKRUN_HOME`。系统 `spawn` 的所有子进程（守护进程、自动开聊/催单 worker、登录子进程）MUST 透传父进程环境变量，从而解析到与父进程**完全相同**的运行时根目录。同一进程树内 MUST NOT 出现两个不同的运行时根目录。
@@ -54,20 +59,6 @@ TBD - created by archiving change baseline-project-state. Update Purpose after a
 
 - **WHEN** 入口文件同时 import 了会在加载期建目录/迁移的模块（如 `runtime-file-utils.mjs`、登录扩展 `utils.mjs`）
 - **THEN** `normalizeRuntimeDirEnv()` 在这些模块的加载期副作用执行之前完成，副作用作用于最终的运行时根目录
-
-### Requirement: 共用配置缺失时的一次性升级迁移
-
-当 `common-job-condition-config.json` 不存在但旧 `boss.json` 已存在（老用户升级到「共用配置」版本）时，`runtime-file-utils.mjs` 模块 SHALL 在被 import 加载期执行一次性迁移：从旧 `boss.json` 搬运同名字段进共用配置模板、把旧版单一正则 `expectJobRegExpStr` 回退拆分到三分字段、把旧 `target-company-list.json` 并入 `expectCompanies`，随后同步写出 `common-job-condition-config.json` 并为旧 `boss.json` 补 `fieldsForUseCommonConfig={}` 回写。全新安装（无旧 `boss.json`）MUST NOT 触发此迁移路径。
-
-#### Scenario: 老用户升级触发迁移
-
-- **WHEN** 模块加载时检测到 `common-job-condition-config.json` 缺失而 `boss.json` 已存在
-- **THEN** 系统一次性搬运字段、并入公司名单、同步生成共用配置文件并回写旧 `boss.json` 的 `fieldsForUseCommonConfig`
-
-#### Scenario: 全新安装不迁移
-
-- **WHEN** 全新安装、`boss.json` 与 `common-job-condition-config.json` 均由模板首次初始化
-- **THEN** 不执行升级迁移，直接使用模板默认内容
 
 ### Requirement: 配置与存储文件读写工具与自愈行为
 
@@ -94,7 +85,7 @@ TBD - created by archiving change baseline-project-state. Update Purpose after a
 
 #### Scenario: 界面保存配置时经守护进程
 
-- **WHEN** 用户在界面保存 `llm.json`、`resumes.json`、共用职位条件或 `boss.json` 等配置，且守护进程可达
+- **WHEN** 用户在界面保存 `llm.json`、`resumes.json` 或 `boss.json` 等配置，且守护进程可达
 - **THEN** 写入 SHALL 经守护进程的配置端点完成，守护进程 SHALL 广播配置已变更事件
 
 #### Scenario: 守护进程不可达时退化为直接落盘
@@ -104,11 +95,11 @@ TBD - created by archiving change baseline-project-state. Update Purpose after a
 
 ### Requirement: boss.json 自动开聊主配置字段
 
-`boss.json` SHALL 作为自动开聊核心的主配置，覆盖推荐流筛选组合（`combineRecommendJobFilterType`、`anyCombineRecommendJobFilter`、`staticCombineRecommendJobFilterConditions`）、职位匹配正则（`expectJobNameRegExpStr` / `expectJobTypeRegExpStr` / `expectJobDescRegExpStr`，及旧版单一 `expectJobRegExpStr` 回退）、城市/薪资/工作年限过滤与不匹配策略、活跃度判定（`jobNotActiveStrategy`、`markAsNotActiveSelectedTimeRange`）、职位来源（`jobSourceList`）、节流（`isSageTimeEnabled` / `sageTimeOpTimes` / `sageTimePauseMinute`）、屏蔽公司名（`blockCompanyNameRegExpStr`）、AI 职位筛选方式（`jobFilterMatchType`：`regex` / `ai`）与 Prompt（`jobFilterLlmPrompt`，仅 `ai` 且非空时启用）、无回复催单（`autoReminder` 子对象）以及共用配置路由开关（`fieldsForUseCommonConfig`）。枚举型字段的数值含义 SHALL 引用 `sqlite-plugin/src/enums.ts` 的取值。系统 MUST 允许 `index.mjs` 以 `?? 默认值` 形式读取模板中未声明的键（如 `expectSalaryLow/High`、`expectWorkExpList` 等），这些键仅在 UI 写入后落盘，在此之前由代码默认值兜底，因此模板不是「全部可用配置」的完整清单。
+`boss.json` SHALL 作为自动开聊核心的主配置，覆盖推荐流筛选组合（`combineRecommendJobFilterType`、`anyCombineRecommendJobFilter`、`staticCombineRecommendJobFilterConditions`）、职位匹配正则（`expectJobNameRegExpStr` / `expectJobTypeRegExpStr` / `expectJobDescRegExpStr`，及旧版单一 `expectJobRegExpStr` 回退）、城市/薪资/工作年限过滤与不匹配策略、活跃度判定（`jobNotActiveStrategy`、`markAsNotActiveSelectedTimeRange`）、职位来源（`jobSourceList`）、节流（`isSageTimeEnabled` / `sageTimeOpTimes` / `sageTimePauseMinute`）、屏蔽公司名（`blockCompanyNameRegExpStr`）、AI 职位筛选方式（`jobFilterMatchType`：`regex` / `ai`）与 Prompt（`jobFilterLlmPrompt`，仅 `ai` 且非空时启用）、无回复催单（`autoReminder` 子对象）。枚举型字段的数值含义 SHALL 引用 `sqlite-plugin/src/enums.ts` 的取值。系统 MUST 允许 `index.mjs` 以 `?? 默认值` 形式读取模板中未声明的键（如 `expectSalaryLow/High`、`expectWorkExpList` 等），这些键仅在 UI 写入后落盘，在此之前由代码默认值兜底，因此模板不是「全部可用配置」的完整清单。
 
 #### Scenario: 旧版单一正则回退填充三分字段
 
-- **WHEN** `boss.json` 仅填写了 `expectJobRegExpStr`，`expectJobName/Type/DescRegExpStr` 三者均为空，且 `fieldsForUseCommonConfig.jobDetail` 未开启（职位详情走 boss.json 私有来源）
+- **WHEN** `boss.json` 仅填写了 `expectJobRegExpStr`，`expectJobName/Type/DescRegExpStr` 三者均为空
 - **THEN** 系统用旧版单一正则回退填充职位名、类别、描述三个分字段
 
 #### Scenario: 模板未声明的键由默认值兜底
@@ -120,20 +111,6 @@ TBD - created by archiving change baseline-project-state. Update Purpose after a
 
 - **WHEN** `sageTimePauseMinute` 被设为 `0`
 - **THEN** 系统关闭「贤者时间」节流
-
-### Requirement: 共用职位条件与 fieldsForUseCommonConfig 路由
-
-系统 SHALL 提供跨流程共享的 `common-job-condition-config.json`，供自动开聊与自动催单两条流程共用，其字段包括期望城市、职位名/类别/描述正则、期望公司名单、屏蔽公司名、职位详情匹配逻辑与薪资上下限及计算方式。`boss.json.fieldsForUseCommonConfig` MUST 作为布尔开关映射：对城市、公司、薪资、职位详情等字段组，若对应开关为真则从 `common-job-condition-config.json` 读取（共享），否则从 `boss.json` 读取（本流程私有）。对于 `expectCompanies` 字段组，当开关为假时来源 MUST 为独立文件 `target-company-list.json` 而非 `boss.json` 字段。催单流程 SHALL 额外对屏蔽公司名（`fieldsForUseCommonConfig.blockCompanyNameRegExpStr`）应用同样的路由判断。
-
-#### Scenario: 开关为真时字段从共用配置读取
-
-- **WHEN** `fieldsForUseCommonConfig.salary` 为真
-- **THEN** 系统从 `common-job-condition-config.json` 读取 `expectSalaryLow/High/CalculateWay`，而非 `boss.json`
-
-#### Scenario: 公司名单开关为假时来源为独立文件
-
-- **WHEN** `fieldsForUseCommonConfig.expectCompanies` 为假
-- **THEN** 系统从 `target-company-list.json` 读取期望公司名单，而非 `boss.json` 中的字段
 
 ### Requirement: llm.json、dingtalk.json 与公司名单文件
 
@@ -185,3 +162,49 @@ TBD - created by archiving change baseline-project-state. Update Purpose after a
 
 - **WHEN** 该文件内容无法解析或字段取值非法
 - **THEN** 系统 SHALL 回退到默认运行时并告知用户，MUST NOT 阻断应用启动
+
+### Requirement: 共享配置退役时的一次性合并迁移
+
+当 `boss.json` 存在 `fieldsForUseCommonConfig` 且其中至少一个字段组为真时，`runtime-file-utils.mjs` SHALL 在被 import 加载期执行一次性合并迁移：
+
+- `city` 为真：把共享配置的 `expectCityList` 写入 `boss.json.expectCityList`；
+- `salary` 为真：把共享配置的 `expectSalaryCalculateWay` / `expectSalaryLow` / `expectSalaryHigh` 写入 `boss.json` 同名字段；
+- `jobDetail` 为真：把共享配置的 `jobDetailRegExpMatchLogic` / `expectJobNameRegExpStr` / `expectJobTypeRegExpStr` / `expectJobDescRegExpStr` 写入 `boss.json` 同名字段；
+- `blockCompanyNameRegExpStr` 为真：把共享配置的同名字段写入 `boss.json`；
+- `expectCompanies` 为真：把共享配置的 `expectCompanies` 字符串数组写入 `target-company-list.json`。
+
+迁移 MUST 先写 `target-company-list.json`、后写 `boss.json`，并在后一步移除 `boss.json.fieldsForUseCommonConfig`；未勾选的字段组 MUST 保持原值。共享文件缺失或无法解析时，系统 MUST NOT 编造或清空任何私有配置值，只移除开关。迁移 MUST 幂等：没有该开关时再次加载 MUST 不做任何写入。共享配置文件本身 MUST NOT 被删除。
+
+#### Scenario: 全部字段组勾选时完整合并
+
+- **WHEN** `fieldsForUseCommonConfig` 的 `city`、`salary`、`jobDetail`、`blockCompanyNameRegExpStr`、`expectCompanies` 均为真
+- **THEN** 共享配置中的城市、薪资、三正则与匹配逻辑、屏蔽公司正则被写入 `boss.json`
+- **AND** 共享配置的期望公司数组被写入 `target-company-list.json`
+- **AND** `boss.json.fieldsForUseCommonConfig` 被移除
+
+#### Scenario: 只勾选部分字段组
+
+- **WHEN** 仅 `salary` 与 `expectCompanies` 为真
+- **THEN** 只合并薪资字段与公司名单；城市、职位详情正则、屏蔽公司正则保持 `boss.json` 原值
+
+#### Scenario: 没有开关或全部为假
+
+- **WHEN** `boss.json` 没有 `fieldsForUseCommonConfig`，或其所有字段组均为假
+- **THEN** 系统不合并任何共享值；仅移除可能存在的空开关对象
+
+#### Scenario: 共享文件缺失或损坏
+
+- **WHEN** `fieldsForUseCommonConfig` 有真值，但 `common-job-condition-config.json` 不存在或不是合法 JSON
+- **THEN** 系统不修改 `boss.json` 与 `target-company-list.json` 中的任何业务字段
+- **AND** 迁移仍移除 `fieldsForUseCommonConfig`，且不因读取失败中断进程启动
+
+#### Scenario: 重复加载保持幂等
+
+- **WHEN** 同一运行时目录在迁移完成后再次 import `runtime-file-utils.mjs`
+- **THEN** 系统不再写 `boss.json` 或 `target-company-list.json`，文件内容保持不变
+
+#### Scenario: 迁移后运行期只读私有配置
+
+- **WHEN** 迁移完成且磁盘上仍保留 `common-job-condition-config.json`，自动开聊或催单流程启动
+- **THEN** 两者 MUST 只从 `boss.json` 与 `target-company-list.json` 读取筛选字段
+- **AND** MUST NOT 读取或引用 `common-job-condition-config.json`
