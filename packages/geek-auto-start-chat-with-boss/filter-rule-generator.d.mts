@@ -12,7 +12,17 @@ export declare function buildRuleGenerationMessages(
   prompt: string
 ): Array<{ role: string; content: string }>
 export declare function parseRuleGenerationJson(content: unknown): unknown
-export declare function normalizeRuleGenerationResult(payload: unknown): {
+export declare function normalizeRuleGenerationResult(
+  payload: unknown,
+  options?: { prompt?: string; types?: unknown }
+): {
+  fields: Record<string, unknown>
+  errors: string[]
+}
+export declare function parseAndNormalizeRuleGeneration(
+  content: unknown,
+  options?: { prompt?: string; types?: unknown }
+): {
   fields: Record<string, unknown>
   errors: string[]
 }

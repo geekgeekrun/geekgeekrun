@@ -6,8 +6,7 @@ import {
 } from '@geekgeekrun/geek-auto-start-chat-with-boss/filter-prompt-builder.mjs'
 import {
   buildRuleGenerationMessages,
-  normalizeRuleGenerationResult,
-  parseRuleGenerationJson
+  parseAndNormalizeRuleGeneration
 } from '@geekgeekrun/geek-auto-start-chat-with-boss/filter-rule-generator.mjs'
 import {
   buildFilterExplanationMessages,
@@ -102,8 +101,7 @@ export function registerFilterAuthoringIpc(): () => void {
           temperature: 0.1
         })
         const content = completion?.choices?.[0]?.message?.content
-        const normalized = normalizeRuleGenerationResult(parseRuleGenerationJson(content))
-        return normalized
+        return parseAndNormalizeRuleGeneration(content, { prompt })
       } catch (err) {
         lastError = err
         if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 500 * (attempt + 1)))

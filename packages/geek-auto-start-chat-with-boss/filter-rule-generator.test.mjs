@@ -11,6 +11,7 @@ import {
   describeRuleFields,
   normalizeJobTypeRegExpValue,
   normalizeRuleGenerationResult,
+  parseAndNormalizeRuleGeneration,
   parseRuleGenerationJson
 } from './filter-rule-generator.mjs'
 
@@ -485,6 +486,63 @@ describe('filter-rule-generator', () => {
       const annual = describeRuleFields({ expectSalaryCalculateWay: 2, expectSalaryLow: 30 })
       expect(month.find((it) => it.key === 'expectSalaryLow')?.label).toBe('薪资下限（K）')
       expect(annual.find((it) => it.key === 'expectSalaryLow')?.label).toBe('薪资下限（万）')
+    })
+  })
+
+  describe('Prompt 兜底职位类型', () => {
+    it('模型漏掉职位类型时，从用户 Prompt 匹配枚举并填入', () => {
+      const { fields, errors } = normalizeRuleGenerationResult(
+        { expectJobNameRegExpStr: '前端' },
+        { prompt: '找前端工作' }
+      )
+      expect(fields.expectJobTypeRegExpStr).toBe(
+        normalizeJobTypeRegExpValue('前端开发工程师').pattern
+      )
+      expect(errors).toEqual([])
+    })
+
+    it('模型已给出合法职位类型时不覆盖', () => {
+      const { fields } = normalizeRuleGenerationResult(
+        { expectJobTypeRegExpStr: 'Java' },
+        { prompt: '找前端工作' }
+      )
+      expect(fields.expectJobTypeRegExpStr).toBe(normalizeJobTypeRegExpValue('Java').pattern)
+    })
+
+    it('模型给了非枚举名称时，Prompt 兜底成功并清掉“已忽略”错误', () => {
+      const { fields, errors } = normalizeRuleGenerationResult(
+        { expectJobTypeRegExpStr: '前端' },
+        { prompt: '找前端工作' }
+      )
+      expect(new RegExp(fields.expectJobTypeRegExpStr, 'i').test('前端开发工程师')).toBe(true)
+      expect(errors.some((error) => error.startsWith('职位类型'))).toBe(false)
+    })
+
+    it('没有 Prompt 或匹配不上时保持空串', () => {
+      expect(normalizeRuleGenerationResult({}).fields.expectJobTypeRegExpStr).toBe('')
+      expect(
+        normalizeRuleGenerationResult({}, { prompt: '找份工作' }).fields.expectJobTypeRegExpStr
+      ).toBe('')
+    })
+
+    it('职位名称正则作为提示，排除否定语境里的类型', () => {
+      const { fields } = normalizeRuleGenerationResult(
+        { expectJobNameRegExpStr: '前端' },
+        { prompt: '前端，不要 Java' }
+      )
+      const pattern = new RegExp(fields.expectJobTypeRegExpStr, 'i')
+      expect(pattern.test('前端开发工程师')).toBe(true)
+      expect(pattern.test('Java')).toBe(false)
+    })
+
+    it('生成入口用 parseAndNormalizeRuleGeneration 统一兜底', () => {
+      const { fields } = parseAndNormalizeRuleGeneration(
+        JSON.stringify({ expectJobNameRegExpStr: '前端' }),
+        { prompt: '找前端工作' }
+      )
+      expect(fields.expectJobTypeRegExpStr).toBe(
+        normalizeJobTypeRegExpValue('前端开发工程师').pattern
+      )
     })
   })
 })

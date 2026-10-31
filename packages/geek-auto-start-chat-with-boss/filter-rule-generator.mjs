@@ -17,6 +17,7 @@ import {
   findBossPositionTypeNodesByName
 } from './boss-position-types.mjs'
 import { upgradeExcludeLookaheads } from './exclude-keyword-regexp.mjs'
+import { resolveJobTypeRegExpFromText } from './job-type-text-resolver.mjs'
 import cityGroupData from './cityGroup.mjs'
 import jobFilterConditions from './internal-config/job-filter-conditions-20241002.json' with { type: 'json' }
 
@@ -465,7 +466,7 @@ function isPlainObject(value) {
  * @returns {{ fields: Record<string, unknown>, errors: string[] }}
  * fields 始终包含完整字段集合；缺失/非法值回落到 RULE_FIELD_DEFAULTS。
  */
-export function normalizeRuleGenerationResult(payload) {
+export function normalizeRuleGenerationResult(payload, options = {}) {
   if (!isPlainObject(payload)) throw new Error('RULE_PAYLOAD_NOT_OBJECT')
   const fields = defaultFields()
   const errors = []
@@ -567,7 +568,33 @@ export function normalizeRuleGenerationResult(payload) {
   }
 
   normalizeSalaryRange(fields, errors)
+  fillJobTypeFromPrompt(fields, errors, options)
   return { fields, errors }
+}
+
+/**
+ * 模型漏掉或写错职位类型时，用用户 Prompt 从 BOSS 枚举里兜底匹配。
+ * 已有合法类型时不覆盖；匹配不上保持空串。`options.types` 可传入更新后的枚举树。
+ */
+function fillJobTypeFromPrompt(fields, errors, options) {
+  if (fields.expectJobTypeRegExpStr) return
+  const prompt = String(options.prompt ?? '').trim()
+  if (!prompt) return
+  const resolved = resolveJobTypeRegExpFromText(prompt, {
+    hintText: fields.expectJobNameRegExpStr,
+    types: options.types
+  })
+  if (!resolved.pattern) return
+  fields.expectJobTypeRegExpStr = resolved.pattern
+  // 模型给的类型名被忽略时，兜底已经补上了真实类型，不再报“已忽略”
+  for (let index = errors.length - 1; index >= 0; index -= 1) {
+    if (String(errors[index]).startsWith('职位类型')) errors.splice(index, 1)
+  }
+}
+
+/** 模型原始文本 → 解析 + 规范化；生成入口统一走这里，保证 Prompt 兜底一致。 */
+export function parseAndNormalizeRuleGeneration(content, options = {}) {
+  return normalizeRuleGenerationResult(parseRuleGenerationJson(content), options)
 }
 
 /**
