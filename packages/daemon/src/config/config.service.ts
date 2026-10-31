@@ -25,7 +25,6 @@ export const ALLOWED_CONFIG_FILES = Object.freeze([
   'dingtalk.json',
   'llm.json',
   'target-company-list.json',
-  'common-job-condition-config.json',
   'resumes.json',
   'schedules.json'
 ])

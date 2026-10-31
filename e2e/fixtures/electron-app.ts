@@ -157,15 +157,13 @@ export function createIsolatedRuntimeDir(): string {
   const storageDir = path.join(runtimeDir, 'storage')
   fs.mkdirSync(storageDir, { recursive: true })
   fs.writeFileSync(path.join(storageDir, 'ui-first-launch-notice-flag'), 'e2e')
-  // 预建 config/（等价 ensureRuntimeFolderPathExist）：runtime-file-utils 在模块加载期
-  // 会尝试写 config/common-job-condition-config.json，若该目录不存在会 ENOENT ——
-  // 主进程只是未处理拒绝告警，但被 spawn 的 worker 会因此启动失败，卡在“启动子进程”。
+  // 预建 config/：配置读取与升级迁移都假定它存在，缺失会在模块加载期 ENOENT。
   fs.mkdirSync(path.join(runtimeDir, 'config'), { recursive: true })
   return runtimeDir
 }
 
 /**
- * 在应用的所有窗口里，按内容谓词找到目标窗口（首启协议、简历编辑器、通用职位条件、
+ * 在应用的所有窗口里，按内容谓词找到目标窗口（首启协议、简历编辑器、
  * cookie 助手等都是独立 BrowserWindow）。找到后等待其 DOM 加载完成再返回。
  */
 export async function findWindow(

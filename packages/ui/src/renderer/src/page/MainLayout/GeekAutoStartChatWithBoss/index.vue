@@ -272,15 +272,7 @@
                   </span>
                 </template>
                 <PromptAuthoringPanel :form="formContent" section="rule" />
-            <el-form-item
-              :key="!formContent.fieldsForUseCommonConfig.expectCompanies"
-              :prop="
-                !formContent.fieldsForUseCommonConfig.expectCompanies
-                  ? 'expectCompanies'
-                  : undefined
-              "
-              mb0
-            >
+            <el-form-item prop="expectCompanies" mb0>
               <div
                 font-size-14px
                 flex
@@ -309,10 +301,7 @@
                     ><b color-orange>逗号分隔</b>，不区分大小写；输入框留空表示不筛选</span
                   >
                 </div>
-                <el-dropdown
-                  v-if="!formContent.fieldsForUseCommonConfig.expectCompanies"
-                  @command="handleExpectCompanyTemplateClicked"
-                >
+                <el-dropdown @command="handleExpectCompanyTemplateClicked">
                   <el-button size="small"
                     >公司列表模板 <el-icon class="el-icon--right"><arrow-down /></el-icon
                   ></el-button>
@@ -329,27 +318,7 @@
                 </el-dropdown>
               </div>
               <div w-full>
-                <div flex flex-items-center>
-                  <el-checkbox v-model="formContent.fieldsForUseCommonConfig.expectCompanies"
-                    >使用在“公共职位筛选条件”中设置的值</el-checkbox
-                  >
-                  <el-button
-                    v-if="formContent.fieldsForUseCommonConfig.expectCompanies"
-                    size="small"
-                    ml-10px
-                    @click="handleClickConfigCommonJobCondition({ entry: 'expect-company-field' })"
-                    >编辑公共职位筛选条件</el-button
-                  >
-                  <el-button
-                    v-else
-                    size="small"
-                    ml-10px
-                    @click="fillCommonConfigField('expectCompanies')"
-                    >填入公共职位筛选条件的值</el-button
-                  >
-                </div>
                 <el-input
-                  v-if="!formContent.fieldsForUseCommonConfig.expectCompanies"
                   v-model="formContent.expectCompanies"
                   :autosize="{ minRows: 4 }"
                   max-h-8lh
@@ -360,16 +329,6 @@
                       formContent.expectCompanies
                     )
                   "
-                />
-                <el-input
-                  v-else
-                  disabled
-                  inert
-                  :model-value="commonJobConditionConfig.expectCompanies ?? ''"
-                  :autosize="{ minRows: 4 }"
-                  max-h-8lh
-                  type="textarea"
-                  placeholder="置空表示“不限公司，任意公司都可以投递”"
                 />
               </div>
             </el-form-item>
@@ -405,10 +364,7 @@
                   >你编写的正则，填写太过于宽泛的正则（例如`.*`）将导致任何职位都不会开聊</span
                 >
               </div>
-              <el-dropdown
-                v-if="!formContent.fieldsForUseCommonConfig.blockCompanyNameRegExpStr"
-                @command="handleBlockCompanyNameRegExpTemplateClicked"
-              >
+              <el-dropdown @command="handleBlockCompanyNameRegExpTemplateClicked">
                 <el-button size="small"
                   >公司列表模板 <el-icon class="el-icon--right"><arrow-down /></el-icon
                 ></el-button>
@@ -433,42 +389,8 @@
               }"
             >
               <div w-full>
-                <div flex flex-items-center>
-                  <el-checkbox
-                    v-model="formContent.fieldsForUseCommonConfig.blockCompanyNameRegExpStr"
-                    >使用在“公共职位筛选条件”中设置的值</el-checkbox
-                  >
-                  <el-button
-                    v-if="formContent.fieldsForUseCommonConfig.blockCompanyNameRegExpStr"
-                    size="small"
-                    ml-10px
-                    @click="
-                      handleClickConfigCommonJobCondition({
-                        entry: 'block-company-name-reg-exp-field'
-                      })
-                    "
-                    >编辑公共职位筛选条件</el-button
-                  >
-                  <el-button
-                    v-else
-                    size="small"
-                    ml-10px
-                    @click="fillCommonConfigField('blockCompanyNameRegExpStr')"
-                    >填入公共职位筛选条件的值</el-button
-                  >
-                </div>
-                <el-form-item
-                  :key="!formContent.fieldsForUseCommonConfig.blockCompanyNameRegExpStr"
-                  :prop="
-                    !formContent.fieldsForUseCommonConfig.blockCompanyNameRegExpStr
-                      ? 'blockCompanyNameRegExpStr'
-                      : undefined
-                  "
-                  mb0
-                  w-full
-                >
+                <el-form-item prop="blockCompanyNameRegExpStr" mb0 w-full>
                   <el-input
-                    v-if="!formContent.fieldsForUseCommonConfig.blockCompanyNameRegExpStr"
                     v-model="formContent.blockCompanyNameRegExpStr"
                     :autosize="{ minRows: 4 }"
                     max-h-8lh
@@ -479,16 +401,6 @@
                         formContent.blockCompanyNameRegExpStr?.trim() ?? ''
                     "
                   />
-                  <el-input
-                    v-else
-                    inert
-                    disabled
-                    :model-value="commonJobConditionConfig.blockCompanyNameRegExpStr"
-                    :autosize="{ minRows: 4 }"
-                    max-h-8lh
-                    type="textarea"
-                    placeholder="置空表示“不限公司，任意公司都不会被标记为不合适”"
-                  />
                 </el-form-item>
               </div>
               <div
@@ -497,10 +409,7 @@
                   width: '400px',
                   paddingLeft: '10px',
                   flex: `0 0 auto`,
-                  ...((!formContent.fieldsForUseCommonConfig.blockCompanyNameRegExpStr
-                    ? formContent
-                    : commonJobConditionConfig
-                  ).blockCompanyNameRegExpStr?.length
+                  ...(formContent.blockCompanyNameRegExpStr?.length
                     ? {
                         borderLeft: '1px solid #f0f0f0'
                       }
@@ -545,11 +454,7 @@
                   gap: '10px'
                 }"
               >
-                <el-form-item
-                  :key="!formContent.fieldsForUseCommonConfig.city"
-                  :prop="!formContent.fieldsForUseCommonConfig.city ? 'expectCityList' : undefined"
-                  mb0
-                >
+                <el-form-item prop="expectCityList" mb0>
                   <div
                     font-size-12px
                     :style="{
@@ -558,29 +463,7 @@
                       width: '100%'
                     }"
                   >
-                    <div flex flex-items-center>
-                      <el-checkbox v-model="formContent.fieldsForUseCommonConfig.city"
-                        >使用在“公共职位筛选条件”中设置的值</el-checkbox
-                      >
-                      <el-button
-                        v-if="formContent.fieldsForUseCommonConfig.city"
-                        size="small"
-                        ml-10px
-                        @click="
-                          handleClickConfigCommonJobCondition({
-                            entry: 'city-field'
-                          })
-                        "
-                        >编辑公共职位筛选条件</el-button
-                      >
-                      <el-button v-else size="small" ml-10px @click="fillCommonConfigField('city')"
-                        >填入公共职位筛选条件的值</el-button
-                      >
-                    </div>
-                    <city-chooser
-                      v-if="!formContent.fieldsForUseCommonConfig.city"
-                      v-model="formContent.expectCityList"
-                    >
+                    <city-chooser v-model="formContent.expectCityList">
                       <template #default="{ modelValue, showDialog, clearValue }">
                         <div v-if="modelValue?.length">
                           <div>当前已选择城市：</div>
@@ -618,26 +501,6 @@
                             @click="clearValue"
                             >清空已选择的所有城市</el-button
                           >
-                        </div>
-                      </template>
-                    </city-chooser>
-                    <city-chooser
-                      v-else
-                      :model-value="commonJobConditionConfig.expectCityList || []"
-                      inert
-                      opacity-60
-                    >
-                      <template #default="{ modelValue }">
-                        <div v-if="modelValue?.length">
-                          <div>当前已选择城市：</div>
-                          <div flex flex-wrap gap-10px>
-                            <el-tag v-for="it in modelValue" :key="it">
-                              {{ it }}
-                            </el-tag>
-                          </div>
-                        </div>
-                        <div v-else>
-                          <div>当前未选择任何期望城市，将不会按照城市进行筛选</div>
                         </div>
                       </template>
                     </city-chooser>
@@ -718,26 +581,6 @@
                 }"
               >
                 <div>
-                  <div flex flex-items-center>
-                    <el-checkbox v-model="formContent.fieldsForUseCommonConfig.salary"
-                      >使用在“公共职位筛选条件”中设置的值</el-checkbox
-                    >
-                    <el-button
-                      v-if="formContent.fieldsForUseCommonConfig.salary"
-                      size="small"
-                      ml-10px
-                      @click="
-                        handleClickConfigCommonJobCondition({
-                          entry: 'salary-field'
-                        })
-                      "
-                      >编辑公共职位筛选条件</el-button
-                    >
-                    <el-button v-else size="small" ml-10px @click="fillCommonConfigField('salary')"
-                      >填入公共职位筛选条件的值</el-button
-                    >
-                  </div>
-                  <template v-if="!formContent.fieldsForUseCommonConfig.salary">
                     <el-form-item prop="expectSalaryLow" mb10px>
                       <div w-full>
                         <div font-size-12px>薪资筛选方式</div>
@@ -899,170 +742,6 @@
                         </div>
                       </div>
                     </el-form-item>
-                  </template>
-                  <template v-else>
-                    <el-form-item mb10px>
-                      <div w-full>
-                        <div font-size-12px>薪资筛选方式</div>
-                        <el-select
-                          :model-value="commonJobConditionConfig.expectSalaryCalculateWay"
-                          disabled
-                          inert
-                        >
-                          <el-option
-                            v-for="op in expectSalaryCalculateWayOption"
-                            :key="op.value"
-                            :label="op.name"
-                            :value="op.value"
-                            >{{ op.name }}</el-option
-                          >
-                        </el-select>
-                      </div>
-                    </el-form-item>
-                    <el-form-item mb10px>
-                      <div>
-                        <div font-size-12px>期望薪资范围</div>
-                        <div>
-                          <el-input-number
-                            :model-value="commonJobConditionConfig.expectSalaryLow"
-                            disabled
-                            inert
-                            controls-position="right"
-                            :min="0"
-                            :step="0.25"
-                            placeholder="不设置"
-                          >
-                            <template #prefix>下限</template>
-                            <template #suffix>
-                              <template v-if="commonJobConditionConfig.expectSalaryLow">
-                                <template
-                                  v-if="
-                                    commonJobConditionConfig.expectSalaryCalculateWay ===
-                                    SalaryCalculateWay.MONTH_SALARY
-                                  "
-                                  >k</template
-                                >
-                                <template
-                                  v-if="
-                                    commonJobConditionConfig.expectSalaryCalculateWay ===
-                                    SalaryCalculateWay.ANNUAL_PACKAGE
-                                  "
-                                  >W</template
-                                >
-                              </template>
-                            </template>
-                          </el-input-number>
-                          -
-                          <el-input-number
-                            :model-value="commonJobConditionConfig.expectSalaryHigh"
-                            disabled
-                            inert
-                            controls-position="right"
-                            :min="0"
-                            :step="0.25"
-                            placeholder="不设置"
-                          >
-                            <template #prefix>上限</template>
-                            <template #suffix>
-                              <template v-if="commonJobConditionConfig.expectSalaryHigh">
-                                <template
-                                  v-if="
-                                    commonJobConditionConfig.expectSalaryCalculateWay ===
-                                    SalaryCalculateWay.MONTH_SALARY
-                                  "
-                                  >k</template
-                                >
-                                <template
-                                  v-if="
-                                    commonJobConditionConfig.expectSalaryCalculateWay ===
-                                    SalaryCalculateWay.ANNUAL_PACKAGE
-                                  "
-                                  >W</template
-                                >
-                              </template>
-                            </template>
-                          </el-input-number>
-                        </div>
-                      </div>
-                    </el-form-item>
-                    <el-form-item
-                      v-if="
-                        commonJobConditionConfig.expectSalaryCalculateWay ===
-                          SalaryCalculateWay.ANNUAL_PACKAGE &&
-                        (commonJobConditionConfig.expectSalaryLow ||
-                          commonJobConditionConfig.expectSalaryHigh)
-                      "
-                      mb10px
-                    >
-                      <div>
-                        <div font-size-12px>薪资范围满足以下条件的职位将会被匹配</div>
-                        <div>
-                          <div flex flex-nowrap flex-items-start>
-                            <template
-                              v-for="(mGroup, index) in [
-                                [12, 13, 14, 15, 16, 17, 18],
-                                [19, 20, 21, 22, 23, 24]
-                              ]"
-                              :key="index"
-                            >
-                              <table
-                                :style="{
-                                  lineHeight: '1.25em'
-                                }"
-                              >
-                                <tr>
-                                  <th
-                                    v-for="(text, i) in ['月薪下限', '月薪上限', '']"
-                                    :key="i"
-                                    :style="{
-                                      borderBottom: '2px solid #f0f0f0'
-                                    }"
-                                  >
-                                    {{ text }}
-                                  </th>
-                                </tr>
-                                <tr v-for="m in mGroup" :key="m">
-                                  <td>
-                                    {{
-                                      commonJobConditionConfig.expectSalaryLow
-                                        ? (
-                                            (commonJobConditionConfig.expectSalaryLow / m) *
-                                            10
-                                          ).toFixed(2)
-                                        : '无下限'
-                                    }}<small
-                                      v-if="commonJobConditionConfig.expectSalaryLow"
-                                      class="color-#999 ml-2px"
-                                      >k</small
-                                    >
-                                  </td>
-                                  <td>
-                                    {{
-                                      commonJobConditionConfig.expectSalaryHigh
-                                        ? (
-                                            (commonJobConditionConfig.expectSalaryHigh / m) *
-                                            10
-                                          ).toFixed(2)
-                                        : '无上限'
-                                    }}<small
-                                      v-if="commonJobConditionConfig.expectSalaryHigh"
-                                      class="color-#999 ml-2px"
-                                      >k</small
-                                    >
-                                  </td>
-                                  <td>{{ m }}薪</td>
-                                </tr>
-                              </table>
-                              <div
-                                v-if="index !== 1"
-                                class="bg-#f0f0f0 w-2px flex-self-stretch"
-                              ></div>
-                            </template>
-                          </div>
-                        </div>
-                      </div>
-                    </el-form-item>
-                  </template>
                 </div>
                 <div
                   v-if="false"
@@ -1257,7 +936,6 @@
                 </div>
                 <div>
                   <el-dropdown
-                    v-if="!formContent.fieldsForUseCommonConfig.jobDetail"
                     ml20px
                     @command="handleExpectJobFilterTemplateClicked"
                   >
@@ -1291,31 +969,7 @@
                 }"
               >
                 <div flex-1>
-                  <div flex flex-items-center>
-                    <el-checkbox v-model="formContent.fieldsForUseCommonConfig.jobDetail"
-                      >使用在“公共职位筛选条件”中设置的值</el-checkbox
-                    >
-                    <el-button
-                      v-if="formContent.fieldsForUseCommonConfig.jobDetail"
-                      size="small"
-                      ml-10px
-                      @click="
-                        handleClickConfigCommonJobCondition({
-                          entry: 'job-detail-field'
-                        })
-                      "
-                      >编辑公共职位筛选条件</el-button
-                    >
-                    <el-button
-                      v-else
-                      size="small"
-                      ml-10px
-                      @click="fillCommonConfigField('jobDetail')"
-                      >填入公共职位筛选条件的值</el-button
-                    >
-                  </div>
                   <el-form-item
-                    v-if="!formContent.fieldsForUseCommonConfig.jobDetail"
                     mb0
                     prop="expectJobNameRegExpStr"
                   >
@@ -1323,22 +977,6 @@
                     <el-select
                       v-model="formContent.jobDetailRegExpMatchLogic"
                       @change="(value) => gtagRenderer('job_detail_re_ml_change', { value })"
-                    >
-                      <el-option
-                        v-for="op in jobDetailRegExpMatchLogicOptions"
-                        :key="op.value"
-                        :label="op.name"
-                        :value="op.value"
-                        >{{ op.name }}</el-option
-                      >
-                    </el-select>
-                  </el-form-item>
-                  <el-form-item v-else mb0>
-                    <div font-size-12px>职位名称/类型/描述 正则匹配筛选逻辑</div>
-                    <el-select
-                      :model-value="commonJobConditionConfig.jobDetailRegExpMatchLogic"
-                      disabled
-                      inert
                     >
                       <el-option
                         v-for="op in jobDetailRegExpMatchLogicOptions"
@@ -1438,11 +1076,7 @@
                       >
                     </el-tooltip>
                     <div></div>
-                    <el-form-item
-                      v-if="!formContent.fieldsForUseCommonConfig.jobDetail"
-                      mb0
-                      prop="expectJobNameRegExpStr"
-                    >
+                    <el-form-item mb0 prop="expectJobNameRegExpStr">
                       <div font-size-12px>职位名称正则（不区分大小写）</div>
                       <el-input
                         v-model="formContent.expectJobNameRegExpStr"
@@ -1458,22 +1092,6 @@
                         "
                       />
                     </el-form-item>
-                    <el-form-item v-else mb0>
-                      <div font-size-12px>职位名称正则（不区分大小写）</div>
-                      <el-input
-                        :model-value="commonJobConditionConfig.expectJobNameRegExpStr"
-                        disabled
-                        inert
-                        type="textarea"
-                        :placeholder="
-                          getJobDetailRegExpMatchLogicConfig({
-                            formContent: commonJobConditionConfig
-                          }).inputPlaceholderText
-                        "
-                        :autosize="{ minRows: 2 }"
-                        max-h-6lh
-                      />
-                    </el-form-item>
                     <div
                       mb0px
                       font-size-12px
@@ -1485,18 +1103,10 @@
                       style="top: 42px"
                     >
                       {{
-                        getJobDetailRegExpMatchLogicConfig({
-                          formContent: !formContent.fieldsForUseCommonConfig.jobDetail
-                            ? formContent
-                            : commonJobConditionConfig
-                        }).logicText
+                        getJobDetailRegExpMatchLogicConfig({ formContent }).logicText
                       }}
                     </div>
-                    <el-form-item
-                      v-if="!formContent.fieldsForUseCommonConfig.jobDetail"
-                      mb0
-                      prop="expectJobTypeRegExpStr"
-                    >
+                    <el-form-item mb0 prop="expectJobTypeRegExpStr">
                       <div ref="jobDetailRegExpSectionEl" font-size-12px flex items-center gap-6px>
                         <span>职位类型正则（推荐填写，不区分大小写）</span>
                         <el-button
@@ -1522,24 +1132,6 @@
                         "
                       />
                     </el-form-item>
-                    <el-form-item v-else mb0>
-                      <div ref="jobDetailRegExpSectionEl" font-size-12px>
-                        职位类型正则（推荐填写，不区分大小写）
-                      </div>
-                      <el-input
-                        v-model="commonJobConditionConfig.expectJobTypeRegExpStr"
-                        disabled
-                        inert
-                        type="textarea"
-                        :placeholder="
-                          getJobDetailRegExpMatchLogicConfig({
-                            formContent: commonJobConditionConfig
-                          }).inputPlaceholderText
-                        "
-                        :autosize="{ minRows: 2 }"
-                        max-h-6lh
-                      />
-                    </el-form-item>
                     <div
                       mb0px
                       font-size-12px
@@ -1551,18 +1143,10 @@
                       style="top: 42px"
                     >
                       {{
-                        getJobDetailRegExpMatchLogicConfig({
-                          formContent: !formContent.fieldsForUseCommonConfig.jobDetail
-                            ? formContent
-                            : commonJobConditionConfig
-                        }).logicText
+                        getJobDetailRegExpMatchLogicConfig({ formContent }).logicText
                       }}
                     </div>
-                    <el-form-item
-                      v-if="!formContent.fieldsForUseCommonConfig.jobDetail"
-                      mb0
-                      prop="expectJobDescRegExpStr"
-                    >
+                    <el-form-item mb0 prop="expectJobDescRegExpStr">
                       <div font-size-12px>职位描述正则（不区分大小写）</div>
                       <el-input
                         v-model="formContent.expectJobDescRegExpStr"
@@ -1576,22 +1160,6 @@
                           formContent.expectJobDescRegExpStr =
                             formContent.expectJobDescRegExpStr?.trim() ?? ''
                         "
-                      />
-                    </el-form-item>
-                    <el-form-item v-else mb0>
-                      <div font-size-12px>职位描述正则（不区分大小写）</div>
-                      <el-input
-                        :model-value="commonJobConditionConfig.expectJobDescRegExpStr"
-                        disabled
-                        inert
-                        type="textarea"
-                        :placeholder="
-                          getJobDetailRegExpMatchLogicConfig({
-                            formContent: commonJobConditionConfig
-                          }).inputPlaceholderText
-                        "
-                        :autosize="{ minRows: 2 }"
-                        max-h-6lh
                       />
                     </el-form-item>
                   </div>
@@ -1728,7 +1296,6 @@
           <NotSuitStrategyCard
             v-if="formContent.jobFilterMatchType === 'regex'"
             :form="formContent"
-            :common-config="commonJobConditionConfig"
           />
         </el-form>
       </div>
@@ -1906,8 +1473,7 @@ const formContent = ref({
   blockCompanyNameRegExpStr: '',
   blockCompanyNameRegMatchStrategy: MarkAsNotSuitOp.NO_OP,
   jobFilterLlmPrompt: '',
-  jobFilterMatchType: 'regex',
-  fieldsForUseCommonConfig: {}
+  jobFilterMatchType: 'regex'
 })
 
 const anyCombineBossRecommendFilterHasCondition = computed(() => {
@@ -2073,31 +1639,6 @@ electron.ipcRenderer.invoke('fetch-config-file-content').then((res) => {
     res.config['boss.json']?.jobFilterLlmPrompt?.trim() ?? ''
   formContent.value.jobFilterMatchType =
     res.config['boss.json']?.jobFilterMatchType === 'ai' ? 'ai' : 'regex'
-  formContent.value.fieldsForUseCommonConfig =
-    res.config['boss.json']?.fieldsForUseCommonConfig ?? {}
-
-  commonJobConditionConfig.value = {
-    expectJobNameRegExpStr:
-      res.config['common-job-condition-config.json']?.expectJobNameRegExpStr ?? '',
-    expectJobTypeRegExpStr:
-      res.config['common-job-condition-config.json']?.expectJobTypeRegExpStr ?? '',
-    expectJobDescRegExpStr:
-      res.config['common-job-condition-config.json']?.expectJobDescRegExpStr ?? '',
-    jobDetailRegExpMatchLogic:
-      res.config['common-job-condition-config.json']?.jobDetailRegExpMatchLogic ??
-      JobDetailRegExpMatchLogic.EVERY,
-    expectCompanies: (res.config['common-job-condition-config.json']?.expectCompanies ?? []).join(
-      ','
-    ),
-    blockCompanyNameRegExpStr:
-      res.config['common-job-condition-config.json']?.blockCompanyNameRegExpStr ?? '',
-    expectSalaryCalculateWay:
-      res.config['common-job-condition-config.json']?.expectSalaryCalculateWay ??
-      SalaryCalculateWay.MONTH_SALARY,
-    expectSalaryLow: res.config['common-job-condition-config.json']?.expectSalaryLow ?? null,
-    expectSalaryHigh: res.config['common-job-condition-config.json']?.expectSalaryHigh ?? null,
-    expectCityList: res.config['common-job-condition-config.json']?.expectCityList ?? []
-  }
 })
 
 const jobSourceFormItemSectionEl = ref()
@@ -2416,28 +1957,22 @@ const handleExpectSalaryCalculateWayChanged = getHandlerForExpectSalaryCalculate
 
 const salaryMarkAsNotSuitLabelText = computed(() => {
   const textSeg = []
-  const formContentToUse = !formContent.value.fieldsForUseCommonConfig.salary
-    ? formContent.value
-    : commonJobConditionConfig.value
-  if (formContentToUse.expectSalaryLow) {
+  if (formContent.value.expectSalaryLow) {
     textSeg.push('低于期望薪资下限')
   }
-  if (formContentToUse.expectSalaryHigh) {
+  if (formContent.value.expectSalaryHigh) {
     textSeg.push('高于期望薪资上限')
   }
   return textSeg.join(' / ')
 })
 
 const isShowSalaryMarkAsNotSuitStrategy = computed(() => {
-  const formContentToUse = !formContent.value.fieldsForUseCommonConfig.salary
-    ? formContent.value
-    : commonJobConditionConfig.value
-  let flag = formContentToUse.expectSalaryHigh || formContentToUse.expectSalaryLow
+  let flag = formContent.value.expectSalaryHigh || formContent.value.expectSalaryLow
 
   if (
-    formContentToUse.expectSalaryHigh &&
-    formContentToUse.expectSalaryLow &&
-    formContentToUse.expectSalaryHigh < formContentToUse.expectSalaryLow
+    formContent.value.expectSalaryHigh &&
+    formContent.value.expectSalaryLow &&
+    formContent.value.expectSalaryHigh < formContent.value.expectSalaryLow
   ) {
     flag = false
   }
@@ -2562,70 +2097,6 @@ const handleBlockCompanyNameRegExpTemplateClicked =
     formContent
   })
 
-const commonJobConditionConfig = ref({})
-const unListenCommonJobConditionConfig = ipcRenderer.on(
-  'common-job-condition-config-updated',
-  (_, { config }) => {
-    commonJobConditionConfig.value = {
-      ...config,
-      expectCompanies: config?.expectCompanies?.map((it) => it.trim())?.join(',') ?? ''
-    }
-  }
-)
-onUnmounted(() => {
-  unListenCommonJobConditionConfig()
-})
-
-const handleClickConfigCommonJobCondition = async ({ entry }) => {
-  gtagRenderer('config_cjc_clicked', { entry })
-  try {
-    await electron.ipcRenderer.invoke('common-job-condition-config')
-  } catch (err) {
-    console.log(err)
-  }
-}
-
-const fillCommonConfigField = (field) => {
-  gtagRenderer('fill_common_config_field_clicked', { field })
-  let fieldsToReplace = []
-  switch (field) {
-    case 'salary': {
-      fieldsToReplace = ['expectSalaryCalculateWay', 'expectSalaryLow', 'expectSalaryHigh']
-      break
-    }
-    case 'city': {
-      fieldsToReplace = ['expectCityList']
-      break
-    }
-    case 'jobDetail': {
-      fieldsToReplace = [
-        'jobDetailRegExpMatchLogic',
-        'expectJobNameRegExpStr',
-        'expectJobTypeRegExpStr',
-        'expectJobDescRegExpStr'
-      ]
-      break
-    }
-    case 'expectCompanies': {
-      fieldsToReplace = ['expectCompanies']
-      break
-    }
-    case 'blockCompanyNameRegExpStr': {
-      fieldsToReplace = ['blockCompanyNameRegExpStr']
-      break
-    }
-  }
-  for (const field of fieldsToReplace) {
-    let sourceValue = commonJobConditionConfig.value[field]
-    if (
-      commonJobConditionConfig.value[field] &&
-      typeof commonJobConditionConfig.value[field] === 'object'
-    ) {
-      sourceValue = JSON.parse(JSON.stringify(commonJobConditionConfig.value[field]))
-    }
-    formContent.value[field] = sourceValue
-  }
-}
 </script>
 
 <style scoped lang="scss">

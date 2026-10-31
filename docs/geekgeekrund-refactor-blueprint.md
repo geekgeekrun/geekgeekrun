@@ -190,7 +190,7 @@ worker 侧把「每秒轮询 ppid」换成**「WS 连接断开即自杀」**（�
 ### ⑤ 助手独立成 `--mode`，并成为 worker 的 UI 出口
 
 目标模式：`browserAssistant`、`cookieAssistant`、`resumeEditor`、`llmConfig`、`readNoReplyLlmMock`，
-外加一个**通用的 `messageBox`**（`commonJobConditionConfig` 顺手一起）。
+外加一个**通用的 `messageBox`**。
 `messageBox` 是本次新增的第六个模式——它是 `dialog.showMessageBox` 的替身，
 让 worker 不必为了弹一句「未找到可用的浏览器」而把自己变成一个 Electron 应用。
 

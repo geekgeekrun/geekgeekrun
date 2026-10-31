@@ -3,7 +3,7 @@ import { mount } from '@vue/test-utils'
 import FilterConditionViewer from './index.vue'
 
 const content = JSON.stringify({
-  schemaVersion: 1,
+  schemaVersion: 2,
   llmFilter: { matchType: 'ai', enabled: true, prompt: '只看北京的前端' },
   sources: [{ type: 'recommend' }, { type: 'search', keyword: '前端' }],
   jobDetail: { nameRegExp: '前端', typeRegExp: '', descRegExp: '', matchLogic: 1, notMatchStrategy: 1 },
@@ -12,8 +12,7 @@ const content = JSON.stringify({
   workExp: { values: ['3-5年'], notMatchStrategy: 3, scope: 2 },
   company: { allowList: ['某某科技'], blockNameRegExp: '外包', blockStrategy: 1 },
   active: { rangeIndex: 7, rangeText: '本月活跃', strategy: 1 },
-  combine: { type: 1, any: null, static: [], skipEmpty: true },
-  fieldsForUseCommonConfig: { city: true }
+  combine: { type: 1, any: null, static: [], skipEmpty: true }
 })
 
 describe('FilterConditionViewer', () => {
@@ -32,6 +31,7 @@ describe('FilterConditionViewer', () => {
     expect(text).toContain('本月活跃')
     expect(text).toContain('公司名黑名单正则')
     expect(text).toContain('外包')
+    expect(text).not.toContain('共用字段来源')
   })
 
   it('内容不是合法 JSON 时原样展示，不崩溃', () => {

@@ -29,7 +29,6 @@ describe('router 路由表', () => {
         '/llmConfig',
         '/resumeEditor',
         '/readNoReplyReminderLlmMock',
-        '/commonJobConditionConfig',
         '/main-layout',
         '/geekAutoStartChatWithBoss',
         '/'

@@ -8,7 +8,7 @@
     </el-form-item>
 
     <div class="not-suit-strategy-grid">
-      <div v-if="effective('expectCityList')?.length" class="not-suit-strategy-item">
+      <div v-if="form.expectCityList?.length" class="not-suit-strategy-item">
         <div font-size-12px>当前职位工作地与选择的工作地不匹配时：</div>
         <el-select v-model="form.expectCityNotMatchStrategy" class="w100%">
           <el-option
@@ -62,7 +62,7 @@
         </el-form-item>
       </div>
 
-      <div v-if="effective('expectWorkExpList')?.length" class="not-suit-strategy-item">
+      <div v-if="form.expectWorkExpList?.length" class="not-suit-strategy-item">
         <div font-size-12px>当前职位工作经验与期望经验不匹配时：</div>
         <el-select v-model="form.expectWorkExpNotMatchStrategy" class="w100%">
           <el-option
@@ -89,7 +89,7 @@
         </el-form-item>
       </div>
 
-      <div v-if="effective('blockCompanyNameRegExpStr')?.trim?.()" class="not-suit-strategy-item">
+      <div v-if="form.blockCompanyNameRegExpStr?.trim?.()" class="not-suit-strategy-item">
         <div font-size-12px>当前职位公司名命中屏蔽公司正则时：</div>
         <el-select v-model="form.blockCompanyNameRegMatchStrategy" class="w100%">
           <el-option
@@ -132,7 +132,7 @@
 import { computed } from 'vue'
 import { MarkAsNotSuitOp, StrategyScopeOptionWhenMarkJobNotMatch } from '@geekgeekrun/sqlite-plugin/src/enums'
 
-const props = defineProps<{ form: Record<string, any>; commonConfig?: Record<string, any> }>()
+const props = defineProps<{ form: Record<string, any> }>()
 
 const strategyOptions = [
   {
@@ -157,23 +157,9 @@ const scopeOptions = [
   }
 ]
 
-const COMMON_SWITCH_KEYS: Record<string, string> = {
-  expectCityList: 'city',
-  expectSalaryLow: 'salary',
-  expectSalaryHigh: 'salary',
-  expectWorkExpList: 'workExp',
-  blockCompanyNameRegExpStr: 'blockCompanyNameRegExpStr'
-}
-
-function effective(key: string) {
-  const switchKey = COMMON_SWITCH_KEYS[key] ?? key
-  if (props.form.fieldsForUseCommonConfig?.[switchKey]) return props.commonConfig?.[key]
-  return props.form[key]
-}
-
 const isSalaryFilterEnabled = computed(() => {
-  const low = Number(effective('expectSalaryLow'))
-  const high = Number(effective('expectSalaryHigh'))
+  const low = Number(props.form.expectSalaryLow)
+  const high = Number(props.form.expectSalaryHigh)
   return (Number.isFinite(low) && low > 0) || (Number.isFinite(high) && high > 0)
 })
 

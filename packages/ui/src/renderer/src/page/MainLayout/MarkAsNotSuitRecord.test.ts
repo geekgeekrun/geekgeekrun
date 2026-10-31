@@ -338,7 +338,6 @@ describe('MarkAsNotSuitRecord', () => {
         company: { allowList: ['某某科技'], blockNameRegExp: '外包', blockStrategy: 1 },
         active: { rangeIndex: 7, rangeText: '本月活跃', strategy: 1 },
         combine: { type: 1, any: null, static: [], skipEmpty: true },
-        fieldsForUseCommonConfig: { city: true }
       })
     }
     fetchMock.mockResolvedValue(daemonJson(paged([row])))

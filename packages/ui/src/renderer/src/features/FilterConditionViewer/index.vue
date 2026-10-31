@@ -215,15 +215,6 @@ const sections = computed(() => {
               : '未配置'
         }
       ]
-    },
-    {
-      title: '共用字段来源',
-      items: [
-        {
-          label: '哪些字段用共用配置',
-          value: JSON.stringify(data.fieldsForUseCommonConfig ?? {})
-        }
-      ]
     }
   ]
 })

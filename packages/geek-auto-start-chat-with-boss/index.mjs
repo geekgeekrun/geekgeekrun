@@ -206,14 +206,8 @@ async function launchBrowserOnce (taskMarker) {
   }
 }
 
-const commonJobConditionConfig = readConfigFile('common-job-condition-config.json')
-const fieldsForUseCommonConfig = readConfigFile('boss.json').fieldsForUseCommonConfig ?? {}
-
 const targetCompanyList = (
-  !fieldsForUseCommonConfig.expectCompanies ?
-    readConfigFile('target-company-list.json')
-    :
-    commonJobConditionConfig.expectCompanies
+  readConfigFile('target-company-list.json') ?? []
 ).filter(it => !!it.trim());
 const combineRecommendJobFilterType = readConfigFile('boss.json').combineRecommendJobFilterType ?? CombineRecommendJobFilterType.ANY_COMBINE
 
@@ -227,34 +221,15 @@ const expectJobRegExpStr = readConfigFile('boss.json').expectJobRegExpStr
 const jobNotMatchStrategy = readConfigFile('boss.json').jobNotMatchStrategy ?? MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_BOSS
 
 const expectCityNotMatchStrategy = readConfigFile('boss.json').expectCityNotMatchStrategy ?? MarkAsNotSuitOp.NO_OP
-const expectCityList = (
-  !fieldsForUseCommonConfig.city ?
-    readConfigFile('boss.json').expectCityList
-    :
-    commonJobConditionConfig.expectCityList
-) ?? []
+const expectCityList = readConfigFile('boss.json').expectCityList ?? []
 
 const strategyScopeOptionWhenMarkJobCityNotMatch = readConfigFile('boss.json').strategyScopeOptionWhenMarkJobCityNotMatch ?? StrategyScopeOptionWhenMarkJobNotMatch.ONLY_COMPANY_MATCHED_JOB
 
 // salary
-const expectSalaryLow = parseFloat(
-  !fieldsForUseCommonConfig.salary ? 
-    readConfigFile('boss.json').expectSalaryLow
-    :
-    commonJobConditionConfig.expectSalaryLow
-) || null
-const expectSalaryHigh = parseFloat(
-  !fieldsForUseCommonConfig.salary ? 
-    readConfigFile('boss.json').expectSalaryHigh
-    :
-    commonJobConditionConfig.expectSalaryHigh
-) || null
-const expectSalaryCalculateWay = (
-  !fieldsForUseCommonConfig.salary ?
-    readConfigFile('boss.json').expectSalaryCalculateWay
-    :
-    commonJobConditionConfig.expectSalaryCalculateWay
-) ?? SalaryCalculateWay.MONTH_SALARY
+const expectSalaryLow = parseFloat(readConfigFile('boss.json').expectSalaryLow) || null
+const expectSalaryHigh = parseFloat(readConfigFile('boss.json').expectSalaryHigh) || null
+const expectSalaryCalculateWay =
+  readConfigFile('boss.json').expectSalaryCalculateWay ?? SalaryCalculateWay.MONTH_SALARY
 const expectSalaryNotMatchStrategy = readConfigFile('boss.json').expectSalaryNotMatchStrategy ?? MarkAsNotSuitOp.NO_OP
 const isSalaryFilterEnabled = isSalaryFilterConfigured(expectSalaryLow, expectSalaryHigh)
 const strategyScopeOptionWhenMarkSalaryNotMatch = readConfigFile('boss.json').strategyScopeOptionWhenMarkSalaryNotMatch ?? StrategyScopeOptionWhenMarkJobNotMatch.ONLY_COMPANY_MATCHED_JOB
@@ -275,12 +250,8 @@ expectWorkExpList = Array.from(expectWorkExpListSet)
 const expectWorkExpNotMatchStrategy = readConfigFile('boss.json').expectWorkExpNotMatchStrategy ?? MarkAsNotSuitOp.NO_OP
 const strategyScopeOptionWhenMarkJobWorkExpNotMatch = readConfigFile('boss.json').strategyScopeOptionWhenMarkJobWorkExpNotMatch ?? StrategyScopeOptionWhenMarkJobNotMatch.ONLY_COMPANY_MATCHED_JOB
 
-let jobDetailRegExpMatchLogic = (
-  !fieldsForUseCommonConfig.jobDetail ?
-    readConfigFile('boss.json').jobDetailRegExpMatchLogic
-    :
-    commonJobConditionConfig.jobDetailRegExpMatchLogic
-) ?? JobDetailRegExpMatchLogic.EVERY
+let jobDetailRegExpMatchLogic =
+  readConfigFile('boss.json').jobDetailRegExpMatchLogic ?? JobDetailRegExpMatchLogic.EVERY
 
 const markAsNotActiveSelectedTimeRange = (() => {
   let n = readConfigFile('boss.json').markAsNotActiveSelectedTimeRange
@@ -303,9 +274,8 @@ let {
   expectJobNameRegExpStr,
   expectJobTypeRegExpStr,
   expectJobDescRegExpStr,
-} = !fieldsForUseCommonConfig.jobDetail ? readConfigFile('boss.json') : commonJobConditionConfig
+} = readConfigFile('boss.json')
 if (
-  !fieldsForUseCommonConfig.jobDetail &&
   expectJobRegExpStr &&
   !expectJobNameRegExpStr &&
   !expectJobTypeRegExpStr &&
@@ -375,12 +345,8 @@ const recommendJobPageUrl = `https://www.zhipin.com/web/geek/jobs`
 
 const expectCompanySet = new Set(targetCompanyList)
 const enableCompanyAllowList = Boolean(expectCompanySet.size)
-const blockCompanyNameRegExpStr = (
-  !fieldsForUseCommonConfig.blockCompanyNameRegExpStr ?
-    readConfigFile('boss.json').blockCompanyNameRegExpStr
-    :
-    commonJobConditionConfig.blockCompanyNameRegExpStr
-) ?? ''
+const blockCompanyNameRegExpStr =
+  readConfigFile('boss.json').blockCompanyNameRegExpStr ?? ''
 const blockCompanyNameRegExp = (() => {
   if (!blockCompanyNameRegExpStr?.trim()) {
     return null
@@ -420,7 +386,6 @@ const llmJobFilterConfig = isLlmJobFilterEnabled
 const filterConditionSnapshot = buildFilterConditionSnapshot({
   jobFilterMatchType,
   jobFilterLlmPrompt,
-  fieldsForUseCommonConfig,
   normalizedJobSource,
   expectJobNameRegExpStr,
   expectJobTypeRegExpStr,

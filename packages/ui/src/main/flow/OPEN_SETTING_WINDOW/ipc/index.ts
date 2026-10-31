@@ -40,7 +40,6 @@ import {
   waitForUserApproveAgreement
 } from '../../../features/first-launch-notice-window'
 import { getLastUsedAndAvailableBrowser } from '../../DOWNLOAD_DEPENDENCIES/utils/browser-history'
-import { waitForCommonJobConditionDone } from '../../../features/common-job-condition'
 import { ensureConfigFileExist } from '@geekgeekrun/geek-auto-start-chat-with-boss/runtime-file-utils.mjs'
 import { writeConfig } from '../../../features/config-store'
 
@@ -163,9 +162,6 @@ export default function initIpc() {
     }
     if (hasOwn(payload, 'blockCompanyNameRegMatchStrategy')) {
       bossConfig.blockCompanyNameRegMatchStrategy = payload.blockCompanyNameRegMatchStrategy
-    }
-    if (hasOwn(payload, 'fieldsForUseCommonConfig')) {
-      bossConfig.fieldsForUseCommonConfig = payload.fieldsForUseCommonConfig
     }
 
     promiseArr.push(writeConfig('boss.json', bossConfig))
@@ -556,13 +552,6 @@ export default function initIpc() {
       }
     }
   })
-  ipcMain.handle('common-job-condition-config', async () => {
-    await waitForCommonJobConditionDone()
-    mainWindow?.webContents.send('common-job-condition-config-updated', {
-      config: await readConfigFile('common-job-condition-config.json')
-    })
-  })
-
   ipcMain.handle('exit-app-immediately', () => {
     app.exit(0)
   })

@@ -32,25 +32,13 @@ afterEach(() => {
 })
 
 describe('LeftNavBar/GlabalConfigPart', () => {
-  it('渲染分组标题与三个入口', () => {
+  it('渲染分组标题与两个入口', () => {
     const wrapper = mountPart()
     const text = wrapper.text()
     expect(text).toContain('全局设置')
-    expect(text).toContain('公共职位筛选条件')
     expect(text).toContain('编辑浏览器偏好')
     expect(text).toContain('配置大语言模型')
-  })
-
-  it('点击“公共职位筛选条件”调用 common-job-condition-config 并埋点', async () => {
-    const wrapper = mountPart()
-    const link = wrapper.findAll('a').find((a) => a.text().includes('公共职位筛选条件'))
-    await link!.trigger('click')
-    await flushPromises()
-    expect(invoke).toHaveBeenCalledWith('common-job-condition-config')
-    expect(send).toHaveBeenCalledWith(
-      'gtag',
-      expect.objectContaining({ name: 'config_cjc_clicked' })
-    )
+    expect(text).not.toContain('公共职位筛选条件')
   })
 
   it('点击“编辑浏览器偏好”调用 config-with-browser-assistant', async () => {

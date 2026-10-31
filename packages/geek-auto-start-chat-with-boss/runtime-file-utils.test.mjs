@@ -67,22 +67,19 @@ describe('configFileNameList', () => {
       'boss.json',
       'dingtalk.json',
       'target-company-list.json',
-      'llm.json',
-      'common-job-condition-config.json'
+      'llm.json'
     ])
   })
 })
 
 describe('首次初始化', () => {
-  it('无 boss.json 时模块加载即用模板写出 common-job-condition-config.json', async () => {
+  it('模块加载不再创建共享配置文件', async () => {
     await loadModule()
-    const written = readJson(path.join(ctx.configDir, 'common-job-condition-config.json'))
-    expect(written).toEqual(readTemplate('default-config-file/common-job-condition-config.json'))
+    expect(fs.existsSync(path.join(ctx.configDir, 'common-job-condition-config.json'))).toBe(false)
   })
 
   it('ensureConfigFileExist 用模板补齐所有缺失的配置文件', async () => {
     const m = await loadModule()
-    // 除模块级已写出的 common-job-condition-config.json 外，其余尚缺
     for (const name of ['boss.json', 'dingtalk.json', 'target-company-list.json', 'llm.json']) {
       expect(fs.existsSync(path.join(ctx.configDir, name))).toBe(false)
     }
@@ -94,6 +91,7 @@ describe('首次初始化', () => {
     expect(readJson(path.join(ctx.configDir, 'boss.json'))).toEqual(
       readTemplate('default-config-file/boss.json')
     )
+    expect(fs.existsSync(path.join(ctx.configDir, 'common-job-condition-config.json'))).toBe(false)
   })
 })
 
@@ -117,16 +115,12 @@ describe('writeConfigFile', () => {
 
 describe('readConfigFile', () => {
   it('返回已存在文件的解析对象', async () => {
-    // 预置 common-job-condition-config.json 以跳过模块级迁移（否则会改写 boss.json）
-    const m = await loadModule({
-      config: { 'boss.json': { foo: 42 }, 'common-job-condition-config.json': {} }
-    })
+    const m = await loadModule({ config: { 'boss.json': { foo: 42 } } })
     expect(m.readConfigFile('boss.json')).toEqual({ foo: 42 })
   })
 
   it('已登记文件缺失时用模板重建并返回默认内容', async () => {
     const m = await loadModule()
-    fs.rmSync(path.join(ctx.configDir, 'common-job-condition-config.json'), { force: true })
     // 确保 boss.json 也不存在
     expect(fs.existsSync(path.join(ctx.configDir, 'boss.json'))).toBe(false)
     const result = m.readConfigFile('boss.json')
@@ -205,58 +199,207 @@ describe('storage 文件', () => {
   })
 })
 
-describe('common-job-condition-config 缺失时的一次性迁移', () => {
-  it('存在旧 boss.json + target-company-list：将旧字段迁移进共用配置，并回写 boss.json', async () => {
-    await loadModule({
+async function importCurrentHome() {
+  vi.resetModules()
+  return import('./runtime-file-utils.mjs')
+}
+
+const sharedConfigPath = () => path.join(ctx.configDir, 'common-job-condition-config.json')
+const bossConfigPath = () => path.join(ctx.configDir, 'boss.json')
+const targetCompanyListPath = () => path.join(ctx.configDir, 'target-company-list.json')
+
+describe('共享配置退役时的一次性合并迁移', () => {
+  it('全部字段组勾选：共享值写入私有配置，移除开关，保留共享文件', async () => {
+    const shared = {
+      expectCityList: ['北京', '上海'],
+      expectSalaryCalculateWay: 2,
+      expectSalaryLow: 30,
+      expectSalaryHigh: 50,
+      jobDetailRegExpMatchLogic: 2,
+      expectJobNameRegExpStr: 'Java',
+      expectJobTypeRegExpStr: '后端开发',
+      expectJobDescRegExpStr: '微服务',
+      blockCompanyNameRegExpStr: '外包',
+      expectCompanies: [' 公司A ', '公司B', '']
+    }
+    const m = await loadModule({
       config: {
         'boss.json': {
-          expectJobRegExpStr: 'java',
-          expectCityList: [101],
-          blockCompanyNameRegExpStr: 'bad',
-          jobDetailRegExpMatchLogic: 2,
-          isSageTimeEnabled: true
+          expectCityList: ['旧城市'],
+          expectSalaryCalculateWay: 1,
+          expectSalaryLow: 10,
+          blockCompanyNameRegExpStr: '旧屏蔽',
+          fieldsForUseCommonConfig: {
+            city: true,
+            salary: true,
+            jobDetail: true,
+            blockCompanyNameRegExpStr: true,
+            expectCompanies: true
+          }
         },
-        'target-company-list.json': ['companyA']
+        'target-company-list.json': ['旧公司'],
+        'common-job-condition-config.json': shared
       }
     })
-    const ccc = readJson(path.join(ctx.configDir, 'common-job-condition-config.json'))
-    expect(ccc.expectCityList).toEqual([101])
-    expect(ccc.blockCompanyNameRegExpStr).toBe('bad')
-    expect(ccc.jobDetailRegExpMatchLogic).toBe(2)
-    expect(ccc.expectCompanies).toEqual(['companyA'])
-    // expectJobRegExpStr 在 name/type/desc 均空时回落到三者
-    expect(ccc.expectJobNameRegExpStr).toBe('java')
-    expect(ccc.expectJobTypeRegExpStr).toBe('java')
-    expect(ccc.expectJobDescRegExpStr).toBe('java')
 
-    // 迁移后 boss.json 补齐 fieldsForUseCommonConfig
-    const boss = readJson(path.join(ctx.configDir, 'boss.json'))
-    expect(boss.fieldsForUseCommonConfig).toEqual({})
+    const boss = readJson(bossConfigPath())
+    expect(boss.expectCityList).toEqual(['北京', '上海'])
+    expect(boss.expectSalaryCalculateWay).toBe(2)
+    expect(boss.expectSalaryLow).toBe(30)
+    expect(boss.expectSalaryHigh).toBe(50)
+    expect(boss.jobDetailRegExpMatchLogic).toBe(2)
+    expect(boss.expectJobNameRegExpStr).toBe('Java')
+    expect(boss.expectJobTypeRegExpStr).toBe('后端开发')
+    expect(boss.expectJobDescRegExpStr).toBe('微服务')
+    expect(boss.blockCompanyNameRegExpStr).toBe('外包')
+    expect(boss).not.toHaveProperty('fieldsForUseCommonConfig')
+    expect(boss).not.toHaveProperty('expectCompanies')
+
+    expect(readJson(targetCompanyListPath())).toEqual(['公司A', '公司B'])
+    // 共享文件保留
+    expect(readJson(sharedConfigPath())).toEqual(shared)
+
+    // 运行期只读私有配置：删掉共享文件后仍能读到合并值
+    fs.rmSync(sharedConfigPath(), { force: true })
+    expect(m.readConfigFile('boss.json').expectCityList).toEqual(['北京', '上海'])
+    expect(m.readConfigFile('target-company-list.json')).toEqual(['公司A', '公司B'])
   })
 
-  it('旧 boss.json 已含 expectJobNameRegExpStr 时不触发 RegExpStr 回落覆盖', async () => {
+  it('只勾选部分字段组：未勾选字段保持原值', async () => {
     await loadModule({
       config: {
         'boss.json': {
-          expectJobRegExpStr: 'x',
-          expectJobNameRegExpStr: 'y'
+          expectCityList: ['北京'],
+          expectJobNameRegExpStr: '旧正则',
+          blockCompanyNameRegExpStr: '旧屏蔽',
+          fieldsForUseCommonConfig: { salary: true, expectCompanies: true }
+        },
+        'target-company-list.json': ['旧公司'],
+        'common-job-condition-config.json': {
+          expectCityList: ['上海'],
+          expectSalaryCalculateWay: 1,
+          expectSalaryLow: 20,
+          expectSalaryHigh: 40,
+          expectJobNameRegExpStr: '新正则',
+          blockCompanyNameRegExpStr: '新屏蔽',
+          expectCompanies: ['新公司']
         }
       }
     })
-    const ccc = readJson(path.join(ctx.configDir, 'common-job-condition-config.json'))
-    expect(ccc.expectJobNameRegExpStr).toBe('y')
+
+    const boss = readJson(bossConfigPath())
+    expect(boss.expectSalaryLow).toBe(20)
+    expect(boss.expectSalaryHigh).toBe(40)
+    expect(boss.expectCityList).toEqual(['北京'])
+    expect(boss.expectJobNameRegExpStr).toBe('旧正则')
+    expect(boss.blockCompanyNameRegExpStr).toBe('旧屏蔽')
+    expect(boss).not.toHaveProperty('fieldsForUseCommonConfig')
+    expect(readJson(targetCompanyListPath())).toEqual(['新公司'])
   })
 
-  it('common-job-condition-config 已存在时不再迁移，boss.json 保持原样', async () => {
+  it('没有开关时不写盘', async () => {
     await loadModule({
       config: {
-        'common-job-condition-config.json': { custom: true },
-        'boss.json': { onlyOld: 1 }
+        'boss.json': { foo: 42 },
+        'common-job-condition-config.json': { expectCityList: ['北京'] }
       }
     })
-    // 未被覆盖
-    expect(readJson(path.join(ctx.configDir, 'common-job-condition-config.json'))).toEqual({ custom: true })
-    // 未被回写补 fieldsForUseCommonConfig
-    expect(readJson(path.join(ctx.configDir, 'boss.json'))).toEqual({ onlyOld: 1 })
+    expect(readJson(bossConfigPath())).toEqual({ foo: 42 })
+    expect(fs.existsSync(targetCompanyListPath())).toBe(false)
+  })
+
+  it('空开关或全假：只移除开关，不改业务字段', async () => {
+    await loadModule({
+      config: {
+        'boss.json': {
+          expectCityList: ['北京'],
+          fieldsForUseCommonConfig: { city: false, salary: false }
+        },
+        'common-job-condition-config.json': { expectCityList: ['上海'] }
+      }
+    })
+    expect(readJson(bossConfigPath())).toEqual({ expectCityList: ['北京'] })
+  })
+
+  it('共享文件缺失：不写业务字段，只移除开关', async () => {
+    await loadModule({
+      config: {
+        'boss.json': {
+          expectCityList: ['北京'],
+          fieldsForUseCommonConfig: { city: true, expectCompanies: true }
+        },
+        'target-company-list.json': ['旧公司']
+      }
+    })
+    expect(readJson(bossConfigPath())).toEqual({ expectCityList: ['北京'] })
+    expect(readJson(targetCompanyListPath())).toEqual(['旧公司'])
+  })
+
+  it('共享文件损坏：不抛错、不写业务字段，只移除开关', async () => {
+    await loadModule({
+      config: {
+        'boss.json': {
+          expectSalaryLow: 10,
+          fieldsForUseCommonConfig: { salary: true }
+        },
+        'common-job-condition-config.json': '{ 半截'
+      }
+    })
+    expect(readJson(bossConfigPath())).toEqual({ expectSalaryLow: 10 })
+  })
+
+  it('重复加载幂等：迁移后不再写文件', async () => {
+    await loadModule({
+      config: {
+        'boss.json': {
+          expectCityList: ['旧'],
+          fieldsForUseCommonConfig: { city: true }
+        },
+        'common-job-condition-config.json': { expectCityList: ['新'] }
+      }
+    })
+    const afterFirst = fs.readFileSync(bossConfigPath(), 'utf8')
+    const second = await importCurrentHome()
+    expect(readJson(bossConfigPath())).toEqual({ expectCityList: ['新'] })
+    expect(fs.readFileSync(bossConfigPath(), 'utf8')).toBe(afterFirst)
+    expect(second.migrateRetiredCommonJobConditionConfig()).toEqual({
+      migrated: false,
+      reason: 'no-switch'
+    })
+  })
+
+  it('写 boss.json 失败时保留开关，下次加载可重试', async () => {
+    freshHome({
+      config: {
+        'boss.json': {
+          expectSalaryLow: 10,
+          fieldsForUseCommonConfig: { salary: true, expectCompanies: true }
+        },
+        'target-company-list.json': ['旧公司'],
+        'common-job-condition-config.json': {
+          expectSalaryLow: 30,
+          expectCompanies: ['新公司']
+        }
+      }
+    })
+    const originalWrite = fs.writeFileSync
+    const spy = vi.spyOn(fs, 'writeFileSync').mockImplementation((file, ...args) => {
+      if (String(file) === bossConfigPath()) throw new Error('disk full')
+      return originalWrite.call(fs, file, ...args)
+    })
+    const m = await importCurrentHome()
+    spy.mockRestore()
+
+    // 公司名单已先写入，boss.json 因失败仍是旧内容且开关还在
+    expect(readJson(targetCompanyListPath())).toEqual(['新公司'])
+    expect(readJson(bossConfigPath())).toEqual({
+      expectSalaryLow: 10,
+      fieldsForUseCommonConfig: { salary: true, expectCompanies: true }
+    })
+
+    m.migrateRetiredCommonJobConditionConfig()
+    const boss = readJson(bossConfigPath())
+    expect(boss.expectSalaryLow).toBe(30)
+    expect(boss).not.toHaveProperty('fieldsForUseCommonConfig')
   })
 })

@@ -94,18 +94,14 @@ function makeConfig(over: {
   autoReminder?: Record<string, unknown>
   expectJobTypeRegExpStr?: string
   blockCompanyNameRegExpStr?: string
-  fieldsForUseCommonConfig?: Record<string, unknown>
-  commonJobConditionConfig?: Record<string, unknown>
 } = {}) {
   return {
     config: {
       'boss.json': {
         autoReminder: over.autoReminder ?? {},
         expectJobTypeRegExpStr: over.expectJobTypeRegExpStr ?? '',
-        blockCompanyNameRegExpStr: over.blockCompanyNameRegExpStr ?? '',
-        fieldsForUseCommonConfig: over.fieldsForUseCommonConfig ?? {}
-      },
-      'common-job-condition-config.json': over.commonJobConditionConfig ?? {}
+        blockCompanyNameRegExpStr: over.blockCompanyNameRegExpStr ?? ''
+      }
     }
   }
 }
@@ -196,14 +192,10 @@ describe('ReadNoReplyReminder', () => {
     expect(channels).toContain('get-task-manager-list')
   })
 
-  it('注册 common-job-condition-config-updated 与 need-to-check-runtime-dependencies 监听', async () => {
+  it('注册 need-to-check-runtime-dependencies 监听', async () => {
     await mountPage()
-    expect(Object.keys(ipcHandlers)).toEqual(
-      expect.arrayContaining([
-        'common-job-condition-config-updated',
-        'need-to-check-runtime-dependencies'
-      ])
-    )
+    expect(Object.keys(ipcHandlers)).toContain('need-to-check-runtime-dependencies')
+    expect(ipcHandlers['common-job-condition-config-updated']).toBeUndefined()
   })
 
   it('职位类型正则为空时展示禁用复选框（提示需先配置正则）', async () => {
@@ -305,21 +297,6 @@ describe('ReadNoReplyReminder', () => {
     mittBus.emit('auto-start-chat-with-boss-config-saved')
     await flushPromises()
     expect(invoke.mock.calls.map((c) => c[0])).toContain('fetch-config-file-content')
-  })
-
-  it('common-job-condition-config-updated 事件在使用公共配置时更新展示的正则', async () => {
-    configFileContent = makeConfig({
-      fieldsForUseCommonConfig: { jobDetail: true },
-      commonJobConditionConfig: { expectJobTypeRegExpStr: '旧正则' }
-    })
-    await mountPage()
-    expect(wrapper!.text()).toContain('当前职位类型正则：旧正则')
-    ipcHandlers['common-job-condition-config-updated'](
-      {},
-      { config: { expectJobTypeRegExpStr: '新正则', expectCompanies: [' A ', 'B'] } }
-    )
-    await flushPromises()
-    expect(wrapper!.text()).toContain('当前职位类型正则：新正则')
   })
 
   it('need-to-check-runtime-dependencies 事件触发路由跳回首页', async () => {
@@ -543,9 +520,8 @@ describe('ReadNoReplyReminder', () => {
     expect(invoke.mock.calls.map((c) => c[0])).toContain('run-read-no-reply-auto-reminder')
   })
 
-  it('卸载时移除运行时依赖监听并注销公共配置监听', async () => {
+  it('卸载时移除运行时依赖监听', async () => {
     await mountPage()
-    expect(ipcHandlers['common-job-condition-config-updated']).toBeTypeOf('function')
     wrapper!.unmount()
     wrapper = null
     await flushPromises()
@@ -553,6 +529,5 @@ describe('ReadNoReplyReminder', () => {
       'need-to-check-runtime-dependencies',
       expect.any(Function)
     )
-    expect(ipcHandlers['common-job-condition-config-updated']).toBeUndefined()
   })
 })

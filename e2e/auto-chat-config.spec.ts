@@ -51,8 +51,7 @@ const DEFAULT_BOSS = {
   isSageTimeEnabled: true,
   sageTimeOpTimes: 100,
   sageTimePauseMinute: 15,
-  blockCompanyNameRegExpStr: '',
-  fieldsForUseCommonConfig: {}
+  blockCompanyNameRegExpStr: ''
 }
 
 const CONFIG_HASH = '#/main-layout/GeekAutoStartChatWithBoss'
@@ -110,6 +109,12 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await expect(page.getByRole('button', { name: '仅保存配置' })).toBeVisible()
     await expect(page.getByRole('button', { name: /保存配置，并开始求职/ })).toBeVisible()
     await expect(page.getByText('筛选条件遍历方式')).toBeVisible()
+    // 公共职位筛选条件入口与字段级开关已整体退役
+    await expect(page.getByText('公共职位筛选条件')).toHaveCount(0)
+    await expect(page.getByText('使用在“公共职位筛选条件”中设置的值')).toHaveCount(0)
+    await expect(
+      page.getByRole('button', { name: '填入公共职位筛选条件的值' })
+    ).toHaveCount(0)
 
     await page.getByRole('button', { name: '仅保存配置' }).click()
     await expect(page.locator('.el-message', { hasText: '配置保存成功' })).toBeVisible({
@@ -378,9 +383,9 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
           expectCompanies: '',
           blockCompanyNameRegExpStr: '',
           expectCityList: [],
-          expectSalaryLow: null,
-          expectSalaryHigh: null,
-          expectSalaryCalculateWay: 1,
+          expectSalaryLow: 30,
+          expectSalaryHigh: 50,
+          expectSalaryCalculateWay: 2,
           expectWorkExpList: [],
           jobDetailRegExpMatchLogic: 1,
           expectJobNameRegExpStr: String(payload?.prompt ?? '').includes('Java') ? 'Java' : '前端',
@@ -406,6 +411,9 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await expect(rules).toBeVisible()
     await expect(rules).toContainText('Java')
     await expect(rules).toContainText('本月活跃')
+    // 年包按万元展示，不能只显示裸数字
+    await expect(rules).toContainText('30万')
+    await expect(rules).toContainText('50万')
     await rules.getByRole('button', { name: '应用到表单' }).click()
 
     await page.getByRole('button', { name: '仅保存配置' }).click()
@@ -418,8 +426,9 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     expect(readTargetCompanyList()).toEqual([])
     expect(saved.expectCityList).toEqual([])
     expect(saved.expectJobTypeRegExpStr).toBe('')
-    expect(saved.expectSalaryLow).toBeNull()
-    expect(saved.expectSalaryCalculateWay).toBe(1)
+    expect(saved.expectSalaryLow).toBe(30)
+    expect(saved.expectSalaryHigh).toBe(50)
+    expect(saved.expectSalaryCalculateWay).toBe(2)
     expect(saved.jobDetailRegExpMatchLogic).toBe(1)
     expect(saved.markAsNotActiveSelectedTimeRange).toBe(7)
 
@@ -691,9 +700,9 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
   const BLOCK_COMPANY_PH = /不会被标记为不合适/
 
   test('屏蔽公司正则 + 摸鱼模式开关：仅保存写盘并回显', async () => {
-    await launchWithBoss({ isSageTimeEnabled: true, fieldsForUseCommonConfig: {} })
+    await launchWithBoss({ isSageTimeEnabled: true })
 
-    // 填屏蔽公司正则（未启用“通用配置”时是本页自有的 textarea）
+    // 填屏蔽公司正则
     await page.getByPlaceholder(BLOCK_COMPANY_PH).fill('外包|派遣')
     // 关闭“摸鱼模式”（isSageTimeEnabled → false），贤者时间输入随之禁用
     await page.locator('label.el-checkbox', { hasText: '启用摸鱼模式' }).first().click()

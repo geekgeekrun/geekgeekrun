@@ -26,7 +26,6 @@ const BASE_BOSS = {
   expectJobNameRegExpStr: '',
   expectJobTypeRegExpStr: '',
   expectJobDescRegExpStr: '',
-  fieldsForUseCommonConfig: {},
   jobSourceList: [{ type: 'expect', enabled: true }],
   autoReminder: {
     throttleIntervalMinutes: 10,

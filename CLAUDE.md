@@ -146,7 +146,7 @@ pnpm verify:typecheck-ratchet  # 类型错误棘轮：不得超过 scripts/typec
 
 - 运行时目录：`~/.geekgeekrun/`（`os.homedir()` 下），配置在 `~/.geekgeekrun/config/`
 - 配置文件模板：`packages/geek-auto-start-chat-with-boss/default-config-file/`
-  （`boss.json`、`dingtalk.json`、`llm.json`、`target-company-list.json`、`common-job-condition-config.json`）
+  （`boss.json`、`dingtalk.json`、`llm.json`、`target-company-list.json`）
 - 存储模板（cookie / localStorage 等）：`.../default-storage-file/`
 - 首次运行会用模板初始化用户目录下的实际配置（见 `runtime-file-utils.mjs`）
 - 本地数据库 `database.sqlite` 已 gitignore

@@ -63,8 +63,7 @@ const DEFAULT_BOSS = {
   isSageTimeEnabled: true,
   sageTimeOpTimes: 100,
   sageTimePauseMinute: 15,
-  blockCompanyNameRegExpStr: '',
-  fieldsForUseCommonConfig: {}
+  blockCompanyNameRegExpStr: ''
 }
 
 const RUNNING_TEXT = '正在运行中'

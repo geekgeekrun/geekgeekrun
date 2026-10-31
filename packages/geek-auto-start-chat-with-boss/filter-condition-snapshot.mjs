@@ -21,13 +21,12 @@ export function buildFilterConditionSnapshot(input) {
     typeof input.jobFilterLlmPrompt === 'string' ? input.jobFilterLlmPrompt.trim() : ''
   const matchType = input.jobFilterMatchType === 'ai' ? 'ai' : 'regex'
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     llmFilter: {
       matchType,
       enabled: matchType === 'ai' && llmPrompt.length > 0,
       prompt: llmPrompt
     },
-    fieldsForUseCommonConfig: input.fieldsForUseCommonConfig ?? {},
     sources: (input.normalizedJobSource ?? []).map((it) => ({ ...it })),
     jobDetail: {
       nameRegExp: input.expectJobNameRegExpStr ?? '',

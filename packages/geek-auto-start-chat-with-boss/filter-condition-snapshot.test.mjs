@@ -4,7 +4,6 @@ import { buildFilterConditionSnapshot } from './filter-condition-snapshot.mjs'
 const baseInput = {
   jobFilterMatchType: 'ai',
   jobFilterLlmPrompt: '只看北京的前端',
-  fieldsForUseCommonConfig: { city: true },
   normalizedJobSource: [{ type: 'recommend' }],
   expectJobNameRegExpStr: '前端',
   expectJobTypeRegExpStr: '',
@@ -47,7 +46,8 @@ describe('buildFilterConditionSnapshot', () => {
 
   it('包含所有会参与筛选的字段，且不含易变值', () => {
     const snapshot = buildFilterConditionSnapshot(baseInput)
-    expect(snapshot.schemaVersion).toBe(1)
+    expect(snapshot.schemaVersion).toBe(2)
+    expect(snapshot).not.toHaveProperty('fieldsForUseCommonConfig')
     expect(snapshot.llmFilter).toEqual({
       matchType: 'ai',
       enabled: true,
