@@ -8,7 +8,7 @@
 
 ### 1. Prompt 辅助生成
 
-- **从当前正则/字符串配置生成 Prompt**：以当前表单（含共用配置路由后的有效值）为准，生成一段可直接使用的 Prompt 草稿。生成方式可配置为“本地模板”或“LLM 润色”；本地模板不依赖模型，LLM 润色只改写措辞、不得增删条件。用户确认后再回填输入框。
+- **从当前正则/字符串配置生成 Prompt**：以当前表单（含共用配置路由后的有效值）为准，用本地模板生成一段可直接使用的 Prompt 草稿（不依赖模型）。预览弹窗里另提供「AI 润色」：只在用户主动点击时调用模型，且只改写措辞、不得增删条件。用户确认后再回填输入框。
 - **Prompt 生成向导**：用分步 UI 收集城市、薪资、经验、学历、公司白名单/黑名单、职位关键词、活跃度、是否标记不合适等条件，由向导拼装成 Prompt（本地组装）。向导产出同样只做草稿回填，不自动保存。
 
 ### 2. 从 Prompt 反向生成正则
@@ -54,7 +54,6 @@
 ### Modified Capabilities
 
 - `data-persistence`: 新增 `filter_history` / `filter_favorite` 两张表的实体、迁移与查询/删除端点；保持守护进程唯一写库的边界。
-- `configuration`: 新增 Prompt 生成方式配置项（本地模板 / LLM 润色），以及向导/生成工具的配置边界。
 
 ## Impact
 
@@ -63,4 +62,4 @@
 - **worker**：抽取可复用的筛选评估纯函数（正则/城市/薪资/经验/公司/活跃度），供配置页测试窗口与自动开聊共用；不改变现有自动开聊主流程的默认行为。
 - **LLM**：复用 `llm.json` 与现有 LLM 调用封装；Prompt 生成、Prompt 转正则、AI 匹配测试均需配置检查与失败提示。
 - **数据**：新增历史/收藏表（不含敏感凭据）；迁移需兼容现有 `database.sqlite`。内置 BOSS 职位类型枚举快照（`boss-position-types.json`，仅 `code`/`name`/`subLevelModelList`），由 `pnpm run sync:boss-position-types` 手工同步，不进入运行时/测试网络请求。
-- **规范**：新增 `filter-authoring` 主 spec；更新 `data-persistence`、`configuration` 主 spec；相关测试与文档同步。
+- **规范**：新增 `filter-authoring` 主 spec；更新 `data-persistence` 主 spec；相关测试与文档同步。
