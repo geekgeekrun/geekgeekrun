@@ -55,8 +55,8 @@ export function resolveBossConfigForDisplay(
 }
 
 /**
- * 写入前的版本迁移：仅当 configVersion < 1 时把旧公司名单写进
- * boss.expectCompanies 并写入版本号。旧文件不可用时保留已有值（没有则空数组）。
+ * 写入前的公司名单迁移：仅当 configVersion < 1 时把旧公司名单写进
+ * boss.expectCompanies。**不写版本号**——版本号要等所有迁移步骤完成。
  */
 export function applyTargetCompanyListMigration(bossConfig, legacyTargetCompanyList) {
   if (!needsTargetCompanyListMigration(bossConfig)) {
@@ -68,10 +68,26 @@ export function applyTargetCompanyListMigration(bossConfig, legacyTargetCompanyL
   return {
     bossConfig: {
       ...bossConfig,
-      expectCompanies: companies,
-      configVersion: CURRENT_BOSS_CONFIG_VERSION
+      expectCompanies: companies
     },
     migrated: true
+  }
+}
+
+/**
+ * 全部迁移完成后的版本收尾：只有配置里不再有 `fieldsForUseCommonConfig`
+ * 时才写入当前版本。共享配置迁移未完成的保存（如催单页）不得提前写版本。
+ */
+export function finalizeBossConfigVersion(bossConfig) {
+  if (Object.hasOwn(bossConfig ?? {}, 'fieldsForUseCommonConfig')) {
+    return { bossConfig: { ...bossConfig }, versionWritten: false }
+  }
+  if (getBossConfigVersion(bossConfig) >= CURRENT_BOSS_CONFIG_VERSION) {
+    return { bossConfig: { ...bossConfig }, versionWritten: false }
+  }
+  return {
+    bossConfig: { ...bossConfig, configVersion: CURRENT_BOSS_CONFIG_VERSION },
+    versionWritten: true
   }
 }
 
@@ -86,12 +102,13 @@ export function applyBossConfigMigrations(
   const target = applyTargetCompanyListMigration(bossConfig, legacyTargetCompanyList)
   const hadCommonSwitch = Object.hasOwn(target.bossConfig, 'fieldsForUseCommonConfig')
   const common = applyLegacyCommonConfig(target.bossConfig, sharedCommonConfig)
-  const resolved = { ...common.bossConfig }
-  delete resolved.fieldsForUseCommonConfig
+  const withoutSwitch = { ...common.bossConfig }
+  delete withoutSwitch.fieldsForUseCommonConfig
+  const finalized = finalizeBossConfigVersion(withoutSwitch)
 
   return {
-    bossConfig: resolved,
-    changed: target.migrated || hadCommonSwitch,
+    bossConfig: finalized.bossConfig,
+    changed: target.migrated || hadCommonSwitch || finalized.versionWritten,
     targetCompanyListMigrated: target.migrated,
     commonGroups: common.groups,
     companiesFromCommon: common.companiesApplied

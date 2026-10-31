@@ -48,6 +48,7 @@ import { writeConfig } from '../../../features/config-store'
 import { completeCommonConfigMigration } from '../../../features/common-config-migration'
 import {
   applyTargetCompanyListMigration,
+  finalizeBossConfigVersion,
   needsTargetCompanyListMigration
 } from '@geekgeekrun/geek-auto-start-chat-with-boss/boss-config-migration.mjs'
 
@@ -186,6 +187,8 @@ export default function initIpc() {
     }
     // 主配置页保存时完成共享配置退役迁移；催单页等不带此标记的保存不能删开关。
     completeCommonConfigMigration(bossConfig, payload)
+    // 只有所有迁移都处理完（开关已不存在）才写 configVersion。
+    bossConfig = finalizeBossConfigVersion(bossConfig).bossConfig
 
     promiseArr.push(writeConfig('boss.json', bossConfig))
 

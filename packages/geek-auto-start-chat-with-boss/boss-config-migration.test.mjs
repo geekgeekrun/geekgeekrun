@@ -3,6 +3,7 @@ import {
   CURRENT_BOSS_CONFIG_VERSION,
   applyBossConfigMigrations,
   applyTargetCompanyListMigration,
+  finalizeBossConfigVersion,
   getBossConfigVersion,
   needsTargetCompanyListMigration,
   resolveBossConfigForDisplay
@@ -27,12 +28,12 @@ describe('版本判断', () => {
 })
 
 describe('applyTargetCompanyListMigration', () => {
-  it('把旧公司名单写入 expectCompanies 并写入版本号', () => {
+  it('把旧公司名单写入 expectCompanies，但不单独写版本号', () => {
     const bossConfig = { expectCityList: ['北京'] }
     const result = applyTargetCompanyListMigration(bossConfig, [' A ', 'B', '', 42])
     expect(result.migrated).toBe(true)
     expect(result.bossConfig.expectCompanies).toEqual(['A', 'B'])
-    expect(result.bossConfig.configVersion).toBe(1)
+    expect(result.bossConfig).not.toHaveProperty('configVersion')
     expect(result.bossConfig.expectCityList).toEqual(['北京'])
     // 入参不被修改
     expect(bossConfig).toEqual({ expectCityList: ['北京'] })
@@ -44,13 +45,13 @@ describe('applyTargetCompanyListMigration', () => {
       null
     )
     expect(result.bossConfig.expectCompanies).toEqual(['已有公司'])
-    expect(result.bossConfig.configVersion).toBe(1)
+    expect(result.bossConfig).not.toHaveProperty('configVersion')
   })
 
   it('旧文件缺失且没有已有值时写空数组', () => {
     const result = applyTargetCompanyListMigration({}, null)
     expect(result.bossConfig.expectCompanies).toEqual([])
-    expect(result.bossConfig.configVersion).toBe(1)
+    expect(result.bossConfig).not.toHaveProperty('configVersion')
   })
 
   it('版本号已满足时不再迁移', () => {
@@ -67,6 +68,32 @@ describe('applyTargetCompanyListMigration', () => {
     expect(result.migrated).toBe(false)
     expect(result.bossConfig.expectCompanies).toEqual(['新结构'])
     expect(result.bossConfig.configVersion).toBe(2)
+  })
+})
+
+describe('finalizeBossConfigVersion', () => {
+  it('没有共享开关时写入当前版本', () => {
+    const result = finalizeBossConfigVersion({ expectCompanies: ['公司'] })
+    expect(result.versionWritten).toBe(true)
+    expect(result.bossConfig.configVersion).toBe(1)
+    expect(result.bossConfig.expectCompanies).toEqual(['公司'])
+  })
+
+  it('共享开关仍在时不写版本号', () => {
+    const result = finalizeBossConfigVersion({
+      fieldsForUseCommonConfig: { city: true },
+      expectCompanies: ['公司']
+    })
+    expect(result.versionWritten).toBe(false)
+    expect(result.bossConfig).not.toHaveProperty('configVersion')
+    expect(result.bossConfig.fieldsForUseCommonConfig).toEqual({ city: true })
+  })
+
+  it('已是当前或更高版本时不重复写', () => {
+    expect(finalizeBossConfigVersion({ configVersion: 1 }).versionWritten).toBe(false)
+    const higher = finalizeBossConfigVersion({ configVersion: 2 })
+    expect(higher.versionWritten).toBe(false)
+    expect(higher.bossConfig.configVersion).toBe(2)
   })
 })
 

@@ -47,15 +47,23 @@ test.describe('已读不回提醒器配置页（非 BOSS）', () => {
   let app: ElectronApplication
   let page: Page
 
-  async function launch(autoReminderOverride: Record<string, unknown> = {}) {
+  async function launch(
+    autoReminderOverride: Record<string, unknown> = {},
+    bossExtra: Record<string, unknown> = {},
+    extraConfig: Record<string, unknown> = {}
+  ) {
     runtimeDir = createIsolatedRuntimeDir()
     fs.writeFileSync(
       path.join(runtimeDir, 'config', 'boss.json'),
       JSON.stringify({
         ...BASE_BOSS,
+        ...bossExtra,
         autoReminder: { ...BASE_BOSS.autoReminder, ...autoReminderOverride }
       })
     )
+    for (const [name, content] of Object.entries(extraConfig)) {
+      fs.writeFileSync(path.join(runtimeDir, 'config', name), JSON.stringify(content))
+    }
     app = await launchApp(runtimeDir)
     page = await app.firstWindow()
     await expect
@@ -123,6 +131,23 @@ test.describe('已读不回提醒器配置页（非 BOSS）', () => {
     const box = page.locator('.el-message-box', { hasText: '简历内容无效' })
     await expect(box).toBeVisible({ timeout: 10_000 })
     await expect(box.getByRole('button', { name: '好的，去编辑我的简历' })).toBeVisible()
+  })
+
+  test('催单页保存不替主配置完成共享迁移：保留开关与 configVersion 0', async () => {
+    await launch({}, { configVersion: 0, fieldsForUseCommonConfig: { city: true } })
+
+    await page.evaluate(() =>
+      window.electron.ipcRenderer.invoke(
+        'save-config-file-from-ui',
+        JSON.stringify({ autoReminder: { throttleIntervalMinutes: 10 } })
+      )
+    )
+
+    const boss = JSON.parse(
+      fs.readFileSync(path.join(runtimeDir, 'config', 'boss.json'), 'utf-8')
+    )
+    expect(boss.configVersion).toBe(0)
+    expect(boss.fieldsForUseCommonConfig).toEqual({ city: true })
   })
 
   test('切到大模型后“还原默认提示词模板”写入 storage 模板文件', async () => {
