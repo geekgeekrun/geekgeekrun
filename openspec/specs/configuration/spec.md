@@ -12,7 +12,7 @@ TBD - created by archiving change baseline-project-state. Update Purpose after a
 #### Scenario: 首次运行填充模板到用户目录
 
 - **WHEN** 进程首次启动、未设置 `GEEKGEEKRUN_HOME`，且 `~/.geekgeekrun/config/boss.json` 尚不存在
-- **THEN** 系统创建 `~/.geekgeekrun/{config,storage}` 目录，并把 `boss.json`、`dingtalk.json`、`target-company-list.json`、`llm.json` 的模板内容写入 `config/`
+- **THEN** 系统创建 `~/.geekgeekrun/{config,storage}` 目录，并把 `boss.json`、`dingtalk.json`、`llm.json` 的模板内容写入 `config/`
 
 #### Scenario: 环境变量指定运行时根目录
 
@@ -39,6 +39,12 @@ TBD - created by archiving change baseline-project-state. Update Purpose after a
 
 - **WHEN** 全新安装或旧版本升级后首次启动
 - **THEN** 系统 MUST NOT 创建 `common-job-condition-config.json`；已存在的同名文件 SHALL 保留在磁盘上，但不再被任何流程读取
+
+#### Scenario: 公司名单并入 boss.json 后不再补种独立文件
+
+- **WHEN** 全新安装首次启动，或旧用户的 `target-company-list.json` 仍存在
+- **THEN** 系统 MUST NOT 创建或改写 `target-company-list.json`
+- **AND** 已存在的旧文件 SHALL 保留在磁盘上作为备份，但不再被任何流程读取或写入
 
 ### Requirement: 运行时目录在进程树内的一致继承
 
@@ -95,7 +101,7 @@ TBD - created by archiving change baseline-project-state. Update Purpose after a
 
 ### Requirement: boss.json 自动开聊主配置字段
 
-`boss.json` SHALL 作为自动开聊核心的主配置，覆盖推荐流筛选组合（`combineRecommendJobFilterType`、`anyCombineRecommendJobFilter`、`staticCombineRecommendJobFilterConditions`）、职位匹配正则（`expectJobNameRegExpStr` / `expectJobTypeRegExpStr` / `expectJobDescRegExpStr`，及旧版单一 `expectJobRegExpStr` 回退）、城市/薪资/工作年限过滤与不匹配策略、活跃度判定（`jobNotActiveStrategy`、`markAsNotActiveSelectedTimeRange`）、职位来源（`jobSourceList`）、节流（`isSageTimeEnabled` / `sageTimeOpTimes` / `sageTimePauseMinute`）、屏蔽公司名（`blockCompanyNameRegExpStr`）、AI 职位筛选方式（`jobFilterMatchType`：`regex` / `ai`）与 Prompt（`jobFilterLlmPrompt`，仅 `ai` 且非空时启用）、无回复催单（`autoReminder` 子对象）。枚举型字段的数值含义 SHALL 引用 `sqlite-plugin/src/enums.ts` 的取值。系统 MUST 允许 `index.mjs` 以 `?? 默认值` 形式读取模板中未声明的键（如 `expectSalaryLow/High`、`expectWorkExpList` 等），这些键仅在 UI 写入后落盘，在此之前由代码默认值兜底，因此模板不是「全部可用配置」的完整清单。
+`boss.json` SHALL 作为自动开聊核心的主配置，覆盖推荐流筛选组合（`combineRecommendJobFilterType`、`anyCombineRecommendJobFilter`、`staticCombineRecommendJobFilterConditions`）、职位匹配正则（`expectJobNameRegExpStr` / `expectJobTypeRegExpStr` / `expectJobDescRegExpStr`，及旧版单一 `expectJobRegExpStr` 回退）、城市/薪资/工作年限过滤与不匹配策略、期望投递公司（`expectCompanies`，字符串数组）、活跃度判定（`jobNotActiveStrategy`、`markAsNotActiveSelectedTimeRange`）、职位来源（`jobSourceList`）、节流（`isSageTimeEnabled` / `sageTimeOpTimes` / `sageTimePauseMinute`）、屏蔽公司名（`blockCompanyNameRegExpStr`）、AI 职位筛选方式（`jobFilterMatchType`：`regex` / `ai`）与 Prompt（`jobFilterLlmPrompt`，仅 `ai` 且非空时启用）、无回复催单（`autoReminder` 子对象）以及配置版本（`configVersion`，当前为 `1`）。枚举型字段的数值含义 SHALL 引用 `sqlite-plugin/src/enums.ts` 的取值。系统 MUST 允许 `index.mjs` 以 `?? 默认值` 形式读取模板中未声明的键（如 `expectSalaryLow/High`、`expectWorkExpList` 等），这些键仅在 UI 写入后落盘，在此之前由代码默认值兜底，因此模板不是「全部可用配置」的完整清单。
 
 #### Scenario: 旧版单一正则回退填充三分字段
 
@@ -112,9 +118,15 @@ TBD - created by archiving change baseline-project-state. Update Purpose after a
 - **WHEN** `sageTimePauseMinute` 被设为 `0`
 - **THEN** 系统关闭「贤者时间」节流
 
+#### Scenario: 期望投递公司从 boss.json 读取
+
+- **WHEN** 自动开聊 worker 启动并读取筛选配置
+- **THEN** 期望公司名单 MUST 来自 `boss.json.expectCompanies`
+- **AND** MUST NOT 读取 `target-company-list.json`
+
 ### Requirement: llm.json、dingtalk.json 与公司名单文件
 
-`llm.json` SHALL 为一个数组，每个元素描述一个 OpenAI 兼容供应商，字段含 `providerCompleteApiUrl`、`providerApiSecret`、`model`、`enabled`、`serveWeight`、`_extra`；催单流程 MUST 过滤掉 `enabled` 为假的项，并按 `serveWeight`（限制在 `[1,100]`、向下取整）做加权随机挑选，且当列表仅一项时强制 `enabled=true` 并使用单项默认权重。`dingtalk.json` SHALL 仅含 `groupRobotAccessToken` 一个字段，作为钉钉群机器人凭据供 CLI 与 UI 使用。`target-company-list.json` SHALL 为登记于首启种子列表的字符串数组（模板为空数组 `[]`），是被读取的真实运行时文件；`sample-company-list.json` MUST 不在首启种子列表中、不经 `runtime-file-utils.mjs` 装载，而是由渲染进程以 ESM `import` 引入的只读示例预设，供用户一键填入表单。
+`llm.json` SHALL 为一个数组，每个元素描述一个 OpenAI 兼容供应商，字段含 `providerCompleteApiUrl`、`providerApiSecret`、`model`、`enabled`、`serveWeight`、`_extra`；催单流程 MUST 过滤掉 `enabled` 为假的项，并按 `serveWeight`（限制在 `[1,100]`、向下取整）做加权随机挑选，且当列表仅一项时强制 `enabled=true` 并使用单项默认权重。`dingtalk.json` SHALL 仅含 `groupRobotAccessToken` 一个字段，作为钉钉群机器人凭据供 CLI 与 UI 使用。期望投递公司 SHALL 作为 `boss.json.expectCompanies` 字符串数组存储，是唯一活动的运行时来源；旧 `target-company-list.json` MUST NOT 登记于首启种子列表、MUST NOT 被程序写入或读取（迁移时除外），仅作为备份保留。`sample-company-list.json` MUST 不在首启种子列表中、不经 `runtime-file-utils.mjs` 装载，而是由渲染进程以 ESM `import` 引入的只读示例预设，供用户一键填入表单。
 
 #### Scenario: 按权重加权随机挑选 LLM 供应商
 
@@ -124,7 +136,8 @@ TBD - created by archiving change baseline-project-state. Update Purpose after a
 #### Scenario: target 与 sample 名单职责区分
 
 - **WHEN** 系统需要读取运行时的期望公司名单
-- **THEN** 系统读取会被首启种子的 `target-company-list.json`，而非仅供前端预设填充的 `sample-company-list.json`
+- **THEN** 系统读取 `boss.json.expectCompanies`，而非仅供前端预设填充的 `sample-company-list.json`
+- **AND** 旧 `target-company-list.json` 不再作为运行时来源
 
 ### Requirement: 存储文件与按需生成模板
 
@@ -167,7 +180,7 @@ TBD - created by archiving change baseline-project-state. Update Purpose after a
 
 当 `boss.json` 存在 `fieldsForUseCommonConfig` 且其中至少一个字段组为真时，系统 SHALL 通过两条显式路径完成一次性合并迁移；`runtime-file-utils.mjs` 在 import 加载期 MUST NOT 自动迁移：
 
-- **UI 路径**：`fetch-config-file-content` 返回配置前，SHALL 按开关把共享值解析进返回的 `boss.json` 与 `target-company-list.json`（只读回填，MUST NOT 写盘）；主配置页保存时 SHALL 携带“完成迁移”标记，主进程保存处理器收到标记后 MUST 删除 `boss.json.fieldsForUseCommonConfig`，并由表单中已回填的值写入 `boss.json` 与 `target-company-list.json`。
+- **UI 路径**：`fetch-config-file-content` 返回配置前，SHALL 按开关把共享值解析进返回的 `boss.json`（只读回填，MUST NOT 写盘）；主配置页保存时 SHALL 携带“完成迁移”标记，主进程保存处理器收到标记后 MUST 删除 `boss.json.fieldsForUseCommonConfig`，并由表单中已回填的值写入 `boss.json`。
 - **脚本路径**：自动开聊 worker 与已读不回催单 worker 在读取任何配置之前 SHALL 调用迁移函数；没有开关时是 no-op，有开关时按下列规则合并并删除开关。
 
 字段组合并规则：
@@ -176,26 +189,26 @@ TBD - created by archiving change baseline-project-state. Update Purpose after a
 - `salary` 为真：把共享配置的 `expectSalaryCalculateWay` / `expectSalaryLow` / `expectSalaryHigh` 写入 `boss.json` 同名字段；
 - `jobDetail` 为真：把共享配置的 `jobDetailRegExpMatchLogic` / `expectJobNameRegExpStr` / `expectJobTypeRegExpStr` / `expectJobDescRegExpStr` 写入 `boss.json` 同名字段；
 - `blockCompanyNameRegExpStr` 为真：把共享配置的同名字段写入 `boss.json`；
-- `expectCompanies` 为真：把共享配置的 `expectCompanies` 字符串数组写入 `target-company-list.json`。
+- `expectCompanies` 为真：把共享配置的 `expectCompanies` 字符串数组写入 `boss.json.expectCompanies`。
 
-脚本路径的迁移 MUST 先写 `target-company-list.json`、后写 `boss.json`，并在后一步移除 `boss.json.fieldsForUseCommonConfig`；未勾选的字段组 MUST 保持原值。共享文件缺失或无法解析时，系统 MUST NOT 编造或清空任何私有配置值，只移除开关。迁移 MUST 幂等：没有该开关时再次调用 MUST 不做任何写入。共享配置文件本身 MUST NOT 被删除。
+共享配置迁移 MUST 先完成 `boss.json` 配置版本迁移（如需要），再应用共享值；共享值中的公司名单覆盖版本迁移从旧文件得到的名单。未勾选的字段组 MUST 保持原值。共享文件缺失或无法解析时，系统 MUST NOT 编造或清空任何私有配置值，只移除开关。迁移 MUST 幂等：没有该开关时再次调用 MUST 不做任何写入。共享配置文件本身 MUST NOT 被删除。
 
 #### Scenario: UI 回填共享值但不写盘
 
 - **WHEN** `boss.json` 仍含 `fieldsForUseCommonConfig`，用户打开主配置页
-- **THEN** `fetch-config-file-content` 返回的 `boss.json` / `target-company-list.json` SHALL 是已应用共享值的有效值
-- **AND** 磁盘上的 `boss.json` 与 `target-company-list.json` MUST 保持原样，开关仍然存在
+- **THEN** `fetch-config-file-content` 返回的 `boss.json` SHALL 是已应用共享值的有效值
+- **AND** 磁盘上的 `boss.json` MUST 保持原样，开关仍然存在
 
 #### Scenario: UI 保存完成迁移
 
 - **WHEN** 用户在主配置页点击保存，且页面加载时检测到遗留开关
 - **THEN** 保存处理器 SHALL 写入表单中已回填的筛选值，并移除 `boss.json.fieldsForUseCommonConfig`
-- **AND** 期望公司名单 SHALL 写入 `target-company-list.json`
+- **AND** 期望公司名单 SHALL 写入 `boss.json.expectCompanies`
 
 #### Scenario: UI 只打开不保存
 
 - **WHEN** 用户打开主配置页后关闭，没有点击保存
-- **THEN** 系统 MUST NOT 改写 `boss.json` 或 `target-company-list.json`
+- **THEN** 系统 MUST NOT 改写 `boss.json`
 - **AND** 开关保留，等待下一次 UI 保存或 worker 启动迁移
 
 #### Scenario: worker 启动时迁移
@@ -214,7 +227,7 @@ TBD - created by archiving change baseline-project-state. Update Purpose after a
 
 - **WHEN** `fieldsForUseCommonConfig` 的 `city`、`salary`、`jobDetail`、`blockCompanyNameRegExpStr`、`expectCompanies` 均为真
 - **THEN** 共享配置中的城市、薪资、三正则与匹配逻辑、屏蔽公司正则被写入 `boss.json`
-- **AND** 共享配置的期望公司数组被写入 `target-company-list.json`
+- **AND** 共享配置的期望公司数组被写入 `boss.json.expectCompanies`
 - **AND** `boss.json.fieldsForUseCommonConfig` 被移除
 
 #### Scenario: 只勾选部分字段组
@@ -230,16 +243,82 @@ TBD - created by archiving change baseline-project-state. Update Purpose after a
 #### Scenario: 共享文件缺失或损坏
 
 - **WHEN** `fieldsForUseCommonConfig` 有真值，但 `common-job-condition-config.json` 不存在或不是合法 JSON
-- **THEN** 系统不修改 `boss.json` 与 `target-company-list.json` 中的任何业务字段
+- **THEN** 系统不修改 `boss.json` 中的任何业务字段
 - **AND** 迁移仍移除 `fieldsForUseCommonConfig`，且不因读取失败中断进程启动
 
 #### Scenario: 重复加载保持幂等
 
 - **WHEN** 同一运行时目录在迁移完成后再次调用迁移函数
-- **THEN** 系统不再写 `boss.json` 或 `target-company-list.json`，文件内容保持不变
+- **THEN** 系统不再写 `boss.json`，文件内容保持不变
 
 #### Scenario: 迁移后运行期只读私有配置
 
 - **WHEN** 迁移完成且磁盘上仍保留 `common-job-condition-config.json`，自动开聊或催单流程启动
-- **THEN** 两者 MUST 只从 `boss.json` 与 `target-company-list.json` 读取筛选字段
+- **THEN** 两者 MUST 只从 `boss.json` 读取筛选字段
 - **AND** MUST NOT 读取或引用 `common-job-condition-config.json`
+
+### Requirement: boss.json 配置版本与公司名单合并迁移
+
+`boss.json` SHALL 使用整数 `configVersion` 标识配置结构版本，当前版本为 `1`。当 `configVersion` 缺失、非整数或小于 `1` 时，系统 SHALL 在下列两个显式时机执行公司名单迁移：
+
+- **UI 路径**：`fetch-config-file-content` 返回前，用旧 `target-company-list.json` 回填返回的 `boss.json.expectCompanies`（只读，不写盘、不改版本号）；保存处理器在写 `boss.json` 前完成迁移并写入 `configVersion: 1`。
+- **脚本路径**：自动开聊 worker 在读取配置前、已读不回催单 worker 在读取配置前，调用统一迁移函数完成迁移并写入 `configVersion: 1`。
+
+迁移规则：
+
+- 旧文件为合法字符串数组时，以其内容覆盖 `boss.json.expectCompanies`；
+- 旧文件缺失或损坏时，保留 `boss.json.expectCompanies` 已有值；没有则写空数组，并记录日志；
+- 迁移 MUST NOT 删除、改写或重新创建 `target-company-list.json`；
+- `configVersion >= 1` 时 MUST NOT 再用旧文件覆盖 `boss.json.expectCompanies`；
+- 迁移与保存 MUST 幂等：重复执行不改变已迁移的值。
+
+未来 `boss.json` 结构变化时，SHALL 递增 `configVersion` 并按版本顺序执行新增迁移步骤。
+
+#### Scenario: 旧配置首次迁移
+
+- **WHEN** `boss.json` 没有 `configVersion`，且 `target-company-list.json` 为 `["A 公司","B 公司"]`
+- **THEN** 迁移后 `boss.json.expectCompanies` SHALL 为 `["A 公司","B 公司"]`
+- **AND** `boss.json.configVersion` SHALL 为 `1`
+- **AND** `target-company-list.json` MUST 保持原内容不变
+
+#### Scenario: UI 打开时回填但不写盘
+
+- **WHEN** `boss.json` 的 `configVersion` 小于 `1`，用户打开主配置页
+- **THEN** 表单中的期望公司 SHALL 显示旧文件里的名单
+- **AND** 磁盘上的 `boss.json` MUST NOT 被改写
+
+#### Scenario: UI 保存完成迁移
+
+- **WHEN** 用户在主配置页保存，且 `configVersion` 小于 `1`
+- **THEN** 保存处理器 SHALL 写入 `boss.json.expectCompanies` 与 `configVersion: 1`
+- **AND** MUST NOT 写 `target-company-list.json`
+
+#### Scenario: 已迁移配置不再被旧文件覆盖
+
+- **WHEN** `boss.json.configVersion >= 1`，且旧 `target-company-list.json` 仍存在
+- **THEN** 读取与保存 MUST 使用 `boss.json.expectCompanies`
+- **AND** 旧文件内容 MUST NOT 覆盖 `boss.json.expectCompanies`
+
+#### Scenario: 旧文件缺失
+
+- **WHEN** `boss.json` 没有 `configVersion`，且 `target-company-list.json` 不存在
+- **THEN** 迁移 SHALL 保留 `boss.json.expectCompanies` 已有值；没有则写空数组
+- **AND** `configVersion` SHALL 写入 `1`
+
+#### Scenario: 旧文件损坏
+
+- **WHEN** `target-company-list.json` 存在但不是合法 JSON
+- **THEN** 迁移 MUST NOT 清空 `boss.json.expectCompanies` 已有值
+- **AND** 旧文件 MUST 保留在磁盘上，供人工恢复
+
+#### Scenario: 共享配置与公司名单同时迁移
+
+- **WHEN** 配置同时存在 `fieldsForUseCommonConfig.expectCompanies = true` 与旧的 `target-company-list.json`
+- **THEN** 系统 SHALL 先按版本迁移旧文件，再用共享配置的公司名单覆盖
+- **AND** 最终 `boss.json.expectCompanies` SHALL 等于共享配置的名单
+
+#### Scenario: 未来版本递增
+
+- **WHEN** `boss.json` 结构在后续版本变化并需要新的迁移
+- **THEN** `configVersion` SHALL 递增，迁移按版本顺序执行
+- **AND** 已处于更高版本的配置 MUST NOT 被旧迁移覆盖
