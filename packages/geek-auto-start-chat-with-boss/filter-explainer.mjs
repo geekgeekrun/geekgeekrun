@@ -6,6 +6,7 @@
  */
 
 import { ACTIVE_TIME_RANGE_LABELS } from './filter-rule-generator.mjs'
+import { activeDescList } from './constant.mjs'
 
 export const FILTER_EXPLANATION_FIELDS = Object.freeze([
   'expectCompanies',
@@ -95,6 +96,16 @@ function activityRangeText() {
   return ACTIVE_TIME_RANGE_LABELS.map((label, index) => `${index}=${label}`).join('，')
 }
 
+/** 滑块之外的更高档位（昨日活跃/今日活跃/刚刚活跃），总是匹配 */
+const ACTIVE_LABELS_ABOVE_SLIDER = activeDescList.slice(ACTIVE_TIME_RANGE_LABELS.length)
+
+function activityRangeExample(index = 6) {
+  const selected = ACTIVE_TIME_RANGE_LABELS[index]
+  const next = ACTIVE_TIME_RANGE_LABELS[index + 1]
+  const inactive = ACTIVE_TIME_RANGE_LABELS.slice(1, index + 1).join('、')
+  return `例如选择 ${index}（${selected}），${inactive} 都判为不活跃、不匹配，至少「${next}」才匹配`
+}
+
 function buildSystemPrompt() {
   return [
     '你是职位筛选条件解读助手。把用户当前的筛选配置解释成自然语言，帮助用户理解“哪些职位会被匹配、哪些不会”。',
@@ -112,7 +123,7 @@ function buildSystemPrompt() {
     '- expectJobNameRegExpStr：职位名称正则，命中才通过（不是黑名单）；不区分大小写。排除某些词必须写负向先行断言，例如 ^(?!.*(外包|驻场))。',
     '- expectJobTypeRegExpStr：BOSS 职位类型/分类名称正则，命中才通过；应使用 BOSS 官方分类名称。',
     '- expectJobDescRegExpStr：职位描述全文正则，命中才通过；不区分大小写，描述里的换行已去掉。',
-    `- markAsNotActiveSelectedTimeRange：活跃度门槛，0-10；0=不筛选，${activityRangeText()}。大于 0 时，活跃度低于门槛（含门槛档）的职位不匹配；无法解析活跃度时按最不活跃处理。`,
+    `- markAsNotActiveSelectedTimeRange：活跃度滑块位置，0-10；${activityRangeText()}。滑块从「半年前活跃」到所选档位为止的整个蓝色高亮区间（含所选档位本身）都判为不活跃、不匹配；只有比所选档位更新的档位才匹配。${activityRangeExample()}。BOSS 原文案还有比「${ACTIVE_TIME_RANGE_LABELS.at(-1)}」更新的 ${ACTIVE_LABELS_ABOVE_SLIDER.join('、')}，这些总是匹配。无法解析活跃度时按最不活跃（半年前活跃）处理，因此也不匹配。`,
     '',
     '【本程序的匹配过程】',
     '1. 公司白名单：expectCompanies 非空时，职位公司名必须包含其中任一名称；为空不限制。',
@@ -121,13 +132,13 @@ function buildSystemPrompt() {
     '4. 工作经验：expectWorkExpList 非空时，职位经验文案必须精确出现在列表中。',
     '5. 职位详情：按名称/类型/描述三个正则中已填写的部分判断；jobDetailRegExpMatchLogic=1 要全部命中，=2 任一命中即可；未填写的正则不参与。',
     '6. 薪资：设置了任一边界时，把职位薪资与期望区间比较；月薪按 K 比较，年包按“岗位月薪 × 发薪月数 ÷ 10”折算成万元/年；区间有交集即通过；薪资无法解析则不匹配。',
-    '7. 活跃度：门槛大于 0 时，职位活跃度低于门槛即不匹配；无法解析按最不活跃处理。',
+    '7. 活跃度：滑块蓝色高亮区间内的所有档位（从「半年前活跃」到所选档位，含末端）都判为不活跃、不匹配；只有比所选档位更新的档位才匹配；无法解析活跃度按最不活跃处理，因此也不匹配。',
     '以上任一步不通过，职位即不匹配；全部通过才匹配。',
     '',
     '【输出要求】',
     '用简体中文、纯文本输出，不要 Markdown 表格、不要 HTML、不要代码块。按以下章节组织：',
     '【当前条件总览】用几句话概括这套条件的宽严与主要限制。',
-    '【逐字段解读】逐个说明当前有值的字段；值为空的字段说明“未限制”。',
+    '【逐字段解读】逐个说明当前有值的字段；值为空的字段说明“未限制”。解读活跃度时，先写明滑块停在哪个档位、蓝色高亮区间包含哪些档位，再列出区间内所有不匹配的档位以及至少哪一档才匹配；不要写成「低于第 N 档」或「活跃度低于 N」。',
     '【可能匹配的职位示例】给出 2-3 个说明性示例，包含职位名称、公司、城市、薪资、经验、关键描述，并说明为何匹配。',
     '【可能不匹配的职位示例】给出 2-3 个说明性示例，逐条指出是哪一步导致不匹配。',
     '【边界与注意事项】指出正则写反/过宽、薪资单位、活跃度、空值等容易误解的地方。',
