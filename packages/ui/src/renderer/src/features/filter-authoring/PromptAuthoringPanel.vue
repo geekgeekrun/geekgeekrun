@@ -13,6 +13,9 @@
         <el-button size="small" :loading="ruleLoading" @click="openManualRuleDialog"
           >使用大模型生成筛选条件</el-button
         >
+        <el-button size="small" @click="explanationVisible = true"
+          >使用大模型解读筛选条件</el-button
+        >
       </template>
     </div>
 
@@ -64,6 +67,12 @@
       </template>
     </el-dialog>
 
+    <FilterExplanationDialog
+      v-if="section !== 'prompt'"
+      v-model="explanationVisible"
+      :form="form"
+    />
+
     <el-dialog
       v-if="section !== 'prompt'"
       v-model="ruleVisible"
@@ -97,6 +106,7 @@
 import { onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import PromptWizardDialog, { type WizardConditions } from './PromptWizardDialog.vue'
+import FilterExplanationDialog from './FilterExplanationDialog.vue'
 import { describeGeneratedRuleFields } from './filter-rule-preview'
 import {
   applyFilterRuleFields,
@@ -179,6 +189,7 @@ function handleWizardFinish(conditions: WizardConditions) {
 // ---- Prompt -> 规则 ----
 const ruleLoading = ref(false)
 const ruleVisible = ref(false)
+const explanationVisible = ref(false)
 const ruleFields = ref<Record<string, unknown>>({})
 const ruleEntries = ref<Array<{ key: string; label: string; value: string }>>([])
 const ruleErrors = ref<string[]>([])
@@ -254,6 +265,7 @@ defineExpose({
   previewVisible,
   manualRulePrompt,
   manualRuleVisible,
+  explanationVisible,
   openManualRuleDialog,
   generateManualRules
 })

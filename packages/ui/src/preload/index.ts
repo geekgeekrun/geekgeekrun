@@ -56,6 +56,10 @@ const api = {
       prompt: string
     }): Promise<{ fields: Record<string, unknown>; errors: string[] }> =>
       ipcRenderer.invoke('filter-authoring:generate-rules', payload),
+    explainFilters: (payload: {
+      config?: Record<string, unknown>
+    }): Promise<{ explanation: string }> =>
+      ipcRenderer.invoke('filter-authoring:explain-filters', payload),
     evaluate: (payload: {
       config?: Record<string, unknown>
       jobs?: Array<Record<string, unknown>>

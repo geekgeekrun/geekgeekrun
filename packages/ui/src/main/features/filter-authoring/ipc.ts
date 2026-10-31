@@ -9,6 +9,10 @@ import {
   normalizeRuleGenerationResult,
   parseRuleGenerationJson
 } from '@geekgeekrun/geek-auto-start-chat-with-boss/filter-rule-generator.mjs'
+import {
+  buildFilterExplanationMessages,
+  pickFilterExplanationConfig
+} from '@geekgeekrun/geek-auto-start-chat-with-boss/filter-explainer.mjs'
 import { evaluateJobForRegexFilters } from '@geekgeekrun/geek-auto-start-chat-with-boss/filter-evaluator.mjs'
 import {
   classifyJobListWithLlm,
@@ -21,6 +25,7 @@ import { readConfig } from '../config-store'
 export const FILTER_AUTHORING_CHANNELS = {
   buildPrompt: 'filter-authoring:build-prompt',
   generateRules: 'filter-authoring:generate-rules',
+  explainFilters: 'filter-authoring:explain-filters',
   evaluate: 'filter-authoring:evaluate',
   evaluateAi: 'filter-authoring:evaluate-ai'
 } as const
@@ -34,6 +39,8 @@ type PromptBuildPayload = {
 }
 
 type RuleGeneratePayload = { prompt?: string }
+
+type FilterExplainPayload = { config?: Record<string, unknown> }
 
 type EvaluatePayload = {
   config?: Record<string, unknown>
@@ -107,6 +114,19 @@ export function registerFilterAuthoringIpc(): () => void {
     )
   }
 
+  const onExplainFilters = async (_: unknown, payload: FilterExplainPayload = {}) => {
+    const config = pickFilterExplanationConfig(payload.config ?? {})
+    const llmConfig = await getLlmConfig()
+    if (!llmConfig) throw new Error('LLM_CONFIG_MISSING')
+    const completion = await completes(llmConfig, buildFilterExplanationMessages(config), {
+      maxTokens: 2400,
+      temperature: 0.3
+    })
+    const explanation = completion?.choices?.[0]?.message?.content?.trim()
+    if (!explanation) throw new Error('EMPTY_EXPLANATION')
+    return { explanation }
+  }
+
   const onEvaluate = async (_: unknown, payload: EvaluatePayload = {}) => {
     const jobs = Array.isArray(payload.jobs) ? payload.jobs : []
     const config = payload.config ?? {}
@@ -146,16 +166,19 @@ export function registerFilterAuthoringIpc(): () => void {
 
   ipcMain.removeHandler(FILTER_AUTHORING_CHANNELS.buildPrompt)
   ipcMain.removeHandler(FILTER_AUTHORING_CHANNELS.generateRules)
+  ipcMain.removeHandler(FILTER_AUTHORING_CHANNELS.explainFilters)
   ipcMain.removeHandler(FILTER_AUTHORING_CHANNELS.evaluate)
   ipcMain.removeHandler(FILTER_AUTHORING_CHANNELS.evaluateAi)
   ipcMain.handle(FILTER_AUTHORING_CHANNELS.buildPrompt, onBuildPrompt)
   ipcMain.handle(FILTER_AUTHORING_CHANNELS.generateRules, onGenerateRules)
+  ipcMain.handle(FILTER_AUTHORING_CHANNELS.explainFilters, onExplainFilters)
   ipcMain.handle(FILTER_AUTHORING_CHANNELS.evaluate, onEvaluate)
   ipcMain.handle(FILTER_AUTHORING_CHANNELS.evaluateAi, onEvaluateAi)
 
   return () => {
     ipcMain.removeHandler(FILTER_AUTHORING_CHANNELS.buildPrompt)
     ipcMain.removeHandler(FILTER_AUTHORING_CHANNELS.generateRules)
+    ipcMain.removeHandler(FILTER_AUTHORING_CHANNELS.explainFilters)
     ipcMain.removeHandler(FILTER_AUTHORING_CHANNELS.evaluate)
     ipcMain.removeHandler(FILTER_AUTHORING_CHANNELS.evaluateAi)
   }

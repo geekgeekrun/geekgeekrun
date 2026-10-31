@@ -7,6 +7,7 @@ import { FILTER_RULE_PROMPT_DRAFT_KEY } from './filter-assets'
 
 const buildPrompt = vi.fn()
 const generateRules = vi.fn()
+const explainFilters = vi.fn()
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -15,8 +16,15 @@ beforeEach(() => {
     fields: { expectJobNameRegExpStr: '前端', expectCityList: ['北京'] },
     errors: []
   })
+  explainFilters.mockResolvedValue({ explanation: '当前条件总览：北京的前端岗位。' })
   vi.stubGlobal('api', {
-    filterAuthoring: { buildPrompt, generateRules, evaluate: vi.fn(), evaluateAi: vi.fn() },
+    filterAuthoring: {
+      buildPrompt,
+      generateRules,
+      explainFilters,
+      evaluate: vi.fn(),
+      evaluateAi: vi.fn()
+    },
     getDaemonEndpoint: vi.fn().mockResolvedValue(null)
   })
   vi.stubGlobal('electron', { ipcRenderer: { invoke: vi.fn().mockResolvedValue(undefined) } })
@@ -158,6 +166,7 @@ describe('PromptAuthoringPanel', () => {
     await flushPromises()
     expect(promptWrapper.text()).toContain('从当前正则生成 Prompt')
     expect(promptWrapper.text()).not.toContain('使用大模型生成筛选条件')
+    expect(promptWrapper.text()).not.toContain('使用大模型解读筛选条件')
 
     const ruleWrapper = mount(PromptAuthoringPanel, {
       props: { form: {}, section: 'rule' },
@@ -165,10 +174,28 @@ describe('PromptAuthoringPanel', () => {
     })
     await flushPromises()
     expect(ruleWrapper.text()).toContain('使用大模型生成筛选条件')
+    expect(ruleWrapper.text()).toContain('使用大模型解读筛选条件')
     // 直接基于表单 Prompt 生成的入口已删除，只剩对话框入口
     expect(ruleWrapper.text()).not.toContain('从 Prompt 生成正则')
     expect(ruleWrapper.text()).not.toContain('手动输入 Prompt')
     expect(ruleWrapper.text()).not.toContain('从当前正则生成 Prompt')
+  })
+
+  it('使用大模型解读筛选条件：点击入口后发送当前筛选字段并展示解读', async () => {
+    const wrapper = mountPanel({ expectCityList: ['北京'], expectSalaryLow: 20 })
+    const button = wrapper
+      .findAll('button')
+      .find((it) => it.text() === '使用大模型解读筛选条件')!
+    await button.trigger('click')
+    await flushPromises()
+
+    expect(explainFilters).toHaveBeenCalledWith({
+      config: expect.objectContaining({
+        expectCityList: ['北京'],
+        expectSalaryLow: 20
+      })
+    })
+    expect(wrapper.text()).toContain('当前条件总览')
   })
 
   it('打开向导：显示四个步骤', async () => {

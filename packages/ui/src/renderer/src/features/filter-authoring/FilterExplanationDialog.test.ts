@@ -1,0 +1,90 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import ElementPlus from 'element-plus'
+import FilterExplanationDialog from './FilterExplanationDialog.vue'
+
+const explainFilters = vi.fn()
+const invoke = vi.fn()
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  explainFilters.mockResolvedValue({ explanation: '【当前条件总览】\n北京的前端岗位。' })
+  invoke.mockResolvedValue(undefined)
+  vi.stubGlobal('api', { filterAuthoring: { explainFilters } })
+  vi.stubGlobal('electron', { ipcRenderer: { invoke } })
+})
+
+function mountDialog(form: Record<string, unknown> = {}) {
+  return mount(FilterExplanationDialog, {
+    props: { modelValue: true, form },
+    global: {
+      plugins: [ElementPlus],
+      stubs: {
+        ElDialog: {
+          props: ['modelValue'],
+          template: '<div v-if="modelValue"><slot /><slot name="footer" /></div>'
+        }
+      }
+    }
+  })
+}
+
+describe('FilterExplanationDialog', () => {
+  it('打开时发送筛选字段白名单，并展示纯文本解读', async () => {
+    const wrapper = mountDialog({
+      expectCompanies: '公司A,公司B',
+      expectCityList: ['北京'],
+      expectSalaryLow: 20,
+      dingtalkRobotAccessToken: 'secret-token'
+    })
+    await flushPromises()
+
+    expect(explainFilters).toHaveBeenCalledWith({
+      config: expect.objectContaining({
+        expectCompanies: ['公司A', '公司B'],
+        expectCityList: ['北京'],
+        expectSalaryLow: 20
+      })
+    })
+    const sentConfig = explainFilters.mock.calls[0][0].config
+    expect(sentConfig).not.toHaveProperty('dingtalkRobotAccessToken')
+    expect(wrapper.text()).toContain('当前条件总览')
+    expect(wrapper.find('pre').text()).toContain('北京的前端岗位')
+  })
+
+  it('未配置模型时拉起配置并自动重试', async () => {
+    explainFilters
+      .mockRejectedValueOnce(new Error('LLM_CONFIG_MISSING'))
+      .mockResolvedValueOnce({ explanation: '重试后的解读' })
+    const wrapper = mountDialog({ expectCityList: ['北京'] })
+    await flushPromises()
+
+    expect(invoke).toHaveBeenCalledWith('llm-config')
+    expect(explainFilters).toHaveBeenCalledTimes(2)
+    expect(wrapper.text()).toContain('重试后的解读')
+  })
+
+  it('请求失败展示错误，可点击重试', async () => {
+    explainFilters
+      .mockRejectedValueOnce(new Error('network down'))
+      .mockResolvedValueOnce({ explanation: '重试成功' })
+    const wrapper = mountDialog({})
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('network down')
+    const retry = wrapper.findAll('button').find((it) => it.text() === '重试')
+    expect(retry).toBeTruthy()
+    await retry!.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('重试成功')
+  })
+
+  it('关闭状态不发起请求', async () => {
+    mount(FilterExplanationDialog, {
+      props: { modelValue: false, form: {} },
+      global: { plugins: [ElementPlus] }
+    })
+    await flushPromises()
+    expect(explainFilters).not.toHaveBeenCalled()
+  })
+})

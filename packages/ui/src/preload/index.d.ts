@@ -35,6 +35,9 @@ declare global {
         generateRules: (payload: {
           prompt: string
         }) => Promise<{ fields: Record<string, unknown>; errors: string[] }>
+        explainFilters: (payload: {
+          config?: Record<string, unknown>
+        }) => Promise<{ explanation: string }>
         evaluate: (payload: {
           config?: Record<string, unknown>
           jobs?: Array<Record<string, unknown>>

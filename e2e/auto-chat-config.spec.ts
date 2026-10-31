@@ -248,6 +248,33 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     expect(readTargetCompanyList()).toEqual(['公司A', '公司B'])
   })
 
+  test('使用大模型解读筛选条件：弹窗展示解读且载荷不含凭据', async () => {
+    await launchWithBoss(
+      {
+        expectCityList: ['北京'],
+        expectSalaryCalculateWay: 1,
+        expectSalaryLow: 20,
+        expectJobNameRegExpStr: '前端'
+      },
+      { 'dingtalk.json': { groupRobotAccessToken: 'secret-dingtalk-token' } }
+    )
+    await app.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler('filter-authoring:explain-filters')
+      ipcMain.handle('filter-authoring:explain-filters', async (_event, payload) => ({
+        explanation: `【当前条件总览】\n${JSON.stringify(payload.config)}`
+      }))
+    })
+
+    await page.getByRole('button', { name: '使用大模型解读筛选条件' }).click()
+    const dialog = page.getByRole('dialog', { name: '筛选条件解读' })
+    await expect(dialog).toBeVisible()
+    await expect(dialog).toContainText('当前条件总览')
+    await expect(dialog).toContainText('"expectCityList":["北京"]')
+    await expect(dialog).toContainText('"expectJobNameRegExpStr":"前端"')
+    await expect(dialog).not.toContainText('secret-dingtalk-token')
+    await expect(dialog).not.toContainText('dingtalkRobotAccessToken')
+  })
+
   test('Prompt 生成工具在 AI匹配，Prompt→正则工具在字符串/正则', async () => {
     await launchWithBoss()
     await page.getByRole('tab', { name: 'AI匹配' }).click()
