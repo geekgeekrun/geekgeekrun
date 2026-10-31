@@ -48,6 +48,7 @@ const api = {
     buildPrompt: (payload: {
       form?: Record<string, unknown>
       wizard?: Record<string, unknown>
+      draft?: string
       mode?: 'local' | 'llm'
     }): Promise<{ prompt: string; warning: string | null }> =>
       ipcRenderer.invoke('filter-authoring:build-prompt', payload),

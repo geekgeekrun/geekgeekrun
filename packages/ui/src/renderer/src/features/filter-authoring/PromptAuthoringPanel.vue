@@ -2,11 +2,6 @@
   <div class="prompt-authoring">
     <div class="prompt-authoring__toolbar">
       <template v-if="section !== 'rule'">
-        <span font-size-13px>生成方式</span>
-        <el-select v-model="form.filterPromptGenerationMode" size="small" w120px>
-          <el-option label="本地模板" value="local" />
-          <el-option label="LLM 润色" value="llm" />
-        </el-select>
         <el-button size="small" :loading="generating" @click="handleBuildFromForm"
           >从当前正则生成 Prompt</el-button
         >
@@ -24,7 +19,7 @@
       </template>
     </div>
     <div v-if="section !== 'rule'" font-size-12px class="color-#999" line-height-1.6em>
-      生成方式为“本地模板”时不依赖模型；“LLM 润色”只改写措辞，不会增删条件。生成结果确认后才回填。
+      本地模板生成不依赖模型；需要更自然的措辞时，可在预览中点「AI 润色」——它只改写措辞，不会增删条件。生成结果确认后才回填。
     </div>
     <div v-if="section !== 'prompt'" font-size-12px class="color-#999" line-height-1.6em>
       从当前 Prompt 或手动输入的 Prompt 生成正则/字符串；应用前会先预览并校验。
@@ -34,8 +29,15 @@
       <el-alert v-if="previewWarning" :title="previewWarning" type="warning" :closable="false" />
       <el-input v-model="previewPrompt" type="textarea" :autosize="{ minRows: 8 }" mt10px />
       <template #footer>
-        <el-button @click="previewVisible = false">取消</el-button>
-        <el-button type="primary" @click="applyPreview">应用到 Prompt</el-button>
+        <div class="prompt-preview__footer">
+          <el-button :loading="polishing" :disabled="!previewPrompt.trim()" @click="handlePolish">
+            AI 润色
+          </el-button>
+          <div>
+            <el-button @click="previewVisible = false">取消</el-button>
+            <el-button type="primary" @click="applyPreview">应用到 Prompt</el-button>
+          </div>
+        </div>
       </template>
     </el-dialog>
 
@@ -120,16 +122,17 @@ const props = withDefaults(
 )
 
 const generating = ref(false)
+const polishing = ref(false)
 const previewVisible = ref(false)
 const previewPrompt = ref('')
 const previewWarning = ref<string | null>(null)
 
-async function buildPrompt(payload: Record<string, unknown>) {
+async function buildPrompt(payload: { form?: unknown; wizard?: unknown }) {
   generating.value = true
   try {
     const result = await window.api.filterAuthoring.buildPrompt({
-      ...toIpcPlain(payload),
-      mode: props.form.filterPromptGenerationMode === 'llm' ? 'llm' : 'local'
+      ...(toIpcPlain(payload) as Record<string, unknown>),
+      mode: 'local'
     })
     previewPrompt.value = result.prompt
     previewWarning.value = result.warning
@@ -143,6 +146,25 @@ async function buildPrompt(payload: Record<string, unknown>) {
 
 function handleBuildFromForm() {
   return buildPrompt({ form: toIpcPlain(props.form) })
+}
+
+async function handlePolish() {
+  const draft = previewPrompt.value.trim()
+  if (!draft) return
+  polishing.value = true
+  try {
+    const result = await window.api.filterAuthoring.buildPrompt({
+      form: toIpcPlain(props.form),
+      draft,
+      mode: 'llm'
+    })
+    previewPrompt.value = result.prompt
+    previewWarning.value = result.warning
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : 'AI 润色失败')
+  } finally {
+    polishing.value = false
+  }
 }
 
 function applyPreview() {
@@ -160,7 +182,7 @@ function openWizard() {
 }
 
 function handleWizardFinish(conditions: WizardConditions) {
-  void buildPrompt({ wizard: conditions, mode: 'local' })
+  void buildPrompt({ wizard: conditions })
 }
 
 // ---- Prompt -> 规则 ----
@@ -297,5 +319,11 @@ defineExpose({
   gap: 8px;
   flex-wrap: wrap;
   margin: 4px 0;
+}
+
+.prompt-preview__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
 }
 </style>

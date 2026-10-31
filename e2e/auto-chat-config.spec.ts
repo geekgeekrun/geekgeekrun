@@ -125,6 +125,7 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await expect(
       page.getByRole('button', { name: '从当前正则生成 Prompt' })
     ).toBeVisible()
+    await expect(page.getByText('生成方式')).toHaveCount(0)
     await expect(page.getByRole('button', { name: '从 Prompt 生成正则' })).not.toBeVisible()
 
     await page.getByRole('tab', { name: '字符串/正则匹配' }).click()
@@ -331,6 +332,11 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await expect(preview).toBeVisible()
     await expect(preview.locator('textarea')).toHaveValue(/前端/)
     await expect(aiPrompt).toHaveValue('')
+
+    // AI 润色在预览弹窗里；E2E 的隔离 HOME 没有可用模型，只能验证「保留草稿 + 提示」
+    await preview.getByRole('button', { name: 'AI 润色' }).click()
+    await expect(preview.getByText('没有可用的大语言模型配置，已保留本地草稿')).toBeVisible()
+    await expect(preview.locator('textarea')).toHaveValue(/前端/)
 
     await preview.getByRole('button', { name: '应用到 Prompt' }).click()
     await expect(preview).toBeHidden()

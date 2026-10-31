@@ -42,10 +42,7 @@ function mountPanel(form: Record<string, any>) {
 
 describe('PromptAuthoringPanel', () => {
   it('从当前正则生成草稿，确认后才回填', async () => {
-    const form: Record<string, any> = {
-      jobFilterLlmPrompt: '旧 Prompt',
-      filterPromptGenerationMode: 'local'
-    }
+    const form: Record<string, any> = { jobFilterLlmPrompt: '旧 Prompt' }
     const wrapper = mountPanel(form)
     const button = wrapper
       .findAll('button')
@@ -59,6 +56,32 @@ describe('PromptAuthoringPanel', () => {
     await apply.trigger('click')
     await flushPromises()
     expect(form.jobFilterLlmPrompt).toBe('本地生成的 Prompt')
+  })
+
+  it('不再提供生成方式选择；AI 润色在预览弹窗里，润色的是当前草稿', async () => {
+    buildPrompt
+      .mockResolvedValueOnce({ prompt: '本地生成的 Prompt', warning: null })
+      .mockResolvedValueOnce({ prompt: '润色后的 Prompt', warning: null })
+    const form: Record<string, any> = {}
+    const wrapper = mountPanel(form)
+    expect(wrapper.text()).not.toContain('生成方式')
+    expect(wrapper.text()).not.toContain('LLM 润色')
+
+    await wrapper.findAll('button').find((it) => it.text().includes('从当前正则生成 Prompt'))!.trigger('click')
+    await flushPromises()
+    const textarea = wrapper.find('textarea')
+    await textarea.setValue('用户改过的草稿')
+
+    const polish = wrapper.findAll('button').find((it) => it.text() === 'AI 润色')!
+    expect(polish.attributes('disabled')).toBeUndefined()
+    await polish.trigger('click')
+    await flushPromises()
+
+    expect(buildPrompt).toHaveBeenLastCalledWith(
+      expect.objectContaining({ form, draft: '用户改过的草稿', mode: 'llm' })
+    )
+    expect((wrapper.find('textarea').element as HTMLTextAreaElement).value).toBe('润色后的 Prompt')
+    expect(form.jobFilterLlmPrompt).toBeUndefined()
   })
 
   it('Prompt 转正则先预览，应用后只写生成字段', async () => {

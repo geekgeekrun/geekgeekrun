@@ -29,6 +29,7 @@ declare global {
         buildPrompt: (payload: {
           form?: Record<string, unknown>
           wizard?: Record<string, unknown>
+          draft?: string
           mode?: 'local' | 'llm'
         }) => Promise<{ prompt: string; warning: string | null }>
         generateRules: (payload: {

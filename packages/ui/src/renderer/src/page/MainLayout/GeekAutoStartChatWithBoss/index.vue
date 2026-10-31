@@ -1910,7 +1910,6 @@ const formContent = ref({
   blockCompanyNameRegMatchStrategy: MarkAsNotSuitOp.NO_OP,
   jobFilterLlmPrompt: '',
   jobFilterMatchType: 'regex',
-  filterPromptGenerationMode: 'local',
   fieldsForUseCommonConfig: {}
 })
 
@@ -2077,8 +2076,6 @@ electron.ipcRenderer.invoke('fetch-config-file-content').then((res) => {
     res.config['boss.json']?.jobFilterLlmPrompt?.trim() ?? ''
   formContent.value.jobFilterMatchType =
     res.config['boss.json']?.jobFilterMatchType === 'ai' ? 'ai' : 'regex'
-  formContent.value.filterPromptGenerationMode =
-    res.config['boss.json']?.filterPromptGenerationMode === 'llm' ? 'llm' : 'local'
   formContent.value.fieldsForUseCommonConfig =
     res.config['boss.json']?.fieldsForUseCommonConfig ?? {}
 

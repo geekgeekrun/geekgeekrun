@@ -28,6 +28,8 @@ export const FILTER_AUTHORING_CHANNELS = {
 type PromptBuildPayload = {
   form?: Record<string, unknown>
   wizard?: Record<string, unknown>
+  /** 预览区里用户可能在本地草稿上改过再润色，优先用它而不是重建 */
+  draft?: string
   mode?: 'local' | 'llm'
 }
 
@@ -69,9 +71,12 @@ async function polishPrompt(localDraft: string, conditions: Record<string, unkno
  */
 export function registerFilterAuthoringIpc(): () => void {
   const onBuildPrompt = async (_: unknown, payload: PromptBuildPayload = {}) => {
-    const localDraft = payload.wizard
-      ? buildPromptDraftFromWizard(payload.wizard)
-      : buildPromptDraftFromRegexForm(payload.form ?? {})
+    const draft = typeof payload.draft === 'string' ? payload.draft.trim() : ''
+    const localDraft =
+      draft ||
+      (payload.wizard
+        ? buildPromptDraftFromWizard(payload.wizard)
+        : buildPromptDraftFromRegexForm(payload.form ?? {}))
     if (payload.mode !== 'llm') return { prompt: localDraft, warning: null }
     return polishPrompt(localDraft, payload.form ?? payload.wizard ?? {})
   }
