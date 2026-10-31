@@ -6,6 +6,7 @@ import {
 } from './filter-explainer.mjs'
 
 const form = {
+  // 不在白名单内，即使有值也不能发给模型
   jobFilterMatchType: 'ai',
   jobFilterLlmPrompt: '  只看北京的前端  ',
   expectCompanies: ' 公司A,公司B , ,',
@@ -30,8 +31,6 @@ describe('pickFilterExplanationConfig', () => {
     const config = pickFilterExplanationConfig(form)
     expect(Object.keys(config).sort()).toEqual([...FILTER_EXPLANATION_FIELDS].sort())
     expect(config).toEqual({
-      jobFilterMatchType: 'ai',
-      jobFilterLlmPrompt: '只看北京的前端',
       expectCompanies: ['公司A', '公司B'],
       blockCompanyNameRegExpStr: '外包',
       expectCityList: ['北京', '上海'],
@@ -48,6 +47,8 @@ describe('pickFilterExplanationConfig', () => {
     expect(JSON.stringify(config)).not.toContain('secret')
     expect(config).not.toHaveProperty('dingtalkRobotAccessToken')
     expect(config).not.toHaveProperty('cookie')
+    expect(config).not.toHaveProperty('jobFilterMatchType')
+    expect(config).not.toHaveProperty('jobFilterLlmPrompt')
   })
 
   it('只发送表单中存在的字段', () => {
@@ -63,13 +64,11 @@ describe('pickFilterExplanationConfig', () => {
     ).toBe(0)
   })
 
-  it('匹配方式与匹配逻辑只接受 1/2，异常回落默认值', () => {
+  it('薪资计算方式与详情匹配逻辑只接受 1/2，异常回落默认值', () => {
     const config = pickFilterExplanationConfig({
-      jobFilterMatchType: 'unknown',
       expectSalaryCalculateWay: 9,
       jobDetailRegExpMatchLogic: 9
     })
-    expect(config.jobFilterMatchType).toBe('regex')
     expect(config.expectSalaryCalculateWay).toBe(1)
     expect(config.jobDetailRegExpMatchLogic).toBe(1)
   })
@@ -91,6 +90,9 @@ describe('buildFilterExplanationMessages', () => {
     expect(content).toContain('【逐字段解读】')
     expect(content).toContain('【可能匹配的职位示例】')
     expect(content).toContain('【可能不匹配的职位示例】')
+    expect(content).not.toContain('jobFilterLlmPrompt')
+    expect(content).not.toContain('jobFilterMatchType')
+    expect(content).not.toContain('AI 匹配模式')
   })
 
   it('user 消息只包含当前筛选条件 JSON', () => {
@@ -101,5 +103,7 @@ describe('buildFilterExplanationMessages', () => {
     expect(user.content).toContain('公司A')
     expect(user.content).not.toContain('dingtalk-secret')
     expect(user.content).not.toContain('cookie-secret')
+    expect(user.content).not.toContain('jobFilterLlmPrompt')
+    expect(user.content).not.toContain('jobFilterMatchType')
   })
 })

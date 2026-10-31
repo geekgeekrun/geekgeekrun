@@ -35,6 +35,8 @@ describe('FilterExplanationDialog', () => {
       expectCompanies: '公司A,公司B',
       expectCityList: ['北京'],
       expectSalaryLow: 20,
+      jobFilterMatchType: 'ai',
+      jobFilterLlmPrompt: '不发送的 Prompt',
       dingtalkRobotAccessToken: 'secret-token'
     })
     await flushPromises()
@@ -48,6 +50,8 @@ describe('FilterExplanationDialog', () => {
     })
     const sentConfig = explainFilters.mock.calls[0][0].config
     expect(sentConfig).not.toHaveProperty('dingtalkRobotAccessToken')
+    expect(sentConfig).not.toHaveProperty('jobFilterMatchType')
+    expect(sentConfig).not.toHaveProperty('jobFilterLlmPrompt')
     expect(wrapper.text()).toContain('当前条件总览')
     expect(wrapper.find('pre').text()).toContain('北京的前端岗位')
   })

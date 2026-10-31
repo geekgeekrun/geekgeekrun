@@ -273,6 +273,8 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await expect(dialog).toContainText('"expectJobNameRegExpStr":"前端"')
     await expect(dialog).not.toContainText('secret-dingtalk-token')
     await expect(dialog).not.toContainText('dingtalkRobotAccessToken')
+    await expect(dialog).not.toContainText('jobFilterMatchType')
+    await expect(dialog).not.toContainText('jobFilterLlmPrompt')
   })
 
   test('Prompt 生成工具在 AI匹配，Prompt→正则工具在字符串/正则', async () => {
