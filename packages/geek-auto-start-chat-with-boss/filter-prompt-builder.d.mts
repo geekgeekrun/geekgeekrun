@@ -1,4 +1,11 @@
 export declare const EMPTY_PROMPT_DRAFT: string
+export declare function formatSalaryText(
+  low: unknown,
+  high: unknown,
+  calculateWay: number | undefined
+): string
+export declare function formatWorkExpYearsText(min: unknown, max: unknown): string
+export declare function formatActiveRangeText(upperBound: unknown): string
 export declare function normalizeRegexFormToPromptConditions(
   form?: Record<string, unknown>
 ): Record<string, unknown>

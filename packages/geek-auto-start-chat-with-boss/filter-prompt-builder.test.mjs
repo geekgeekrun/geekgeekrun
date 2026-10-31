@@ -4,6 +4,9 @@ import {
   buildPromptDraftFromRegexForm,
   buildPromptDraftFromWizard,
   buildPromptPolishMessages,
+  formatActiveRangeText,
+  formatSalaryText,
+  formatWorkExpYearsText,
   normalizeRegexFormToPromptConditions,
   renderPromptFromConditions
 } from './filter-prompt-builder.mjs'
@@ -78,13 +81,113 @@ describe('filter-prompt-builder', () => {
       markNotSuitStrategy: 2
     })
     expect(prompt).toContain('杭州')
-    expect(prompt).toContain('年包 15K-25K')
+    expect(prompt).toContain('年包 15万-25万') // 年包的单位是万元，不是 K
+    expect(prompt).not.toContain('15K')
     expect(prompt).toContain('1-3年')
     expect(prompt).toContain('大专')
     expect(prompt).toContain('示例公司')
     expect(prompt).toContain('驻场')
     expect(prompt).toContain('/Java/')
     expect(prompt).toContain('在本地标记不合适')
+  })
+
+  it('向导新字段：经验年限、期望公司描述、职位关键词都进入 Prompt', () => {
+    const prompt = buildPromptDraftFromWizard({
+      cities: ['北京', '上海'],
+      salaryLow: 30,
+      salaryHigh: 50,
+      salaryCalculateWay: 2,
+      workExpYears: { min: 3, max: 5 },
+      companyDescription: '世界500强；不要外包',
+      keywords: ['前端', 'Vue'],
+      activeRange: 7,
+      markNotSuitStrategy: 1
+    })
+    expect(prompt).toContain('北京、上海')
+    expect(prompt).toContain('年包 30万-50万')
+    expect(prompt).toContain('岗位要求的经验为 3-5 年')
+    expect(prompt).toContain('期望的公司：世界500强；不要外包')
+    expect(prompt).toContain('不一定是精确的公司名') // 提醒模型这是描述，不是公司名
+    expect(prompt).toContain('职位关键词：前端、Vue')
+    expect(prompt).toContain('在 BOSS 上标记不合适')
+  })
+
+  it('向导不再带学历：不填就不出现学历行', () => {
+    const prompt = buildPromptDraftFromWizard({ cities: ['北京'] })
+    expect(prompt).not.toContain('学历')
+  })
+
+  it('空态文案不再提学历', () => {
+    expect(EMPTY_PROMPT_DRAFT).not.toContain('学历')
+    expect(buildPromptDraftFromWizard({})).toBe(EMPTY_PROMPT_DRAFT)
+  })
+
+  describe('薪资单位', () => {
+    it.each([
+      [20, 35, 1, '月薪 20K-35K'],
+      [30, 50, 2, '年包 30万-50万'],
+      [30, '', 2, '年包 30万 以上'],
+      ['', 25, 1, '月薪 25K 以下'],
+      [20.5, '', 1, '月薪 20.5K 以上']
+    ])('%s ~ %s（方式 %s）→ %s', (low, high, way, expected) => {
+      expect(formatSalaryText(low, high, way)).toBe(expected)
+    })
+
+    it('两侧都空返回空串；方式缺省按月薪', () => {
+      expect(formatSalaryText('', '', 1)).toBe('')
+      expect(formatSalaryText(10, '', undefined)).toBe('月薪 10K 以上')
+    })
+
+    it('正则表单路径同样按方式带单位', () => {
+      const prompt = buildPromptDraftFromRegexForm({
+        expectSalaryLow: 30,
+        expectSalaryCalculateWay: 2
+      })
+      expect(prompt).toContain('年包 30万 以上')
+    })
+  })
+
+  describe('工作经验年限', () => {
+    it.each([
+      [3, 5, '3-5 年'],
+      [5, '', '5 年以上'],
+      ['', 2, '2 年以内'],
+      [0, 1, '1 年以内'],
+      [3, 3, '3 年'],
+      [5, 3, '3-5 年'], // 上下限写反自动互换
+      [0, 0, '无经验要求（应届生 / 经验不限）'],
+      [0, '', ''],
+      ['', '', ''],
+      [-1, '', '']
+    ])('%s ~ %s → %s', (min, max, expected) => {
+      expect(formatWorkExpYearsText(min, max)).toBe(expected)
+    })
+  })
+
+  describe('活跃度用 BOSS 原文案，不用“第 N 档”', () => {
+    it('把拉杆值翻译成「视为不活跃的范围」和「至少要多活跃」', () => {
+      expect(formatActiveRangeText(1)).toBe(
+        'BOSS 最近活跃时间属于「半年前活跃」的视为不活跃，应跳过；至少「近半年活跃」才算活跃'
+      )
+      expect(formatActiveRangeText(7)).toBe(
+        'BOSS 最近活跃时间属于「半年前活跃～本月活跃」的视为不活跃，应跳过；至少「2周内活跃」才算活跃'
+      )
+      expect(formatActiveRangeText(10)).toContain('至少「昨日活跃」才算活跃')
+    })
+
+    it('0 / 非法值 = 不筛选', () => {
+      for (const value of [0, -1, 99, undefined, null, '', 'abc']) {
+        expect(formatActiveRangeText(value)).toBe('')
+      }
+    })
+
+    it('不出现“档”', () => {
+      for (let i = 1; i <= 13; i += 1) expect(formatActiveRangeText(i)).not.toContain('档')
+    })
+
+    it('进入 Prompt', () => {
+      expect(buildPromptDraftFromWizard({ activeRange: 8 })).toContain('「半年前活跃～2周内活跃」')
+    })
   })
 
   it('正则表单的结构化条件保留匹配逻辑与空数组', () => {

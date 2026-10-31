@@ -1,0 +1,340 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import ElementPlus, { ElMessage } from 'element-plus'
+import PromptWizardDialog from './PromptWizardDialog.vue'
+
+vi.mock('@renderer/utils/gtag', () => ({ gtagRenderer: vi.fn() }))
+
+/** 城市选择器是现成组件（自带大弹窗），这里只验证向导确实用了它并接上 v-model。 */
+const CityChooserStub = {
+  name: 'CityChooser',
+  // 与真实组件一致：multiple 是 Boolean 属性（模板里写裸的 multiple 才会是 true）
+  props: { modelValue: { type: Array, default: null }, multiple: { type: Boolean, default: true } },
+  emits: ['update:modelValue'],
+  template:
+    '<div class="city-chooser-stub"><slot :model-value="modelValue" :show-dialog="() => {}" :clear-value="() => $emit(\'update:modelValue\', [])" /></div>'
+}
+
+const ElDialogStub = {
+  props: ['modelValue'],
+  template: '<div v-if="modelValue" class="dialog-stub"><slot /><slot name="footer" /></div>'
+}
+
+function mountWizard() {
+  return mount(PromptWizardDialog, {
+    props: { modelValue: true },
+    global: {
+      plugins: [ElementPlus],
+      stubs: { CityChooser: CityChooserStub, ElDialog: ElDialogStub }
+    }
+  })
+}
+
+const button = (wrapper: ReturnType<typeof mountWizard>, text: string) =>
+  wrapper.findAll('button').find((it) => it.text() === text)!
+
+beforeEach(() => {
+  vi.restoreAllMocks()
+})
+
+describe('PromptWizardDialog', () => {
+  it('四步：工作地与薪资 → 工作经验 → 公司与关键词 → 活跃度', async () => {
+    const wrapper = mountWizard()
+    const vm = wrapper.vm as any
+    expect(wrapper.text()).toContain('期望城市')
+    expect(wrapper.text()).toContain('期望薪资')
+
+    await button(wrapper, '下一步').trigger('click')
+    expect(vm.step).toBe(1)
+    expect(wrapper.text()).toContain('想找要求几年工作经验的职位')
+
+    await button(wrapper, '下一步').trigger('click')
+    expect(vm.step).toBe(2)
+    expect(wrapper.text()).toContain('期望公司描述')
+    expect(wrapper.text()).toContain('职位关键词')
+
+    await button(wrapper, '下一步').trigger('click')
+    expect(vm.step).toBe(3)
+    expect(wrapper.text()).toContain('活跃度')
+    expect(button(wrapper, '生成草稿')).toBeTruthy()
+
+    await button(wrapper, '上一步').trigger('click')
+    expect(vm.step).toBe(2)
+  })
+
+  it('不再有学历；公司只有一个「期望公司描述」，没有单独的屏蔽公司', async () => {
+    const wrapper = mountWizard()
+    const vm = wrapper.vm as any
+    for (let i = 0; i < 3; i += 1) {
+      expect(wrapper.text()).not.toContain('学历')
+      vm.step += 1
+      await flushPromises()
+    }
+    expect(wrapper.text()).not.toContain('学历')
+    vm.step = 2
+    await flushPromises()
+    expect(wrapper.text()).toContain('期望公司描述')
+    expect(wrapper.text()).not.toContain('屏蔽公司')
+  })
+
+  it('城市用现成的 CityChooser（多选）并回写', async () => {
+    const wrapper = mountWizard()
+    const chooser = wrapper.findComponent({ name: 'CityChooser' })
+    expect(chooser.exists()).toBe(true)
+    expect(chooser.props('multiple')).toBe(true)
+
+    await chooser.vm.$emit('update:modelValue', ['北京', '上海'])
+    await flushPromises()
+    expect((wrapper.vm as any).state.cities).toEqual(['北京', '上海'])
+    expect(wrapper.text()).toContain('北京')
+    expect(wrapper.text()).toContain('上海')
+  })
+
+  describe('薪资：单位随计算方式切换', () => {
+    it('月薪为 K、总包为万；单位提示与后缀同步', async () => {
+      const wrapper = mountWizard()
+      const vm = wrapper.vm as any
+      expect(wrapper.text()).toContain('月薪按「K（千元）」填写')
+      expect(wrapper.text()).toContain('K')
+
+      vm.state.salaryCalculateWay = 2
+      await flushPromises()
+      expect(wrapper.text()).toContain('总包按「万元/年」填写')
+    })
+
+    it('切换计算方式时已填的数字按 12 个月折算（与配置页一致）', async () => {
+      const wrapper = mountWizard()
+      const vm = wrapper.vm as any
+      vm.state.salaryLow = 25
+      vm.state.salaryHigh = 50
+      const group = wrapper.findComponent({ name: 'ElRadioGroup' })
+
+      // 月薪 → 总包：K × 12 ÷ 10
+      vm.state.salaryCalculateWay = 2
+      await group.vm.$emit('change', 2)
+      expect(vm.state.salaryLow).toBe(30)
+      expect(vm.state.salaryHigh).toBe(60)
+
+      // 总包 → 月薪：万 × 10 ÷ 12
+      vm.state.salaryCalculateWay = 1
+      await group.vm.$emit('change', 1)
+      expect(vm.state.salaryLow).toBe(25)
+      expect(vm.state.salaryHigh).toBe(50)
+    })
+
+    it('没填的一侧切换后仍是空', async () => {
+      const wrapper = mountWizard()
+      const vm = wrapper.vm as any
+      vm.state.salaryLow = 20
+      const group = wrapper.findComponent({ name: 'ElRadioGroup' })
+      vm.state.salaryCalculateWay = 2
+      await group.vm.$emit('change', 2)
+      expect(vm.state.salaryLow).toBe(24)
+      expect(vm.state.salaryHigh).toBeUndefined()
+    })
+
+    it('预览句带正确单位', async () => {
+      const wrapper = mountWizard()
+      const vm = wrapper.vm as any
+      vm.state.salaryLow = 30
+      vm.state.salaryHigh = 50
+      vm.state.salaryCalculateWay = 2
+      await flushPromises()
+      expect(wrapper.text()).toContain('将描述为：年包 30万-50万')
+    })
+  })
+
+  describe('工作经验：用户自己填年数', () => {
+    it('只填最少 = N 年以上；只填最多 = N 年以内；都填 = 区间', async () => {
+      const wrapper = mountWizard()
+      const vm = wrapper.vm as any
+      vm.step = 1
+      vm.state.expMin = 5
+      await flushPromises()
+      expect(wrapper.text()).toContain('将描述为：5 年以上')
+
+      vm.state.expMin = undefined
+      vm.state.expMax = 2
+      await flushPromises()
+      expect(wrapper.text()).toContain('将描述为：2 年以内')
+
+      vm.state.expMin = 3
+      vm.state.expMax = 5
+      await flushPromises()
+      expect(wrapper.text()).toContain('将描述为：3-5 年')
+    })
+
+    it('都不填提示不限', async () => {
+      const wrapper = mountWizard()
+      ;(wrapper.vm as any).step = 1
+      await flushPromises()
+      expect(wrapper.text()).toContain('不限工作经验')
+    })
+
+    it('快速填入：点预设直接填好年数', async () => {
+      const wrapper = mountWizard()
+      const vm = wrapper.vm as any
+      vm.step = 1
+      await flushPromises()
+      const chip = wrapper.findAll('.wizard-chip').find((it) => it.text() === '3-5年')!
+      await chip.trigger('click')
+      expect(vm.state.expMin).toBe(3)
+      expect(vm.state.expMax).toBe(5)
+    })
+
+    it('最少大于最多：不让进入下一步', async () => {
+      const warn = vi.spyOn(ElMessage, 'warning').mockImplementation((() => {}) as never)
+      const wrapper = mountWizard()
+      const vm = wrapper.vm as any
+      vm.step = 1
+      vm.state.expMin = 8
+      vm.state.expMax = 3
+      await flushPromises()
+      await button(wrapper, '下一步').trigger('click')
+      expect(vm.step).toBe(1)
+      expect(warn).toHaveBeenCalled()
+    })
+  })
+
+  describe('期望公司描述', () => {
+    it('常用描述点击后追加，不重复追加', async () => {
+      const wrapper = mountWizard()
+      const vm = wrapper.vm as any
+      vm.step = 2
+      await flushPromises()
+      const chip = (text: string) =>
+        wrapper.findAll('.wizard-chip').find((it) => it.text() === text)!
+      await chip('世界500强').trigger('click')
+      await chip('不要外包').trigger('click')
+      await chip('世界500强').trigger('click')
+      expect(vm.state.companyDescription).toBe('世界500强；不要外包')
+    })
+  })
+
+  describe('职位关键词：普通输入框', () => {
+    it('是文本输入框，不是下拉选择', async () => {
+      const wrapper = mountWizard()
+      ;(wrapper.vm as any).step = 2
+      await flushPromises()
+      const input = wrapper.find('.wizard-keywords input')
+      expect(input.exists()).toBe(true)
+      expect(input.attributes('placeholder')).toBe('例如：前端、Vue、TypeScript')
+      expect(wrapper.findComponent({ name: 'ElSelect' }).exists()).toBe(false)
+    })
+
+    it('逗号 / 顿号 / 分号 / 换行分隔，去空去重，并给出识别结果', async () => {
+      const wrapper = mountWizard()
+      const vm = wrapper.vm as any
+      vm.step = 2
+      vm.state.keywordsText = '前端、Vue,TypeScript；前端\n  React  ,,'
+      await flushPromises()
+      expect(wrapper.text()).toContain('将识别为 4 个关键词：前端、Vue、TypeScript、React')
+    })
+
+    it('留空不显示识别结果', async () => {
+      const wrapper = mountWizard()
+      ;(wrapper.vm as any).step = 2
+      await flushPromises()
+      expect(wrapper.text()).not.toContain('将识别为')
+    })
+  })
+
+  it('暂不提供「遇到明确不符合的职位时」的处理方式', async () => {
+    const wrapper = mountWizard()
+    const vm = wrapper.vm as any
+    for (let step = 0; step < 4; step += 1) {
+      vm.step = step
+      await flushPromises()
+      expect(wrapper.text()).not.toContain('遇到明确不符合')
+      expect(wrapper.text()).not.toContain('标记不合适')
+    }
+  })
+
+  describe('活跃度拉杆（与配置页同款）', () => {
+    it('拉杆刻度是 BOSS 原文案，且 0 = 不筛选', async () => {
+      const wrapper = mountWizard()
+      ;(wrapper.vm as any).step = 3
+      await flushPromises()
+      const slider = wrapper.findComponent({ name: 'ElSlider' })
+      expect(slider.exists()).toBe(true)
+      expect(slider.props('max')).toBe(10)
+      const marks = slider.props('marks') as Record<number, any>
+      const label = (index: number) =>
+        typeof marks[index] === 'string' ? marks[index] : marks[index].label
+      expect(label(0)).toBe('不筛选')
+      expect(label(1)).toBe('半年前活跃')
+      expect(label(7)).toBe('本月活跃')
+      expect(label(10)).toBe('3日内活跃')
+      expect(wrapper.text()).toContain('不按活跃度筛选')
+    })
+
+    it('拉到某个值：高亮「视为不活跃」的范围，并给出文字说明（不出现“档”）', async () => {
+      const wrapper = mountWizard()
+      const vm = wrapper.vm as any
+      vm.step = 3
+      vm.state.activeRange = 7
+      await flushPromises()
+      const marks = wrapper.findComponent({ name: 'ElSlider' }).props('marks') as Record<
+        number,
+        any
+      >
+      expect(marks[3].style.color).toBe('#1989FA') // 在范围内的刻度高亮
+      expect(typeof marks[8]).toBe('string') // 范围之外不高亮
+      expect(wrapper.text()).toContain('半年前活跃～本月活跃')
+      expect(wrapper.text()).toContain('至少「2周内活跃」才算活跃')
+      expect(wrapper.text()).not.toContain('档')
+    })
+  })
+
+  describe('完成', () => {
+    it('一个条件都没填：提示并且不抛出 finish', async () => {
+      const warn = vi.spyOn(ElMessage, 'warning').mockImplementation((() => {}) as never)
+      const wrapper = mountWizard()
+      ;(wrapper.vm as any).step = 3
+      await flushPromises()
+      await button(wrapper, '生成草稿').trigger('click')
+      expect(warn).toHaveBeenCalledWith('请至少填写一个条件')
+      expect(wrapper.emitted('finish')).toBeUndefined()
+    })
+
+    it('抛出结构化条件并关闭向导', async () => {
+      const wrapper = mountWizard()
+      const vm = wrapper.vm as any
+      vm.state.cities = ['杭州']
+      vm.state.salaryCalculateWay = 2
+      vm.state.salaryLow = 30
+      vm.state.salaryHigh = 50
+      vm.state.expMin = 3
+      vm.state.expMax = 5
+      vm.state.companyDescription = '  世界500强  '
+      vm.state.keywordsText = '前端、Vue'
+      vm.state.activeRange = 7
+      vm.step = 3
+      await flushPromises()
+      await button(wrapper, '生成草稿').trigger('click')
+
+      expect(wrapper.emitted('finish')?.[0]?.[0]).toEqual({
+        cities: ['杭州'],
+        salaryLow: 30,
+        salaryHigh: 50,
+        salaryCalculateWay: 2,
+        workExpYears: { min: 3, max: 5 },
+        companyDescription: '世界500强',
+        keywords: ['前端', 'Vue'],
+        activeRange: 7
+      })
+      // 不带「不符合时」的处理方式
+      expect(Object.keys(wrapper.emitted('finish')![0][0] as object)).not.toContain(
+        'markNotSuitStrategy'
+      )
+      expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([false])
+    })
+
+    it('取消：只关闭，不抛出条件', async () => {
+      const wrapper = mountWizard()
+      await button(wrapper, '取消').trigger('click')
+      expect(wrapper.emitted('finish')).toBeUndefined()
+      expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([false])
+    })
+  })
+})

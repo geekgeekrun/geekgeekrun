@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
 import PromptAuthoringPanel from './PromptAuthoringPanel.vue'
+import PromptWizardDialog from './PromptWizardDialog.vue'
 import { FILTER_RULE_PROMPT_DRAFT_KEY } from './filter-assets'
 
 const buildPrompt = vi.fn()
@@ -31,7 +32,8 @@ function mountPanel(form: Record<string, any>) {
         ElTableColumn: { template: '<div><slot /></div>' },
         ElDialog: {
           props: ['modelValue'],
-          template: '<div v-if="modelValue" class="dialog-stub"><slot /><slot name="footer" /></div>'
+          template:
+            '<div v-if="modelValue" class="dialog-stub"><slot /><slot name="footer" /></div>'
         }
       }
     }
@@ -40,14 +42,17 @@ function mountPanel(form: Record<string, any>) {
 
 describe('PromptAuthoringPanel', () => {
   it('从当前正则生成草稿，确认后才回填', async () => {
-    const form: Record<string, any> = { jobFilterLlmPrompt: '旧 Prompt', filterPromptGenerationMode: 'local' }
+    const form: Record<string, any> = {
+      jobFilterLlmPrompt: '旧 Prompt',
+      filterPromptGenerationMode: 'local'
+    }
     const wrapper = mountPanel(form)
-    const button = wrapper.findAll('button').find((it) => it.text().includes('从当前正则生成 Prompt'))!
+    const button = wrapper
+      .findAll('button')
+      .find((it) => it.text().includes('从当前正则生成 Prompt'))!
     await button.trigger('click')
     await flushPromises()
-    expect(buildPrompt).toHaveBeenCalledWith(
-      expect.objectContaining({ form, mode: 'local' })
-    )
+    expect(buildPrompt).toHaveBeenCalledWith(expect.objectContaining({ form, mode: 'local' }))
     expect(form.jobFilterLlmPrompt).toBe('旧 Prompt')
 
     const apply = wrapper.findAll('button').find((it) => it.text() === '应用到 Prompt')!
@@ -130,34 +135,47 @@ describe('PromptAuthoringPanel', () => {
     expect(ruleWrapper.text()).not.toContain('从当前正则生成 Prompt')
   })
 
-  it('打开向导并切换步骤', async () => {
+  it('打开向导：显示四个步骤', async () => {
     const wrapper = mountPanel({})
     const button = wrapper.findAll('button').find((it) => it.text().includes('用向导生成 Prompt'))!
     await button.trigger('click')
     await flushPromises()
-    expect(wrapper.text()).toContain('城市与薪资')
+    for (const title of ['工作地与薪资', '工作经验', '公司与关键词', '活跃度']) {
+      expect(wrapper.text()).toContain(title)
+    }
   })
 
-  it('向导完成后用结构化条件生成本地草稿', async () => {
-    const form: Record<string, any> = {}
+  it('向导完成后用结构化条件生成本地草稿（只在确认前不写表单）', async () => {
+    const form: Record<string, any> = { jobFilterLlmPrompt: '旧 Prompt' }
     const wrapper = mountPanel(form)
-    const vm = wrapper.vm as any
-    vm.wizard.cities = ['北京']
-    vm.wizard.keywords = '前端'
-    vm.wizard.activeRange = 5
-    vm.wizard.markStrategy = 1
-    vm.finishWizard()
+    const open = wrapper.findAll('button').find((it) => it.text().includes('用向导生成 Prompt'))!
+    await open.trigger('click')
     await flushPromises()
+
+    const wizard = wrapper.findComponent(PromptWizardDialog)
+    const vm = wizard.vm as any
+    vm.state.cities = ['北京']
+    vm.state.keywordsText = '前端'
+    vm.state.expMin = 3
+    vm.state.expMax = 5
+    vm.state.companyDescription = '世界500强'
+    vm.state.activeRange = 5
+    vm.finish()
+    await flushPromises()
+
     expect(buildPrompt).toHaveBeenCalledWith(
       expect.objectContaining({
         wizard: expect.objectContaining({
           cities: ['北京'],
-          jobNameRegExp: '前端',
-          activeRange: 5,
-          markNotSuitStrategy: 1
+          keywords: ['前端'],
+          workExpYears: { min: 3, max: 5 },
+          companyDescription: '世界500强',
+          activeRange: 5
         }),
         mode: 'local'
       })
     )
+    // 草稿只进预览，不直接覆盖表单
+    expect(form.jobFilterLlmPrompt).toBe('旧 Prompt')
   })
 })

@@ -216,6 +216,100 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     expect(reg.test('前端开发，外包项目，需要驻场。')).toBe(false)
   })
 
+  test('Prompt 生成向导：四步走完，城市选择器多选、薪资单位切换、经验自填、活跃度拉杆', async () => {
+    await launchWithBoss()
+    await page.getByRole('tab', { name: 'AI匹配' }).click()
+    await page.getByRole('button', { name: '用向导生成 Prompt' }).click()
+    const wizard = page.getByRole('dialog', { name: 'Prompt 生成向导' })
+    await expect(wizard).toBeVisible()
+    for (const title of ['工作地与薪资', '工作经验', '公司与关键词', '活跃度']) {
+      await expect(wizard).toContainText(title)
+    }
+    await expect(wizard).not.toContainText('学历')
+
+    // 1 · 城市：用配置页同一个城市选择器，多选
+    await wizard.getByRole('button', { name: '选择城市' }).click()
+    const cityDialog = page.locator('.el-dialog', { hasText: '请选择城市' })
+    await expect(cityDialog).toBeVisible()
+    // Element Plus 复选框的原生 input 视觉隐藏，点 label 触发（与其它城市选择器用例一致）
+    await cityDialog.locator('label.el-checkbox', { hasText: '北京' }).first().click()
+    await cityDialog.locator('label.el-checkbox', { hasText: '上海' }).first().click()
+    await cityDialog.getByRole('button', { name: '确定' }).click()
+    await expect(cityDialog).toBeHidden()
+    await expect(wizard.locator('.el-tag', { hasText: '北京' })).toBeVisible()
+    await expect(wizard.locator('.el-tag', { hasText: '上海' })).toBeVisible()
+
+    // 1 · 薪资：月薪 25~40K，切到总包后按 12 个月折算成 30~48 万
+    const salary = wizard.locator('.wizard-salary__range').getByRole('spinbutton')
+    await salary.nth(0).fill('25')
+    await salary.nth(0).press('Tab')
+    await salary.nth(1).fill('40')
+    await salary.nth(1).press('Tab')
+    await expect(wizard).toContainText('将描述为：月薪 25K-40K')
+    await wizard.getByText('总包（万元/年）').click()
+    await expect(wizard).toContainText('总包按「万元/年」填写')
+    await expect(salary.nth(0)).toHaveValue('30')
+    await expect(salary.nth(1)).toHaveValue('48')
+    await expect(wizard).toContainText('将描述为：年包 30万-48万')
+
+    // 2 · 工作经验：自己填年数
+    await wizard.getByRole('button', { name: '下一步' }).click()
+    await expect(wizard).toContainText('想找要求几年工作经验的职位')
+    const exp = wizard.locator('.wizard-exp__range').getByRole('spinbutton')
+    await exp.nth(0).fill('3')
+    await exp.nth(0).press('Tab')
+    await exp.nth(1).fill('5')
+    await exp.nth(1).press('Tab')
+    await expect(wizard).toContainText('将描述为：3-5 年')
+
+    // 3 · 公司描述 + 关键词
+    await wizard.getByRole('button', { name: '下一步' }).click()
+    await wizard.getByPlaceholder(/^例如：世界500强/).fill('世界500强')
+    await wizard.locator('.wizard-chip', { hasText: '不要外包' }).click()
+    await expect(wizard.getByPlaceholder(/^例如：世界500强/)).toHaveValue('世界500强；不要外包')
+    // 关键词是普通输入框（不是下拉）：逗号 / 顿号分隔
+    const keywordInput = wizard.getByPlaceholder('例如：前端、Vue、TypeScript')
+    await keywordInput.fill('前端、Vue')
+    await expect(wizard).toContainText('将识别为 2 个关键词：前端、Vue')
+    await expect(wizard.locator('.wizard-keywords .el-select')).toHaveCount(0)
+
+    // 4 · 活跃度：配置页同款拉杆；拉到「本月活跃」(7)
+    await wizard.getByRole('button', { name: '下一步' }).click()
+    await expect(wizard).toContainText('不按活跃度筛选')
+    const slider = wizard.getByRole('slider')
+    await slider.focus()
+    for (let i = 0; i < 7; i += 1) await slider.press('ArrowRight')
+    await expect(wizard).toContainText('半年前活跃～本月活跃')
+    await expect(wizard).toContainText('至少「2周内活跃」才算活跃')
+    // 「遇到明确不符合的职位时」暂不提供
+    await expect(wizard).not.toContainText('遇到明确不符合')
+    await expect(wizard).not.toContainText('标记不合适')
+
+    // 生成草稿：先进预览，确认后才回填
+    await wizard.getByRole('button', { name: '生成草稿' }).click()
+    const preview = page.getByRole('dialog', { name: 'Prompt 预览' })
+    await expect(preview).toBeVisible()
+    const draft = preview.locator('textarea')
+    for (const text of [
+      /工作城市：北京、上海/,
+      /年包 30万-48万/,
+      /岗位要求的经验为 3-5 年/,
+      /期望的公司：世界500强；不要外包/,
+      /职位关键词：前端、Vue/,
+      /半年前活跃～本月活跃/
+    ]) {
+      await expect(draft).toHaveValue(text)
+    }
+    await expect(draft).not.toHaveValue(/学历/)
+    await expect(draft).not.toHaveValue(/档/)
+    await expect(draft).not.toHaveValue(/标记不合适/)
+
+    const aiPrompt = page.locator('textarea[placeholder^="例如：只要北京"]')
+    await expect(aiPrompt).toHaveValue('')
+    await preview.getByRole('button', { name: '应用到 Prompt' }).click()
+    await expect(aiPrompt).toHaveValue(/年包 30万-48万/)
+  })
+
   test('职位匹配测试弹窗可正常打开', async () => {
     await launchWithBoss()
     await page.getByRole('button', { name: '职位匹配测试' }).click()

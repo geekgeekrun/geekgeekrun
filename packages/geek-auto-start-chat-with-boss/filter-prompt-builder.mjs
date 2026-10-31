@@ -6,6 +6,8 @@
  * 它的输入始终是这里的本地草稿，避免模型增删条件。
  */
 
+import { activeDescList } from './constant.mjs'
+
 const SALARY_CALCULATE_LABELS = {
   1: '月薪',
   2: '年包'
@@ -37,19 +39,64 @@ function compact(values) {
   return [...new Set(values.map((it) => String(it).trim()).filter(Boolean))]
 }
 
-function formatSalary(low, high, calculateWay) {
-  const unit = SALARY_CALCULATE_LABELS[calculateWay] ?? '月薪'
-  const lowText = low === null || low === undefined || low === '' ? '' : String(low)
-  const highText = high === null || high === undefined || high === '' ? '' : String(high)
-  if (!lowText && !highText) return ''
-  if (lowText && highText) return `${unit} ${lowText}K-${highText}K`
-  if (lowText) return `${unit} ${lowText}K 以上`
-  return `${unit} ${highText}K 以下`
+function toNumberText(value) {
+  if (value === null || value === undefined || value === '') return ''
+  const number = Number(value)
+  return Number.isFinite(number) ? String(number) : ''
 }
 
-function formatRange(upperBound) {
-  if (!(Number(upperBound) > 0)) return ''
-  return `BOSS 活跃度在“${upperBound}”档以内（含该档）视为不活跃`
+/**
+ * 薪资描述。单位随计算方式变：月薪是 K（千元），年包（总包）是万元——
+ * 与配置页一致（月薪 k、总包 W）。此前年包也写成 K，会让 AI 把 30 万读成 30K。
+ */
+export function formatSalaryText(low, high, calculateWay) {
+  const label = SALARY_CALCULATE_LABELS[calculateWay] ?? '月薪'
+  const unit = calculateWay === 2 ? '万' : 'K'
+  const lowText = toNumberText(low)
+  const highText = toNumberText(high)
+  if (!lowText && !highText) return ''
+  if (lowText && highText) return `${label} ${lowText}${unit}-${highText}${unit}`
+  if (lowText) return `${label} ${lowText}${unit} 以上`
+  return `${label} ${highText}${unit} 以下`
+}
+
+function toYears(value) {
+  if (value === null || value === undefined || value === '') return null
+  const number = Number(value)
+  return Number.isFinite(number) && number >= 0 ? number : null
+}
+
+/**
+ * 用户自己填的“要找几年经验的职位”。只给下限是“N 年以上”，只给上限是“N 年以内”，
+ * 下限为 0 等同没有下限；上下限写反时自动互换。
+ */
+export function formatWorkExpYearsText(min, max) {
+  let low = toYears(min)
+  let high = toYears(max)
+  if (low !== null && high !== null && low > high) [low, high] = [high, low]
+  if (low !== null && high !== null) {
+    if (low === high) return high === 0 ? '无经验要求（应届生 / 经验不限）' : `${high} 年`
+    return low === 0 ? `${high} 年以内` : `${low}-${high} 年`
+  }
+  if (high !== null) return `${high} 年以内`
+  if (low !== null && low > 0) return `${low} 年以上`
+  return ''
+}
+
+/**
+ * BOSS 活跃度。`markAsNotActiveSelectedTimeRange` 划一条线：枚举里从最不活跃（半年前活跃）
+ * 到这个值（含）的都算不活跃——与配置页拉杆的蓝色高亮区间一致。
+ * 用 BOSS 页面上的原文案描述（半年前活跃 … 本月活跃），不用“第 N 档”。
+ */
+export function formatActiveRangeText(upperBound) {
+  const index = Number(upperBound)
+  if (!Number.isInteger(index) || index < 1 || index >= activeDescList.length) return ''
+  const inactive = index === 1 ? activeDescList[1] : `${activeDescList[1]}～${activeDescList[index]}`
+  const nextActive = activeDescList[index + 1]
+  return (
+    `BOSS 最近活跃时间属于「${inactive}」的视为不活跃，应跳过` +
+    (nextActive ? `；至少「${nextActive}」才算活跃` : '')
+  )
 }
 
 function formatRegex(label, pattern) {
@@ -58,7 +105,7 @@ function formatRegex(label, pattern) {
 }
 
 export const EMPTY_PROMPT_DRAFT =
-  '当前没有配置任何职位筛选条件。请至少补充城市、薪资、经验、学历、公司或职位关键词后再生成 Prompt。'
+  '当前没有配置任何职位筛选条件。请至少补充城市、薪资、经验、公司或职位关键词后再生成 Prompt。'
 
 /**
  * 把表单里的实际值转成结构化条件。
@@ -70,12 +117,12 @@ export function normalizeRegexFormToPromptConditions(form = {}) {
   const workExp = compact(asArray(form.expectWorkExpList))
   const degrees = compact(asArray(form.expectDegreeList))
   const blockCompanies = compact(asArray(form.blockCompanyNameRegExpStr))
-  const salaryText = formatSalary(
+  const salaryText = formatSalaryText(
     form.expectSalaryLow,
     form.expectSalaryHigh,
     form.expectSalaryCalculateWay
   )
-  const activeRange = formatRange(form.markAsNotActiveSelectedTimeRange)
+  const activeRange = formatActiveRangeText(form.markAsNotActiveSelectedTimeRange)
 
   const regexLines = [
     formatRegex('职位名称', form.expectJobNameRegExpStr),
@@ -107,15 +154,22 @@ export function normalizeWizardToPromptConditions(conditions = {}) {
     companies: compact(asArray(conditions.companies ?? conditions.expectCompanies)),
     workExp: compact(asArray(conditions.workExp ?? conditions.expectWorkExpList)),
     degrees: compact(asArray(conditions.degrees ?? conditions.expectDegreeList)),
+    workExpYearsText: formatWorkExpYearsText(
+      conditions.workExpYears?.min ?? conditions.workExpMin,
+      conditions.workExpYears?.max ?? conditions.workExpMax
+    ),
+    companyDescription:
+      typeof conditions.companyDescription === 'string' ? conditions.companyDescription.trim() : '',
+    keywords: compact(asArray(conditions.keywords)),
     blockCompanies: compact(
       asArray(conditions.blockCompanies ?? conditions.blockCompanyNameRegExpStr)
     ),
-    salaryText: formatSalary(
+    salaryText: formatSalaryText(
       conditions.salaryLow,
       conditions.salaryHigh,
       conditions.salaryCalculateWay
     ),
-    activeRange: formatRange(conditions.activeRange),
+    activeRange: formatActiveRangeText(conditions.activeRange),
     regexLines: [
       formatRegex('职位名称', conditions.jobNameRegExp),
       formatRegex('职位类型/分类', conditions.jobTypeRegExp),
@@ -136,17 +190,29 @@ export function renderPromptFromConditions(conditions = {}) {
   if (conditions.salaryText) {
     lines.push(`薪资要求：${conditions.salaryText}。`)
   }
+  if (conditions.workExpYearsText) {
+    lines.push(`工作经验：岗位要求的经验为 ${conditions.workExpYearsText}（按岗位标注的经验要求判断）。`)
+  }
   if (conditions.workExp?.length) {
     lines.push(`工作经验：${conditions.workExp.join('、')}。`)
   }
   if (conditions.degrees?.length) {
     lines.push(`学历要求：${conditions.degrees.join('、')}。`)
   }
+  if (conditions.companyDescription) {
+    lines.push(
+      `期望的公司：${conditions.companyDescription}（这是对公司的描述，不一定是精确的公司名；` +
+        '请结合你对公司的了解判断，拿不准的不要猜测）。'
+    )
+  }
   if (conditions.companies?.length) {
     lines.push(`只在以下公司中寻找：${conditions.companies.join('、')}。`)
   }
   if (conditions.blockCompanies?.length) {
     lines.push(`排除公司名匹配以下内容的职位：${conditions.blockCompanies.join('、')}。`)
+  }
+  if (conditions.keywords?.length) {
+    lines.push(`职位关键词：${conditions.keywords.join('、')}（职位名称或职位描述与这些方向相关）。`)
   }
   if (conditions.regexLines?.length) {
     const logic =
