@@ -293,7 +293,7 @@
               </div>
             </div>
 
-            <div class="wizard-not-suit-item">
+            <div v-if="keywordList.length" class="wizard-not-suit-item">
               <div class="wizard-field__label">当前职位名称/类型/描述不符合投递条件时：</div>
               <el-select v-model="state.notSuit.jobNotMatchStrategy" class="w100%">
                 <el-option

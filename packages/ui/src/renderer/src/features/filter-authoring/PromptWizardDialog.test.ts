@@ -287,6 +287,10 @@ describe('PromptWizardDialog', () => {
     vm.step = 4
     await flushPromises()
     expect(wrapper.text()).toContain('当前职位工作地与选择的工作地不匹配时')
+    // 没有职位关键词时不展示职位策略
+    expect(wrapper.text()).not.toContain('当前职位名称/类型/描述不符合投递条件时')
+    vm.state.keywordsText = '前端'
+    await flushPromises()
     expect(wrapper.text()).toContain('当前职位名称/类型/描述不符合投递条件时')
     expect(wrapper.text()).not.toContain('当前职位薪资与期望薪资不匹配时')
     expect(wrapper.text()).not.toContain('当前职位工作经验与期望经验不匹配时')
