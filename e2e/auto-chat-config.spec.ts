@@ -811,6 +811,13 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await expect(rules).toContainText('在本地标记不合适')
     await expect(rules).toContainText('在 BOSS 上标记不合适')
     await expect(rules).toContainText('所有职位')
+    // 处理方式/标注范围按组纵向合并：薪资上下限 2 行、职位四行 4 行
+    const bodyRows = rules.locator('.el-table__body tr')
+    await expect(bodyRows.nth(3).locator('td')).toHaveCount(4)
+    await expect(bodyRows.nth(3).locator('td').nth(2)).toHaveAttribute('rowspan', '2')
+    await expect(bodyRows.nth(4).locator('td')).toHaveCount(2)
+    await expect(bodyRows.nth(7).locator('td').nth(2)).toHaveAttribute('rowspan', '4')
+    await expect(bodyRows.nth(8).locator('td')).toHaveCount(2)
     await rules.getByRole('button', { name: '应用到表单' }).click()
 
     await page.getByRole('button', { name: '仅保存配置' }).click()

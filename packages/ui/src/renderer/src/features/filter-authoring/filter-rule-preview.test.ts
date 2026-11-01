@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { describeGeneratedRuleFields } from './filter-rule-preview'
+import { computeRulePreviewRowSpans, describeGeneratedRuleFields } from './filter-rule-preview'
 
 function valueOf(fields: Record<string, unknown>, key: string) {
   return describeGeneratedRuleFields(fields).find((entry) => entry.key === key)?.value
@@ -52,6 +52,7 @@ describe('describeGeneratedRuleFields', () => {
         expectSalaryLow: 20,
         expectWorkExpList: ['3-5年'],
         blockCompanyNameRegExpStr: '外包',
+        jobDetailRegExpMatchLogic: 1,
         expectJobNameRegExpStr: 'Java',
         markAsNotActiveSelectedTimeRange: 7
       },
@@ -80,6 +81,10 @@ describe('describeGeneratedRuleFields', () => {
       handling: '在本地标记不合适',
       scope: '—'
     })
+    expect(byKey.jobDetailRegExpMatchLogic).toMatchObject({
+      handling: '在 BOSS 上标记不合适',
+      scope: '—'
+    })
     expect(byKey.expectJobNameRegExpStr).toMatchObject({
       handling: '在 BOSS 上标记不合适',
       scope: '—'
@@ -89,6 +94,28 @@ describe('describeGeneratedRuleFields', () => {
       scope: '—'
     })
     expect(byKey.expectCompanies).toMatchObject({ handling: '—', scope: '—' })
+  })
+
+  it('薪资上下限与职位四行合并处理列，非分组字段不合并', () => {
+    const rows = [
+      { key: 'expectCompanies' },
+      { key: 'blockCompanyNameRegExpStr' },
+      { key: 'expectCityList' },
+      { key: 'expectSalaryLow' },
+      { key: 'expectSalaryHigh' },
+      { key: 'expectSalaryCalculateWay' },
+      { key: 'expectWorkExpList' },
+      { key: 'jobDetailRegExpMatchLogic' },
+      { key: 'expectJobNameRegExpStr' },
+      { key: 'expectJobTypeRegExpStr' },
+      { key: 'expectJobDescRegExpStr' },
+      { key: 'markAsNotActiveSelectedTimeRange' }
+    ]
+    expect(computeRulePreviewRowSpans(rows)).toEqual([1, 1, 1, 2, 0, 1, 1, 4, 0, 0, 0, 1])
+    // 分组字段不相邻时不强行合并
+    expect(
+      computeRulePreviewRowSpans([{ key: 'expectSalaryLow' }, { key: 'expectCityList' }])
+    ).toEqual([1, 1])
   })
 
   it('其余字段的展示不变', () => {

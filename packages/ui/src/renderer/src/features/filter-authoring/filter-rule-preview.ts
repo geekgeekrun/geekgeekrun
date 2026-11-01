@@ -26,6 +26,38 @@ export const RULE_PREVIEW_LABELS: Record<string, string> = {
 
 const EMPTY_CELL = '—'
 
+/** 处理方式/标注范围两列需要纵向合并的字段组。 */
+export const RULE_PREVIEW_GROUP_KEYS: Record<string, string> = {
+  expectSalaryLow: 'salary',
+  expectSalaryHigh: 'salary',
+  jobDetailRegExpMatchLogic: 'job',
+  expectJobNameRegExpStr: 'job',
+  expectJobTypeRegExpStr: 'job',
+  expectJobDescRegExpStr: 'job'
+}
+
+/**
+ * 生成处理方式/标注范围两列每一行的 rowspan：
+ * 组内第一行返回组大小，其余返回 0（被合并掉）；非分组字段返回 1。
+ */
+export function computeRulePreviewRowSpans(entries: Array<{ key: string }>): number[] {
+  const spans = entries.map(() => 1)
+  let index = 0
+  while (index < entries.length) {
+    const group = RULE_PREVIEW_GROUP_KEYS[entries[index].key]
+    if (!group) {
+      index += 1
+      continue
+    }
+    let end = index + 1
+    while (end < entries.length && RULE_PREVIEW_GROUP_KEYS[entries[end].key] === group) end += 1
+    spans[index] = end - index
+    for (let i = index + 1; i < end; i += 1) spans[i] = 0
+    index = end
+  }
+  return spans
+}
+
 /** 薪资单位随计算方式变：月薪是 K，年包是万元。 */
 function resolveSalaryUnit(fields: Record<string, unknown>): string {
   return Number(fields.expectSalaryCalculateWay) === 2 ? '万' : 'K'
@@ -52,6 +84,7 @@ function resolveHandling(key: string, config: Record<string, number>) {
       return strategyText(config, 'expectSalaryNotMatchStrategy')
     case 'expectWorkExpList':
       return strategyText(config, 'expectWorkExpNotMatchStrategy')
+    case 'jobDetailRegExpMatchLogic':
     case 'expectJobNameRegExpStr':
     case 'expectJobTypeRegExpStr':
     case 'expectJobDescRegExpStr':

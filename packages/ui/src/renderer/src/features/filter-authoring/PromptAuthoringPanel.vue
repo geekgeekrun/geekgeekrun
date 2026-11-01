@@ -100,7 +100,7 @@
         <div v-for="error in ruleErrors" :key="error" font-size-12px>{{ error }}</div>
       </el-alert>
       <div v-if="!ruleEntries.length" mt10px class="color-#999">没有生成可用的字段</div>
-      <el-table v-else :data="ruleEntries" size="small" mt10px>
+      <el-table v-else :data="ruleEntries" size="small" mt10px :span-method="ruleSpanMethod">
         <el-table-column prop="label" label="字段" width="160" />
         <el-table-column prop="value" label="生成内容" min-width="220">
           <template #default="{ row }">
@@ -145,12 +145,12 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { InfoFilled } from '@element-plus/icons-vue'
 import PromptWizardDialog, { type WizardConditions } from './PromptWizardDialog.vue'
 import FilterExplanationDialog from './FilterExplanationDialog.vue'
-import { describeGeneratedRuleFields } from './filter-rule-preview'
+import { computeRulePreviewRowSpans, describeGeneratedRuleFields } from './filter-rule-preview'
 import {
   applyFilterRuleFields,
   readFilterRulePromptDraft,
@@ -281,6 +281,14 @@ const ruleEntries = ref<
 >([])
 const ruleErrors = ref<string[]>([])
 const ruleReasoning = ref('')
+const ruleRowSpans = computed(() => computeRulePreviewRowSpans(ruleEntries.value))
+
+/** 处理方式/标注范围两列：薪资上下限、职位四个字段纵向合并。 */
+function ruleSpanMethod({ columnIndex, rowIndex }: { columnIndex: number; rowIndex: number }) {
+  if (columnIndex < 2) return [1, 1]
+  const span = ruleRowSpans.value[rowIndex] ?? 1
+  return span === 0 ? [0, 0] : [span, 1]
+}
 
 async function requestRules(prompt: string, notSuitConfig: Record<string, number>) {
   const result = await window.api.filterAuthoring.generateRules({ prompt })
