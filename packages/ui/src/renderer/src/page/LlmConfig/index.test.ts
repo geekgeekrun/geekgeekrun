@@ -43,6 +43,7 @@ const savedTwoItems = {
         providerApiSecret: 'secret-1',
         model: 'deepseek-chat',
         reasoningEffort: 'high',
+        explanationMaxTokens: 4096,
         serveWeight: 40,
         enabled: true,
         _extra: { enable_thinking: true },
@@ -125,7 +126,17 @@ describe('LlmConfig 页面', () => {
     const call = invoke.mock.calls.find((c) => c[0] === 'save-llm-config')
     expect(call).toBeTruthy()
     expect(call![1][0].reasoningEffort).toBe('high')
+    expect(call![1][0].explanationMaxTokens).toBe(4096)
     expect(call![1][0]._extra).toEqual({ enable_thinking: true })
+  })
+
+  it('解读最大输出 token 默认 4096', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+    const item = blocks(wrapper)[0]
+      .findAll('.el-form-item')
+      .find((it) => it.text().includes('解读最大输出 token'))!
+    expect((item.find('input').element as HTMLInputElement).value).toBe('4096')
   })
 
   it('点击“添加备用模型”会追加一条配置项', async () => {
@@ -214,6 +225,7 @@ describe('LlmConfig 页面', () => {
         model: 'preset-model',
         providerApiSecret: 'preset-secret',
         providerCompleteApiUrl: 'https://preset.example.com/v1',
+        explanationMaxTokens: 8192,
         serveWeight: 55,
         enabled: true
       }
@@ -232,6 +244,10 @@ describe('LlmConfig 页面', () => {
       .findAll('.el-form-item')
       .find((it) => it.text().includes('从服务提供商处获取的 API Secret'))!
     expect((secretBlock.find('input').element as HTMLInputElement).value).toBe('preset-secret')
+    const tokenBlock = bs[0]
+      .findAll('.el-form-item')
+      .find((it) => it.text().includes('解读最大输出 token'))!
+    expect((tokenBlock.find('input').element as HTMLInputElement).value).toBe('8192')
   })
 
   it('顶部“获取 API Secret”菜单项打开外链（openExternalLink）', async () => {
@@ -281,6 +297,7 @@ describe('LlmConfig 页面', () => {
     expect(call).toBeTruthy()
     expect(call![1]).toHaveLength(1)
     expect(call![1][0].providerCompleteApiUrl).toBe('https://api.deepseek.com/v1')
+    expect(call![1][0].explanationMaxTokens).toBe(4096)
   })
 
   it('多条目且全部禁用时给出告警且不保存', async () => {

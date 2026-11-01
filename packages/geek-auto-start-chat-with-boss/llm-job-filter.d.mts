@@ -3,6 +3,9 @@ export interface LlmConfig {
   providerCompleteApiUrl: string
   providerApiSecret: string
   model: string
+  reasoningEffort?: string
+  explanationMaxTokens?: number
+  _extra?: Record<string, unknown>
 }
 
 export interface LlmJobDecision {

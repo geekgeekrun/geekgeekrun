@@ -50,13 +50,13 @@ watch(
 
 function describeExplanationError(message: string) {
   if (message.includes('EMPTY_EXPLANATION_LENGTH')) {
-    return '解读失败：模型输出被截断（达到 token 上限），请重试或换用非推理模型'
+    return '解读失败：模型输出被截断（达到 token 上限），请在「配置大语言模型」中调大「解读最大输出 token」或换用非推理模型'
   }
   if (message.includes('EMPTY_EXPLANATION_REASONING_ONLY')) {
-    return '解读失败：模型只返回了思考内容，没有给出最终解读，请重试或换用非推理模型'
+    return '解读失败：模型只返回了思考内容，没有给出最终解读，请调大「解读最大输出 token」或换用非推理模型'
   }
   if (message.includes('EMPTY_EXPLANATION')) {
-    return '解读失败：模型返回了空内容，请重试'
+    return '解读失败：模型返回了空内容，请调大「解读最大输出 token」或重试'
   }
   return `解读失败：${message}`
 }

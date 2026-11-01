@@ -3,6 +3,7 @@
   "providerApiSecret": "",
   "model": "",
   "reasoningEffort": "",
+  "explanationMaxTokens": 4096,
   "enabled": true,
   "serveWeight": 100,
   "_extra": {}

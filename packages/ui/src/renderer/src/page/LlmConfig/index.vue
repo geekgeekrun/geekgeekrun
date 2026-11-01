@@ -175,6 +175,19 @@
                   OpenAI o 系列 / GPT-5 可设置；DeepSeek-R1 自动思考，留空即可。
                 </div>
               </el-form-item>
+              <el-form-item prop="explanationMaxTokens" label="解读最大输出 token">
+                <el-input-number
+                  v-model="conf.explanationMaxTokens"
+                  :min="256"
+                  :max="32768"
+                  :step="256"
+                  :precision="0"
+                  controls-position="right"
+                />
+                <div class="color-#999 font-size-12px mt4px">
+                  仅用于「筛选条件解读」；默认 4096，DeepSeek 官网预设 8192。
+                </div>
+              </el-form-item>
               <el-form-item prop="providerApiSecret" label="从服务提供商处获取的 API Secret">
                 <el-input
                   v-model="conf.providerApiSecret"
@@ -285,6 +298,8 @@ interface LlmConfigItem {
   model: string
   /** OpenAI 推理模型的 reasoning_effort；空串表示不设置 */
   reasoningEffort?: string
+  /** 仅用于「筛选条件解读」；缺省 4096 */
+  explanationMaxTokens?: number
   serveWeight: number
   enabled: true
   /** 服务商特有请求参数，原样合并进请求体 */
@@ -305,6 +320,7 @@ function getNewConfigItem(): LlmConfigItem {
     providerApiSecret: '',
     model: '',
     reasoningEffort: '',
+    explanationMaxTokens: 4096,
     serveWeight: 10,
     enabled: true,
     _extra: {}
@@ -356,6 +372,10 @@ const handleCancel = () => {
 
 const handleSubmit = async () => {
   gtagRenderer('submit_clicked', { llm_config_length: formContent.value.length })
+  formContent.value.forEach((conf) => {
+    const value = Number(conf.explanationMaxTokens)
+    conf.explanationMaxTokens = Number.isFinite(value) && value > 0 ? Math.round(value) : 4096
+  })
   await formRef.value?.validate()
   if (!formContent.value.length) {
     gtagRenderer('empty_model_list')
@@ -410,6 +430,7 @@ const llmPresetList: {
       providerApiSecret: '',
       providerCompleteApiUrl: 'https://api.deepseek.com/v1',
       reasoningEffort: '',
+      explanationMaxTokens: 8192,
       serveWeight: 100,
       enabled: true
     }
@@ -420,6 +441,7 @@ const llmPresetList: {
       model: 'deepseek-chat',
       providerApiSecret: '',
       providerCompleteApiUrl: 'https://api.deepseek.com/v1',
+      explanationMaxTokens: 8192,
       serveWeight: 100,
       enabled: true
     }
@@ -430,6 +452,7 @@ const llmPresetList: {
       model: 'deepseek-v3-250324',
       providerApiSecret: '',
       providerCompleteApiUrl: 'https://ark.cn-beijing.volces.com/api/v3',
+      explanationMaxTokens: 4096,
       serveWeight: 100,
       enabled: true
     }
@@ -440,6 +463,7 @@ const llmPresetList: {
       model: 'deepseek-v3',
       providerApiSecret: '',
       providerCompleteApiUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+      explanationMaxTokens: 4096,
       serveWeight: 100,
       enabled: true
     }
@@ -451,6 +475,7 @@ const llmPresetList: {
   //     model: 'deepseek-r1:14b',
   //     providerApiSecret: 'ollama',
   //     providerCompleteApiUrl: 'http://127.0.0.1:11434/v1',
+  //     explanationMaxTokens: 8192,
   //     serveWeight: 10,
   //     enabled: true
   //   }
@@ -461,6 +486,7 @@ const llmPresetList: {
       model: 'gpt-4o-mini',
       providerApiSecret: 'sk-P3kvkV6UZ9WMy6AH792480Fc5e1c4dAb8aE17b20FcAc4eC3',
       providerCompleteApiUrl: 'https://free.v36.cm/v1',
+      explanationMaxTokens: 4096,
       serveWeight: 20,
       enabled: true
     }
@@ -471,6 +497,7 @@ const llmPresetList: {
       model: 'qwen2.5:7b',
       providerApiSecret: 'ollama',
       providerCompleteApiUrl: 'http://127.0.0.1:11434/v1',
+      explanationMaxTokens: 4096,
       serveWeight: 10,
       enabled: true
     }

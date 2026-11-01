@@ -120,32 +120,23 @@ export function registerFilterAuthoringIpc(): () => void {
     const llmConfig = await getLlmConfig()
     if (!llmConfig) throw new Error('LLM_CONFIG_MISSING')
 
-    // 4096 足够覆盖“总览 + 逐字段 + 正反示例”的长解读；空回答时用 8192
-    // 给推理模型留出思考空间，同时避免首选预算过高
-    const tokenBudgets = [4096, 8192]
-    let lastCompletion: any = null
-    for (let index = 0; index < tokenBudgets.length; index += 1) {
-      const completion = await completes(llmConfig, buildFilterExplanationMessages(config), {
-        maxTokens: tokenBudgets[index],
-        temperature: 0.3
-      })
-      const explanation = completion?.choices?.[0]?.message?.content?.trim()
-      if (explanation) {
-        return { explanation, reasoning: extractReasoningContent(completion) }
+    const configured = Number(llmConfig.explanationMaxTokens)
+    const maxTokens = Number.isFinite(configured) && configured > 0 ? configured : 4096
+    const completion = await completes(llmConfig, buildFilterExplanationMessages(config), {
+      maxTokens,
+      temperature: 0.3
+    })
+    const explanation = completion?.choices?.[0]?.message?.content?.trim()
+    if (!explanation) {
+      if (completion?.choices?.[0]?.finish_reason === 'length') {
+        throw new Error('EMPTY_EXPLANATION_LENGTH')
       }
-      lastCompletion = completion
-      if (index < tokenBudgets.length - 1) {
-        await new Promise((resolve) => setTimeout(resolve, 400))
+      if (extractReasoningContent(completion)) {
+        throw new Error('EMPTY_EXPLANATION_REASONING_ONLY')
       }
+      throw new Error('EMPTY_EXPLANATION')
     }
-
-    if (lastCompletion?.choices?.[0]?.finish_reason === 'length') {
-      throw new Error('EMPTY_EXPLANATION_LENGTH')
-    }
-    if (extractReasoningContent(lastCompletion)) {
-      throw new Error('EMPTY_EXPLANATION_REASONING_ONLY')
-    }
-    throw new Error('EMPTY_EXPLANATION')
+    return { explanation, reasoning: extractReasoningContent(completion) }
   }
 
   const onEvaluate = async (_: unknown, payload: EvaluatePayload = {}) => {

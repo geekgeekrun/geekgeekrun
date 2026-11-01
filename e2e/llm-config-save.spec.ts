@@ -73,6 +73,10 @@ test.describe('LLM 配置窗口·保存/校验（非 BOSS）', () => {
     await expect(win.getByText('支持推理模型').first()).toBeVisible()
     await expect(win.getByText('暂不支持推理模型')).toHaveCount(0)
 
+    // 解读最大输出 token 默认 4096
+    const tokenItem = win.locator('.el-form-item', { hasText: '解读最大输出 token' })
+    await expect(tokenItem.locator('input')).toHaveValue('4096')
+
     const closed = win.waitForEvent('close', { timeout: 15_000 })
     await win.getByRole('button', { name: '确定' }).click()
     await closed
@@ -83,6 +87,7 @@ test.describe('LLM 配置窗口·保存/校验（非 BOSS）', () => {
     expect(saved[0].model).toBe('o3-mini')
     expect(saved[0].providerApiSecret).toBe('sk-e2e-test')
     expect(saved[0].reasoningEffort).toBe('high')
+    expect(saved[0].explanationMaxTokens).toBe(4096)
 
     // 重开回显
     const win2 = await openLlmConfig(app, main)
@@ -91,6 +96,18 @@ test.describe('LLM 配置窗口·保存/校验（非 BOSS）', () => {
     await expect(
       win2.locator('.el-form-item', { hasText: '深度思考强度' })
     ).toContainText('高')
+    await expect(
+      win2.locator('.el-form-item', { hasText: '解读最大输出 token' }).locator('input')
+    ).toHaveValue('4096')
+  })
+
+  test('DeepSeek 官网预设把解读预算设为 8192', async () => {
+    const win = await openLlmConfig(app, main)
+    await win.getByRole('button', { name: /配置模板/ }).first().click()
+    await win.locator('.el-dropdown-menu__item', { hasText: 'DeepSeek-R1' }).click()
+    await expect(
+      win.locator('.el-form-item', { hasText: '解读最大输出 token' }).locator('input')
+    ).toHaveValue('8192')
   })
 
   test('Base URL 非法 → 校验拦截、不关闭窗口', async () => {
