@@ -18,11 +18,7 @@
             :value="op.value"
           />
         </el-select>
-        <el-form-item
-          v-if="isMarkStrategy(form.expectCityNotMatchStrategy)"
-          mb0
-          mt6px
-        >
+        <el-form-item v-if="isMarkStrategy(form.expectCityNotMatchStrategy)" mb0 mt6px>
           <div font-size-12px>标记不合适针对的职位范围：</div>
           <el-select v-model="form.strategyScopeOptionWhenMarkJobCityNotMatch" class="w100%">
             <el-option
@@ -45,11 +41,7 @@
             :value="op.value"
           />
         </el-select>
-        <el-form-item
-          v-if="isMarkStrategy(form.expectSalaryNotMatchStrategy)"
-          mb0
-          mt6px
-        >
+        <el-form-item v-if="isMarkStrategy(form.expectSalaryNotMatchStrategy)" mb0 mt6px>
           <div font-size-12px>标记不合适针对的职位范围：</div>
           <el-select v-model="form.strategyScopeOptionWhenMarkSalaryNotMatch" class="w100%">
             <el-option
@@ -72,11 +64,7 @@
             :value="op.value"
           />
         </el-select>
-        <el-form-item
-          v-if="isMarkStrategy(form.expectWorkExpNotMatchStrategy)"
-          mb0
-          mt6px
-        >
+        <el-form-item v-if="isMarkStrategy(form.expectWorkExpNotMatchStrategy)" mb0 mt6px>
           <div font-size-12px>标记不合适针对的职位范围：</div>
           <el-select v-model="form.strategyScopeOptionWhenMarkJobWorkExpNotMatch" class="w100%">
             <el-option
@@ -130,44 +118,22 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { MarkAsNotSuitOp, StrategyScopeOptionWhenMarkJobNotMatch } from '@geekgeekrun/sqlite-plugin/src/enums'
+import {
+  NOT_SUIT_SCOPE_OPTIONS,
+  NOT_SUIT_STRATEGY_OPTIONS,
+  isMarkStrategy
+} from '@geekgeekrun/geek-auto-start-chat-with-boss/not-suit-strategy-options.mjs'
 
 const props = defineProps<{ form: Record<string, any> }>()
 
-const strategyOptions = [
-  {
-    name: '在 BOSS 直聘上标记不合适（推荐，这确保 BOSS 直聘推荐新职位来置换不合适职位）',
-    value: MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_BOSS
-  },
-  {
-    name: '在本地数据库中标记不合适，且 7 天内再遇到这个职位时直接跳过',
-    value: MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_LOCAL
-  },
-  {
-    name: '仅在本次运行中记录不合适，且本次运行再遇到这个职位时直接跳过',
-    value: MarkAsNotSuitOp.NO_OP
-  }
-]
-
-const scopeOptions = [
-  { name: '所有职位', value: StrategyScopeOptionWhenMarkJobNotMatch.ALL_JOB },
-  {
-    name: '仅和“期望投递公司”匹配的职位',
-    value: StrategyScopeOptionWhenMarkJobNotMatch.ONLY_COMPANY_MATCHED_JOB
-  }
-]
+const strategyOptions = NOT_SUIT_STRATEGY_OPTIONS
+const scopeOptions = NOT_SUIT_SCOPE_OPTIONS
 
 const isSalaryFilterEnabled = computed(() => {
   const low = Number(props.form.expectSalaryLow)
   const high = Number(props.form.expectSalaryHigh)
   return (Number.isFinite(low) && low > 0) || (Number.isFinite(high) && high > 0)
 })
-
-function isMarkStrategy(value: unknown) {
-  return [MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_BOSS, MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_LOCAL].includes(
-    Number(value)
-  )
-}
 </script>
 
 <style scoped>

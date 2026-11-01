@@ -14,7 +14,16 @@ export const FILTER_RULE_FIELD_KEYS = [
   'expectJobNameRegExpStr',
   'expectJobTypeRegExpStr',
   'expectJobDescRegExpStr',
-  'markAsNotActiveSelectedTimeRange'
+  'markAsNotActiveSelectedTimeRange',
+  'jobNotMatchStrategy',
+  'jobNotActiveStrategy',
+  'expectCityNotMatchStrategy',
+  'strategyScopeOptionWhenMarkJobCityNotMatch',
+  'expectSalaryNotMatchStrategy',
+  'strategyScopeOptionWhenMarkSalaryNotMatch',
+  'expectWorkExpNotMatchStrategy',
+  'strategyScopeOptionWhenMarkJobWorkExpNotMatch',
+  'blockCompanyNameRegMatchStrategy'
 ] as const
 
 export type FilterRuleFields = Partial<Record<(typeof FILTER_RULE_FIELD_KEYS)[number], unknown>>
@@ -72,18 +81,12 @@ export async function saveFilterAsset(
   return client.saveFilterAsset(scope, kind, content)
 }
 
-export async function useFilterAsset(
-  scope: FilterLibraryScope,
-  id: string
-): Promise<FilterAsset> {
+export async function useFilterAsset(scope: FilterLibraryScope, id: string): Promise<FilterAsset> {
   const client = await getDaemonClient()
   return client.useFilterAsset(scope, id)
 }
 
-export async function deleteFilterAsset(
-  scope: FilterLibraryScope,
-  id: string
-): Promise<void> {
+export async function deleteFilterAsset(scope: FilterLibraryScope, id: string): Promise<void> {
   const client = await getDaemonClient()
   await client.deleteFilterAsset(scope, id)
 }
@@ -130,4 +133,3 @@ export function writeFilterRulePromptDraft(value: string): void {
 export function toIpcPlain<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T
 }
-

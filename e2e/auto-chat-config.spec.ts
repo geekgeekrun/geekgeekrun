@@ -524,8 +524,9 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     expect(reg.test('前端开发，外包项目，需要驻场。')).toBe(false)
   })
 
-  test('Prompt 生成向导：五步走完，城市/薪资/经验/活跃度与结果页确认', async () => {
-    await launchWithBoss()
+  test('Prompt 生成向导：六步走完，含不合适处理与结果页确认', async () => {
+    // 预置正则表单的城市条件，应用后才能在“不合适标注”里看到工作地策略
+    await launchWithBoss({ expectCityList: ['北京'] })
     await page.getByRole('tab', { name: 'AI匹配' }).click()
     await page.getByRole('button', { name: '用向导生成 Prompt' }).click()
     const wizard = page.getByRole('dialog', { name: 'Prompt 生成向导' })
@@ -589,19 +590,38 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     for (let i = 0; i < 7; i += 1) await slider.press('ArrowRight')
     await expect(wizard).toContainText('半年前活跃～本月活跃')
     await expect(wizard).toContainText('至少「2周内活跃」才算活跃')
-    // 「遇到明确不符合的职位时」暂不提供
-    await expect(wizard).not.toContainText('遇到明确不符合')
-    await expect(wizard).not.toContainText('标记不合适')
 
-    // 5 · 查看生成结果：先展示草稿，可返回上一步修改
+    // 5 · 不合适处理：选项与配置页同源；选标记策略后出现标注范围
+    await wizard.getByRole('button', { name: '下一步' }).click()
+    await expect(wizard).toContainText('不合适处理')
+    const cityStrategyItem = wizard
+      .locator('.wizard-not-suit-item')
+      .filter({ hasText: '当前职位工作地与选择的工作地不匹配时' })
+    await expect(cityStrategyItem).toBeVisible()
+    await cityStrategyItem.locator('.el-select').first().click()
+    await page
+      .locator('.el-select-dropdown__item:visible', { hasText: '在 BOSS 直聘上标记不合适' })
+      .first()
+      .click()
+    await expect(cityStrategyItem).toContainText('标记不合适针对的职位范围')
+    await cityStrategyItem.locator('.el-select').nth(1).click()
+    await page.locator('.el-select-dropdown__item:visible', { hasText: '所有职位' }).first().click()
+
+    // 6 · 查看生成结果：先展示草稿，可返回上一步修改
     await wizard.getByRole('button', { name: '下一步' }).click()
     await expect(wizard).toContainText('生成结果')
     const review = wizard.locator('.wizard-review textarea')
     await expect(review).toHaveValue(/工作城市：北京、上海/)
     await expect(review).toHaveValue(/年包 30万-48万/)
     await expect(review).toHaveValue(/半年前活跃～本月活跃/)
+    await expect(review).toHaveValue(/工作地不符合时：在 BOSS 上标记不合适（所有职位）/)
+    await expect(review).toHaveValue(/薪资不符合时：仅本次运行跳过，不标记/)
+    await expect(review).toHaveValue(/职位名称\/类型\/描述不符合时：在 BOSS 上标记不合适/)
+    await wizard.getByRole('button', { name: '上一步' }).click()
+    await expect(wizard).toContainText('不合适处理')
     await wizard.getByRole('button', { name: '上一步' }).click()
     await expect(wizard).toContainText('活跃度')
+    await wizard.getByRole('button', { name: '下一步' }).click()
     await wizard.getByRole('button', { name: '下一步' }).click()
     await expect(review).toHaveValue(/半年前活跃～本月活跃/)
 
@@ -622,12 +642,25 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     }
     await expect(draft).not.toHaveValue(/学历/)
     await expect(draft).not.toHaveValue(/档/)
-    await expect(draft).not.toHaveValue(/标记不合适/)
+    await expect(draft).toHaveValue(/工作地不符合时：在 BOSS 上标记不合适（所有职位）/)
+    await expect(draft).toHaveValue(/薪资不符合时：仅本次运行跳过，不标记/)
+    await expect(draft).toHaveValue(/职位名称\/类型\/描述不符合时：在 BOSS 上标记不合适/)
 
     const aiPrompt = page.locator('textarea[placeholder^="例如：只要北京"]')
     await expect(aiPrompt).toHaveValue('')
     await preview.getByRole('button', { name: '应用到 Prompt' }).click()
+    await expect(preview).toBeHidden()
     await expect(aiPrompt).toHaveValue(/年包 30万-48万/)
+    await expect(aiPrompt).toHaveValue(/工作地不符合时：在 BOSS 上标记不合适（所有职位）/)
+
+    // 应用后配置页「不合适标注」（字符串/正则页签）回显向导选择
+    await page.getByRole('tab', { name: '字符串/正则匹配' }).click()
+    const card = page.locator('.not-suit-strategy-card')
+    const cardCityItem = card
+      .locator('.not-suit-strategy-item')
+      .filter({ hasText: '当前职位工作地与选择的工作地不匹配时' })
+    await expect(cardCityItem).toContainText('在 BOSS 直聘上标记不合适')
+    await expect(cardCityItem).toContainText('所有职位')
   })
 
   test('Prompt 生成向导：不填任何条件生成“看到就投递”草稿', async () => {
@@ -640,6 +673,7 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await manual.getByRole('button', { name: '用向导生成Prompt' }).click()
     const wizard = page.getByRole('dialog', { name: 'Prompt 生成向导' })
     await expect(wizard).toBeVisible()
+    await expect(wizard).not.toContainText('不合适处理')
     for (let i = 0; i < 4; i += 1) {
       await wizard.getByRole('button', { name: '下一步' }).click()
     }
@@ -657,6 +691,7 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await page.getByRole('button', { name: '用向导生成 Prompt' }).click()
     const aiWizard = page.getByRole('dialog', { name: 'Prompt 生成向导' })
     await expect(aiWizard).toBeVisible()
+    await expect(aiWizard).not.toContainText('不合适处理')
     for (let i = 0; i < 4; i += 1) {
       await aiWizard.getByRole('button', { name: '下一步' }).click()
     }
@@ -710,7 +745,11 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
       expectSalaryLow: 99,
       expectSalaryCalculateWay: 2,
       jobDetailRegExpMatchLogic: 2,
-      markAsNotActiveSelectedTimeRange: 3
+      markAsNotActiveSelectedTimeRange: 3,
+      jobNotMatchStrategy: 2,
+      jobNotActiveStrategy: 2,
+      expectSalaryNotMatchStrategy: 1,
+      strategyScopeOptionWhenMarkSalaryNotMatch: 1
     })
     await app.evaluate(({ ipcMain }) => {
       ipcMain.removeHandler('filter-authoring:generate-rules')
@@ -766,6 +805,12 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     // 年包按万元展示，不能只显示裸数字
     await expect(rules).toContainText('30万')
     await expect(rules).toContainText('50万')
+    // 新增两列：处理方式与标注范围取当前表单配置
+    await expect(rules.getByText('不合适时怎么处理')).toBeVisible()
+    await expect(rules.getByText('不合适标注范围')).toBeVisible()
+    await expect(rules).toContainText('在本地标记不合适')
+    await expect(rules).toContainText('在 BOSS 上标记不合适')
+    await expect(rules).toContainText('所有职位')
     await rules.getByRole('button', { name: '应用到表单' }).click()
 
     await page.getByRole('button', { name: '仅保存配置' }).click()
@@ -783,6 +828,11 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     expect(saved.expectSalaryCalculateWay).toBe(2)
     expect(saved.jobDetailRegExpMatchLogic).toBe(1)
     expect(saved.markAsNotActiveSelectedTimeRange).toBe(7)
+    // 应用规则时一并回填不合适处理配置
+    expect(saved.jobNotMatchStrategy).toBe(2)
+    expect(saved.jobNotActiveStrategy).toBe(2)
+    expect(saved.expectSalaryNotMatchStrategy).toBe(1)
+    expect(saved.strategyScopeOptionWhenMarkSalaryNotMatch).toBe(1)
 
     await page.getByRole('button', { name: '使用大模型生成筛选条件' }).click()
     await expect(
@@ -816,11 +866,18 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await wizard.getByRole('button', { name: '下一步' }).click()
     await expect(wizard).toContainText('不按活跃度筛选')
     await wizard.getByRole('button', { name: '下一步' }).click()
+    await expect(wizard).toContainText('不合适处理')
+    await expect(wizard).toContainText('当前职位名称/类型/描述不符合投递条件时')
+    await wizard.getByRole('button', { name: '下一步' }).click()
     await expect(wizard.locator('.wizard-review textarea')).toHaveValue(/职位关键词：前端/)
+    await expect(wizard.locator('.wizard-review textarea')).toHaveValue(
+      /职位名称\/类型\/描述不符合时：在 BOSS 上标记不合适/
+    )
     await wizard.getByRole('button', { name: '完成' }).click()
 
     await expect(wizard).toBeHidden()
     await expect(promptInput).toHaveValue(/职位关键词：前端/)
+    await expect(promptInput).toHaveValue(/职位名称\/类型\/描述不符合时：在 BOSS 上标记不合适/)
 
     // 草稿持久化：关闭再打开仍回显
     await manual.getByRole('button', { name: '取消' }).click()

@@ -198,13 +198,133 @@
         </section>
       </template>
 
-      <!-- 5 · 查看生成结果 -->
+      <!-- 5 · 不合适处理（没有任何筛选条件时跳过） -->
+      <template v-else-if="step === 4 && hasAnyFilterCondition">
+        <section class="wizard-field">
+          <div class="wizard-field__label">不合适处理</div>
+          <div class="wizard-field__hint">
+            这些策略只影响“判定不匹配后做什么”，与筛选条件本身分开配置；选项与配置页一致。
+          </div>
+          <div class="wizard-not-suit-grid">
+            <div v-if="state.cities.length" class="wizard-not-suit-item">
+              <div class="wizard-field__label">当前职位工作地与选择的工作地不匹配时：</div>
+              <el-select v-model="state.notSuit.expectCityNotMatchStrategy" class="w100%">
+                <el-option
+                  v-for="op in NOT_SUIT_STRATEGY_OPTIONS"
+                  :key="op.value"
+                  :label="op.name"
+                  :value="op.value"
+                />
+              </el-select>
+              <div
+                v-if="isMarkStrategy(state.notSuit.expectCityNotMatchStrategy)"
+                class="wizard-not-suit-scope"
+              >
+                <div class="wizard-field__label">标记不合适针对的职位范围：</div>
+                <el-select
+                  v-model="state.notSuit.strategyScopeOptionWhenMarkJobCityNotMatch"
+                  class="w100%"
+                >
+                  <el-option
+                    v-for="op in NOT_SUIT_SCOPE_OPTIONS"
+                    :key="op.value"
+                    :label="op.name"
+                    :value="op.value"
+                  />
+                </el-select>
+              </div>
+            </div>
+
+            <div v-if="hasSalaryCondition" class="wizard-not-suit-item">
+              <div class="wizard-field__label">当前职位薪资与期望薪资不匹配时：</div>
+              <el-select v-model="state.notSuit.expectSalaryNotMatchStrategy" class="w100%">
+                <el-option
+                  v-for="op in NOT_SUIT_STRATEGY_OPTIONS"
+                  :key="op.value"
+                  :label="op.name"
+                  :value="op.value"
+                />
+              </el-select>
+              <div
+                v-if="isMarkStrategy(state.notSuit.expectSalaryNotMatchStrategy)"
+                class="wizard-not-suit-scope"
+              >
+                <div class="wizard-field__label">标记不合适针对的职位范围：</div>
+                <el-select
+                  v-model="state.notSuit.strategyScopeOptionWhenMarkSalaryNotMatch"
+                  class="w100%"
+                >
+                  <el-option
+                    v-for="op in NOT_SUIT_SCOPE_OPTIONS"
+                    :key="op.value"
+                    :label="op.name"
+                    :value="op.value"
+                  />
+                </el-select>
+              </div>
+            </div>
+
+            <div v-if="hasWorkExpCondition" class="wizard-not-suit-item">
+              <div class="wizard-field__label">当前职位工作经验与期望经验不匹配时：</div>
+              <el-select v-model="state.notSuit.expectWorkExpNotMatchStrategy" class="w100%">
+                <el-option
+                  v-for="op in NOT_SUIT_STRATEGY_OPTIONS"
+                  :key="op.value"
+                  :label="op.name"
+                  :value="op.value"
+                />
+              </el-select>
+              <div
+                v-if="isMarkStrategy(state.notSuit.expectWorkExpNotMatchStrategy)"
+                class="wizard-not-suit-scope"
+              >
+                <div class="wizard-field__label">标记不合适针对的职位范围：</div>
+                <el-select
+                  v-model="state.notSuit.strategyScopeOptionWhenMarkJobWorkExpNotMatch"
+                  class="w100%"
+                >
+                  <el-option
+                    v-for="op in NOT_SUIT_SCOPE_OPTIONS"
+                    :key="op.value"
+                    :label="op.name"
+                    :value="op.value"
+                  />
+                </el-select>
+              </div>
+            </div>
+
+            <div class="wizard-not-suit-item">
+              <div class="wizard-field__label">当前职位名称/类型/描述不符合投递条件时：</div>
+              <el-select v-model="state.notSuit.jobNotMatchStrategy" class="w100%">
+                <el-option
+                  v-for="op in NOT_SUIT_STRATEGY_OPTIONS"
+                  :key="op.value"
+                  :label="op.name"
+                  :value="op.value"
+                />
+              </el-select>
+            </div>
+
+            <div v-if="state.activeRange > 0" class="wizard-not-suit-item">
+              <div class="wizard-field__label">当前职位活跃度在所选范围内（即不活跃）时：</div>
+              <el-select v-model="state.notSuit.jobNotActiveStrategy" class="w100%">
+                <el-option
+                  v-for="op in NOT_SUIT_STRATEGY_OPTIONS"
+                  :key="op.value"
+                  :label="op.name"
+                  :value="op.value"
+                />
+              </el-select>
+            </div>
+          </div>
+        </section>
+      </template>
+
+      <!-- 6 · 查看生成结果（无筛选条件时为第 5 步） -->
       <template v-else>
         <section class="wizard-field">
           <div class="wizard-field__label">生成结果</div>
-          <div class="wizard-field__hint">
-            确认无误后点「完成」；想改条件可以点「上一步」。
-          </div>
+          <div class="wizard-field__hint">确认无误后点「完成」；想改条件可以点「上一步」。</div>
           <el-input
             :model-value="reviewPrompt"
             type="textarea"
@@ -218,7 +338,7 @@
 
     <template #footer>
       <el-button v-if="step > 0" @click="step -= 1">上一步</el-button>
-      <el-button v-if="step < STEPS.length - 1" type="primary" @click="next">下一步</el-button>
+      <el-button v-if="step < steps.length - 1" type="primary" @click="next">下一步</el-button>
       <el-button v-else type="primary" @click="finish">完成</el-button>
       <el-button @click="emit('update:modelValue', false)">取消</el-button>
     </template>
@@ -236,11 +356,12 @@ export interface WizardConditions {
   companyDescription: string
   keywords: string[]
   activeRange: number
+  notSuit: Record<string, number>
 }
 </script>
 
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { activeDescList } from '@geekgeekrun/geek-auto-start-chat-with-boss/constant.mjs'
 import {
@@ -249,6 +370,12 @@ import {
   formatSalaryText,
   formatWorkExpYearsText
 } from '@geekgeekrun/geek-auto-start-chat-with-boss/filter-prompt-builder.mjs'
+import {
+  NOT_SUIT_SCOPE_OPTIONS,
+  NOT_SUIT_STRATEGY_OPTIONS,
+  isMarkStrategy,
+  normalizeNotSuitConfig
+} from '@geekgeekrun/geek-auto-start-chat-with-boss/not-suit-strategy-options.mjs'
 import CityChooser from '@renderer/page/MainLayout/GeekAutoStartChatWithBoss/components/CityChooser.vue'
 
 /**
@@ -259,19 +386,24 @@ import CityChooser from '@renderer/page/MainLayout/GeekAutoStartChatWithBoss/com
  * 的 updateLabelWidth 循环（见 CLAUDE.md），这里只需要「标题 + 说明 + 控件」的布局。
  */
 const props = withDefaults(
-  defineProps<{ modelValue: boolean; showCompanyDescription?: boolean }>(),
-  { showCompanyDescription: true }
+  defineProps<{
+    modelValue: boolean
+    showCompanyDescription?: boolean
+    initialNotSuitConfig?: Record<string, number>
+  }>(),
+  { showCompanyDescription: true, initialNotSuitConfig: () => ({}) }
 )
 const emit = defineEmits<{
   'update:modelValue': [value: boolean]
   finish: [conditions: WizardConditions]
 }>()
 
-const STEPS = [
+const BASE_STEPS = [
   { title: '工作地与薪资', description: '去哪里、拿多少' },
   { title: '工作经验', description: '要几年经验' },
   { title: '公司与关键词', description: '想去什么公司' },
   { title: '活跃度', description: '多久没上线算不活跃' },
+  { title: '不合适处理', description: '不符合时怎么办' },
   { title: '查看生成结果', description: '确认后生成' }
 ]
 
@@ -292,14 +424,6 @@ const COMPANY_EXAMPLES = [
   '不要人力资源 / 劳务派遣公司'
 ]
 
-const steps = computed(() =>
-  props.showCompanyDescription
-    ? STEPS
-    : STEPS.map((it, index) =>
-        index === 2 ? { ...it, title: '职位关键词', description: '想找什么岗位' } : it
-      )
-)
-
 const step = ref(0)
 const state = reactive({
   cities: [] as string[],
@@ -310,7 +434,8 @@ const state = reactive({
   expMax: undefined as number | undefined,
   companyDescription: '',
   keywordsText: '',
-  activeRange: 0
+  activeRange: 0,
+  notSuit: normalizeNotSuitConfig(props.initialNotSuitConfig)
 })
 
 // ---- 薪资：单位随计算方式切换 ----
@@ -368,6 +493,41 @@ const keywordList = computed(() => [
   )
 ])
 
+// ---- 条件是否已填写：决定「不合适处理」步骤是否出现 ----
+const hasSalaryCondition = computed(
+  () => Number(state.salaryLow) > 0 || Number(state.salaryHigh) > 0
+)
+const hasWorkExpCondition = computed(() => state.expMin != null || state.expMax != null)
+const hasAnyFilterCondition = computed(
+  () =>
+    state.cities.length > 0 ||
+    hasSalaryCondition.value ||
+    hasWorkExpCondition.value ||
+    Boolean(props.showCompanyDescription && state.companyDescription.trim()) ||
+    keywordList.value.length > 0 ||
+    state.activeRange > 0
+)
+
+const steps = computed(() => {
+  const visible = hasAnyFilterCondition.value
+    ? BASE_STEPS
+    : BASE_STEPS.filter((it) => it.title !== '不合适处理')
+  return props.showCompanyDescription
+    ? visible
+    : visible.map((it) =>
+        it.title === '公司与关键词'
+          ? { ...it, title: '职位关键词', description: '想找什么岗位' }
+          : it
+      )
+})
+
+watch(
+  () => props.modelValue,
+  (visible) => {
+    if (visible) Object.assign(state.notSuit, normalizeNotSuitConfig(props.initialNotSuitConfig))
+  }
+)
+
 // ---- 活跃度拉杆：口径与配置页一致（蓝色 = 视为不活跃的范围） ----
 const activeMarks = computed(() => {
   const labels = [...activeDescList]
@@ -408,7 +568,8 @@ function collectConditions(): WizardConditions {
     workExpYears: { min: state.expMin ?? null, max: state.expMax ?? null },
     companyDescription: props.showCompanyDescription ? state.companyDescription.trim() : '',
     keywords: [...keywordList.value],
-    activeRange: state.activeRange
+    activeRange: state.activeRange,
+    notSuit: normalizeNotSuitConfig(state.notSuit)
   }
 }
 
@@ -501,6 +662,22 @@ defineExpose({ state, step, next, finish, reviewPrompt })
 }
 .wizard-keywords {
   width: 100%;
+}
+.wizard-not-suit-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 20px;
+}
+.wizard-not-suit-item {
+  min-width: 0;
+}
+.wizard-not-suit-scope {
+  margin-top: 8px;
+}
+@media (max-width: 760px) {
+  .wizard-not-suit-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 // 与配置页「活跃度」拉杆同款：刻度线 + 菱形把手

@@ -113,6 +113,37 @@ describe('filter-prompt-builder', () => {
     expect(prompt).toContain('在 BOSS 上标记不合适')
   })
 
+  it('按条件分类写入不合适处理，并带上标注范围', () => {
+    const prompt = buildPromptDraftFromWizard({
+      cities: ['杭州'],
+      salaryLow: 20,
+      keywords: ['前端'],
+      activeRange: 7,
+      notSuit: {
+        expectCityNotMatchStrategy: 1,
+        strategyScopeOptionWhenMarkJobCityNotMatch: 1,
+        expectSalaryNotMatchStrategy: 3,
+        jobNotMatchStrategy: 2,
+        jobNotActiveStrategy: 1
+      }
+    })
+    expect(prompt).toContain('工作地不符合时：在 BOSS 上标记不合适（所有职位）。')
+    expect(prompt).toContain('薪资不符合时：仅本次运行跳过，不标记。')
+    expect(prompt).toContain('职位名称/类型/描述不符合时：在本地标记不合适。')
+    expect(prompt).toContain('BOSS 活跃度不符合时：在 BOSS 上标记不合适。')
+    expect(prompt).not.toContain('工作经验不符合时')
+    expect(prompt).not.toContain('公司名命中屏蔽正则不符合时')
+  })
+
+  it('正则表单的处理方式取当前配置', () => {
+    const prompt = buildPromptDraftFromRegexForm({
+      expectCityList: ['北京'],
+      expectCityNotMatchStrategy: 2,
+      strategyScopeOptionWhenMarkJobCityNotMatch: 2
+    })
+    expect(prompt).toContain('工作地不符合时：在本地标记不合适（仅期望公司匹配的职位）。')
+  })
+
   it('向导不再带学历：不填就不出现学历行', () => {
     const prompt = buildPromptDraftFromWizard({ cities: ['北京'] })
     expect(prompt).not.toContain('学历')

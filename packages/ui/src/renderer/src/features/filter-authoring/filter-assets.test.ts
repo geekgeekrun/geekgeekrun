@@ -42,6 +42,20 @@ describe('filter-assets 纯表单逻辑', () => {
     expect(form.expectSalaryHigh).toBe(30)
   })
 
+  it('不合适处理字段随快照保存与回填', () => {
+    const form = {
+      jobNotMatchStrategy: 1,
+      jobNotActiveStrategy: 2,
+      expectCityNotMatchStrategy: 3,
+      strategyScopeOptionWhenMarkJobCityNotMatch: 2,
+      blockCompanyNameRegMatchStrategy: 1
+    }
+    expect(pickFilterRuleFields(form)).toEqual(form)
+    const target: Record<string, unknown> = {}
+    applyFilterRuleFields(target, form)
+    expect(target).toEqual(form)
+  })
+
   it('reactive Proxy 可以转成 IPC 可克隆的普通对象', () => {
     const source = reactive({ a: { b: 1 }, list: ['x'] })
     const plain = toIpcPlain(source)

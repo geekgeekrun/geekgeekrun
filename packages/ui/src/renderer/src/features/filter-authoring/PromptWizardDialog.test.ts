@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import ElementPlus, { ElMessage } from 'element-plus'
 import PromptWizardDialog from './PromptWizardDialog.vue'
+import { NOT_SUIT_CONFIG_DEFAULTS } from '@geekgeekrun/geek-auto-start-chat-with-boss/not-suit-strategy-options.mjs'
 
 vi.mock('@renderer/utils/gtag', () => ({ gtagRenderer: vi.fn() }))
 
@@ -72,7 +73,7 @@ describe('PromptWizardDialog', () => {
     const vm = wrapper.vm as any
     vm.state.cities = ['杭州']
     vm.state.keywordsText = '前端'
-    vm.step = 4
+    vm.step = 5
     await flushPromises()
 
     const reviewText = () =>
@@ -81,8 +82,11 @@ describe('PromptWizardDialog', () => {
     expect(reviewText()).toContain('职位关键词：前端')
 
     await button(wrapper, '上一步').trigger('click')
+    expect(vm.step).toBe(4)
+    await button(wrapper, '上一步').trigger('click')
     expect(vm.step).toBe(3)
     vm.state.keywordsText = '后端'
+    await button(wrapper, '下一步').trigger('click')
     await button(wrapper, '下一步').trigger('click')
     await flushPromises()
     expect(reviewText()).toContain('职位关键词：后端')
@@ -265,15 +269,63 @@ describe('PromptWizardDialog', () => {
     })
   })
 
-  it('暂不提供「遇到明确不符合的职位时」的处理方式', async () => {
+  it('有筛选条件时展示「不合适处理」步骤，没有条件时跳过', async () => {
+    const empty = mountWizard()
+    const emptyVm = empty.vm as any
+    emptyVm.step = 3
+    await flushPromises()
+    expect(empty.text()).not.toContain('不合适处理')
+    await button(empty, '下一步').trigger('click')
+    expect(emptyVm.step).toBe(4)
+    expect(empty.text()).toContain('生成结果')
+
     const wrapper = mountWizard()
     const vm = wrapper.vm as any
-    for (let step = 0; step < 5; step += 1) {
-      vm.step = step
-      await flushPromises()
-      expect(wrapper.text()).not.toContain('遇到明确不符合')
-      expect(wrapper.text()).not.toContain('标记不合适')
-    }
+    vm.state.cities = ['杭州']
+    await flushPromises()
+    expect(wrapper.text()).toContain('不合适处理')
+    vm.step = 4
+    await flushPromises()
+    expect(wrapper.text()).toContain('当前职位工作地与选择的工作地不匹配时')
+    expect(wrapper.text()).toContain('当前职位名称/类型/描述不符合投递条件时')
+    expect(wrapper.text()).not.toContain('当前职位薪资与期望薪资不匹配时')
+    expect(wrapper.text()).not.toContain('当前职位工作经验与期望经验不匹配时')
+    expect(wrapper.text()).not.toContain('当前职位活跃度在所选范围内')
+  })
+
+  it('不合适处理初值取当前表单，完成后随条件返回', async () => {
+    const wrapper = mount(PromptWizardDialog, {
+      props: {
+        modelValue: true,
+        initialNotSuitConfig: {
+          jobNotMatchStrategy: 2,
+          expectCityNotMatchStrategy: 1,
+          strategyScopeOptionWhenMarkJobCityNotMatch: 1
+        }
+      },
+      global: {
+        plugins: [ElementPlus],
+        stubs: { CityChooser: CityChooserStub, ElDialog: ElDialogStub }
+      }
+    })
+    const vm = wrapper.vm as any
+    expect(vm.state.notSuit.jobNotMatchStrategy).toBe(2)
+    expect(vm.state.notSuit.expectCityNotMatchStrategy).toBe(1)
+
+    vm.state.cities = ['杭州']
+    vm.state.notSuit.expectCityNotMatchStrategy = 2
+    vm.step = 4
+    await flushPromises()
+    expect(wrapper.text()).toContain('标记不合适针对的职位范围')
+    await button(wrapper, '下一步').trigger('click')
+    expect(vm.step).toBe(5)
+    await button(wrapper, '完成').trigger('click')
+    const conditions = wrapper.emitted('finish')?.[0]?.[0] as any
+    expect(conditions.notSuit).toMatchObject({
+      jobNotMatchStrategy: 2,
+      expectCityNotMatchStrategy: 2,
+      strategyScopeOptionWhenMarkJobCityNotMatch: 1
+    })
   })
 
   describe('活跃度拉杆（与配置页同款）', () => {
@@ -318,9 +370,9 @@ describe('PromptWizardDialog', () => {
       const wrapper = mountWizard()
       ;(wrapper.vm as any).step = 4
       await flushPromises()
-      expect(
-        (wrapper.find('.wizard-review textarea').element as HTMLTextAreaElement).value
-      ).toBe('不筛选任何职位，看到就投递')
+      expect((wrapper.find('.wizard-review textarea').element as HTMLTextAreaElement).value).toBe(
+        '不筛选任何职位，看到就投递'
+      )
       await button(wrapper, '完成').trigger('click')
       expect(warn).not.toHaveBeenCalledWith('请至少填写一个条件')
       expect(wrapper.emitted('finish')?.[0]?.[0]).toEqual({
@@ -331,7 +383,8 @@ describe('PromptWizardDialog', () => {
         workExpYears: { min: null, max: null },
         companyDescription: '',
         keywords: [],
-        activeRange: 0
+        activeRange: 0,
+        notSuit: { ...NOT_SUIT_CONFIG_DEFAULTS }
       })
     })
 
@@ -347,7 +400,7 @@ describe('PromptWizardDialog', () => {
       vm.state.companyDescription = '  世界500强  '
       vm.state.keywordsText = '前端、Vue'
       vm.state.activeRange = 7
-      vm.step = 4
+      vm.step = 5
       await flushPromises()
       expect(
         (wrapper.find('.wizard-review textarea').element as HTMLTextAreaElement).value
@@ -362,7 +415,8 @@ describe('PromptWizardDialog', () => {
         workExpYears: { min: 3, max: 5 },
         companyDescription: '世界500强',
         keywords: ['前端', 'Vue'],
-        activeRange: 7
+        activeRange: 7,
+        notSuit: { ...NOT_SUIT_CONFIG_DEFAULTS }
       })
       // 不带「不符合时」的处理方式
       expect(Object.keys(wrapper.emitted('finish')![0][0] as object)).not.toContain(

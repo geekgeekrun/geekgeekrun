@@ -2,6 +2,12 @@ import {
   ACTIVE_TIME_RANGE_LABELS,
   RULE_FIELD_UNAVAILABLE_REASONS
 } from '@geekgeekrun/geek-auto-start-chat-with-boss/filter-rule-generator.mjs'
+import {
+  getNotSuitScopeOption,
+  getNotSuitStrategyOption,
+  isMarkStrategy,
+  normalizeNotSuitConfig
+} from '@geekgeekrun/geek-auto-start-chat-with-boss/not-suit-strategy-options.mjs'
 
 export const RULE_PREVIEW_LABELS: Record<string, string> = {
   expectCompanies: '期望投递公司',
@@ -18,13 +24,74 @@ export const RULE_PREVIEW_LABELS: Record<string, string> = {
   markAsNotActiveSelectedTimeRange: '不活跃时间'
 }
 
+const EMPTY_CELL = '—'
+
 /** 薪资单位随计算方式变：月薪是 K，年包是万元。 */
 function resolveSalaryUnit(fields: Record<string, unknown>): string {
   return Number(fields.expectSalaryCalculateWay) === 2 ? '万' : 'K'
 }
 
-export function describeGeneratedRuleFields(fields: Record<string, unknown>) {
+function strategyText(config: Record<string, number>, key: string) {
+  return getNotSuitStrategyOption(config[key])?.shortName ?? EMPTY_CELL
+}
+
+function scopeText(strategyValue: number, scopeValue: number) {
+  if (!isMarkStrategy(strategyValue)) return EMPTY_CELL
+  return getNotSuitScopeOption(scopeValue)?.shortName ?? EMPTY_CELL
+}
+
+/** 每个筛选字段属于哪一类“不合适处理”；不适用的字段显示占位符。 */
+function resolveHandling(key: string, config: Record<string, number>) {
+  switch (key) {
+    case 'blockCompanyNameRegExpStr':
+      return strategyText(config, 'blockCompanyNameRegMatchStrategy')
+    case 'expectCityList':
+      return strategyText(config, 'expectCityNotMatchStrategy')
+    case 'expectSalaryLow':
+    case 'expectSalaryHigh':
+      return strategyText(config, 'expectSalaryNotMatchStrategy')
+    case 'expectWorkExpList':
+      return strategyText(config, 'expectWorkExpNotMatchStrategy')
+    case 'expectJobNameRegExpStr':
+    case 'expectJobTypeRegExpStr':
+    case 'expectJobDescRegExpStr':
+      return strategyText(config, 'jobNotMatchStrategy')
+    case 'markAsNotActiveSelectedTimeRange':
+      return strategyText(config, 'jobNotActiveStrategy')
+    default:
+      return EMPTY_CELL
+  }
+}
+
+function resolveScope(key: string, config: Record<string, number>) {
+  switch (key) {
+    case 'expectCityList':
+      return scopeText(
+        config.expectCityNotMatchStrategy,
+        config.strategyScopeOptionWhenMarkJobCityNotMatch
+      )
+    case 'expectSalaryLow':
+    case 'expectSalaryHigh':
+      return scopeText(
+        config.expectSalaryNotMatchStrategy,
+        config.strategyScopeOptionWhenMarkSalaryNotMatch
+      )
+    case 'expectWorkExpList':
+      return scopeText(
+        config.expectWorkExpNotMatchStrategy,
+        config.strategyScopeOptionWhenMarkJobWorkExpNotMatch
+      )
+    default:
+      return EMPTY_CELL
+  }
+}
+
+export function describeGeneratedRuleFields(
+  fields: Record<string, unknown>,
+  notSuitConfig: Record<string, unknown> = {}
+) {
   const salaryUnit = resolveSalaryUnit(fields)
+  const config = normalizeNotSuitConfig(notSuitConfig)
   return Object.entries(fields).map(([key, value]) => {
     let display: string
     let unavailable = false
@@ -50,6 +117,13 @@ export function describeGeneratedRuleFields(fields: Record<string, unknown>) {
     } else {
       display = String(value)
     }
-    return { key, label: RULE_PREVIEW_LABELS[key] ?? key, value: display, unavailable }
+    return {
+      key,
+      label: RULE_PREVIEW_LABELS[key] ?? key,
+      value: display,
+      unavailable,
+      handling: resolveHandling(key, config),
+      scope: resolveScope(key, config)
+    }
   })
 }

@@ -77,7 +77,10 @@ describe('PromptAuthoringPanel', () => {
     expect(wrapper.text()).not.toContain('生成方式')
     expect(wrapper.text()).not.toContain('LLM 润色')
 
-    await wrapper.findAll('button').find((it) => it.text().includes('从当前正则生成 Prompt'))!.trigger('click')
+    await wrapper
+      .findAll('button')
+      .find((it) => it.text().includes('从当前正则生成 Prompt'))!
+      .trigger('click')
     await flushPromises()
     const textarea = wrapper.find('textarea')
     await textarea.setValue('用户改过的草稿')
@@ -141,7 +144,9 @@ describe('PromptAuthoringPanel', () => {
     expect(generateRules).toHaveBeenCalledWith({ prompt: '这次输入的 Prompt' })
     expect(form.jobFilterLlmPrompt).toBe('表单 Prompt')
 
-    const openAgain = wrapper.findAll('button').find((it) => it.text() === '使用大模型生成筛选条件')!
+    const openAgain = wrapper
+      .findAll('button')
+      .find((it) => it.text() === '使用大模型生成筛选条件')!
     await openAgain.trigger('click')
     await flushPromises()
     const textareaAgain = wrapper
@@ -164,7 +169,10 @@ describe('PromptAuthoringPanel', () => {
       .findAll('textarea')
       .find((it) => it.attributes('placeholder')?.includes('这里不知道怎么填'))!
     await textarea.setValue('北京前端')
-    await wrapper.findAll('button').find((it) => it.text() === '生成规则')!.trigger('click')
+    await wrapper
+      .findAll('button')
+      .find((it) => it.text() === '生成规则')!
+      .trigger('click')
     await flushPromises()
 
     expect(wrapper.text()).not.toContain('查看深度思考')
@@ -208,9 +216,7 @@ describe('PromptAuthoringPanel', () => {
 
   it('使用大模型解读筛选条件：点击入口后发送当前筛选字段并展示解读', async () => {
     const wrapper = mountPanel({ expectCityList: ['北京'], expectSalaryLow: 20 })
-    const button = wrapper
-      .findAll('button')
-      .find((it) => it.text() === '使用大模型解读筛选条件')!
+    const button = wrapper.findAll('button').find((it) => it.text() === '使用大模型解读筛选条件')!
     await button.trigger('click')
     await flushPromises()
 
@@ -268,6 +274,70 @@ describe('PromptAuthoringPanel', () => {
     expect(localStorage.getItem(FILTER_RULE_PROMPT_DRAFT_KEY)).toBe('本地生成的 Prompt')
     // 只填对话框草稿，不碰表单里的 Prompt
     expect(form.jobFilterLlmPrompt).toBe('表单 Prompt')
+  })
+
+  it('应用生成的规则时一并回填不合适处理', async () => {
+    const form: Record<string, any> = {
+      expectCityNotMatchStrategy: 1,
+      strategyScopeOptionWhenMarkJobCityNotMatch: 1,
+      expectSalaryNotMatchStrategy: 3,
+      jobNotMatchStrategy: 2,
+      jobNotActiveStrategy: 1
+    }
+    const wrapper = mountPanel(form)
+    await wrapper
+      .findAll('button')
+      .find((it) => it.text() === '使用大模型生成筛选条件')!
+      .trigger('click')
+    await flushPromises()
+    const textarea = wrapper
+      .findAll('textarea')
+      .find((it) => it.attributes('placeholder')?.includes('这里不知道怎么填'))!
+    await textarea.setValue('北京前端')
+    await wrapper
+      .findAll('button')
+      .find((it) => it.text() === '生成规则')!
+      .trigger('click')
+    await flushPromises()
+    await wrapper
+      .findAll('button')
+      .find((it) => it.text() === '应用到表单')!
+      .trigger('click')
+    await flushPromises()
+
+    expect(form.expectJobNameRegExpStr).toBe('前端')
+    expect(form.expectCityNotMatchStrategy).toBe(1)
+    expect(form.strategyScopeOptionWhenMarkJobCityNotMatch).toBe(1)
+    expect(form.expectSalaryNotMatchStrategy).toBe(3)
+    expect(form.jobNotMatchStrategy).toBe(2)
+    expect(form.jobNotActiveStrategy).toBe(1)
+  })
+
+  it('向导完成后应用 Prompt 时一并回填不合适处理', async () => {
+    const form: Record<string, any> = { jobFilterLlmPrompt: '旧 Prompt' }
+    const wrapper = mountPanel(form)
+    await wrapper
+      .findAll('button')
+      .find((it) => it.text().includes('用向导生成 Prompt'))!
+      .trigger('click')
+    await flushPromises()
+
+    const wizard = wrapper.findComponent(PromptWizardDialog)
+    const vm = wizard.vm as any
+    vm.state.cities = ['北京']
+    vm.state.notSuit.expectCityNotMatchStrategy = 1
+    vm.state.notSuit.strategyScopeOptionWhenMarkJobCityNotMatch = 1
+    vm.finish()
+    await flushPromises()
+
+    await wrapper
+      .findAll('button')
+      .find((it) => it.text() === '应用到 Prompt')!
+      .trigger('click')
+    await flushPromises()
+    expect(form.jobFilterLlmPrompt).toBe('本地生成的 Prompt')
+    expect(form.expectCityNotMatchStrategy).toBe(1)
+    expect(form.strategyScopeOptionWhenMarkJobCityNotMatch).toBe(1)
   })
 
   it('打开向导：显示五个步骤', async () => {

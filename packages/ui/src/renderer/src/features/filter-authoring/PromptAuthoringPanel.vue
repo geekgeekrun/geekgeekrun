@@ -19,7 +19,13 @@
       </template>
     </div>
 
-    <el-dialog v-if="section !== 'rule'" v-model="previewVisible" title="Prompt 预览" width="680px">
+    <el-dialog
+      v-if="section !== 'rule'"
+      v-model="previewVisible"
+      title="Prompt 预览"
+      width="680px"
+      @closed="previewNotSuitConfig = null"
+    >
       <el-alert v-if="previewWarning" :title="previewWarning" type="warning" :closable="false" />
       <el-input v-model="previewPrompt" type="textarea" :autosize="{ minRows: 8 }" mt10px />
       <template #footer>
@@ -38,6 +44,7 @@
     <PromptWizardDialog
       v-model="wizardVisible"
       :show-company-description="wizardPurpose !== 'rule'"
+      :initial-not-suit-config="pickNotSuitConfig(form)"
       @finish="handleWizardFinish"
     />
 
@@ -61,9 +68,7 @@
       />
       <template #footer>
         <div class="manual-rule__footer">
-          <el-button :loading="generating" @click="openWizard('rule')"
-            >用向导生成Prompt</el-button
-          >
+          <el-button :loading="generating" @click="openWizard('rule')">用向导生成Prompt</el-button>
           <div>
             <el-button @click="manualRuleVisible = false">取消</el-button>
             <el-button type="primary" :loading="ruleLoading" @click="generateManualRules"
@@ -84,7 +89,7 @@
       v-if="section !== 'prompt'"
       v-model="ruleVisible"
       title="生成的正则/字符串预览"
-      width="680px"
+      width="900px"
     >
       <el-alert
         v-if="ruleErrors.length"
@@ -97,11 +102,13 @@
       <div v-if="!ruleEntries.length" mt10px class="color-#999">没有生成可用的字段</div>
       <el-table v-else :data="ruleEntries" size="small" mt10px>
         <el-table-column prop="label" label="字段" width="160" />
-        <el-table-column prop="value" label="生成内容">
+        <el-table-column prop="value" label="生成内容" min-width="220">
           <template #default="{ row }">
             <span :class="{ 'rule-preview__unavailable': row.unavailable }">{{ row.value }}</span>
           </template>
         </el-table-column>
+        <el-table-column prop="handling" label="不合适时怎么处理" width="190" />
+        <el-table-column prop="scope" label="不合适标注范围" width="170" />
       </el-table>
       <template #footer>
         <div class="rule-preview__footer">
@@ -152,6 +159,7 @@ import {
   toIpcPlain,
   writeFilterRulePromptDraft
 } from './filter-assets'
+import { pickNotSuitConfig } from '@geekgeekrun/geek-auto-start-chat-with-boss/not-suit-strategy-options.mjs'
 
 const props = withDefaults(
   defineProps<{ form: Record<string, any>; section?: 'all' | 'prompt' | 'rule' }>(),
@@ -163,6 +171,7 @@ const polishing = ref(false)
 const previewVisible = ref(false)
 const previewPrompt = ref('')
 const previewWarning = ref<string | null>(null)
+const previewNotSuitConfig = ref<Record<string, number> | null>(null)
 
 async function requestPromptDraft(payload: { form?: unknown; wizard?: unknown }) {
   return window.api.filterAuthoring.buildPrompt({
@@ -171,12 +180,16 @@ async function requestPromptDraft(payload: { form?: unknown; wizard?: unknown })
   })
 }
 
-async function buildPrompt(payload: { form?: unknown; wizard?: unknown }) {
+async function buildPrompt(
+  payload: { form?: unknown; wizard?: unknown },
+  notSuitConfig: Record<string, number> | null = null
+) {
   generating.value = true
   try {
     const result = await requestPromptDraft(payload)
     previewPrompt.value = result.prompt
     previewWarning.value = result.warning
+    previewNotSuitConfig.value = notSuitConfig
     previewVisible.value = true
   } catch (err) {
     ElMessage.error(err instanceof Error ? err.message : '生成 Prompt 失败')
@@ -209,6 +222,9 @@ async function handlePolish() {
 }
 
 function applyPreview() {
+  if (previewNotSuitConfig.value) {
+    applyFilterRuleFields(props.form, previewNotSuitConfig.value)
+  }
   props.form.jobFilterLlmPrompt = previewPrompt.value.trim()
   previewVisible.value = false
   void savePromptHistory(props.form.jobFilterLlmPrompt)
@@ -229,7 +245,7 @@ function handleWizardFinish(conditions: WizardConditions) {
     void fillManualPromptFromWizard(conditions)
     return
   }
-  void buildPrompt({ wizard: conditions })
+  void buildPrompt({ wizard: conditions }, conditions.notSuit ?? null)
 }
 
 async function fillManualPromptFromWizard(conditions: WizardConditions) {
@@ -237,6 +253,7 @@ async function fillManualPromptFromWizard(conditions: WizardConditions) {
   try {
     const result = await requestPromptDraft({ wizard: conditions })
     manualRulePrompt.value = result.prompt
+    manualNotSuitConfig.value = conditions.notSuit ?? null
     persistManualRulePrompt()
     if (result.warning) ElMessage.warning(result.warning)
   } catch (err) {
@@ -251,32 +268,45 @@ const ruleLoading = ref(false)
 const ruleVisible = ref(false)
 const explanationVisible = ref(false)
 const ruleFields = ref<Record<string, unknown>>({})
+const ruleNotSuitConfig = ref<Record<string, number>>({})
 const ruleEntries = ref<
-  Array<{ key: string; label: string; value: string; unavailable?: boolean }>
+  Array<{
+    key: string
+    label: string
+    value: string
+    unavailable?: boolean
+    handling: string
+    scope: string
+  }>
 >([])
 const ruleErrors = ref<string[]>([])
 const ruleReasoning = ref('')
 
-async function requestRules(prompt: string) {
+async function requestRules(prompt: string, notSuitConfig: Record<string, number>) {
   const result = await window.api.filterAuthoring.generateRules({ prompt })
   ruleFields.value = result.fields
-  ruleEntries.value = describeGeneratedRuleFields(result.fields)
+  ruleNotSuitConfig.value = notSuitConfig
+  ruleEntries.value = describeGeneratedRuleFields(result.fields, notSuitConfig)
   ruleErrors.value = result.errors
   ruleReasoning.value = result.reasoning ?? ''
   ruleVisible.value = true
 }
 
-async function generateRulesForPrompt(prompt: string, closeManual = false) {
+async function generateRulesForPrompt(
+  prompt: string,
+  closeManual = false,
+  notSuitConfig: Record<string, number> = pickNotSuitConfig(props.form)
+) {
   ruleLoading.value = true
   try {
-    await requestRules(prompt)
+    await requestRules(prompt, notSuitConfig)
     if (closeManual) manualRuleVisible.value = false
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
     if (message.includes('LLM_CONFIG_MISSING')) {
       try {
         await window.electron.ipcRenderer.invoke('llm-config')
-        await requestRules(prompt)
+        await requestRules(prompt, notSuitConfig)
         if (closeManual) manualRuleVisible.value = false
       } catch {
         ElMessage.warning('未配置大语言模型，已取消生成')
@@ -292,6 +322,7 @@ async function generateRulesForPrompt(prompt: string, closeManual = false) {
 // ---- 对话框输入 Prompt -> 规则（草稿本地回显） ----
 const manualRuleVisible = ref(false)
 const manualRulePrompt = ref('')
+const manualNotSuitConfig = ref<Record<string, number> | null>(null)
 
 function persistManualRulePrompt() {
   writeFilterRulePromptDraft(manualRulePrompt.value)
@@ -299,6 +330,7 @@ function persistManualRulePrompt() {
 
 function openManualRuleDialog() {
   manualRulePrompt.value = readFilterRulePromptDraft()
+  manualNotSuitConfig.value = null
   manualRuleVisible.value = true
 }
 
@@ -309,11 +341,18 @@ async function generateManualRules() {
     return
   }
   persistManualRulePrompt()
-  await generateRulesForPrompt(prompt, true)
+  await generateRulesForPrompt(
+    prompt,
+    true,
+    manualNotSuitConfig.value ?? pickNotSuitConfig(props.form)
+  )
 }
 
 function applyRules() {
-  const applied = applyFilterRuleFields(props.form, ruleFields.value)
+  const applied = applyFilterRuleFields(props.form, {
+    ...ruleFields.value,
+    ...ruleNotSuitConfig.value
+  })
   ruleVisible.value = false
   void saveRegexHistory(props.form)
   ElMessage.success(`已应用 ${applied.length} 个字段`)

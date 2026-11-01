@@ -7,6 +7,13 @@
  */
 
 import { activeDescList } from './constant.mjs'
+import {
+  getNotSuitScopeOption,
+  getNotSuitStrategyOption,
+  isMarkStrategy,
+  normalizeNotSuitConfig,
+  pickNotSuitConfig
+} from './not-suit-strategy-options.mjs'
 
 const SALARY_CALCULATE_LABELS = {
   1: '月薪',
@@ -16,12 +23,6 @@ const SALARY_CALCULATE_LABELS = {
 const MATCH_LOGIC_LABELS = {
   1: '全部匹配',
   2: '任一匹配'
-}
-
-const MARK_STRATEGY_LABELS = {
-  1: '在 BOSS 上标记不合适',
-  2: '在本地标记不合适，后续跳过',
-  3: '只在本次运行中跳过，不标记'
 }
 
 function asArray(value) {
@@ -104,6 +105,17 @@ function formatRegex(label, pattern) {
   return text ? `${label}需匹配 /${text}/` : ''
 }
 
+function formatNotSuitLine(label, strategy, scope, enabled) {
+  if (!enabled) return ''
+  const option = getNotSuitStrategyOption(strategy)
+  if (!option) return ''
+  if (!isMarkStrategy(Number(strategy))) {
+    return `${label}不符合时：${option.shortName}。`
+  }
+  const scopeOption = getNotSuitScopeOption(scope)
+  return `${label}不符合时：${option.shortName}${scopeOption ? `（${scopeOption.shortName}）` : ''}。`
+}
+
 export const EMPTY_PROMPT_DRAFT =
   '当前没有配置任何职位筛选条件。请至少补充城市、薪资、经验、公司或职位关键词后再生成 Prompt。'
 
@@ -143,7 +155,7 @@ export function normalizeRegexFormToPromptConditions(form = {}) {
     activeRange,
     regexLines,
     matchLogic: form.jobDetailRegExpMatchLogic,
-    markStrategy: form.jobNotMatchStrategy
+    notSuit: pickNotSuitConfig(form)
   }
 }
 
@@ -179,7 +191,11 @@ export function normalizeWizardToPromptConditions(conditions = {}) {
       formatRegex('职位描述', conditions.jobDescRegExp)
     ].filter(Boolean),
     matchLogic: conditions.jobDetailRegExpMatchLogic,
-    markStrategy: conditions.jobNotMatchStrategy ?? conditions.markNotSuitStrategy
+    notSuit: normalizeNotSuitConfig(
+      conditions.notSuit ?? {
+        jobNotMatchStrategy: conditions.jobNotMatchStrategy ?? conditions.markNotSuitStrategy
+      }
+    )
   }
 }
 
@@ -227,10 +243,51 @@ export function renderPromptFromConditions(conditions = {}) {
   if (conditions.activeRange) {
     lines.push(`${conditions.activeRange}。`)
   }
-  if (conditions.markStrategy && conditions.markStrategy !== 3) {
-    const label = MARK_STRATEGY_LABELS[conditions.markStrategy]
-    if (label) lines.push(`对明确不符合的职位：${label}。`)
-  }
+
+  const notSuit = normalizeNotSuitConfig(
+    conditions.notSuit ?? {
+      jobNotMatchStrategy: conditions.jobNotMatchStrategy ?? conditions.markStrategy
+    }
+  )
+  const notSuitLines = [
+    formatNotSuitLine(
+      '工作地',
+      notSuit.expectCityNotMatchStrategy,
+      notSuit.strategyScopeOptionWhenMarkJobCityNotMatch,
+      Boolean(conditions.cities?.length)
+    ),
+    formatNotSuitLine(
+      '薪资',
+      notSuit.expectSalaryNotMatchStrategy,
+      notSuit.strategyScopeOptionWhenMarkSalaryNotMatch,
+      Boolean(conditions.salaryText)
+    ),
+    formatNotSuitLine(
+      '工作经验',
+      notSuit.expectWorkExpNotMatchStrategy,
+      notSuit.strategyScopeOptionWhenMarkJobWorkExpNotMatch,
+      Boolean(conditions.workExpYearsText || conditions.workExp?.length)
+    ),
+    formatNotSuitLine(
+      '公司名命中屏蔽正则',
+      notSuit.blockCompanyNameRegMatchStrategy,
+      undefined,
+      Boolean(conditions.blockCompanies?.length)
+    ),
+    formatNotSuitLine(
+      '职位名称/类型/描述',
+      notSuit.jobNotMatchStrategy,
+      undefined,
+      Boolean(conditions.regexLines?.length || conditions.keywords?.length)
+    ),
+    formatNotSuitLine(
+      'BOSS 活跃度',
+      notSuit.jobNotActiveStrategy,
+      undefined,
+      Boolean(conditions.activeRange)
+    )
+  ].filter(Boolean)
+  lines.push(...notSuitLines)
 
   if (!lines.length) return EMPTY_PROMPT_DRAFT
 

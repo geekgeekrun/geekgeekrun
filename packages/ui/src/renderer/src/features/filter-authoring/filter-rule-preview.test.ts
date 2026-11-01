@@ -44,6 +44,53 @@ describe('describeGeneratedRuleFields', () => {
     expect(describeGeneratedRuleFields({ expectCityList: [] })[0].unavailable).toBe(false)
   })
 
+  it('按字段展示不合适处理与标注范围', () => {
+    const entries = describeGeneratedRuleFields(
+      {
+        expectCompanies: [],
+        expectCityList: ['北京'],
+        expectSalaryLow: 20,
+        expectWorkExpList: ['3-5年'],
+        blockCompanyNameRegExpStr: '外包',
+        expectJobNameRegExpStr: 'Java',
+        markAsNotActiveSelectedTimeRange: 7
+      },
+      {
+        expectCityNotMatchStrategy: 1,
+        strategyScopeOptionWhenMarkJobCityNotMatch: 1,
+        expectSalaryNotMatchStrategy: 3,
+        expectWorkExpNotMatchStrategy: 2,
+        strategyScopeOptionWhenMarkJobWorkExpNotMatch: 2,
+        blockCompanyNameRegMatchStrategy: 2,
+        jobNotMatchStrategy: 1,
+        jobNotActiveStrategy: 3
+      }
+    )
+    const byKey = Object.fromEntries(entries.map((it) => [it.key, it]))
+    expect(byKey.expectCityList).toMatchObject({
+      handling: '在 BOSS 上标记不合适',
+      scope: '所有职位'
+    })
+    expect(byKey.expectSalaryLow).toMatchObject({ handling: '仅本次运行跳过，不标记', scope: '—' })
+    expect(byKey.expectWorkExpList).toMatchObject({
+      handling: '在本地标记不合适',
+      scope: '仅期望公司匹配的职位'
+    })
+    expect(byKey.blockCompanyNameRegExpStr).toMatchObject({
+      handling: '在本地标记不合适',
+      scope: '—'
+    })
+    expect(byKey.expectJobNameRegExpStr).toMatchObject({
+      handling: '在 BOSS 上标记不合适',
+      scope: '—'
+    })
+    expect(byKey.markAsNotActiveSelectedTimeRange).toMatchObject({
+      handling: '仅本次运行跳过，不标记',
+      scope: '—'
+    })
+    expect(byKey.expectCompanies).toMatchObject({ handling: '—', scope: '—' })
+  })
+
   it('其余字段的展示不变', () => {
     const fields = {
       expectCityList: ['北京', '上海'],
