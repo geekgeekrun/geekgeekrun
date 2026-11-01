@@ -57,6 +57,8 @@
 
 解读请求 MUST 单次发起，MUST NOT 自动重试。输出预算 MUST 取自当前模型条目的 `explanationMaxTokens`（默认 4096）。请求成功但最终 `content` 为空时，系统 MUST 区分“输出被截断”“只返回了思考内容”“空回答”，并提示用户调大「解读最大输出 token」或换用非推理模型。`reasoning_content` MUST NOT 被当作解读正文。
 
+解读 SHALL 流式展示：模型返回的推理过程与正文增量 MUST 及时追加到「深度思考」块和解读正文，MUST NOT 等完整响应后再一次性出现。增量消息 MUST 按请求标识隔离，旧请求或其它请求的增量 MUST NOT 混入当前窗口。最终结果仍以请求返回值为准，并覆盖拼接内容。流式中途失败时 MUST 展示错误与重试入口，且 MUST NOT 修改表单或配置。
+
 #### Scenario: 入口可见并打开解读窗口
 
 - **WHEN** 用户位于「字符串/正则匹配」标签页
@@ -68,6 +70,18 @@
 - **WHEN** 当前表单已填写城市、薪资与职位名称正则，模型返回成功
 - **THEN** 窗口 SHALL 分章节展示条件总览、逐字段解释、匹配示例与不匹配示例
 - **AND** 示例 MUST 标注为说明性例子
+
+#### Scenario: 流式展示思考与正文
+
+- **WHEN** 模型开始返回 reasoning/content 增量
+- **THEN** 「深度思考」与解读正文 SHALL 随增量实时追加
+- **AND** 首个增量到达后 MUST NOT 继续用全屏 loading 遮挡
+- **AND** 最终返回值 SHALL 覆盖已拼接内容
+
+#### Scenario: 增量不串台
+
+- **WHEN** 当前请求收到属于其它 requestId 的增量
+- **THEN** 窗口 MUST 忽略该增量，不改变当前内容
 
 #### Scenario: 请求载荷不含凭据
 
@@ -116,4 +130,4 @@
 
 - **WHEN** 用户打开并阅读解读结果后关闭窗口
 - **THEN** 表单字段、`boss.json`、历史与收藏 MUST 保持不变
-- **AND** MUST NOT 启动自动开聊或任何后台任务
+- **AND** MUST NOT 启动任何自动开聊或后台任务
