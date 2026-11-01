@@ -63,8 +63,15 @@ test.describe('LLM 配置窗口·保存/校验（非 BOSS）', () => {
     const win = await openLlmConfig(app, main)
 
     await fieldByText(win, '服务提供商 Base URL').fill('https://api.example.com/v1')
-    await fieldByText(win, '要使用的模型（model参数）').fill('gpt-4o-mini')
+    await fieldByText(win, '要使用的模型（model参数）').fill('o3-mini')
     await fieldByText(win, '从服务提供商处获取的 API Secret').fill('sk-e2e-test')
+
+    // 推理模型：选择深度思考强度
+    const effortItem = win.locator('.el-form-item', { hasText: '深度思考强度' })
+    await effortItem.locator('.el-select').click()
+    await win.locator('.el-select-dropdown__item', { hasText: '高' }).click()
+    await expect(win.getByText('支持推理模型').first()).toBeVisible()
+    await expect(win.getByText('暂不支持推理模型')).toHaveCount(0)
 
     const closed = win.waitForEvent('close', { timeout: 15_000 })
     await win.getByRole('button', { name: '确定' }).click()
@@ -73,13 +80,17 @@ test.describe('LLM 配置窗口·保存/校验（非 BOSS）', () => {
     const saved = readLlm()
     expect(Array.isArray(saved)).toBe(true)
     expect(saved[0].providerCompleteApiUrl).toBe('https://api.example.com/v1')
-    expect(saved[0].model).toBe('gpt-4o-mini')
+    expect(saved[0].model).toBe('o3-mini')
     expect(saved[0].providerApiSecret).toBe('sk-e2e-test')
+    expect(saved[0].reasoningEffort).toBe('high')
 
     // 重开回显
     const win2 = await openLlmConfig(app, main)
     await expect(fieldByText(win2, '服务提供商 Base URL')).toHaveValue('https://api.example.com/v1')
-    await expect(fieldByText(win2, '要使用的模型（model参数）')).toHaveValue('gpt-4o-mini')
+    await expect(fieldByText(win2, '要使用的模型（model参数）')).toHaveValue('o3-mini')
+    await expect(
+      win2.locator('.el-form-item', { hasText: '深度思考强度' })
+    ).toContainText('高')
   })
 
   test('Base URL 非法 → 校验拦截、不关闭窗口', async () => {

@@ -3,7 +3,9 @@ export declare function completes(
     baseURL?: string
     apiKey?: string
     model?: string
+    reasoningEffort?: string
+    _extra?: Record<string, unknown>
   },
   messages: Array<{ role: string; content: string }>,
-  options?: { maxTokens?: number; temperature?: number }
+  options?: { maxTokens?: number; temperature?: number; reasoningEffort?: string }
 ): Promise<any>

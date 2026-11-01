@@ -60,7 +60,15 @@
                 >OpenAI SDK</a
               >
             </li>
-            <li><b class="color-red">暂不支持推理模型</b>（例如 DeepSeek-R1）</li>
+            <li>
+              <b class="color-red">支持推理模型</b>（例如 DeepSeek-R1、OpenAI o 系列 /
+              GPT-5）；思考过程也会消耗模型额度
+            </li>
+            <li>
+              OpenAI o 系列 / GPT-5 可设置「深度思考强度」；DeepSeek-R1 自动思考，无需设置。服务商特有参数可写在
+              <code>llm.json</code> 的 <code>_extra</code> 中（如 Qwen 的
+              <code>enable_thinking</code>）。
+            </li>
             <li>
               请自行确保您所接入的服务商能够保护您的隐私。<b class="color-red"
                 >此处所列举“服务商-模型”由第三方提供，仅供配置参考，本程序不能保证它们能够合法使用您的数据，不表示本程序认可相关模型</b
@@ -157,6 +165,16 @@
                   font-size-12px
                 ></el-input>
               </el-form-item>
+              <el-form-item prop="reasoningEffort" label="深度思考强度（仅推理模型）">
+                <el-select v-model="conf.reasoningEffort" clearable placeholder="不设置">
+                  <el-option label="低" value="low" />
+                  <el-option label="中" value="medium" />
+                  <el-option label="高" value="high" />
+                </el-select>
+                <div class="color-#999 font-size-12px mt4px">
+                  OpenAI o 系列 / GPT-5 可设置；DeepSeek-R1 自动思考，留空即可。
+                </div>
+              </el-form-item>
               <el-form-item prop="providerApiSecret" label="从服务提供商处获取的 API Secret">
                 <el-input
                   v-model="conf.providerApiSecret"
@@ -250,6 +268,8 @@ import {
   ElIcon,
   ElButton,
   ElInput,
+  ElSelect,
+  ElOption,
   ElMessage
 } from 'element-plus'
 import { ArrowUp, ArrowDown, Delete } from '@element-plus/icons-vue'
@@ -263,8 +283,12 @@ interface LlmConfigItem {
   providerCompleteApiUrl: string
   providerApiSecret: string
   model: string
+  /** OpenAI 推理模型的 reasoning_effort；空串表示不设置 */
+  reasoningEffort?: string
   serveWeight: number
   enabled: true
+  /** 服务商特有请求参数，原样合并进请求体 */
+  _extra?: Record<string, unknown>
 }
 
 const gtagRenderer = (name, params?: object) => {
@@ -280,8 +304,10 @@ function getNewConfigItem(): LlmConfigItem {
     providerCompleteApiUrl: '',
     providerApiSecret: '',
     model: '',
+    reasoningEffort: '',
     serveWeight: 10,
-    enabled: true
+    enabled: true,
+    _extra: {}
   }
 }
 const formRef = ref<InstanceType<typeof ElForm>>()
@@ -360,15 +386,15 @@ onMounted(async () => {
   if (!savedFileContent?.length) {
     return
   }
-  const keyOfItem = Object.keys(getNewConfigItem())
+  const defaults = getNewConfigItem()
+  const keyOfItem = Object.keys(defaults)
   formContent.value = savedFileContent.map((it) => {
     const conf: any = {}
     for (const k of keyOfItem) {
-      conf[k] = it[k]
+      if (k === 'id') continue
+      conf[k] = it[k] ?? defaults[k]
     }
-    if (!it.id) {
-      conf.id = uuid()
-    }
+    conf.id = it.id || uuid()
     return conf
   })
 })
@@ -377,6 +403,17 @@ const llmPresetList: {
   name: string
   config: Omit<LlmConfigItem, 'id'>
 }[] = [
+  {
+    name: '由 DeepSeek 提供的 DeepSeek-R1 模型（深度思考）',
+    config: {
+      model: 'deepseek-reasoner',
+      providerApiSecret: '',
+      providerCompleteApiUrl: 'https://api.deepseek.com/v1',
+      reasoningEffort: '',
+      serveWeight: 100,
+      enabled: true
+    }
+  },
   {
     name: '由 DeepSeek 提供的 DeepSeek-V3 模型',
     config: {

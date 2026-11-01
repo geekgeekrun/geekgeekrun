@@ -42,8 +42,10 @@ const savedTwoItems = {
         providerCompleteApiUrl: 'https://api.deepseek.com/v1',
         providerApiSecret: 'secret-1',
         model: 'deepseek-chat',
+        reasoningEffort: 'high',
         serveWeight: 40,
         enabled: true,
+        _extra: { enable_thinking: true },
         // 额外无关字段应被忽略（onMounted 只挑已知 key）
         junk: 'should-be-dropped'
       },
@@ -101,6 +103,29 @@ describe('LlmConfig 页面', () => {
     expect(blockUrl(bs[1])).toBe('https://ark.example.com/v3')
     // 无关字段被丢弃：整页文本不含 junk 值
     expect(wrapper.text()).not.toContain('should-be-dropped')
+  })
+
+  it('支持推理模型：显示深度思考强度，不再声明不支持推理模型', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(wrapper.text()).toContain('支持推理模型')
+    expect(wrapper.text()).not.toContain('暂不支持推理模型')
+    expect(wrapper.text()).toContain('深度思考强度')
+  })
+
+  it('保存时保留 reasoningEffort 与 _extra', async () => {
+    invoke.mockResolvedValue(savedTwoItems)
+    const wrapper = mountPage()
+    await flushPromises()
+
+    const submitBtn = wrapper.findAll('button').find((b) => b.text().includes('确定'))!
+    await submitBtn.trigger('click')
+    await flushPromises()
+
+    const call = invoke.mock.calls.find((c) => c[0] === 'save-llm-config')
+    expect(call).toBeTruthy()
+    expect(call![1][0].reasoningEffort).toBe('high')
+    expect(call![1][0]._extra).toEqual({ enable_thinking: true })
   })
 
   it('点击“添加备用模型”会追加一条配置项', async () => {
@@ -203,7 +228,10 @@ describe('LlmConfig 页面', () => {
     const inputs = bs[0].findAll('input')
     expect((inputs[0].element as HTMLInputElement).value).toBe('https://preset.example.com/v1')
     expect((inputs[1].element as HTMLInputElement).value).toBe('preset-model')
-    expect((inputs[2].element as HTMLInputElement).value).toBe('preset-secret')
+    const secretBlock = bs[0]
+      .findAll('.el-form-item')
+      .find((it) => it.text().includes('从服务提供商处获取的 API Secret'))!
+    expect((secretBlock.find('input').element as HTMLInputElement).value).toBe('preset-secret')
   })
 
   it('顶部“获取 API Secret”菜单项打开外链（openExternalLink）', async () => {

@@ -113,4 +113,80 @@ describe('completes', () => {
       expect.objectContaining({ max_tokens: 4096, temperature: 0.2 })
     )
   })
+
+  it('OpenAI o 系列：改用 max_completion_tokens，省略不支持的采样参数', async () => {
+    createMock.mockResolvedValue(makeCompletion())
+    await completes({ baseURL: 'b', apiKey: 'k', model: 'o3-mini' }, [])
+
+    expect(createMock).toHaveBeenCalledWith({
+      messages: [],
+      model: 'o3-mini',
+      max_completion_tokens: 4096
+    })
+  })
+
+  it('OpenAI 推理模型保留调用方更大的输出预算', async () => {
+    createMock.mockResolvedValue(makeCompletion())
+    await completes(
+      { baseURL: 'b', apiKey: 'k', model: 'openai/gpt-5' },
+      [],
+      { maxTokens: 6000 }
+    )
+    expect(createMock).toHaveBeenCalledWith(
+      expect.objectContaining({ max_completion_tokens: 6000 })
+    )
+  })
+
+  it('DeepSeek-R1 等：继续用 max_tokens，省略 temperature/frequency_penalty', async () => {
+    createMock.mockResolvedValue(makeCompletion())
+    await completes(
+      { baseURL: 'b', apiKey: 'k', model: 'deepseek-reasoner' },
+      [],
+      { maxTokens: 2048 }
+    )
+
+    expect(createMock).toHaveBeenCalledWith({
+      messages: [],
+      model: 'deepseek-reasoner',
+      max_tokens: 2048
+    })
+  })
+
+  it('配置 reasoningEffort：发送 reasoning_effort 并按 OpenAI 推理规则', async () => {
+    createMock.mockResolvedValue(makeCompletion())
+    await completes(
+      { baseURL: 'b', apiKey: 'k', model: 'custom-reasoner', reasoningEffort: 'high' },
+      [],
+      { maxTokens: 2048 }
+    )
+
+    expect(createMock).toHaveBeenCalledWith({
+      messages: [],
+      model: 'custom-reasoner',
+      max_completion_tokens: 4096,
+      reasoning_effort: 'high'
+    })
+  })
+
+  it('_extra 合并进请求体，并可覆盖标准参数', async () => {
+    createMock.mockResolvedValue(makeCompletion())
+    await completes(
+      {
+        baseURL: 'b',
+        apiKey: 'k',
+        model: 'qwen3-32b',
+        _extra: { enable_thinking: true, temperature: 0.7 }
+      },
+      []
+    )
+
+    expect(createMock).toHaveBeenCalledWith({
+      messages: [],
+      model: 'qwen3-32b',
+      frequency_penalty: 0,
+      max_tokens: 100,
+      temperature: 0.7,
+      enable_thinking: true
+    })
+  })
 })

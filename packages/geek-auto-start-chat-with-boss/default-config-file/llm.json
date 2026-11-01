@@ -2,6 +2,7 @@
   "providerCompleteApiUrl": "",
   "providerApiSecret": "",
   "model": "",
+  "reasoningEffort": "",
   "enabled": true,
   "serveWeight": 100,
   "_extra": {}
