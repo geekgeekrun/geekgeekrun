@@ -484,6 +484,32 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await expect.poll(() => readSavedBoss().jobFilterMatchType, { timeout: 10_000 }).toBe('regex')
   })
 
+  test('页面布局：筛选卡片前置，不合适处理合并进筛选卡片', async () => {
+    await launchWithBoss()
+
+    // 卡片顺序：职位列表筛选条件在前，职位来源在后
+    const cardTexts = await page
+      .locator('.el-card')
+      .evaluateAll((els) => els.map((el) => el.textContent ?? ''))
+    const filterIndex = cardTexts.findIndex((text) => text.includes('职位列表筛选条件'))
+    const sourceIndex = cardTexts.findIndex((text) =>
+      text.includes('你想投递BOSS直聘上哪些列表里的职位？')
+    )
+    expect(filterIndex).toBeGreaterThanOrEqual(0)
+    expect(sourceIndex).toBeGreaterThan(filterIndex)
+
+    // 不合适处理是筛选卡片内的区块，不再渲染为独立 Card
+    const section = page.locator('.not-suit-strategy-section')
+    await expect(section).toBeVisible()
+    await expect(section.getByText('不合适职位处理方式')).toBeVisible()
+    await expect(section.locator('.el-card')).toHaveCount(0)
+    await expect(page.locator('.el-card .not-suit-strategy-section')).toHaveCount(1)
+
+    // AI 页签不展示这个区块
+    await page.getByRole('tab', { name: 'AI匹配' }).click()
+    await expect(section).not.toBeVisible()
+  })
+
   test('已保存为 AI 匹配时重新打开，radio 回显在 AI 上', async () => {
     await launchWithBoss({ jobFilterMatchType: 'ai', jobFilterLlmPrompt: '只要北京的前端岗位' })
     await expect(page.getByTestId('job-filter-mode-radio-ai')).toHaveClass(/is-checked/)
@@ -525,7 +551,7 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
   })
 
   test('Prompt 生成向导：六步走完，含不合适处理与结果页确认', async () => {
-    // 预置正则表单的城市条件，应用后才能在“不合适标注”里看到工作地策略
+    // 预置正则表单的城市条件，应用后才能在“不合适职位处理方式”里看到工作地策略
     await launchWithBoss({ expectCityList: ['北京'] })
     await page.getByRole('tab', { name: 'AI匹配' }).click()
     await page.getByRole('button', { name: '用向导生成 Prompt' }).click()
@@ -653,9 +679,9 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await expect(aiPrompt).toHaveValue(/年包 30万-48万/)
     await expect(aiPrompt).toHaveValue(/工作地不符合时：在 BOSS 上标记不合适（所有职位）/)
 
-    // 应用后配置页「不合适标注」（字符串/正则页签）回显向导选择
+    // 应用后配置页「不合适职位处理方式」（字符串/正则页签）回显向导选择
     await page.getByRole('tab', { name: '字符串/正则匹配' }).click()
-    const card = page.locator('.not-suit-strategy-card')
+    const card = page.locator('.not-suit-strategy-section')
     const cardCityItem = card
       .locator('.not-suit-strategy-item')
       .filter({ hasText: '当前职位工作地与选择的工作地不匹配时' })

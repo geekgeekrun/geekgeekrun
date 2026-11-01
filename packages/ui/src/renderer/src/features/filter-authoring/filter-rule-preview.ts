@@ -92,7 +92,7 @@ function hasList(value: unknown) {
 
 /**
  * 只有对应筛选条件被设置时，处理方式/标注范围才有意义。
- * 与配置页一致：条件为空时，对应的“不合适标注”选项不会出现。
+ * 与配置页一致：条件为空时，对应的“不合适职位处理方式”选项不会出现。
  */
 function isHandlingApplicable(key: string, fields: Record<string, unknown>) {
   switch (key) {

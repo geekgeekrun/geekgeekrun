@@ -11,6 +11,13 @@ function mountCard(form: Record<string, any> = {}) {
 }
 
 describe('NotSuitStrategyCard', () => {
+  it('标题为「不合适职位处理方式」，且不是独立卡片', () => {
+    const wrapper = mountCard({})
+    expect(wrapper.find('.not-suit-strategy-section').exists()).toBe(true)
+    expect(wrapper.text()).toContain('不合适职位处理方式')
+    expect(wrapper.find('.el-card').exists()).toBe(false)
+  })
+
   it('按已启用条件展示策略，不相关策略不渲染', () => {
     const wrapper = mountCard({
       expectCityList: ['北京'],

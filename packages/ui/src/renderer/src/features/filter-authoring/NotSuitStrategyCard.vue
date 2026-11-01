@@ -1,9 +1,9 @@
 <template>
-  <el-card class="config-section not-suit-strategy-card">
+  <div class="not-suit-strategy-section">
     <el-form-item mb0>
-      <div font-size-16px>不合适标注</div>
+      <div font-size-16px>不合适职位处理方式</div>
       <div font-size-12px class="color-#999" line-height-1.6em>
-        这些策略只影响“判定不匹配后做什么”，与筛选条件本身分开配置。
+        这些策略只影响“判定不匹配后做什么”，不影响筛选条件本身。
       </div>
     </el-form-item>
 
@@ -113,7 +113,7 @@
         </el-select>
       </div>
     </div>
-  </el-card>
+  </div>
 </template>
 
 <script setup lang="ts">
@@ -137,8 +137,8 @@ const isSalaryFilterEnabled = computed(() => {
 </script>
 
 <style scoped>
-.not-suit-strategy-card {
-  margin-top: 12px;
+.not-suit-strategy-section {
+  min-width: 0;
 }
 .not-suit-strategy-grid {
   display: grid;
