@@ -24,7 +24,9 @@ export const RULE_PREVIEW_LABELS: Record<string, string> = {
   markAsNotActiveSelectedTimeRange: '不活跃时间'
 }
 
-const EMPTY_CELL = '—'
+export const RULE_PREVIEW_NOT_APPLICABLE = '不适用'
+
+const EMPTY_CELL = RULE_PREVIEW_NOT_APPLICABLE
 
 /** 预览表的固定展示顺序：薪资计算方式排在下限/上限之前，便于合并展示。 */
 export const RULE_PREVIEW_ORDER = [

@@ -107,8 +107,26 @@
             <span :class="{ 'rule-preview__unavailable': row.unavailable }">{{ row.value }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="handling" label="不合适时怎么处理" width="190" />
-        <el-table-column prop="scope" label="不合适标注范围" width="170" />
+        <el-table-column prop="handling" label="不合适时怎么处理" width="190">
+          <template #default="{ row }">
+            <span
+              :class="{
+                'rule-preview__not-applicable': row.handling === RULE_PREVIEW_NOT_APPLICABLE
+              }"
+              >{{ row.handling }}</span
+            >
+          </template>
+        </el-table-column>
+        <el-table-column prop="scope" label="不合适标注范围" width="170">
+          <template #default="{ row }">
+            <span
+              :class="{
+                'rule-preview__not-applicable': row.scope === RULE_PREVIEW_NOT_APPLICABLE
+              }"
+              >{{ row.scope }}</span
+            >
+          </template>
+        </el-table-column>
       </el-table>
       <template #footer>
         <div class="rule-preview__footer">
@@ -150,7 +168,11 @@ import { ElMessage } from 'element-plus'
 import { InfoFilled } from '@element-plus/icons-vue'
 import PromptWizardDialog, { type WizardConditions } from './PromptWizardDialog.vue'
 import FilterExplanationDialog from './FilterExplanationDialog.vue'
-import { computeRulePreviewRowSpans, describeGeneratedRuleFields } from './filter-rule-preview'
+import {
+  RULE_PREVIEW_NOT_APPLICABLE,
+  computeRulePreviewRowSpans,
+  describeGeneratedRuleFields
+} from './filter-rule-preview'
 import {
   applyFilterRuleFields,
   readFilterRulePromptDraft,
@@ -401,6 +423,10 @@ defineExpose({
 
 .rule-preview__unavailable {
   color: var(--el-color-warning);
+}
+
+.rule-preview__not-applicable {
+  color: var(--el-text-color-placeholder);
 }
 
 .rule-preview__footer {

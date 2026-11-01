@@ -75,30 +75,30 @@ describe('describeGeneratedRuleFields', () => {
     })
     expect(byKey.expectSalaryCalculateWay).toMatchObject({
       handling: '仅本次运行跳过，不标记',
-      scope: '—'
+      scope: '不适用'
     })
-    expect(byKey.expectSalaryLow).toMatchObject({ handling: '仅本次运行跳过，不标记', scope: '—' })
+    expect(byKey.expectSalaryLow).toMatchObject({ handling: '仅本次运行跳过，不标记', scope: '不适用' })
     expect(byKey.expectWorkExpList).toMatchObject({
       handling: '在本地标记不合适',
       scope: '仅期望公司匹配的职位'
     })
     expect(byKey.blockCompanyNameRegExpStr).toMatchObject({
       handling: '在本地标记不合适',
-      scope: '—'
+      scope: '不适用'
     })
     expect(byKey.jobDetailRegExpMatchLogic).toMatchObject({
       handling: '在 BOSS 上标记不合适',
-      scope: '—'
+      scope: '不适用'
     })
     expect(byKey.expectJobNameRegExpStr).toMatchObject({
       handling: '在 BOSS 上标记不合适',
-      scope: '—'
+      scope: '不适用'
     })
     expect(byKey.markAsNotActiveSelectedTimeRange).toMatchObject({
       handling: '仅本次运行跳过，不标记',
-      scope: '—'
+      scope: '不适用'
     })
-    expect(byKey.expectCompanies).toMatchObject({ handling: '—', scope: '—' })
+    expect(byKey.expectCompanies).toMatchObject({ handling: '不适用', scope: '不适用' })
   })
 
   it('薪资三行与职位四行合并处理列，非分组字段不合并', () => {
