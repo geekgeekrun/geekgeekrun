@@ -52,8 +52,8 @@ const emit = defineEmits<{ 'update:modelValue': [value: boolean] }>()
 
 const STICK_TO_BOTTOM_THRESHOLD_PX = 40
 const TYPE_INTERVAL_MS = 100
-const TYPE_CHARS_MIN = 5
-const TYPE_CHARS_MAX = 20
+const TYPE_CHARS_MIN = 50
+const TYPE_CHARS_MAX = 150
 
 const loading = ref(false)
 const explanation = ref('')
