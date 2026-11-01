@@ -811,6 +811,13 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await expect(rules).toContainText('在本地标记不合适')
     await expect(rules).toContainText('在 BOSS 上标记不合适')
     await expect(rules).toContainText('所有职位')
+    // 未设置筛选条件的字段：处理方式与范围都显示灰色「不适用」
+    const cityRow = rules.locator('.el-table__body tr', { hasText: '工作地' })
+    await expect(cityRow).toContainText('不适用')
+    const blockRow = rules.locator('.el-table__body tr', { hasText: '不希望投递公司正则' })
+    await expect(blockRow).toContainText('不适用')
+    const jobTypeRow = rules.locator('.el-table__body tr', { hasText: '职位类型正则' })
+    await expect(jobTypeRow).toContainText('未设置')
     // 处理方式/标注范围按组纵向合并：薪资三行 3 行、职位四行 4 行
     const bodyRows = rules.locator('.el-table__body tr')
     await expect(bodyRows.nth(3)).toContainText('薪资计算方式')

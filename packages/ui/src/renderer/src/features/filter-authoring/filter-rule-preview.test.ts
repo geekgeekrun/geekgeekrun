@@ -77,7 +77,10 @@ describe('describeGeneratedRuleFields', () => {
       handling: '仅本次运行跳过，不标记',
       scope: '不适用'
     })
-    expect(byKey.expectSalaryLow).toMatchObject({ handling: '仅本次运行跳过，不标记', scope: '不适用' })
+    expect(byKey.expectSalaryLow).toMatchObject({
+      handling: '仅本次运行跳过，不标记',
+      scope: '不适用'
+    })
     expect(byKey.expectWorkExpList).toMatchObject({
       handling: '在本地标记不合适',
       scope: '仅期望公司匹配的职位'
@@ -99,6 +102,66 @@ describe('describeGeneratedRuleFields', () => {
       scope: '不适用'
     })
     expect(byKey.expectCompanies).toMatchObject({ handling: '不适用', scope: '不适用' })
+  })
+
+  it('筛选条件未设置时处理方式与范围都显示不适用', () => {
+    const entries = describeGeneratedRuleFields(
+      {
+        expectCompanies: [],
+        blockCompanyNameRegExpStr: '',
+        expectCityList: [],
+        expectSalaryCalculateWay: 1,
+        expectSalaryLow: null,
+        expectSalaryHigh: null,
+        expectWorkExpList: [],
+        jobDetailRegExpMatchLogic: 1,
+        expectJobNameRegExpStr: '',
+        expectJobTypeRegExpStr: '',
+        expectJobDescRegExpStr: '',
+        markAsNotActiveSelectedTimeRange: 0
+      },
+      {
+        jobNotMatchStrategy: 1,
+        expectCityNotMatchStrategy: 1,
+        expectSalaryNotMatchStrategy: 1,
+        expectWorkExpNotMatchStrategy: 1,
+        blockCompanyNameRegMatchStrategy: 1,
+        jobNotActiveStrategy: 1
+      }
+    )
+    for (const entry of entries) {
+      expect(entry.handling).toBe('不适用')
+      expect(entry.scope).toBe('不适用')
+    }
+  })
+
+  it('只有已设置条件的字段展示处理方式', () => {
+    const entries = describeGeneratedRuleFields(
+      {
+        expectCityList: ['北京'],
+        expectSalaryLow: 20,
+        expectSalaryCalculateWay: 1,
+        jobDetailRegExpMatchLogic: 1
+      },
+      {
+        expectCityNotMatchStrategy: 1,
+        strategyScopeOptionWhenMarkJobCityNotMatch: 1,
+        expectSalaryNotMatchStrategy: 2,
+        strategyScopeOptionWhenMarkSalaryNotMatch: 2,
+        jobNotMatchStrategy: 1
+      }
+    )
+    const byKey = Object.fromEntries(entries.map((it) => [it.key, it]))
+    expect(byKey.expectCityList).toMatchObject({
+      handling: '在 BOSS 上标记不合适',
+      scope: '所有职位'
+    })
+    expect(byKey.expectSalaryCalculateWay).toMatchObject({
+      handling: '在本地标记不合适',
+      scope: '仅期望公司匹配的职位'
+    })
+    expect(byKey.jobDetailRegExpMatchLogic).toMatchObject({ handling: '不适用', scope: '不适用' })
+    expect(byKey.markAsNotActiveSelectedTimeRange).toBeUndefined()
   })
 
   it('薪资三行与职位四行合并处理列，非分组字段不合并', () => {

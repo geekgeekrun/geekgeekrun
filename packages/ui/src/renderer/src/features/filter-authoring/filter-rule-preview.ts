@@ -82,6 +82,46 @@ function resolveSalaryUnit(fields: Record<string, unknown>): string {
   return Number(fields.expectSalaryCalculateWay) === 2 ? '万' : 'K'
 }
 
+function hasText(value: unknown) {
+  return typeof value === 'string' && value.trim().length > 0
+}
+
+function hasList(value: unknown) {
+  return Array.isArray(value) && value.length > 0
+}
+
+/**
+ * 只有对应筛选条件被设置时，处理方式/标注范围才有意义。
+ * 与配置页一致：条件为空时，对应的“不合适标注”选项不会出现。
+ */
+function isHandlingApplicable(key: string, fields: Record<string, unknown>) {
+  switch (key) {
+    case 'blockCompanyNameRegExpStr':
+      return hasText(fields.blockCompanyNameRegExpStr)
+    case 'expectCityList':
+      return hasList(fields.expectCityList)
+    case 'expectSalaryCalculateWay':
+    case 'expectSalaryLow':
+    case 'expectSalaryHigh':
+      return Number(fields.expectSalaryLow) > 0 || Number(fields.expectSalaryHigh) > 0
+    case 'expectWorkExpList':
+      return hasList(fields.expectWorkExpList)
+    case 'jobDetailRegExpMatchLogic':
+    case 'expectJobNameRegExpStr':
+    case 'expectJobTypeRegExpStr':
+    case 'expectJobDescRegExpStr':
+      return (
+        hasText(fields.expectJobNameRegExpStr) ||
+        hasText(fields.expectJobTypeRegExpStr) ||
+        hasText(fields.expectJobDescRegExpStr)
+      )
+    case 'markAsNotActiveSelectedTimeRange':
+      return Number(fields.markAsNotActiveSelectedTimeRange) > 0
+    default:
+      return false
+  }
+}
+
 function strategyText(config: Record<string, number>, key: string) {
   return getNotSuitStrategyOption(config[key])?.shortName ?? EMPTY_CELL
 }
@@ -176,13 +216,14 @@ export function describeGeneratedRuleFields(
     } else {
       display = String(value)
     }
+    const applicable = isHandlingApplicable(key, fields)
     return {
       key,
       label: RULE_PREVIEW_LABELS[key] ?? key,
       value: display,
       unavailable,
-      handling: resolveHandling(key, config),
-      scope: resolveScope(key, config)
+      handling: applicable ? resolveHandling(key, config) : EMPTY_CELL,
+      scope: applicable ? resolveScope(key, config) : EMPTY_CELL
     }
   })
 }
