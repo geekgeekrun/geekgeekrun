@@ -216,7 +216,7 @@ defineExpose({ requestExplanation, reasoning, hasReasoning })
 
 .filter-explanation__caret {
   display: inline-block;
-  width: 2px;
+  width: 0.5em;
   height: 1em;
   margin-left: 2px;
   vertical-align: text-bottom;
