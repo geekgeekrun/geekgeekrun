@@ -30,7 +30,7 @@
           class="filter-explanation__caret"
           aria-hidden="true"
         /></pre>
-      <div v-else-if="!loading" class="color-#999">没有可展示的解读结果</div>
+      <div v-else-if="!loading && !hasPendingTyping" class="color-#999">没有可展示的解读结果</div>
     </div>
     <div font-size-12px class="color-#999" line-height-1.6em mt10px>
       解读范围：期望公司、屏蔽公司正则、工作地、薪资、工作经验、职位详情三正则与匹配逻辑、活跃度。
@@ -51,9 +51,9 @@ const props = defineProps<{ modelValue: boolean; form: Record<string, any> }>()
 const emit = defineEmits<{ 'update:modelValue': [value: boolean] }>()
 
 const STICK_TO_BOTTOM_THRESHOLD_PX = 40
-const TYPE_INTERVAL_MS = 300
+const TYPE_INTERVAL_MS = 100
 const TYPE_CHARS_MIN = 5
-const TYPE_CHARS_MAX = 10
+const TYPE_CHARS_MAX = 20
 
 const loading = ref(false)
 const explanation = ref('')
@@ -70,6 +70,9 @@ const explanationTyping = computed(
   () =>
     reasoningQueue.value.length === 0 &&
     (explanationQueue.value.length > 0 || (loading.value && activeStream.value === 'content'))
+)
+const hasPendingTyping = computed(
+  () => reasoningQueue.value.length > 0 || explanationQueue.value.length > 0
 )
 const reasoningBodyRef = ref<HTMLElement | null>(null)
 const explanationTextRef = ref<HTMLElement | null>(null)

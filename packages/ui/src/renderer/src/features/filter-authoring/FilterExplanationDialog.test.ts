@@ -68,7 +68,7 @@ function useTypingTimers(randomValue = 0) {
   return vi.spyOn(Math, 'random').mockReturnValue(randomValue)
 }
 
-async function advanceTyping(ms = 300) {
+async function advanceTyping(ms = 100) {
   await vi.advanceTimersByTimeAsync(ms)
   await flushPromises()
 }
@@ -225,7 +225,7 @@ describe('FilterExplanationDialog', () => {
     expect(wrapper.find('.filter-explanation__caret').exists()).toBe(false)
   })
 
-  it('每 0.3 秒从队列取 5-10 字上屏', async () => {
+  it('每 0.1 秒从队列取 5-20 字上屏', async () => {
     const random = useTypingTimers()
     const request = pendingRequest()
     const wrapper = mountDialog({})
@@ -239,14 +239,37 @@ describe('FilterExplanationDialog', () => {
 
     random.mockReturnValue(0.999)
     await advanceTyping()
-    expect(wrapper.find('.filter-explanation__text').text()).toHaveLength(15)
+    expect(wrapper.find('.filter-explanation__text').text()).toHaveLength(25)
 
     random.mockReturnValue(0)
     await advanceTyping()
-    expect(wrapper.find('.filter-explanation__text').text()).toHaveLength(20)
+    expect(wrapper.find('.filter-explanation__text').text()).toHaveLength(30)
 
     request.resolve({ explanation: '完成。', reasoning: '' })
     await flushPromises()
+  })
+
+  it('打字进行中不显示空态文案，队列清空后才显示', async () => {
+    useTypingTimers()
+    const request = pendingRequest()
+    const wrapper = mountDialog({})
+    await flushPromises()
+    const requestId = explainFilters.mock.calls[0][0].requestId
+    chunkListener!({ requestId, type: 'reasoning', delta: 'abcdefghij' })
+    await flushPromises()
+
+    request.resolve({ explanation: '', reasoning: 'abcdefghij' })
+    await flushPromises()
+    // 请求已结束但思考队列还在打字：不能提前显示空态
+    expect(wrapper.text()).not.toContain('没有可展示的解读结果')
+
+    await advanceTyping()
+    expect(wrapper.find('.filter-explanation__reasoning-body').text()).toBe('abcde')
+    expect(wrapper.text()).not.toContain('没有可展示的解读结果')
+
+    await advanceTyping()
+    expect(wrapper.find('.filter-explanation__reasoning-body').text()).toBe('abcdefghij')
+    expect(wrapper.text()).toContain('没有可展示的解读结果')
   })
 
   it('深度思考未打完时正文不上屏', async () => {
