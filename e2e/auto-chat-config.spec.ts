@@ -678,11 +678,11 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
       await wizard.getByRole('button', { name: '下一步' }).click()
     }
     await expect(wizard.locator('.wizard-review textarea')).toHaveValue(
-      '不筛选任何职位，看到就投递'
+      '请用中文回应。\n不筛选任何职位，看到就投递'
     )
     await wizard.getByRole('button', { name: '完成' }).click()
     await expect(wizard).toBeHidden()
-    await expect(manual.locator('textarea')).toHaveValue('不筛选任何职位，看到就投递')
+    await expect(manual.locator('textarea')).toHaveValue('请用中文回应。\n不筛选任何职位，看到就投递')
     await manual.getByRole('button', { name: '取消' }).click()
     await expect(manual).toBeHidden()
 
@@ -696,12 +696,12 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
       await aiWizard.getByRole('button', { name: '下一步' }).click()
     }
     await expect(aiWizard.locator('.wizard-review textarea')).toHaveValue(
-      '不筛选任何职位，看到就投递'
+      '请用中文回应。\n不筛选任何职位，看到就投递'
     )
     await aiWizard.getByRole('button', { name: '完成' }).click()
     const preview = page.getByRole('dialog', { name: 'Prompt 预览' })
     await expect(preview).toBeVisible()
-    await expect(preview.locator('textarea')).toHaveValue('不筛选任何职位，看到就投递')
+    await expect(preview.locator('textarea')).toHaveValue('请用中文回应。\n不筛选任何职位，看到就投递')
     await preview.getByRole('button', { name: '取消' }).click()
     await expect(preview).toBeHidden()
   })

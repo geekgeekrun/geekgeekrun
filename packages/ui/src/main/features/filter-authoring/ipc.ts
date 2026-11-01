@@ -2,7 +2,8 @@ import { ipcMain } from 'electron'
 import {
   buildPromptDraftFromRegexForm,
   buildPromptDraftFromWizard,
-  buildPromptPolishMessages
+  buildPromptPolishMessages,
+  ensurePromptPremise
 } from '@geekgeekrun/geek-auto-start-chat-with-boss/filter-prompt-builder.mjs'
 import {
   buildRuleGenerationMessages,
@@ -65,7 +66,7 @@ async function polishPrompt(localDraft: string, conditions: Record<string, unkno
       maxTokens: 1200,
       temperature: 0.2
     })
-    const polished = completion?.choices?.[0]?.message?.content?.trim()
+    const polished = ensurePromptPremise(completion?.choices?.[0]?.message?.content)
     if (!polished) return { prompt: localDraft, warning: '模型返回为空，已保留本地草稿' }
     return { prompt: polished, warning: null }
   } catch (err) {

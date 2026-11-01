@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import ElementPlus, { ElMessage } from 'element-plus'
 import PromptWizardDialog from './PromptWizardDialog.vue'
 import { NOT_SUIT_CONFIG_DEFAULTS } from '@geekgeekrun/geek-auto-start-chat-with-boss/not-suit-strategy-options.mjs'
+import { WIZARD_EMPTY_PROMPT_DRAFT } from '@geekgeekrun/geek-auto-start-chat-with-boss/filter-prompt-builder.mjs'
 
 vi.mock('@renderer/utils/gtag', () => ({ gtagRenderer: vi.fn() }))
 
@@ -375,7 +376,7 @@ describe('PromptWizardDialog', () => {
       ;(wrapper.vm as any).step = 4
       await flushPromises()
       expect((wrapper.find('.wizard-review textarea').element as HTMLTextAreaElement).value).toBe(
-        '不筛选任何职位，看到就投递'
+        WIZARD_EMPTY_PROMPT_DRAFT
       )
       await button(wrapper, '完成').trigger('click')
       expect(warn).not.toHaveBeenCalledWith('请至少填写一个条件')

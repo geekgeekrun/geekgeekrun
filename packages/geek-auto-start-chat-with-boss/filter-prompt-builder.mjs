@@ -116,11 +116,14 @@ function formatNotSuitLine(label, strategy, scope, enabled) {
   return `${label}不符合时：${option.shortName}${scopeOption ? `（${scopeOption.shortName}）` : ''}。`
 }
 
+/** 所有生成的 Prompt 都以这句开头，要求模型用中文回应。 */
+export const PROMPT_PREMISE = '请用中文回应。'
+
 export const EMPTY_PROMPT_DRAFT =
   '当前没有配置任何职位筛选条件。请至少补充城市、薪资、经验、公司或职位关键词后再生成 Prompt。'
 
 /** 向导允许不填任何条件；此时固定产出这句 Prompt。 */
-export const WIZARD_EMPTY_PROMPT_DRAFT = '不筛选任何职位，看到就投递'
+export const WIZARD_EMPTY_PROMPT_DRAFT = `${PROMPT_PREMISE}\n不筛选任何职位，看到就投递`
 
 /**
  * 把表单里的实际值转成结构化条件。
@@ -292,6 +295,7 @@ export function renderPromptFromConditions(conditions = {}) {
   if (!lines.length) return EMPTY_PROMPT_DRAFT
 
   return [
+    PROMPT_PREMISE,
     '请帮我筛选符合以下条件的职位：',
     ...lines.map((line, index) => `${index + 1}. ${line}`),
     '请逐条判断；没有明确符合或明确不符合的职位请跳过，不要猜测。'
@@ -309,6 +313,14 @@ export function buildPromptDraftFromWizard(conditions = {}) {
   return draft === EMPTY_PROMPT_DRAFT ? WIZARD_EMPTY_PROMPT_DRAFT : draft
 }
 
+/** 润色结果兜底：模型可能改写或丢掉开头那句，统一补回来。 */
+export function ensurePromptPremise(prompt) {
+  const text = typeof prompt === 'string' ? prompt.trim() : ''
+  if (!text) return ''
+  const firstLine = text.split('\n', 1)[0]
+  return /用中文(?:回应|回答)/.test(firstLine) ? text : `${PROMPT_PREMISE}\n${text}`
+}
+
 /**
  * LLM 润色消息。只允许改写措辞，所以把“基准草稿”和“原始条件”都给它，
  * 并在 system 中明确禁止增删条件。
@@ -320,6 +332,7 @@ export function buildPromptPolishMessages({ draft, conditions = {} }) {
       content:
         '你是职位筛选 Prompt 的文字编辑。只能改写用户给出的基准草稿，让表达更自然、' +
         '更清晰；严禁增删、弱化或改变任何筛选条件、数字、正则、公司名和城市。' +
+        `草稿开头的「${PROMPT_PREMISE}」必须原样保留在第一行。` +
         '只输出润色后的 Prompt 正文，不要解释，不要 Markdown。'
     },
     {

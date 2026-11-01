@@ -1,3 +1,4 @@
+export declare const PROMPT_PREMISE: string
 export declare const EMPTY_PROMPT_DRAFT: string
 export declare const WIZARD_EMPTY_PROMPT_DRAFT: string
 export declare function formatSalaryText(
@@ -18,6 +19,7 @@ export declare function renderPromptFromConditions(
 ): string
 export declare function buildPromptDraftFromRegexForm(form?: Record<string, unknown>): string
 export declare function buildPromptDraftFromWizard(conditions?: Record<string, unknown>): string
+export declare function ensurePromptPremise(prompt: unknown): string
 export declare function buildPromptPolishMessages(params: {
   draft: string
   conditions?: Record<string, unknown>

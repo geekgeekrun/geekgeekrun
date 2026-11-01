@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
   EMPTY_PROMPT_DRAFT,
+  PROMPT_PREMISE,
   WIZARD_EMPTY_PROMPT_DRAFT,
   buildPromptDraftFromRegexForm,
   buildPromptDraftFromWizard,
   buildPromptPolishMessages,
+  ensurePromptPremise,
   formatActiveRangeText,
   formatSalaryText,
   formatWorkExpYearsText,
@@ -31,8 +33,32 @@ const regexForm = {
 }
 
 describe('filter-prompt-builder', () => {
+  it('所有 Prompt 都以“请用中文回应。”开头', () => {
+    expect(PROMPT_PREMISE).toBe('请用中文回应。')
+    for (const prompt of [
+      renderPromptFromConditions({ cities: ['北京'] }),
+      buildPromptDraftFromRegexForm({ expectCityList: ['北京'] }),
+      buildPromptDraftFromWizard({ cities: ['北京'] }),
+      buildPromptDraftFromWizard({})
+    ]) {
+      expect(prompt.startsWith(`${PROMPT_PREMISE}\n`)).toBe(true)
+    }
+  })
+
+  it('ensurePromptPremise 兜底润色结果', () => {
+    expect(ensurePromptPremise('只看北京的前端')).toBe(`${PROMPT_PREMISE}\n只看北京的前端`)
+    expect(ensurePromptPremise(`${PROMPT_PREMISE}\n只看北京的前端`)).toBe(
+      `${PROMPT_PREMISE}\n只看北京的前端`
+    )
+    // 模型换个说法也算保留
+    expect(ensurePromptPremise('请用中文回答。\n只看北京')).toBe('请用中文回答。\n只看北京')
+    expect(ensurePromptPremise(undefined)).toBe('')
+    expect(ensurePromptPremise('   ')).toBe('')
+  })
+
   it('把当前正则表单转成包含全部条件的 Prompt 草稿', () => {
     const prompt = buildPromptDraftFromRegexForm(regexForm)
+    expect(prompt.startsWith(`${PROMPT_PREMISE}\n`)).toBe(true)
     expect(prompt).toContain('北京、上海')
     expect(prompt).toContain('月薪 20K-35K')
     expect(prompt).toContain('3-5年')
@@ -151,7 +177,7 @@ describe('filter-prompt-builder', () => {
 
   it('空态：向导用固定“看到就投递”，正则表单保留引导文案', () => {
     expect(EMPTY_PROMPT_DRAFT).not.toContain('学历')
-    expect(WIZARD_EMPTY_PROMPT_DRAFT).toBe('不筛选任何职位，看到就投递')
+    expect(WIZARD_EMPTY_PROMPT_DRAFT).toBe(`${PROMPT_PREMISE}\n不筛选任何职位，看到就投递`)
     expect(buildPromptDraftFromRegexForm({})).toBe(EMPTY_PROMPT_DRAFT)
     expect(buildPromptDraftFromWizard({})).toBe(WIZARD_EMPTY_PROMPT_DRAFT)
     // 只填了 0 / 空数组也视为没有条件
@@ -238,10 +264,12 @@ describe('filter-prompt-builder', () => {
     expect(conditions.regexLines).toEqual([])
   })
 
-  it('LLM 润色消息明确禁止增删条件', () => {
+  it('LLM 润色消息明确禁止增删条件，并要求保留中文回应前提', () => {
     const messages = buildPromptPolishMessages({ draft: '只看北京', conditions: { cities: ['北京'] } })
     expect(messages).toHaveLength(2)
     expect(messages[0].content).toContain('严禁增删')
+    expect(messages[0].content).toContain(PROMPT_PREMISE)
+    expect(messages[0].content).toContain('第一行')
     expect(messages[1].content).toContain('只看北京')
     expect(messages[1].content).toContain('北京')
   })
