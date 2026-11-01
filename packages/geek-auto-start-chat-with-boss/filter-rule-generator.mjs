@@ -18,6 +18,7 @@ import {
 } from './boss-position-types.mjs'
 import { upgradeExcludeLookaheads } from './exclude-keyword-regexp.mjs'
 import { resolveJobTypeRegExpFromText } from './job-type-text-resolver.mjs'
+import { parseLlmJson } from './llm-json.mjs'
 import cityGroupData from './cityGroup.mjs'
 import jobFilterConditions from './internal-config/job-filter-conditions-20241002.json' with { type: 'json' }
 
@@ -446,13 +447,8 @@ export function parseRuleGenerationJson(content) {
   if (typeof content !== 'string' || !content.trim()) {
     throw new Error('EMPTY_RULE_RESPONSE')
   }
-  const fenced = content.match(/```(?:json)?\s*([\s\S]*?)```/i)
-  const raw = (fenced ? fenced[1] : content).trim()
-  const start = raw.indexOf('{')
-  const end = raw.lastIndexOf('}')
-  if (start < 0 || end <= start) throw new Error('RULE_RESPONSE_NOT_JSON')
   try {
-    return JSON.parse(raw.slice(start, end + 1))
+    return parseLlmJson(content)
   } catch {
     throw new Error('RULE_RESPONSE_NOT_JSON')
   }

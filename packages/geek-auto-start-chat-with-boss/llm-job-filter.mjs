@@ -1,4 +1,8 @@
 import { completes } from '@geekgeekrun/utils/gpt-request.mjs'
+import { parseLlmJson } from './llm-json.mjs'
+
+// 兼容既有调用方/测试的导入路径；实现已收敛到 llm-json.mjs
+export { parseLlmJson }
 
 /**
  * 用大模型做职位筛选。
@@ -134,21 +138,6 @@ export function buildDetailFilterMessages({ prompt, job }) {
       })
     }
   ]
-}
-
-/** 从模型输出里抠出 JSON；兼容 ```json 围栏与前后解释文字 */
-export function parseLlmJson(content) {
-  if (typeof content !== 'string') {
-    throw new Error('模型返回内容不是字符串')
-  }
-  const fenced = content.match(/```(?:json)?\s*([\s\S]*?)```/i)
-  const text = fenced ? fenced[1] : content
-  const start = text.indexOf('{')
-  const end = text.lastIndexOf('}')
-  if (start < 0 || end <= start) {
-    throw new Error('模型返回中没有 JSON 对象')
-  }
-  return JSON.parse(text.slice(start, end + 1))
 }
 
 function normalizeEntry(entry) {

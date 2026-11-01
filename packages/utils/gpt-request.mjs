@@ -8,6 +8,8 @@ const OTHER_REASONING_MODEL_RE = /(?:deepseek-r1|deepseek-reasoner|\bqwq\b)/i;
 
 /** 思考 token 也计入 OpenAI 的 max_completion_tokens，100 往往只够“想”。 */
 const OPENAI_REASONING_MIN_COMPLETION_TOKENS = 4096;
+/** DeepSeek/QwQ 的 max_tokens 只约束最终回答；100 容易在 JSON 闭合前截断。 */
+const OTHER_REASONING_MIN_TOKENS = 512;
 
 function isOpenAiReasoningModel(model) {
   return OPENAI_REASONING_MODEL_RE.test(String(model ?? ""));
@@ -62,7 +64,7 @@ export async function completes(
         OPENAI_REASONING_MIN_COMPLETION_TOKENS
       );
     } else {
-      params.max_tokens = maxTokens;
+      params.max_tokens = Math.max(maxTokens, OTHER_REASONING_MIN_TOKENS);
     }
     if (effort) params.reasoning_effort = effort;
   } else {

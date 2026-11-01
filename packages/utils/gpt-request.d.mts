@@ -2,6 +2,8 @@ export declare function completes(
   config: {
     baseURL?: string
     apiKey?: string
+    providerCompleteApiUrl?: string
+    providerApiSecret?: string
     model?: string
     reasoningEffort?: string
     _extra?: Record<string, unknown>

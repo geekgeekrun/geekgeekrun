@@ -27,6 +27,12 @@ describe('filter-rule-generator', () => {
     expect(() => parseRuleGenerationJson('')).toThrow('EMPTY_RULE_RESPONSE')
   })
 
+  it('多个围栏时跳过示例，取最终 JSON', () => {
+    expect(
+      parseRuleGenerationJson('```json\n{不是 JSON}\n```\n```json\n{"a":1}\n```')
+    ).toEqual({ a: 1 })
+  })
+
   it('规范化所有支持的字段', () => {
     const { fields, errors } = normalizeRuleGenerationResult({
       expectCompanies: [' 字节跳动 ', '美团', ''],

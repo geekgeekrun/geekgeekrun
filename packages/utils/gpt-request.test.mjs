@@ -137,6 +137,17 @@ describe('completes', () => {
     )
   })
 
+  it('DeepSeek 推理模型默认预算至少 512，避免 JSON 被截断', async () => {
+    createMock.mockResolvedValue(makeCompletion())
+    await completes({ baseURL: 'b', apiKey: 'k', model: 'deepseek-r1:14b' }, [])
+
+    expect(createMock).toHaveBeenCalledWith({
+      messages: [],
+      model: 'deepseek-r1:14b',
+      max_tokens: 512
+    })
+  })
+
   it('DeepSeek-R1 等：继续用 max_tokens，省略 temperature/frequency_penalty', async () => {
     createMock.mockResolvedValue(makeCompletion())
     await completes(

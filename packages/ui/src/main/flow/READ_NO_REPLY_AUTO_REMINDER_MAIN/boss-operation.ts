@@ -1,6 +1,7 @@
 import type { Page } from 'playwright'
 import { sleepWithRandomDelay, sleep } from '@geekgeekrun/utils/sleep.mjs'
 import { completes } from '@geekgeekrun/utils/gpt-request.mjs'
+import { parseLlmJson } from '@geekgeekrun/geek-auto-start-chat-with-boss/llm-json.mjs'
 import { recordGptCompletionRequest, RequestSceneEnum } from '../../features/llm-request-log'
 import {
   readConfigFile,
@@ -201,14 +202,7 @@ export const requestNewMessageContent = async (
       requestScene
     })
     try {
-      const completion = await completes(
-        {
-          baseURL: llmConfig.providerCompleteApiUrl,
-          apiKey: llmConfig.providerApiSecret,
-          model: llmConfig.model
-        },
-        chatList
-      )
+      const completion = await completes(llmConfig, chatList)
       res = completion?.choices?.[0] ?? null
       Object.assign(llmRequestRecord, {
         completionTokens: completion.usage?.completion_tokens ?? null,
@@ -239,9 +233,8 @@ export const requestNewMessageContent = async (
   try {
     const rawMarkdownText = res?.message?.content
     try {
-      textToSend = JSON.parse(
-        rawMarkdownText.replace(/^```json/m, '').replace(/```$/m, '')
-      )?.response
+      const payload = parseLlmJson(rawMarkdownText) as { response?: unknown }
+      textToSend = typeof payload?.response === 'string' ? payload.response : ''
     } catch (err) {
       gtag('encounter_error_when_parse_llm_text', {
         err,
