@@ -51,9 +51,9 @@ const props = defineProps<{ modelValue: boolean; form: Record<string, any> }>()
 const emit = defineEmits<{ 'update:modelValue': [value: boolean] }>()
 
 const STICK_TO_BOTTOM_THRESHOLD_PX = 40
-const TYPE_INTERVAL_MS = 1000
-const TYPE_CHARS_MIN = 10
-const TYPE_CHARS_MAX = 20
+const TYPE_INTERVAL_MS = 300
+const TYPE_CHARS_MIN = 5
+const TYPE_CHARS_MAX = 10
 
 const loading = ref(false)
 const explanation = ref('')
@@ -67,7 +67,9 @@ const reasoningTyping = computed(
   () => reasoningQueue.value.length > 0 || (loading.value && activeStream.value === 'reasoning')
 )
 const explanationTyping = computed(
-  () => explanationQueue.value.length > 0 || (loading.value && activeStream.value === 'content')
+  () =>
+    reasoningQueue.value.length === 0 &&
+    (explanationQueue.value.length > 0 || (loading.value && activeStream.value === 'content'))
 )
 const reasoningBodyRef = ref<HTMLElement | null>(null)
 const explanationTextRef = ref<HTMLElement | null>(null)
@@ -106,8 +108,8 @@ function typeExplanationBatch() {
 }
 
 function flushTyping() {
-  typeReasoningBatch()
-  typeExplanationBatch()
+  if (reasoningQueue.value) typeReasoningBatch()
+  else typeExplanationBatch()
   if (!loading.value && !reasoningQueue.value && !explanationQueue.value) stopTyping()
 }
 
