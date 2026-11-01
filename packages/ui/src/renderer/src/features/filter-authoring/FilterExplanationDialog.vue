@@ -6,10 +6,10 @@
     @update:model-value="emit('update:modelValue', $event)"
   >
     <div v-loading="loading" class="filter-explanation__body">
-      <blockquote v-if="reasoning" class="filter-explanation__reasoning">
-        <div class="filter-explanation__reasoning-label">深度思考</div>
-        {{ reasoning }}
-      </blockquote>
+      <details v-if="hasReasoning" class="filter-explanation__reasoning" open>
+        <summary class="filter-explanation__reasoning-summary">深度思考</summary>
+        <div class="filter-explanation__reasoning-body">{{ reasoning }}</div>
+      </details>
       <el-alert v-if="error" type="error" :closable="false" :title="error">
         <el-button size="small" mt8px @click="requestExplanation()">重试</el-button>
       </el-alert>
@@ -27,7 +27,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { pickFilterExplanationConfig } from '@geekgeekrun/geek-auto-start-chat-with-boss/filter-explainer.mjs'
 import { toIpcPlain } from './filter-assets'
 
@@ -37,6 +37,7 @@ const emit = defineEmits<{ 'update:modelValue': [value: boolean] }>()
 const loading = ref(false)
 const explanation = ref('')
 const reasoning = ref('')
+const hasReasoning = computed(() => reasoning.value.trim().length > 0)
 const error = ref<string | null>(null)
 
 watch(
@@ -76,7 +77,7 @@ async function requestExplanation(retryAfterConfig = true) {
   }
 }
 
-defineExpose({ requestExplanation, reasoning })
+defineExpose({ requestExplanation, reasoning, hasReasoning })
 </script>
 
 <style scoped>
@@ -92,16 +93,21 @@ defineExpose({ requestExplanation, reasoning })
   color: var(--el-text-color-secondary);
   font-size: 12px;
   line-height: 1.6;
+}
+
+.filter-explanation__reasoning-summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--el-text-color-secondary);
+  user-select: none;
+}
+
+.filter-explanation__reasoning-body {
+  margin-top: 6px;
   max-height: 200px;
   overflow: auto;
   white-space: pre-wrap;
   word-break: break-word;
-}
-
-.filter-explanation__reasoning-label {
-  margin-bottom: 4px;
-  font-weight: 600;
-  color: var(--el-text-color-secondary);
 }
 
 .filter-explanation__text {

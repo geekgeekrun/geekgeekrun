@@ -269,9 +269,15 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await page.getByRole('button', { name: '使用大模型解读筛选条件' }).click()
     const dialog = page.getByRole('dialog', { name: '筛选条件解读' })
     await expect(dialog).toBeVisible()
-    await expect(dialog.locator('.filter-explanation__reasoning')).toContainText(
-      '先确认城市，再看薪资是否重叠。'
-    )
+    const reasoningBlock = dialog.locator('.filter-explanation__reasoning')
+    const reasoningBody = reasoningBlock.locator('.filter-explanation__reasoning-body')
+    await expect(reasoningBlock.locator('summary')).toHaveText('深度思考')
+    await expect(reasoningBlock).toContainText('先确认城市，再看薪资是否重叠。')
+    await expect(reasoningBody).toBeVisible()
+    await reasoningBlock.locator('summary').click()
+    await expect(reasoningBody).toBeHidden()
+    await reasoningBlock.locator('summary').click()
+    await expect(reasoningBody).toBeVisible()
     await expect(dialog).toContainText('当前条件总览')
     await expect(dialog).toContainText('"expectCityList":["北京"]')
     await expect(dialog).toContainText('"expectJobNameRegExpStr":"前端"')
@@ -279,6 +285,21 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await expect(dialog).not.toContainText('dingtalkRobotAccessToken')
     await expect(dialog).not.toContainText('jobFilterMatchType')
     await expect(dialog).not.toContainText('jobFilterLlmPrompt')
+
+    // 没有推理内容时，整块不渲染
+    await dialog.getByRole('button', { name: '关闭', exact: true }).click()
+    await expect(dialog).toBeHidden()
+    await app.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler('filter-authoring:explain-filters')
+      ipcMain.handle('filter-authoring:explain-filters', async () => ({
+        explanation: '没有深度思考的解读',
+        reasoning: ''
+      }))
+    })
+    await page.getByRole('button', { name: '使用大模型解读筛选条件' }).click()
+    const plainDialog = page.getByRole('dialog', { name: '筛选条件解读' })
+    await expect(plainDialog).toContainText('没有深度思考的解读')
+    await expect(plainDialog.locator('.filter-explanation__reasoning')).toHaveCount(0)
   })
 
   test('Prompt 生成工具在 AI匹配，Prompt→正则工具在字符串/正则', async () => {

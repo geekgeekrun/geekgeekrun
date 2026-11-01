@@ -57,14 +57,20 @@ describe('FilterExplanationDialog', () => {
     expect(sentConfig).not.toHaveProperty('jobFilterLlmPrompt')
     expect(wrapper.text()).toContain('当前条件总览')
     expect(wrapper.find('pre').text()).toContain('北京的前端岗位')
-    expect(wrapper.find('.filter-explanation__reasoning').text()).toContain(
-      '先看城市，再看薪资是否重叠。'
-    )
+    const reasoning = wrapper.find('.filter-explanation__reasoning')
+    expect(reasoning.element.tagName).toBe('DETAILS')
+    expect(reasoning.find('summary').text()).toBe('深度思考')
+    expect(reasoning.text()).toContain('先看城市，再看薪资是否重叠。')
   })
 
-  it('没有深度思考内容时不显示引用块', async () => {
+  it('没有深度思考内容或只有空白时不显示引用块', async () => {
     explainFilters.mockResolvedValueOnce({ explanation: '普通解读', reasoning: '' })
     const wrapper = mountDialog({})
+    await flushPromises()
+    expect(wrapper.find('.filter-explanation__reasoning').exists()).toBe(false)
+
+    explainFilters.mockResolvedValueOnce({ explanation: '只有空白', reasoning: '  \n  ' })
+    wrapper.vm.requestExplanation()
     await flushPromises()
     expect(wrapper.find('.filter-explanation__reasoning').exists()).toBe(false)
   })
