@@ -272,7 +272,7 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
           type: 'content',
           delta: '流式片段。'
         })
-        await new Promise((resolve) => setTimeout(resolve, 1200))
+        await new Promise((resolve) => setTimeout(resolve, 2000))
         return {
           explanation: `【当前条件总览】\n${JSON.stringify(payload.config)}`,
           reasoning: '先确认城市，再看薪资是否重叠。'
@@ -290,6 +290,16 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await expect(reasoningBlock.locator('summary')).toHaveText('深度思考')
     await expect(reasoningBlock).toContainText('先确认城市，再看薪资是否重叠。')
     await expect(reasoningBody).toBeVisible()
+    // 正文正在输出：光标在正文末尾，思考区不显示
+    const caret = dialog.locator('.filter-explanation__text .filter-explanation__caret')
+    await expect(caret).toHaveCount(1)
+    const caretStyle = await caret.evaluate((el) => {
+      const style = getComputedStyle(el)
+      return { background: style.backgroundColor, iteration: style.animationIterationCount }
+    })
+    expect(caretStyle.background).toBe('rgb(102, 197, 172)')
+    expect(caretStyle.iteration).toBe('infinite')
+    await expect(reasoningBlock.locator('.filter-explanation__caret')).toHaveCount(0)
     await reasoningBlock.locator('summary').click()
     await expect(reasoningBody).toBeHidden()
     await reasoningBlock.locator('summary').click()
@@ -297,6 +307,8 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await expect(dialog).toContainText('当前条件总览')
     await expect(dialog).toContainText('"expectCityList":["北京"]')
     await expect(dialog).toContainText('"expectJobNameRegExpStr":"前端"')
+    // 输出结束后光标隐藏
+    await expect(dialog.locator('.filter-explanation__caret')).toHaveCount(0)
     await expect(dialog).not.toContainText('secret-dingtalk-token')
     await expect(dialog).not.toContainText('dingtalkRobotAccessToken')
     await expect(dialog).not.toContainText('jobFilterMatchType')
@@ -316,6 +328,65 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     const plainDialog = page.getByRole('dialog', { name: '筛选条件解读' })
     await expect(plainDialog).toContainText('没有深度思考的解读')
     await expect(plainDialog.locator('.filter-explanation__reasoning')).toHaveCount(0)
+  })
+
+  test('解读流式正文自动跟随；用户上滚暂停，回到底部附近恢复', async () => {
+    await launchWithBoss()
+    await app.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler('filter-authoring:explain-filters')
+      ipcMain.handle('filter-authoring:explain-filters', async (event, payload) => {
+        const requestId = payload?.requestId
+        const lines = Array.from(
+          { length: 200 },
+          (_, index) =>
+            `第 ${index + 1} 行：这是一段用于撑开滚动区域的解读内容，只用于验证滚动跟随。`
+        )
+        for (const line of lines) {
+          event.sender.send('filter-authoring:explain-filters-chunk', {
+            requestId,
+            type: 'content',
+            delta: `${line}\n`
+          })
+          await new Promise((resolve) => setTimeout(resolve, 25))
+        }
+        return { explanation: lines.join('\n'), reasoning: '' }
+      })
+    })
+
+    await page.getByRole('button', { name: '使用大模型解读筛选条件' }).click()
+    const dialog = page.getByRole('dialog', { name: '筛选条件解读' })
+    const pre = dialog.locator('.filter-explanation__text')
+    await expect(pre).toBeVisible()
+
+    // 内容溢出后自动跟随到底部
+    await expect.poll(async () => pre.evaluate((el) => el.scrollTop)).toBeGreaterThan(0)
+    const metrics = await pre.evaluate((el) => ({
+      scrollHeight: el.scrollHeight,
+      clientHeight: el.clientHeight
+    }))
+    expect(metrics.scrollHeight).toBeGreaterThan(metrics.clientHeight)
+
+    // 用户上滚到顶部后，后续增量不再改变滚动位置
+    await pre.evaluate((el) => {
+      el.scrollTop = 0
+      el.dispatchEvent(new Event('scroll'))
+    })
+    await page.waitForTimeout(300)
+    expect(await pre.evaluate((el) => el.scrollTop)).toBe(0)
+
+    // 滚回距底部 40px 内后恢复自动跟随
+    await pre.evaluate((el) => {
+      el.scrollTop = el.scrollHeight - el.clientHeight - 20
+      el.dispatchEvent(new Event('scroll'))
+    })
+    await expect
+      .poll(async () =>
+        pre.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)
+      )
+      .toBe(0)
+
+    // 输出结束后光标隐藏
+    await expect(dialog.locator('.filter-explanation__caret')).toHaveCount(0)
   })
 
   test('解读空最终回答时给出可操作提示', async () => {

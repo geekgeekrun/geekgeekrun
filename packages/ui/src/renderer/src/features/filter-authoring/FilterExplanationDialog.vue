@@ -8,12 +8,32 @@
     <div v-loading="loading && !explanation && !reasoning" class="filter-explanation__body">
       <details v-if="hasReasoning" class="filter-explanation__reasoning" open>
         <summary class="filter-explanation__reasoning-summary">深度思考</summary>
-        <div class="filter-explanation__reasoning-body">{{ reasoning }}</div>
+        <div
+          ref="reasoningBodyRef"
+          class="filter-explanation__reasoning-body"
+          @scroll="handleReasoningScroll"
+        >
+          <span>{{ reasoning }}</span
+          ><span
+            v-if="activeStream === 'reasoning'"
+            class="filter-explanation__caret"
+            aria-hidden="true"
+          />
+        </div>
       </details>
       <el-alert v-if="error" type="error" :closable="false" :title="error">
         <el-button size="small" mt8px @click="requestExplanation()">重试</el-button>
       </el-alert>
-      <pre v-else-if="explanation" class="filter-explanation__text">{{ explanation }}</pre>
+      <pre
+        v-else-if="explanation"
+        ref="explanationTextRef"
+        class="filter-explanation__text"
+        @scroll="handleExplanationScroll"
+      ><span>{{ explanation }}</span><span
+          v-if="activeStream === 'content'"
+          class="filter-explanation__caret"
+          aria-hidden="true"
+        /></pre>
       <div v-else-if="!loading" class="color-#999">没有可展示的解读结果</div>
     </div>
     <div font-size-12px class="color-#999" line-height-1.6em mt10px>
@@ -27,27 +47,62 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { pickFilterExplanationConfig } from '@geekgeekrun/geek-auto-start-chat-with-boss/filter-explainer.mjs'
 import { toIpcPlain } from './filter-assets'
 
 const props = defineProps<{ modelValue: boolean; form: Record<string, any> }>()
 const emit = defineEmits<{ 'update:modelValue': [value: boolean] }>()
 
+const STICK_TO_BOTTOM_THRESHOLD_PX = 40
+
 const loading = ref(false)
 const explanation = ref('')
 const reasoning = ref('')
 const hasReasoning = computed(() => reasoning.value.trim().length > 0)
 const error = ref<string | null>(null)
+const activeStream = ref<'reasoning' | 'content' | null>(null)
+const reasoningBodyRef = ref<HTMLElement | null>(null)
+const explanationTextRef = ref<HTMLElement | null>(null)
+let reasoningFollowsBottom = true
+let explanationFollowsBottom = true
 let currentRequestId = ''
+
+function isNearBottom(el: HTMLElement) {
+  return el.scrollHeight - el.scrollTop - el.clientHeight <= STICK_TO_BOTTOM_THRESHOLD_PX
+}
+
+function handleReasoningScroll() {
+  if (reasoningBodyRef.value) reasoningFollowsBottom = isNearBottom(reasoningBodyRef.value)
+}
+
+function handleExplanationScroll() {
+  if (explanationTextRef.value) explanationFollowsBottom = isNearBottom(explanationTextRef.value)
+}
+
+function scrollToBottom(el: HTMLElement | null, followsBottom: boolean) {
+  if (el && followsBottom) el.scrollTop = el.scrollHeight
+}
+
+watch(reasoning, async () => {
+  await nextTick()
+  scrollToBottom(reasoningBodyRef.value, reasoningFollowsBottom)
+})
+
+watch(explanation, async () => {
+  await nextTick()
+  scrollToBottom(explanationTextRef.value, explanationFollowsBottom)
+})
 
 const unsubscribeChunks =
   window.api.filterAuthoring.onExplainFiltersChunk?.((chunk) => {
-    if (chunk.requestId !== currentRequestId) return
+    if (chunk.requestId !== currentRequestId || !loading.value) return
     if (chunk.type === 'reasoning') {
       reasoning.value += chunk.delta
+      activeStream.value = 'reasoning'
     } else {
       explanation.value += chunk.delta
+      activeStream.value = 'content'
     }
   }) ?? (() => {})
 onBeforeUnmount(() => unsubscribeChunks())
@@ -85,6 +140,9 @@ async function requestExplanation(retryAfterConfig = true) {
   error.value = null
   explanation.value = ''
   reasoning.value = ''
+  activeStream.value = null
+  reasoningFollowsBottom = true
+  explanationFollowsBottom = true
   currentRequestId = createRequestId()
   try {
     const result = await window.api.filterAuthoring.explainFilters({
@@ -107,6 +165,7 @@ async function requestExplanation(retryAfterConfig = true) {
     }
     error.value = describeExplanationError(message)
   } finally {
+    activeStream.value = null
     loading.value = false
   }
 }
@@ -153,5 +212,26 @@ defineExpose({ requestExplanation, reasoning, hasReasoning })
   font-family: inherit;
   font-size: 13px;
   line-height: 1.7;
+}
+
+.filter-explanation__caret {
+  display: inline-block;
+  width: 2px;
+  height: 1em;
+  margin-left: 2px;
+  vertical-align: text-bottom;
+  background: #66c5ac;
+  animation: filter-explanation-caret-blink 1s step-end infinite;
+}
+
+@keyframes filter-explanation-caret-blink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0;
+  }
 }
 </style>
