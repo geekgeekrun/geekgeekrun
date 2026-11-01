@@ -261,13 +261,17 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await app.evaluate(({ ipcMain }) => {
       ipcMain.removeHandler('filter-authoring:explain-filters')
       ipcMain.handle('filter-authoring:explain-filters', async (_event, payload) => ({
-        explanation: `【当前条件总览】\n${JSON.stringify(payload.config)}`
+        explanation: `【当前条件总览】\n${JSON.stringify(payload.config)}`,
+        reasoning: '先确认城市，再看薪资是否重叠。'
       }))
     })
 
     await page.getByRole('button', { name: '使用大模型解读筛选条件' }).click()
     const dialog = page.getByRole('dialog', { name: '筛选条件解读' })
     await expect(dialog).toBeVisible()
+    await expect(dialog.locator('.filter-explanation__reasoning')).toContainText(
+      '先确认城市，再看薪资是否重叠。'
+    )
     await expect(dialog).toContainText('当前条件总览')
     await expect(dialog).toContainText('"expectCityList":["北京"]')
     await expect(dialog).toContainText('"expectJobNameRegExpStr":"前端"')
@@ -599,7 +603,8 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
           expectJobDescRegExpStr: '',
           markAsNotActiveSelectedTimeRange: 7
         },
-        errors: []
+        errors: [],
+        reasoning: '先解析城市与薪资，再生成正则。'
       }))
     })
 
@@ -615,6 +620,9 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
 
     const rules = page.getByRole('dialog', { name: '生成的正则/字符串预览' })
     await expect(rules).toBeVisible()
+    await expect(rules.getByText('查看深度思考')).toBeVisible()
+    await rules.getByText('查看深度思考').hover()
+    await expect(page.getByText('先解析城市与薪资，再生成正则。')).toBeVisible()
     await expect(rules).toContainText('Java')
     await expect(rules).toContainText('本月活跃')
     // 公司数据不足：两个公司字段保持空，原因用橙色说明

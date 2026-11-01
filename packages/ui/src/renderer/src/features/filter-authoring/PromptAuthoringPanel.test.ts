@@ -14,7 +14,8 @@ beforeEach(() => {
   buildPrompt.mockResolvedValue({ prompt: '本地生成的 Prompt', warning: null })
   generateRules.mockResolvedValue({
     fields: { expectJobNameRegExpStr: '前端', expectCityList: ['北京'] },
-    errors: []
+    errors: [],
+    reasoning: '先解析城市，再生成正则。'
   })
   explainFilters.mockResolvedValue({ explanation: '当前条件总览：北京的前端岗位。' })
   vi.stubGlobal('api', {
@@ -111,6 +112,8 @@ describe('PromptAuthoringPanel', () => {
     await generate.trigger('click')
     await flushPromises()
     expect(generateRules).toHaveBeenCalledWith({ prompt: '北京前端' })
+    expect(wrapper.text()).toContain('查看深度思考')
+    expect((wrapper.vm as any).ruleReasoning).toBe('先解析城市，再生成正则。')
     const apply = wrapper.findAll('button').find((it) => it.text() === '应用到表单')!
     await apply.trigger('click')
     await flushPromises()
@@ -145,6 +148,27 @@ describe('PromptAuthoringPanel', () => {
       .findAll('textarea')
       .find((it) => it.attributes('placeholder')?.includes('这里不知道怎么填'))!
     expect((textareaAgain.element as HTMLTextAreaElement).value).toBe('这次输入的 Prompt')
+  })
+
+  it('没有深度思考内容时不显示「查看深度思考」', async () => {
+    generateRules.mockResolvedValueOnce({
+      fields: { expectJobNameRegExpStr: '前端' },
+      errors: [],
+      reasoning: ''
+    })
+    const wrapper = mountPanel({})
+    const open = wrapper.findAll('button').find((it) => it.text() === '使用大模型生成筛选条件')!
+    await open.trigger('click')
+    await flushPromises()
+    const textarea = wrapper
+      .findAll('textarea')
+      .find((it) => it.attributes('placeholder')?.includes('这里不知道怎么填'))!
+    await textarea.setValue('北京前端')
+    await wrapper.findAll('button').find((it) => it.text() === '生成规则')!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('查看深度思考')
+    expect((wrapper.vm as any).ruleReasoning).toBe('')
   })
 
   it('对话框没有输入时不请求生成规则', async () => {

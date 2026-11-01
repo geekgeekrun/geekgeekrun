@@ -54,11 +54,11 @@ const api = {
       ipcRenderer.invoke('filter-authoring:build-prompt', payload),
     generateRules: (payload: {
       prompt: string
-    }): Promise<{ fields: Record<string, unknown>; errors: string[] }> =>
+    }): Promise<{ fields: Record<string, unknown>; errors: string[]; reasoning: string }> =>
       ipcRenderer.invoke('filter-authoring:generate-rules', payload),
     explainFilters: (payload: {
       config?: Record<string, unknown>
-    }): Promise<{ explanation: string }> =>
+    }): Promise<{ explanation: string; reasoning: string }> =>
       ipcRenderer.invoke('filter-authoring:explain-filters', payload),
     evaluate: (payload: {
       config?: Record<string, unknown>

@@ -12,7 +12,7 @@ const { createMock, OpenAICtor } = vi.hoisted(() => {
 
 vi.mock('openai', () => ({ default: OpenAICtor }))
 
-const { completes } = await import('./gpt-request.mjs')
+const { completes, extractReasoningContent } = await import('./gpt-request.mjs')
 
 const makeCompletion = (content = 'hello') => ({
   choices: [{ message: { content } }]
@@ -177,6 +177,22 @@ describe('completes', () => {
       max_completion_tokens: 4096,
       reasoning_effort: 'high'
     })
+  })
+
+  it('提取 reasoning_content / reasoning / reasoning_details，缺失时返回空串', () => {
+    expect(
+      extractReasoningContent({ choices: [{ message: { reasoning_content: '  先想一步  ' } }] })
+    ).toBe('先想一步')
+    expect(extractReasoningContent({ choices: [{ message: { reasoning: '思考过程' } }] })).toBe(
+      '思考过程'
+    )
+    expect(
+      extractReasoningContent({
+        choices: [{ message: { reasoning_details: [{ text: '第一步' }, { text: '第二步' }] } }]
+      })
+    ).toBe('第一步\n第二步')
+    expect(extractReasoningContent({ choices: [{ message: { content: '答案' } }] })).toBe('')
+    expect(extractReasoningContent(null)).toBe('')
   })
 
   it('_extra 合并进请求体，并可覆盖标准参数', async () => {

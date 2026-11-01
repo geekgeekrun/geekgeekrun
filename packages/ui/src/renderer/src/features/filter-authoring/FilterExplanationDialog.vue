@@ -6,6 +6,10 @@
     @update:model-value="emit('update:modelValue', $event)"
   >
     <div v-loading="loading" class="filter-explanation__body">
+      <blockquote v-if="reasoning" class="filter-explanation__reasoning">
+        <div class="filter-explanation__reasoning-label">深度思考</div>
+        {{ reasoning }}
+      </blockquote>
       <el-alert v-if="error" type="error" :closable="false" :title="error">
         <el-button size="small" mt8px @click="requestExplanation()">重试</el-button>
       </el-alert>
@@ -32,6 +36,7 @@ const emit = defineEmits<{ 'update:modelValue': [value: boolean] }>()
 
 const loading = ref(false)
 const explanation = ref('')
+const reasoning = ref('')
 const error = ref<string | null>(null)
 
 watch(
@@ -46,11 +51,13 @@ async function requestExplanation(retryAfterConfig = true) {
   loading.value = true
   error.value = null
   explanation.value = ''
+  reasoning.value = ''
   try {
     const result = await window.api.filterAuthoring.explainFilters({
       config: pickFilterExplanationConfig(toIpcPlain(props.form))
     })
     explanation.value = result.explanation
+    reasoning.value = result.reasoning ?? ''
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
     if (message.includes('LLM_CONFIG_MISSING') && retryAfterConfig) {
@@ -69,12 +76,32 @@ async function requestExplanation(retryAfterConfig = true) {
   }
 }
 
-defineExpose({ requestExplanation })
+defineExpose({ requestExplanation, reasoning })
 </script>
 
 <style scoped>
 .filter-explanation__body {
   min-height: 120px;
+}
+
+.filter-explanation__reasoning {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-left: 3px solid var(--el-border-color);
+  background: var(--el-fill-color-light);
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+  line-height: 1.6;
+  max-height: 200px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.filter-explanation__reasoning-label {
+  margin-bottom: 4px;
+  font-weight: 600;
+  color: var(--el-text-color-secondary);
 }
 
 .filter-explanation__text {

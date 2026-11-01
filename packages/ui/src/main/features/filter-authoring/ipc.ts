@@ -18,7 +18,7 @@ import {
   pickUsableLlmConfig,
   toListJobView
 } from '@geekgeekrun/geek-auto-start-chat-with-boss/llm-job-filter.mjs'
-import { completes } from '@geekgeekrun/utils/gpt-request.mjs'
+import { completes, extractReasoningContent } from '@geekgeekrun/utils/gpt-request.mjs'
 import { readConfig } from '../config-store'
 
 export const FILTER_AUTHORING_CHANNELS = {
@@ -101,7 +101,10 @@ export function registerFilterAuthoringIpc(): () => void {
           temperature: 0.1
         })
         const content = completion?.choices?.[0]?.message?.content
-        return parseAndNormalizeRuleGeneration(content, { prompt })
+        return {
+          ...parseAndNormalizeRuleGeneration(content, { prompt }),
+          reasoning: extractReasoningContent(completion)
+        }
       } catch (err) {
         lastError = err
         if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 500 * (attempt + 1)))
@@ -122,7 +125,7 @@ export function registerFilterAuthoringIpc(): () => void {
     })
     const explanation = completion?.choices?.[0]?.message?.content?.trim()
     if (!explanation) throw new Error('EMPTY_EXPLANATION')
-    return { explanation }
+    return { explanation, reasoning: extractReasoningContent(completion) }
   }
 
   const onEvaluate = async (_: unknown, payload: EvaluatePayload = {}) => {

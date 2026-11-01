@@ -11,3 +11,5 @@ export declare function completes(
   messages: Array<{ role: string; content: string }>,
   options?: { maxTokens?: number; temperature?: number; reasoningEffort?: string }
 ): Promise<any>
+
+export declare function extractReasoningContent(completion: any): string

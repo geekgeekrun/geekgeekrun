@@ -34,10 +34,10 @@ declare global {
         }) => Promise<{ prompt: string; warning: string | null }>
         generateRules: (payload: {
           prompt: string
-        }) => Promise<{ fields: Record<string, unknown>; errors: string[] }>
+        }) => Promise<{ fields: Record<string, unknown>; errors: string[]; reasoning: string }>
         explainFilters: (payload: {
           config?: Record<string, unknown>
-        }) => Promise<{ explanation: string }>
+        }) => Promise<{ explanation: string; reasoning: string }>
         evaluate: (payload: {
           config?: Record<string, unknown>
           jobs?: Array<Record<string, unknown>>

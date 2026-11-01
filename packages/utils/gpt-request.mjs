@@ -81,3 +81,28 @@ export async function completes(
   console.log(completion.choices[0].message.content);
   return completion;
 }
+
+/**
+ * 取出服务商返回的推理过程。DeepSeek/Qwen 用 reasoning_content，
+ * OpenRouter 常见 reasoning，部分网关用 reasoning_details。
+ * 只作为展示内容，不参与业务判定。
+ */
+export function extractReasoningContent(completion) {
+  const message = completion?.choices?.[0]?.message;
+  if (!message || typeof message !== "object") return "";
+
+  for (const candidate of [message.reasoning_content, message.reasoning]) {
+    if (typeof candidate === "string" && candidate.trim()) {
+      return candidate.trim();
+    }
+  }
+  if (Array.isArray(message.reasoning_details)) {
+    const text = message.reasoning_details
+      .map((item) => (typeof item?.text === "string" ? item.text : ""))
+      .filter(Boolean)
+      .join("\n")
+      .trim();
+    if (text) return text;
+  }
+  return "";
+}

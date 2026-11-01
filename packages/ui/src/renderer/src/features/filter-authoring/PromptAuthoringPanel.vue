@@ -104,10 +104,34 @@
         </el-table-column>
       </el-table>
       <template #footer>
-        <el-button @click="ruleVisible = false">取消</el-button>
-        <el-button type="primary" :disabled="!ruleEntries.length" @click="applyRules"
-          >应用到表单</el-button
-        >
+        <div class="rule-preview__footer">
+          <el-tooltip v-if="ruleReasoning" placement="top" :show-after="200">
+            <template #content>
+              <div
+                style="
+                  max-width: 480px;
+                  max-height: 50vh;
+                  overflow: auto;
+                  white-space: pre-wrap;
+                  word-break: break-word;
+                  line-height: 1.6;
+                "
+              >
+                {{ ruleReasoning }}
+              </div>
+            </template>
+            <span class="rule-preview__reasoning">
+              <el-icon><InfoFilled /></el-icon>
+              查看深度思考
+            </span>
+          </el-tooltip>
+          <div class="rule-preview__actions">
+            <el-button @click="ruleVisible = false">取消</el-button>
+            <el-button type="primary" :disabled="!ruleEntries.length" @click="applyRules"
+              >应用到表单</el-button
+            >
+          </div>
+        </div>
       </template>
     </el-dialog>
   </div>
@@ -116,6 +140,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
+import { InfoFilled } from '@element-plus/icons-vue'
 import PromptWizardDialog, { type WizardConditions } from './PromptWizardDialog.vue'
 import FilterExplanationDialog from './FilterExplanationDialog.vue'
 import { describeGeneratedRuleFields } from './filter-rule-preview'
@@ -230,12 +255,14 @@ const ruleEntries = ref<
   Array<{ key: string; label: string; value: string; unavailable?: boolean }>
 >([])
 const ruleErrors = ref<string[]>([])
+const ruleReasoning = ref('')
 
 async function requestRules(prompt: string) {
   const result = await window.api.filterAuthoring.generateRules({ prompt })
   ruleFields.value = result.fields
   ruleEntries.value = describeGeneratedRuleFields(result.fields)
   ruleErrors.value = result.errors
+  ruleReasoning.value = result.reasoning ?? ''
   ruleVisible.value = true
 }
 
@@ -303,6 +330,7 @@ defineExpose({
   manualRulePrompt,
   manualRuleVisible,
   explanationVisible,
+  ruleReasoning,
   openManualRuleDialog,
   generateManualRules
 })
@@ -326,5 +354,21 @@ defineExpose({
 
 .rule-preview__unavailable {
   color: var(--el-color-warning);
+}
+
+.rule-preview__footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rule-preview__reasoning {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-right: auto;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+  cursor: help;
 }
 </style>

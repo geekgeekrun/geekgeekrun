@@ -8,7 +8,10 @@ const invoke = vi.fn()
 
 beforeEach(() => {
   vi.clearAllMocks()
-  explainFilters.mockResolvedValue({ explanation: '【当前条件总览】\n北京的前端岗位。' })
+  explainFilters.mockResolvedValue({
+    explanation: '【当前条件总览】\n北京的前端岗位。',
+    reasoning: '先看城市，再看薪资是否重叠。'
+  })
   invoke.mockResolvedValue(undefined)
   vi.stubGlobal('api', { filterAuthoring: { explainFilters } })
   vi.stubGlobal('electron', { ipcRenderer: { invoke } })
@@ -54,6 +57,16 @@ describe('FilterExplanationDialog', () => {
     expect(sentConfig).not.toHaveProperty('jobFilterLlmPrompt')
     expect(wrapper.text()).toContain('当前条件总览')
     expect(wrapper.find('pre').text()).toContain('北京的前端岗位')
+    expect(wrapper.find('.filter-explanation__reasoning').text()).toContain(
+      '先看城市，再看薪资是否重叠。'
+    )
+  })
+
+  it('没有深度思考内容时不显示引用块', async () => {
+    explainFilters.mockResolvedValueOnce({ explanation: '普通解读', reasoning: '' })
+    const wrapper = mountDialog({})
+    await flushPromises()
+    expect(wrapper.find('.filter-explanation__reasoning').exists()).toBe(false)
   })
 
   it('未配置模型时拉起配置并自动重试', async () => {
