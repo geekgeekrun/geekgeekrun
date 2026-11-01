@@ -49,6 +49,7 @@ describe('describeGeneratedRuleFields', () => {
       {
         expectCompanies: [],
         expectCityList: ['北京'],
+        expectSalaryCalculateWay: 2,
         expectSalaryLow: 20,
         expectWorkExpList: ['3-5年'],
         blockCompanyNameRegExpStr: '外包',
@@ -71,6 +72,10 @@ describe('describeGeneratedRuleFields', () => {
     expect(byKey.expectCityList).toMatchObject({
       handling: '在 BOSS 上标记不合适',
       scope: '所有职位'
+    })
+    expect(byKey.expectSalaryCalculateWay).toMatchObject({
+      handling: '仅本次运行跳过，不标记',
+      scope: '—'
     })
     expect(byKey.expectSalaryLow).toMatchObject({ handling: '仅本次运行跳过，不标记', scope: '—' })
     expect(byKey.expectWorkExpList).toMatchObject({
@@ -96,14 +101,14 @@ describe('describeGeneratedRuleFields', () => {
     expect(byKey.expectCompanies).toMatchObject({ handling: '—', scope: '—' })
   })
 
-  it('薪资上下限与职位四行合并处理列，非分组字段不合并', () => {
+  it('薪资三行与职位四行合并处理列，非分组字段不合并', () => {
     const rows = [
       { key: 'expectCompanies' },
       { key: 'blockCompanyNameRegExpStr' },
       { key: 'expectCityList' },
+      { key: 'expectSalaryCalculateWay' },
       { key: 'expectSalaryLow' },
       { key: 'expectSalaryHigh' },
-      { key: 'expectSalaryCalculateWay' },
       { key: 'expectWorkExpList' },
       { key: 'jobDetailRegExpMatchLogic' },
       { key: 'expectJobNameRegExpStr' },
@@ -111,11 +116,20 @@ describe('describeGeneratedRuleFields', () => {
       { key: 'expectJobDescRegExpStr' },
       { key: 'markAsNotActiveSelectedTimeRange' }
     ]
-    expect(computeRulePreviewRowSpans(rows)).toEqual([1, 1, 1, 2, 0, 1, 1, 4, 0, 0, 0, 1])
+    expect(computeRulePreviewRowSpans(rows)).toEqual([1, 1, 1, 3, 0, 0, 1, 4, 0, 0, 0, 1])
     // 分组字段不相邻时不强行合并
     expect(
       computeRulePreviewRowSpans([{ key: 'expectSalaryLow' }, { key: 'expectCityList' }])
     ).toEqual([1, 1])
+  })
+
+  it('薪资计算方式排在上下限之前', () => {
+    const keys = describeGeneratedRuleFields({
+      expectSalaryLow: 20,
+      expectSalaryCalculateWay: 1,
+      expectSalaryHigh: 30
+    }).map((it) => it.key)
+    expect(keys).toEqual(['expectSalaryCalculateWay', 'expectSalaryLow', 'expectSalaryHigh'])
   })
 
   it('其余字段的展示不变', () => {

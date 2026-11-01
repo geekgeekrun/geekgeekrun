@@ -26,8 +26,25 @@ export const RULE_PREVIEW_LABELS: Record<string, string> = {
 
 const EMPTY_CELL = '—'
 
+/** 预览表的固定展示顺序：薪资计算方式排在下限/上限之前，便于合并展示。 */
+export const RULE_PREVIEW_ORDER = [
+  'expectCompanies',
+  'blockCompanyNameRegExpStr',
+  'expectCityList',
+  'expectSalaryCalculateWay',
+  'expectSalaryLow',
+  'expectSalaryHigh',
+  'expectWorkExpList',
+  'jobDetailRegExpMatchLogic',
+  'expectJobNameRegExpStr',
+  'expectJobTypeRegExpStr',
+  'expectJobDescRegExpStr',
+  'markAsNotActiveSelectedTimeRange'
+]
+
 /** 处理方式/标注范围两列需要纵向合并的字段组。 */
 export const RULE_PREVIEW_GROUP_KEYS: Record<string, string> = {
+  expectSalaryCalculateWay: 'salary',
   expectSalaryLow: 'salary',
   expectSalaryHigh: 'salary',
   jobDetailRegExpMatchLogic: 'job',
@@ -79,6 +96,7 @@ function resolveHandling(key: string, config: Record<string, number>) {
       return strategyText(config, 'blockCompanyNameRegMatchStrategy')
     case 'expectCityList':
       return strategyText(config, 'expectCityNotMatchStrategy')
+    case 'expectSalaryCalculateWay':
     case 'expectSalaryLow':
     case 'expectSalaryHigh':
       return strategyText(config, 'expectSalaryNotMatchStrategy')
@@ -103,6 +121,7 @@ function resolveScope(key: string, config: Record<string, number>) {
         config.expectCityNotMatchStrategy,
         config.strategyScopeOptionWhenMarkJobCityNotMatch
       )
+    case 'expectSalaryCalculateWay':
     case 'expectSalaryLow':
     case 'expectSalaryHigh':
       return scopeText(
@@ -125,7 +144,12 @@ export function describeGeneratedRuleFields(
 ) {
   const salaryUnit = resolveSalaryUnit(fields)
   const config = normalizeNotSuitConfig(notSuitConfig)
-  return Object.entries(fields).map(([key, value]) => {
+  const orderIndex = (key: string) => {
+    const index = RULE_PREVIEW_ORDER.indexOf(key)
+    return index === -1 ? RULE_PREVIEW_ORDER.length : index
+  }
+  const entries = Object.entries(fields).sort(([a], [b]) => orderIndex(a) - orderIndex(b))
+  return entries.map(([key, value]) => {
     let display: string
     let unavailable = false
     const unavailableReason = RULE_FIELD_UNAVAILABLE_REASONS[key]
