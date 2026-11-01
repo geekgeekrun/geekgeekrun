@@ -415,15 +415,12 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
       page.getByRole('button', { name: '从当前正则生成 Prompt' })
     ).toBeVisible()
     await expect(page.getByText('生成方式')).toHaveCount(0)
-    // 工具栏在「AI 筛选 Prompt」表单内：标签之下、输入框之上（挪下来）
+    // 工具栏在选项卡之后、标题之前；Prompt 输入仍在自己的表单项里
     const promptFormItem = page.locator('.el-form-item', {
       has: page.locator('textarea[placeholder^="例如：只要北京"]')
     })
     await expect(promptFormItem).toHaveCount(1)
     await expect(promptFormItem.getByText('AI 筛选 Prompt')).toBeVisible()
-    await expect(
-      promptFormItem.getByRole('button', { name: '从当前正则生成 Prompt' })
-    ).toBeVisible()
     // 两处说明文字已删除
     await expect(page.getByText('本地模板生成不依赖模型')).toHaveCount(0)
     await expect(page.getByText('选择“AI 匹配”时生效且必须填写')).toHaveCount(0)
@@ -484,10 +481,10 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await expect.poll(() => readSavedBoss().jobFilterMatchType, { timeout: 10_000 }).toBe('regex')
   })
 
-  test('页面布局：筛选卡片前置，不合适处理合并进筛选卡片', async () => {
+  test('页面布局：选项卡与工具按钮在筛选卡片顶部，不合适处理合并进筛选卡片', async () => {
     await launchWithBoss()
 
-    // 卡片顺序：职位列表筛选条件在前，职位来源在后
+    // 卡片顺序保持原样：职位来源在前，职位列表筛选条件在后
     const cardTexts = await page
       .locator('.el-card')
       .evaluateAll((els) => els.map((el) => el.textContent ?? ''))
@@ -495,8 +492,29 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     const sourceIndex = cardTexts.findIndex((text) =>
       text.includes('你想投递BOSS直聘上哪些列表里的职位？')
     )
-    expect(filterIndex).toBeGreaterThanOrEqual(0)
-    expect(sourceIndex).toBeGreaterThan(filterIndex)
+    expect(sourceIndex).toBeGreaterThanOrEqual(0)
+    expect(filterIndex).toBeGreaterThan(sourceIndex)
+
+    // 卡片内部（视觉顺序）：选项卡 → 工具按钮 → 标题 → 筛选字段
+    const tops = await page.evaluate(() => {
+      const tab = document.querySelector('.job-filter-mode-wrap .el-tabs__item')
+      const toolbar = [...document.querySelectorAll('button')].find(
+        (el) => el.textContent?.trim() === '使用大模型生成筛选条件'
+      )
+      const title = [...document.querySelectorAll('div')].find(
+        (el) => el.textContent?.trim() === '职位列表筛选条件'
+      )
+      const field = document.querySelector('textarea[placeholder^="置空表示"]')
+      const top = (el: Element | null | undefined) => el?.getBoundingClientRect().top ?? null
+      return { tab: top(tab), toolbar: top(toolbar), title: top(title), field: top(field) }
+    })
+    expect(tops.tab).not.toBeNull()
+    expect(tops.toolbar).not.toBeNull()
+    expect(tops.title).not.toBeNull()
+    expect(tops.field).not.toBeNull()
+    expect(tops.tab!).toBeLessThan(tops.toolbar!)
+    expect(tops.toolbar!).toBeLessThan(tops.title!)
+    expect(tops.title!).toBeLessThan(tops.field!)
 
     // 不合适处理是筛选卡片内的区块，不再渲染为独立 Card
     const section = page.locator('.not-suit-strategy-section')
