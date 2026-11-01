@@ -265,17 +265,17 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
         event.sender.send('filter-authoring:explain-filters-chunk', {
           requestId,
           type: 'reasoning',
-          delta: '先确认城市，再看薪资是否重叠。'
+          delta: '先看城市。'
         })
         event.sender.send('filter-authoring:explain-filters-chunk', {
           requestId,
           type: 'content',
           delta: '流式片段。'
         })
-        await new Promise((resolve) => setTimeout(resolve, 2000))
+        await new Promise((resolve) => setTimeout(resolve, 4000))
         return {
           explanation: `【当前条件总览】\n${JSON.stringify(payload.config)}`,
-          reasoning: '先确认城市，再看薪资是否重叠。'
+          reasoning: '先看城市。'
         }
       })
     })
@@ -283,12 +283,12 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await page.getByRole('button', { name: '使用大模型解读筛选条件' }).click()
     const dialog = page.getByRole('dialog', { name: '筛选条件解读' })
     await expect(dialog).toBeVisible()
-    // 最终结果返回前，先出现流式追加的内容
+    // 最终结果返回前，打字队列先按每秒一批上屏
     await expect(dialog).toContainText('流式片段。')
     const reasoningBlock = dialog.locator('.filter-explanation__reasoning')
     const reasoningBody = reasoningBlock.locator('.filter-explanation__reasoning-body')
     await expect(reasoningBlock.locator('summary')).toHaveText('深度思考')
-    await expect(reasoningBlock).toContainText('先确认城市，再看薪资是否重叠。')
+    await expect(reasoningBlock).toContainText('先看城市。')
     await expect(reasoningBody).toBeVisible()
     // 正文正在输出：光标在正文末尾，思考区不显示
     const caret = dialog.locator('.filter-explanation__text .filter-explanation__caret')
@@ -336,21 +336,21 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
       ipcMain.removeHandler('filter-authoring:explain-filters')
       ipcMain.handle('filter-authoring:explain-filters', async (event, payload) => {
         const requestId = payload?.requestId
-        const lines = Array.from(
-          { length: 200 },
-          (_, index) =>
-            `第 ${index + 1} 行：这是一段用于撑开滚动区域的解读内容，只用于验证滚动跟随。`
-        )
+        const lines = Array.from({ length: 200 }, (_, index) => `第${index + 1}行`)
         for (const line of lines) {
           event.sender.send('filter-authoring:explain-filters-chunk', {
             requestId,
             type: 'content',
             delta: `${line}\n`
           })
-          await new Promise((resolve) => setTimeout(resolve, 25))
+          await new Promise((resolve) => setTimeout(resolve, 20))
         }
         return { explanation: lines.join('\n'), reasoning: '' }
       })
+    })
+    // 缩小正文可视高度，让少量打字即可产生滚动，避免等待整段长文
+    await page.addStyleTag({
+      content: '.filter-explanation__text { max-height: 80px !important; }'
     })
 
     await page.getByRole('button', { name: '使用大模型解读筛选条件' }).click()
@@ -365,13 +365,19 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
       clientHeight: el.clientHeight
     }))
     expect(metrics.scrollHeight).toBeGreaterThan(metrics.clientHeight)
+    // 等内容明显超过可视高度，确保滚到顶部后距底部大于 40px
+    await expect
+      .poll(async () =>
+        pre.evaluate((el) => el.scrollHeight - el.clientHeight)
+      )
+      .toBeGreaterThan(100)
 
-    // 用户上滚到顶部后，后续增量不再改变滚动位置
+    // 用户上滚到顶部后，后续打字不再改变滚动位置（等待至少一个打字周期）
     await pre.evaluate((el) => {
       el.scrollTop = 0
       el.dispatchEvent(new Event('scroll'))
     })
-    await page.waitForTimeout(300)
+    await page.waitForTimeout(1500)
     expect(await pre.evaluate((el) => el.scrollTop)).toBe(0)
 
     // 滚回距底部 40px 内后恢复自动跟随
@@ -384,9 +390,6 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
         pre.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)
       )
       .toBe(0)
-
-    // 输出结束后光标隐藏
-    await expect(dialog.locator('.filter-explanation__caret')).toHaveCount(0)
   })
 
   test('解读空最终回答时给出可操作提示', async () => {

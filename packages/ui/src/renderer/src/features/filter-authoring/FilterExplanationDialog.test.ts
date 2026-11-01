@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
 import FilterExplanationDialog from './FilterExplanationDialog.vue'
@@ -27,6 +27,11 @@ beforeEach(() => {
   vi.stubGlobal('electron', { ipcRenderer: { invoke } })
 })
 
+afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
+
 function mountDialog(form: Record<string, unknown> = {}) {
   return mount(FilterExplanationDialog, {
     props: { modelValue: true, form },
@@ -40,6 +45,32 @@ function mountDialog(form: Record<string, unknown> = {}) {
       }
     }
   })
+}
+
+function pendingRequest() {
+  let resolve: ((value: unknown) => void) | null = null
+  let reject: ((reason: unknown) => void) | null = null
+  explainFilters.mockImplementationOnce(
+    () =>
+      new Promise((res, rej) => {
+        resolve = res
+        reject = rej
+      })
+  )
+  return {
+    resolve: (value: unknown) => resolve!(value),
+    reject: (reason: unknown) => reject!(reason)
+  }
+}
+
+function useTypingTimers(randomValue = 0) {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  return vi.spyOn(Math, 'random').mockReturnValue(randomValue)
+}
+
+async function advanceTyping(ms = 1000) {
+  await vi.advanceTimersByTimeAsync(ms)
+  await flushPromises()
 }
 
 describe('FilterExplanationDialog', () => {
@@ -115,46 +146,42 @@ describe('FilterExplanationDialog', () => {
     expect(wrapper.text()).toContain('重试成功')
   })
 
-  it('流式追加 reasoning/content，最终以返回值收尾', async () => {
-    let resolveFinal: ((value: unknown) => void) | null = null
-    explainFilters.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          resolveFinal = resolve
-        })
-    )
+  it('流式增量按打字队列上屏，最终以返回值收尾', async () => {
+    useTypingTimers()
+    const request = pendingRequest()
     const wrapper = mountDialog({ expectCityList: ['北京'] })
     await flushPromises()
 
     const requestId = explainFilters.mock.calls[0][0].requestId
-    expect(requestId).toBeTruthy()
     chunkListener!({ requestId, type: 'reasoning', delta: '先想一步。' })
     chunkListener!({ requestId, type: 'content', delta: '部分解读。' })
     await flushPromises()
-    expect(wrapper.find('.filter-explanation__reasoning').text()).toContain('先想一步。')
-    expect(wrapper.find('pre').text()).toContain('部分解读。')
+    // 增量只入队，尚未上屏
+    expect(wrapper.find('.filter-explanation__reasoning-body').exists()).toBe(true)
+    expect(wrapper.find('.filter-explanation__reasoning-body').text()).toBe('')
+    expect(wrapper.find('.filter-explanation__text').exists()).toBe(false)
+
+    await advanceTyping()
+    expect(wrapper.find('.filter-explanation__reasoning-body').text()).toBe('先想一步。')
+    expect(wrapper.find('.filter-explanation__text').text()).toBe('部分解读。')
 
     // 不属于本次请求的 chunk 不能串台
     chunkListener!({ requestId: 'other', type: 'content', delta: '别的请求' })
-    await flushPromises()
-    expect(wrapper.find('pre').text()).not.toContain('别的请求')
+    await advanceTyping()
+    expect(wrapper.find('.filter-explanation__text').text()).toBe('部分解读。')
 
-    resolveFinal!({ explanation: '完整解读。', reasoning: '先想一步。' })
+    request.resolve({ explanation: '完整解读。', reasoning: '先想一步。' })
     await flushPromises()
-    expect(wrapper.find('pre').text()).toBe('完整解读。')
+    expect(wrapper.find('.filter-explanation__text').text()).toBe('完整解读。')
+    expect(wrapper.find('.filter-explanation__caret').exists()).toBe(false)
 
     wrapper.unmount()
     expect(unsubscribeChunks).toHaveBeenCalled()
   })
 
-  it('光标只出现在正在输出的区域，结束后隐藏并忽略迟到增量', async () => {
-    let resolveFinal: ((value: unknown) => void) | null = null
-    explainFilters.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          resolveFinal = resolve
-        })
-    )
+  it('光标只出现在正在打字的区域，队列空但请求未结束时保留', async () => {
+    useTypingTimers()
+    const request = pendingRequest()
     const wrapper = mountDialog({})
     await flushPromises()
     const requestId = explainFilters.mock.calls[0][0].requestId
@@ -167,14 +194,24 @@ describe('FilterExplanationDialog', () => {
     )
     expect(wrapper.find('.filter-explanation__text').exists()).toBe(false)
 
+    // 队列已清空，但请求仍在进行且思考区是活跃通道：光标继续等待
+    await advanceTyping()
+    expect(wrapper.find('.filter-explanation__reasoning-body').text()).toBe('思考中。')
+    expect(wrapper.find('.filter-explanation__reasoning .filter-explanation__caret').exists()).toBe(
+      true
+    )
+
     chunkListener!({ requestId, type: 'content', delta: '正文。' })
     await flushPromises()
     expect(wrapper.find('.filter-explanation__reasoning .filter-explanation__caret').exists()).toBe(
       false
     )
+
+    await advanceTyping()
+    expect(wrapper.find('.filter-explanation__text').text()).toBe('正文。')
     expect(wrapper.find('.filter-explanation__text .filter-explanation__caret').exists()).toBe(true)
 
-    resolveFinal!({ explanation: '正文完成。', reasoning: '思考中。' })
+    request.resolve({ explanation: '正文完成。', reasoning: '思考中。' })
     await flushPromises()
     expect(wrapper.find('.filter-explanation__caret').exists()).toBe(false)
 
@@ -184,103 +221,232 @@ describe('FilterExplanationDialog', () => {
     expect(wrapper.find('.filter-explanation__caret').exists()).toBe(false)
   })
 
-  it('正文自动跟随底部，上滚暂停、回到底部附近恢复', async () => {
-    let resolveFinal: ((value: unknown) => void) | null = null
-    explainFilters.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          resolveFinal = resolve
-        })
-    )
+  it('每秒从队列取 10-20 字上屏', async () => {
+    const random = useTypingTimers()
+    const request = pendingRequest()
     const wrapper = mountDialog({})
     await flushPromises()
     const requestId = explainFilters.mock.calls[0][0].requestId
-
-    chunkListener!({ requestId, type: 'content', delta: '第一段。' })
+    chunkListener!({ requestId, type: 'content', delta: 'a'.repeat(60) })
     await flushPromises()
+
+    await advanceTyping()
+    expect(wrapper.find('.filter-explanation__text').text()).toHaveLength(10)
+
+    random.mockReturnValue(0.999)
+    await advanceTyping()
+    expect(wrapper.find('.filter-explanation__text').text()).toHaveLength(30)
+
+    random.mockReturnValue(0)
+    await advanceTyping()
+    expect(wrapper.find('.filter-explanation__text').text()).toHaveLength(40)
+
+    request.resolve({ explanation: '完成。', reasoning: '' })
+    await flushPromises()
+  })
+
+  it('队列空但请求未结束时继续等待后续文本', async () => {
+    useTypingTimers()
+    const request = pendingRequest()
+    const wrapper = mountDialog({})
+    await flushPromises()
+    const requestId = explainFilters.mock.calls[0][0].requestId
+    chunkListener!({ requestId, type: 'content', delta: '0123456789' })
+    await flushPromises()
+
+    await advanceTyping()
+    expect(wrapper.find('.filter-explanation__text').text()).toBe('0123456789')
+    // 队列已空、请求未结束：定时器不能停
+    await advanceTyping()
+    expect(wrapper.find('.filter-explanation__text').text()).toBe('0123456789')
+
+    chunkListener!({ requestId, type: 'content', delta: 'abcdefghij' })
+    await flushPromises()
+    await advanceTyping()
+    expect(wrapper.find('.filter-explanation__text').text()).toBe('0123456789abcdefghij')
+
+    request.resolve({ explanation: '完成。', reasoning: '' })
+    await flushPromises()
+  })
+
+  it('请求结束后继续上屏直到队列清空，光标随之隐藏', async () => {
+    useTypingTimers()
+    const request = pendingRequest()
+    const wrapper = mountDialog({})
+    await flushPromises()
+    const requestId = explainFilters.mock.calls[0][0].requestId
+    const fullText = '0123456789abcdefghijklmno'
+    chunkListener!({ requestId, type: 'content', delta: fullText })
+    await flushPromises()
+
+    request.resolve({ explanation: fullText, reasoning: '' })
+    await flushPromises()
+    expect(wrapper.find('.filter-explanation__text').exists()).toBe(false)
+
+    await advanceTyping()
+    expect(wrapper.find('.filter-explanation__text').text()).toBe(fullText.slice(0, 10))
+    expect(wrapper.find('.filter-explanation__text .filter-explanation__caret').exists()).toBe(true)
+
+    await advanceTyping()
+    expect(wrapper.find('.filter-explanation__text').text()).toBe(fullText.slice(0, 20))
+    expect(wrapper.find('.filter-explanation__text .filter-explanation__caret').exists()).toBe(true)
+
+    await advanceTyping()
+    expect(wrapper.find('.filter-explanation__text').text()).toBe(fullText)
+    expect(wrapper.find('.filter-explanation__caret').exists()).toBe(false)
+
+    // 队列清空且请求已结束：定时器停止，不再变化
+    await advanceTyping()
+    expect(wrapper.find('.filter-explanation__text').text()).toBe(fullText)
+  })
+
+  it('最终文本扩展已展示前缀时只补剩余部分', async () => {
+    useTypingTimers()
+    const request = pendingRequest()
+    const wrapper = mountDialog({})
+    await flushPromises()
+    const requestId = explainFilters.mock.calls[0][0].requestId
+    chunkListener!({ requestId, type: 'content', delta: '前半段' })
+    await flushPromises()
+    await advanceTyping()
+    expect(wrapper.find('.filter-explanation__text').text()).toBe('前半段')
+
+    request.resolve({ explanation: '前半段后半段内容', reasoning: '' })
+    await flushPromises()
+    // 已展示前缀不重复，剩余部分继续按节奏上屏
+    expect(wrapper.find('.filter-explanation__text').text()).toBe('前半段')
+    await advanceTyping()
+    expect(wrapper.find('.filter-explanation__text').text()).toBe('前半段后半段内容')
+    expect(wrapper.find('.filter-explanation__caret').exists()).toBe(false)
+  })
+
+  it('最终文本不以已展示内容开头时整段替换', async () => {
+    useTypingTimers()
+    const request = pendingRequest()
+    const wrapper = mountDialog({})
+    await flushPromises()
+    const requestId = explainFilters.mock.calls[0][0].requestId
+    chunkListener!({ requestId, type: 'content', delta: '旧内容' })
+    await flushPromises()
+    await advanceTyping()
+    expect(wrapper.find('.filter-explanation__text').text()).toBe('旧内容')
+
+    request.resolve({ explanation: '完全不同的解读', reasoning: '' })
+    await flushPromises()
+    expect(wrapper.find('.filter-explanation__text').text()).toBe('完全不同的解读')
+    expect(wrapper.find('.filter-explanation__caret').exists()).toBe(false)
+  })
+
+  it('请求失败清空队列，不在错误提示之外继续上屏', async () => {
+    useTypingTimers()
+    const request = pendingRequest()
+    const wrapper = mountDialog({})
+    await flushPromises()
+    const requestId = explainFilters.mock.calls[0][0].requestId
+    chunkListener!({ requestId, type: 'content', delta: 'a'.repeat(25) })
+    await flushPromises()
+
+    request.reject(new Error('network down'))
+    await flushPromises()
+    expect(wrapper.text()).toContain('network down')
+    expect(wrapper.find('.filter-explanation__caret').exists()).toBe(false)
+
+    await advanceTyping()
+    expect(wrapper.find('.filter-explanation__text').exists()).toBe(false)
+
+    const retryRequest = pendingRequest()
+    await wrapper
+      .findAll('button')
+      .find((it) => it.text() === '重试')!
+      .trigger('click')
+    await flushPromises()
+    await advanceTyping()
+    // 旧队列已被清空，重试没有新增量时不显示任何内容
+    expect(wrapper.find('.filter-explanation__text').exists()).toBe(false)
+    retryRequest.resolve({ explanation: '完成', reasoning: '' })
+    await flushPromises()
+  })
+
+  it('正文自动跟随底部，上滚暂停、回到底部附近恢复', async () => {
+    useTypingTimers()
+    const request = pendingRequest()
+    const wrapper = mountDialog({})
+    await flushPromises()
+    const requestId = explainFilters.mock.calls[0][0].requestId
+    chunkListener!({ requestId, type: 'content', delta: '0123456789'.repeat(4) })
+    await flushPromises()
+
+    await advanceTyping()
     const pre = wrapper.find('.filter-explanation__text').element as HTMLElement
     Object.defineProperty(pre, 'scrollHeight', { configurable: true, value: 1000 })
     Object.defineProperty(pre, 'clientHeight', { configurable: true, value: 200 })
 
-    chunkListener!({ requestId, type: 'content', delta: '第二段。' })
-    await flushPromises()
+    await advanceTyping()
     expect(pre.scrollTop).toBe(1000)
 
     // 用户上滚离开底部超过 40px
     pre.scrollTop = 100
     pre.dispatchEvent(new Event('scroll'))
-    chunkListener!({ requestId, type: 'content', delta: '第三段。' })
-    await flushPromises()
+    await advanceTyping()
     expect(pre.scrollTop).toBe(100)
 
     // 回到距底部 20px 以内，恢复跟随
     pre.scrollTop = 780
     pre.dispatchEvent(new Event('scroll'))
-    chunkListener!({ requestId, type: 'content', delta: '第四段。' })
-    await flushPromises()
+    await advanceTyping()
     expect(pre.scrollTop).toBe(1000)
 
-    resolveFinal!({ explanation: '完成。', reasoning: '' })
+    request.resolve({ explanation: '完成。', reasoning: '' })
     await flushPromises()
   })
 
   it('深度思考区域独立跟随，正文滚动状态互不影响', async () => {
-    let resolveFinal: ((value: unknown) => void) | null = null
-    explainFilters.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          resolveFinal = resolve
-        })
-    )
+    useTypingTimers()
+    const request = pendingRequest()
     const wrapper = mountDialog({})
     await flushPromises()
     const requestId = explainFilters.mock.calls[0][0].requestId
-
-    chunkListener!({ requestId, type: 'reasoning', delta: '先想一步。' })
+    chunkListener!({ requestId, type: 'reasoning', delta: '0123456789'.repeat(4) })
     await flushPromises()
+
+    await advanceTyping()
     const body = wrapper.find('.filter-explanation__reasoning-body').element as HTMLElement
     Object.defineProperty(body, 'scrollHeight', { configurable: true, value: 800 })
     Object.defineProperty(body, 'clientHeight', { configurable: true, value: 200 })
 
-    chunkListener!({ requestId, type: 'reasoning', delta: '再想一步。' })
-    await flushPromises()
+    await advanceTyping()
     expect(body.scrollTop).toBe(800)
 
     // 用户上滚思考区后暂停跟随
     body.scrollTop = 100
     body.dispatchEvent(new Event('scroll'))
-    chunkListener!({ requestId, type: 'reasoning', delta: '继续思考。' })
-    await flushPromises()
+    await advanceTyping()
     expect(body.scrollTop).toBe(100)
 
     // 正文区域仍从跟随状态开始，且不影响思考区位置
-    chunkListener!({ requestId, type: 'content', delta: '正文。' })
+    chunkListener!({ requestId, type: 'content', delta: '0123456789'.repeat(4) })
     await flushPromises()
+    await advanceTyping()
     const pre = wrapper.find('.filter-explanation__text').element as HTMLElement
     Object.defineProperty(pre, 'scrollHeight', { configurable: true, value: 1000 })
     Object.defineProperty(pre, 'clientHeight', { configurable: true, value: 200 })
-    chunkListener!({ requestId, type: 'content', delta: '更多正文。' })
-    await flushPromises()
+    await advanceTyping()
     expect(pre.scrollTop).toBe(1000)
     expect(body.scrollTop).toBe(100)
 
-    resolveFinal!({ explanation: '完成。', reasoning: '完成思考。' })
+    request.resolve({ explanation: '完成。', reasoning: '完成思考。' })
     await flushPromises()
   })
 
   it('流式失败隐藏光标，重试后重新从跟随状态开始', async () => {
-    let rejectFinal: ((reason: unknown) => void) | null = null
-    explainFilters.mockImplementationOnce(
-      () =>
-        new Promise((_, reject) => {
-          rejectFinal = reject
-        })
-    )
+    useTypingTimers()
+    const request = pendingRequest()
     const wrapper = mountDialog({})
     await flushPromises()
     const requestId = explainFilters.mock.calls[0][0].requestId
-    chunkListener!({ requestId, type: 'content', delta: '部分内容。' })
+    chunkListener!({ requestId, type: 'content', delta: '0123456789'.repeat(3) })
     await flushPromises()
+    await advanceTyping()
     expect(wrapper.find('.filter-explanation__caret').exists()).toBe(true)
 
     const pre = wrapper.find('.filter-explanation__text').element as HTMLElement
@@ -289,18 +455,12 @@ describe('FilterExplanationDialog', () => {
     pre.scrollTop = 100
     pre.dispatchEvent(new Event('scroll'))
 
-    rejectFinal!(new Error('network down'))
+    request.reject(new Error('network down'))
     await flushPromises()
     expect(wrapper.find('.filter-explanation__caret').exists()).toBe(false)
     expect(wrapper.text()).toContain('network down')
 
-    let resolveSecond: ((value: unknown) => void) | null = null
-    explainFilters.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          resolveSecond = resolve
-        })
-    )
+    const retryRequest = pendingRequest()
     await wrapper
       .findAll('button')
       .find((it) => it.text() === '重试')!
@@ -308,16 +468,16 @@ describe('FilterExplanationDialog', () => {
     await flushPromises()
 
     const secondRequestId = explainFilters.mock.calls[1][0].requestId
-    chunkListener!({ requestId: secondRequestId, type: 'content', delta: '重试内容。' })
+    chunkListener!({ requestId: secondRequestId, type: 'content', delta: '重试内容0123456789' })
     await flushPromises()
+    await advanceTyping()
     const retryPre = wrapper.find('.filter-explanation__text').element as HTMLElement
     Object.defineProperty(retryPre, 'scrollHeight', { configurable: true, value: 500 })
     Object.defineProperty(retryPre, 'clientHeight', { configurable: true, value: 100 })
-    chunkListener!({ requestId: secondRequestId, type: 'content', delta: '更多内容。' })
-    await flushPromises()
+    await advanceTyping()
     expect(retryPre.scrollTop).toBe(500)
 
-    resolveSecond!({ explanation: '完成。', reasoning: '' })
+    retryRequest.resolve({ explanation: '完成。', reasoning: '' })
     await flushPromises()
   })
 

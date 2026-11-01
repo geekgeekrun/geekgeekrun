@@ -14,11 +14,7 @@
           @scroll="handleReasoningScroll"
         >
           <span>{{ reasoning }}</span
-          ><span
-            v-if="activeStream === 'reasoning'"
-            class="filter-explanation__caret"
-            aria-hidden="true"
-          />
+          ><span v-if="reasoningTyping" class="filter-explanation__caret" aria-hidden="true" />
         </div>
       </details>
       <el-alert v-if="error" type="error" :closable="false" :title="error">
@@ -30,7 +26,7 @@
         class="filter-explanation__text"
         @scroll="handleExplanationScroll"
       ><span>{{ explanation }}</span><span
-          v-if="activeStream === 'content'"
+          v-if="explanationTyping"
           class="filter-explanation__caret"
           aria-hidden="true"
         /></pre>
@@ -55,18 +51,73 @@ const props = defineProps<{ modelValue: boolean; form: Record<string, any> }>()
 const emit = defineEmits<{ 'update:modelValue': [value: boolean] }>()
 
 const STICK_TO_BOTTOM_THRESHOLD_PX = 40
+const TYPE_INTERVAL_MS = 1000
+const TYPE_CHARS_MIN = 10
+const TYPE_CHARS_MAX = 20
 
 const loading = ref(false)
 const explanation = ref('')
 const reasoning = ref('')
-const hasReasoning = computed(() => reasoning.value.trim().length > 0)
+const explanationQueue = ref('')
+const reasoningQueue = ref('')
+const hasReasoning = computed(() => (reasoning.value + reasoningQueue.value).trim().length > 0)
 const error = ref<string | null>(null)
 const activeStream = ref<'reasoning' | 'content' | null>(null)
+const reasoningTyping = computed(
+  () => reasoningQueue.value.length > 0 || (loading.value && activeStream.value === 'reasoning')
+)
+const explanationTyping = computed(
+  () => explanationQueue.value.length > 0 || (loading.value && activeStream.value === 'content')
+)
 const reasoningBodyRef = ref<HTMLElement | null>(null)
 const explanationTextRef = ref<HTMLElement | null>(null)
 let reasoningFollowsBottom = true
 let explanationFollowsBottom = true
 let currentRequestId = ''
+let typeTimer: ReturnType<typeof setInterval> | null = null
+
+function startTyping() {
+  if (typeTimer === null) typeTimer = setInterval(flushTyping, TYPE_INTERVAL_MS)
+}
+
+function stopTyping() {
+  if (typeTimer !== null) {
+    clearInterval(typeTimer)
+    typeTimer = null
+  }
+}
+
+function pickTypeSize() {
+  return TYPE_CHARS_MIN + Math.floor(Math.random() * (TYPE_CHARS_MAX - TYPE_CHARS_MIN + 1))
+}
+
+function typeReasoningBatch() {
+  if (!reasoningQueue.value) return
+  const size = pickTypeSize()
+  reasoning.value += reasoningQueue.value.slice(0, size)
+  reasoningQueue.value = reasoningQueue.value.slice(size)
+}
+
+function typeExplanationBatch() {
+  if (!explanationQueue.value) return
+  const size = pickTypeSize()
+  explanation.value += explanationQueue.value.slice(0, size)
+  explanationQueue.value = explanationQueue.value.slice(size)
+}
+
+function flushTyping() {
+  typeReasoningBatch()
+  typeExplanationBatch()
+  if (!loading.value && !reasoningQueue.value && !explanationQueue.value) stopTyping()
+}
+
+function reconcileFinalText(display: string, queued: string, finalText: string) {
+  if (!display && !queued) return { display: finalText, queue: '' }
+  if (finalText.startsWith(display)) {
+    return { display, queue: finalText.slice(display.length) }
+  }
+  return { display: finalText, queue: '' }
+}
 
 function isNearBottom(el: HTMLElement) {
   return el.scrollHeight - el.scrollTop - el.clientHeight <= STICK_TO_BOTTOM_THRESHOLD_PX
@@ -98,14 +149,17 @@ const unsubscribeChunks =
   window.api.filterAuthoring.onExplainFiltersChunk?.((chunk) => {
     if (chunk.requestId !== currentRequestId || !loading.value) return
     if (chunk.type === 'reasoning') {
-      reasoning.value += chunk.delta
+      reasoningQueue.value += chunk.delta
       activeStream.value = 'reasoning'
     } else {
-      explanation.value += chunk.delta
+      explanationQueue.value += chunk.delta
       activeStream.value = 'content'
     }
   }) ?? (() => {})
-onBeforeUnmount(() => unsubscribeChunks())
+onBeforeUnmount(() => {
+  unsubscribeChunks()
+  stopTyping()
+})
 
 watch(
   () => props.modelValue,
@@ -140,17 +194,32 @@ async function requestExplanation(retryAfterConfig = true) {
   error.value = null
   explanation.value = ''
   reasoning.value = ''
+  explanationQueue.value = ''
+  reasoningQueue.value = ''
   activeStream.value = null
   reasoningFollowsBottom = true
   explanationFollowsBottom = true
   currentRequestId = createRequestId()
+  startTyping()
   try {
     const result = await window.api.filterAuthoring.explainFilters({
       config: pickFilterExplanationConfig(toIpcPlain(props.form)),
       requestId: currentRequestId
     })
-    explanation.value = result.explanation
-    reasoning.value = result.reasoning ?? ''
+    const finalExplanation = reconcileFinalText(
+      explanation.value,
+      explanationQueue.value,
+      result.explanation
+    )
+    explanation.value = finalExplanation.display
+    explanationQueue.value = finalExplanation.queue
+    const finalReasoning = reconcileFinalText(
+      reasoning.value,
+      reasoningQueue.value,
+      result.reasoning ?? ''
+    )
+    reasoning.value = finalReasoning.display
+    reasoningQueue.value = finalReasoning.queue
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
     if (message.includes('LLM_CONFIG_MISSING') && retryAfterConfig) {
@@ -163,10 +232,13 @@ async function requestExplanation(retryAfterConfig = true) {
         return
       }
     }
+    reasoningQueue.value = ''
+    explanationQueue.value = ''
     error.value = describeExplanationError(message)
   } finally {
     activeStream.value = null
     loading.value = false
+    if (!reasoningQueue.value && !explanationQueue.value) stopTyping()
   }
 }
 
