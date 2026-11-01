@@ -12,7 +12,7 @@ TBD - created by archiving change baseline-project-state. Update Purpose after a
 对非推理模型，请求 MUST 保持既有采样参数：`frequency_penalty: 0`、`max_tokens`（默认 100）、`temperature`（默认 0.1）；调用方可显式覆盖 `maxTokens` / `temperature`。对推理模型，封装 MUST 自动适配，避免发送服务商会拒绝的参数：
 
 - OpenAI o 系列 / GPT-5：使用 `max_completion_tokens`（不小于 4096），MUST NOT 发送 `temperature` / `frequency_penalty`；
-- DeepSeek-R1 / `deepseek-reasoner` / QwQ：使用 `max_tokens`，MUST NOT 发送 `temperature` / `frequency_penalty`；
+- DeepSeek-R1 / `deepseek-reasoner` / QwQ：使用 `max_tokens`，默认预算不小于 512，MUST NOT 发送 `temperature` / `frequency_penalty`；
 - 配置了 `reasoningEffort` 时 MUST 以 `reasoning_effort` 发送，并按 OpenAI 推理模型规则处理输出预算；
 - `_extra` 中的字段 MUST 合并进请求体，供服务商特有参数（如 `enable_thinking`）使用。
 
@@ -38,7 +38,7 @@ TBD - created by archiving change baseline-project-state. Update Purpose after a
 #### Scenario: DeepSeek 推理模型自动适配
 
 - **WHEN** 模型名为 `deepseek-reasoner`、`deepseek-r1` 或 `qwq` 推理模型
-- **THEN** 请求 MUST 使用 `max_tokens`，并 MUST NOT 携带 `temperature`、`frequency_penalty`
+- **THEN** 请求 MUST 使用 `max_tokens`（未显式指定时不小于 512），并 MUST NOT 携带 `temperature`、`frequency_penalty`
 
 #### Scenario: 配置深度思考强度
 
@@ -162,3 +162,34 @@ TBD - created by archiving change baseline-project-state. Update Purpose after a
 
 - **WHEN** 以独立模式启动 LLM 配置或模拟测试界面
 - **THEN** 窗口 SHALL 成功创建并以独立窗口呈现，保存与校验行为 SHALL 与随主窗口打开时一致
+
+### Requirement: AI 结构化输出的 JSON 解析
+
+所有需要模型返回 JSON 的功能（AI 职位筛选、Prompt→正则、已读不回自动复聊的 `response` 等）SHALL 使用同一个健壮解析器 `llm-json.mjs` 的 `parseLlmJson`。解析器 MUST 先尝试所有 ```json / ``` 代码围栏，再在全文里按花括号配对查找第一个可被 `JSON.parse` 解析的完整对象；MUST 兼容 JSON 前后的说明文字、多个围栏，以及字符串值里的花括号。找不到可解析对象时 MUST 抛错，由调用方按既有重试/失败语义处理，MUST NOT 静默降级为“全部匹配”或伪造结果。
+
+解析器 MUST 只读取 `choices[0].message.content`（最终回答），MUST NOT 把 `reasoning_content`（推理过程）当作结构化结果。
+
+#### Scenario: 前后说明与围栏
+
+- **WHEN** 模型返回 `解释\n```json\n{"match":true}\n```\n完`
+- **THEN** 解析器 SHALL 返回 `{ "match": true }`
+
+#### Scenario: 多个围栏
+
+- **WHEN** 模型先返回一个不可解析的示例围栏，再返回最终 JSON 围栏
+- **THEN** 解析器 SHALL 跳过示例并返回最终 JSON
+
+#### Scenario: 字符串里的花括号
+
+- **WHEN** JSON 字符串值中包含 `{` / `}`
+- **THEN** 解析器 MUST 正确配对，不得提前截断
+
+#### Scenario: 非字符串或没有 JSON
+
+- **WHEN** 模型返回空内容、非字符串或没有可解析对象
+- **THEN** 解析器 MUST 抛错；调用方 MUST 按既有重试或失败提示处理
+
+#### Scenario: 只解析最终回答
+
+- **WHEN** 推理模型同时返回 `reasoning_content` 与 `content`
+- **THEN** 解析器 MUST 只解析 `content`，MUST NOT 使用 `reasoning_content`
