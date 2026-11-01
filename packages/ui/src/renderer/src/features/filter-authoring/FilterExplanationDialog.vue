@@ -48,6 +48,19 @@ watch(
   { immediate: true }
 )
 
+function describeExplanationError(message: string) {
+  if (message.includes('EMPTY_EXPLANATION_LENGTH')) {
+    return '解读失败：模型输出被截断（达到 token 上限），请重试或换用非推理模型'
+  }
+  if (message.includes('EMPTY_EXPLANATION_REASONING_ONLY')) {
+    return '解读失败：模型只返回了思考内容，没有给出最终解读，请重试或换用非推理模型'
+  }
+  if (message.includes('EMPTY_EXPLANATION')) {
+    return '解读失败：模型返回了空内容，请重试'
+  }
+  return `解读失败：${message}`
+}
+
 async function requestExplanation(retryAfterConfig = true) {
   loading.value = true
   error.value = null
@@ -71,7 +84,7 @@ async function requestExplanation(retryAfterConfig = true) {
         return
       }
     }
-    error.value = `解读失败：${message}`
+    error.value = describeExplanationError(message)
   } finally {
     loading.value = false
   }

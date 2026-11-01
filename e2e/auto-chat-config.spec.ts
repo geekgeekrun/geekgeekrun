@@ -302,6 +302,22 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await expect(plainDialog.locator('.filter-explanation__reasoning')).toHaveCount(0)
   })
 
+  test('解读空最终回答时给出可操作提示', async () => {
+    await launchWithBoss()
+    await app.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler('filter-authoring:explain-filters')
+      ipcMain.handle('filter-authoring:explain-filters', async () => {
+        throw new Error('EMPTY_EXPLANATION_REASONING_ONLY')
+      })
+    })
+
+    await page.getByRole('button', { name: '使用大模型解读筛选条件' }).click()
+    const dialog = page.getByRole('dialog', { name: '筛选条件解读' })
+    await expect(dialog).toContainText('模型只返回了思考内容')
+    await expect(dialog).toContainText('换用非推理模型')
+    await expect(dialog.getByRole('button', { name: '重试' })).toBeVisible()
+  })
+
   test('Prompt 生成工具在 AI匹配，Prompt→正则工具在字符串/正则', async () => {
     await launchWithBoss()
     await page.getByRole('tab', { name: 'AI匹配' }).click()

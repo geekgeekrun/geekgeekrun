@@ -102,6 +102,19 @@ describe('FilterExplanationDialog', () => {
     expect(wrapper.text()).toContain('重试成功')
   })
 
+  it.each([
+    ['EMPTY_EXPLANATION_LENGTH', '输出被截断'],
+    ['EMPTY_EXPLANATION_REASONING_ONLY', '只返回了思考内容'],
+    ['EMPTY_EXPLANATION', '返回了空内容']
+  ])('空最终回答错误映射：%s', async (code, text) => {
+    explainFilters.mockRejectedValueOnce(new Error(code))
+    const wrapper = mountDialog({})
+    await flushPromises()
+    expect(wrapper.text()).toContain(text)
+    expect(wrapper.text()).not.toContain(code)
+    expect(wrapper.findAll('button').some((it) => it.text() === '重试')).toBe(true)
+  })
+
   it('关闭状态不发起请求', async () => {
     mount(FilterExplanationDialog, {
       props: { modelValue: false, form: {} },

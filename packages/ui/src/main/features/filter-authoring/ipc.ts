@@ -119,13 +119,32 @@ export function registerFilterAuthoringIpc(): () => void {
     const config = pickFilterExplanationConfig(payload.config ?? {})
     const llmConfig = await getLlmConfig()
     if (!llmConfig) throw new Error('LLM_CONFIG_MISSING')
-    const completion = await completes(llmConfig, buildFilterExplanationMessages(config), {
-      maxTokens: 2400,
-      temperature: 0.3
-    })
-    const explanation = completion?.choices?.[0]?.message?.content?.trim()
-    if (!explanation) throw new Error('EMPTY_EXPLANATION')
-    return { explanation, reasoning: extractReasoningContent(completion) }
+
+    // 推理模型的思考 token 也占输出预算；空最终回答时加大预算再试一次
+    const tokenBudgets = [6000, 8000]
+    let lastCompletion: any = null
+    for (let index = 0; index < tokenBudgets.length; index += 1) {
+      const completion = await completes(llmConfig, buildFilterExplanationMessages(config), {
+        maxTokens: tokenBudgets[index],
+        temperature: 0.3
+      })
+      const explanation = completion?.choices?.[0]?.message?.content?.trim()
+      if (explanation) {
+        return { explanation, reasoning: extractReasoningContent(completion) }
+      }
+      lastCompletion = completion
+      if (index < tokenBudgets.length - 1) {
+        await new Promise((resolve) => setTimeout(resolve, 400))
+      }
+    }
+
+    if (lastCompletion?.choices?.[0]?.finish_reason === 'length') {
+      throw new Error('EMPTY_EXPLANATION_LENGTH')
+    }
+    if (extractReasoningContent(lastCompletion)) {
+      throw new Error('EMPTY_EXPLANATION_REASONING_ONLY')
+    }
+    throw new Error('EMPTY_EXPLANATION')
   }
 
   const onEvaluate = async (_: unknown, payload: EvaluatePayload = {}) => {
