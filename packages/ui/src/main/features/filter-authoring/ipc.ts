@@ -120,8 +120,9 @@ export function registerFilterAuthoringIpc(): () => void {
     const llmConfig = await getLlmConfig()
     if (!llmConfig) throw new Error('LLM_CONFIG_MISSING')
 
-    // 推理模型的思考 token 也占输出预算；空最终回答时加大预算再试一次
-    const tokenBudgets = [6000, 8000]
+    // 4096 足够覆盖“总览 + 逐字段 + 正反示例”的长解读；空回答时用 8192
+    // 给推理模型留出思考空间，同时避免首选预算过高
+    const tokenBudgets = [4096, 8192]
     let lastCompletion: any = null
     for (let index = 0; index < tokenBudgets.length; index += 1) {
       const completion = await completes(llmConfig, buildFilterExplanationMessages(config), {
