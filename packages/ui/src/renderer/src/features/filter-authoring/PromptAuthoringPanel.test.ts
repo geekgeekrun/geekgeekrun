@@ -218,7 +218,8 @@ describe('PromptAuthoringPanel', () => {
       config: expect.objectContaining({
         expectCityList: ['北京'],
         expectSalaryLow: 20
-      })
+      }),
+      requestId: expect.any(String)
     })
     expect(wrapper.text()).toContain('当前条件总览')
   })

@@ -260,15 +260,31 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     )
     await app.evaluate(({ ipcMain }) => {
       ipcMain.removeHandler('filter-authoring:explain-filters')
-      ipcMain.handle('filter-authoring:explain-filters', async (_event, payload) => ({
-        explanation: `【当前条件总览】\n${JSON.stringify(payload.config)}`,
-        reasoning: '先确认城市，再看薪资是否重叠。'
-      }))
+      ipcMain.handle('filter-authoring:explain-filters', async (event, payload) => {
+        const requestId = payload?.requestId
+        event.sender.send('filter-authoring:explain-filters-chunk', {
+          requestId,
+          type: 'reasoning',
+          delta: '先确认城市，再看薪资是否重叠。'
+        })
+        event.sender.send('filter-authoring:explain-filters-chunk', {
+          requestId,
+          type: 'content',
+          delta: '流式片段。'
+        })
+        await new Promise((resolve) => setTimeout(resolve, 1200))
+        return {
+          explanation: `【当前条件总览】\n${JSON.stringify(payload.config)}`,
+          reasoning: '先确认城市，再看薪资是否重叠。'
+        }
+      })
     })
 
     await page.getByRole('button', { name: '使用大模型解读筛选条件' }).click()
     const dialog = page.getByRole('dialog', { name: '筛选条件解读' })
     await expect(dialog).toBeVisible()
+    // 最终结果返回前，先出现流式追加的内容
+    await expect(dialog).toContainText('流式片段。')
     const reasoningBlock = dialog.locator('.filter-explanation__reasoning')
     const reasoningBody = reasoningBlock.locator('.filter-explanation__reasoning-body')
     await expect(reasoningBlock.locator('summary')).toHaveText('深度思考')

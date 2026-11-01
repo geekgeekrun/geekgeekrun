@@ -58,8 +58,20 @@ const api = {
       ipcRenderer.invoke('filter-authoring:generate-rules', payload),
     explainFilters: (payload: {
       config?: Record<string, unknown>
+      requestId?: string
     }): Promise<{ explanation: string; reasoning: string }> =>
       ipcRenderer.invoke('filter-authoring:explain-filters', payload),
+    onExplainFiltersChunk: (
+      listener: (chunk: {
+        requestId: string
+        type: 'reasoning' | 'content'
+        delta: string
+      }) => void
+    ) => {
+      const handler = (_event: unknown, chunk: Parameters<typeof listener>[0]) => listener(chunk)
+      ipcRenderer.on('filter-authoring:explain-filters-chunk', handler)
+      return () => ipcRenderer.removeListener('filter-authoring:explain-filters-chunk', handler)
+    },
     evaluate: (payload: {
       config?: Record<string, unknown>
       jobs?: Array<Record<string, unknown>>

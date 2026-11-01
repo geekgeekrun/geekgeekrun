@@ -5,7 +5,7 @@
     width="760px"
     @update:model-value="emit('update:modelValue', $event)"
   >
-    <div v-loading="loading" class="filter-explanation__body">
+    <div v-loading="loading && !explanation && !reasoning" class="filter-explanation__body">
       <details v-if="hasReasoning" class="filter-explanation__reasoning" open>
         <summary class="filter-explanation__reasoning-summary">深度思考</summary>
         <div class="filter-explanation__reasoning-body">{{ reasoning }}</div>
@@ -27,7 +27,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { pickFilterExplanationConfig } from '@geekgeekrun/geek-auto-start-chat-with-boss/filter-explainer.mjs'
 import { toIpcPlain } from './filter-assets'
 
@@ -39,6 +39,18 @@ const explanation = ref('')
 const reasoning = ref('')
 const hasReasoning = computed(() => reasoning.value.trim().length > 0)
 const error = ref<string | null>(null)
+let currentRequestId = ''
+
+const unsubscribeChunks =
+  window.api.filterAuthoring.onExplainFiltersChunk?.((chunk) => {
+    if (chunk.requestId !== currentRequestId) return
+    if (chunk.type === 'reasoning') {
+      reasoning.value += chunk.delta
+    } else {
+      explanation.value += chunk.delta
+    }
+  }) ?? (() => {})
+onBeforeUnmount(() => unsubscribeChunks())
 
 watch(
   () => props.modelValue,
@@ -47,6 +59,13 @@ watch(
   },
   { immediate: true }
 )
+
+function createRequestId() {
+  return (
+    globalThis.crypto?.randomUUID?.() ??
+    `explain-${Date.now()}-${Math.random().toString(16).slice(2)}`
+  )
+}
 
 function describeExplanationError(message: string) {
   if (message.includes('EMPTY_EXPLANATION_LENGTH')) {
@@ -66,9 +85,11 @@ async function requestExplanation(retryAfterConfig = true) {
   error.value = null
   explanation.value = ''
   reasoning.value = ''
+  currentRequestId = createRequestId()
   try {
     const result = await window.api.filterAuthoring.explainFilters({
-      config: pickFilterExplanationConfig(toIpcPlain(props.form))
+      config: pickFilterExplanationConfig(toIpcPlain(props.form)),
+      requestId: currentRequestId
     })
     explanation.value = result.explanation
     reasoning.value = result.reasoning ?? ''

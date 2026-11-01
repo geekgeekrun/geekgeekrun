@@ -5,15 +5,25 @@ import FilterExplanationDialog from './FilterExplanationDialog.vue'
 
 const explainFilters = vi.fn()
 const invoke = vi.fn()
+const onExplainFiltersChunk = vi.fn()
+const unsubscribeChunks = vi.fn()
+let chunkListener: ((chunk: any) => void) | null = null
 
 beforeEach(() => {
   vi.clearAllMocks()
+  chunkListener = null
   explainFilters.mockResolvedValue({
     explanation: '【当前条件总览】\n北京的前端岗位。',
     reasoning: '先看城市，再看薪资是否重叠。'
   })
   invoke.mockResolvedValue(undefined)
-  vi.stubGlobal('api', { filterAuthoring: { explainFilters } })
+  onExplainFiltersChunk.mockImplementation((listener: (chunk: any) => void) => {
+    chunkListener = listener
+    return unsubscribeChunks
+  })
+  vi.stubGlobal('api', {
+    filterAuthoring: { explainFilters, onExplainFiltersChunk }
+  })
   vi.stubGlobal('electron', { ipcRenderer: { invoke } })
 })
 
@@ -49,7 +59,8 @@ describe('FilterExplanationDialog', () => {
         expectCompanies: ['公司A', '公司B'],
         expectCityList: ['北京'],
         expectSalaryLow: 20
-      })
+      }),
+      requestId: expect.any(String)
     })
     const sentConfig = explainFilters.mock.calls[0][0].config
     expect(sentConfig).not.toHaveProperty('dingtalkRobotAccessToken')
@@ -100,6 +111,38 @@ describe('FilterExplanationDialog', () => {
     await retry!.trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('重试成功')
+  })
+
+  it('流式追加 reasoning/content，最终以返回值收尾', async () => {
+    let resolveFinal: ((value: unknown) => void) | null = null
+    explainFilters.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveFinal = resolve
+        })
+    )
+    const wrapper = mountDialog({ expectCityList: ['北京'] })
+    await flushPromises()
+
+    const requestId = explainFilters.mock.calls[0][0].requestId
+    expect(requestId).toBeTruthy()
+    chunkListener!({ requestId, type: 'reasoning', delta: '先想一步。' })
+    chunkListener!({ requestId, type: 'content', delta: '部分解读。' })
+    await flushPromises()
+    expect(wrapper.find('.filter-explanation__reasoning').text()).toContain('先想一步。')
+    expect(wrapper.find('pre').text()).toContain('部分解读。')
+
+    // 不属于本次请求的 chunk 不能串台
+    chunkListener!({ requestId: 'other', type: 'content', delta: '别的请求' })
+    await flushPromises()
+    expect(wrapper.find('pre').text()).not.toContain('别的请求')
+
+    resolveFinal!({ explanation: '完整解读。', reasoning: '先想一步。' })
+    await flushPromises()
+    expect(wrapper.find('pre').text()).toBe('完整解读。')
+
+    wrapper.unmount()
+    expect(unsubscribeChunks).toHaveBeenCalled()
   })
 
   it.each([

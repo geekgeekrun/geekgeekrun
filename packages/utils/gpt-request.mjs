@@ -19,40 +19,34 @@ function isOtherReasoningModel(model) {
   return OTHER_REASONING_MODEL_RE.test(String(model ?? ""));
 }
 
+function createClient({
+  baseURL,
+  apiKey,
+  // llm.json 的历史字段名；早于本适配层，不能要求所有调用方自己改名。
+  providerCompleteApiUrl,
+  providerApiSecret,
+}) {
+  return new OpenAI({
+    baseURL: baseURL ?? providerCompleteApiUrl,
+    apiKey: apiKey ?? providerApiSecret,
+  });
+}
+
 /**
- * 唯一的 LLM 出口。
- *
  * 普通模型保持原有采样参数；推理模型自动换用服务商接受的参数——
  * OpenAI o 系列拒绝 temperature/frequency_penalty，要求 max_completion_tokens；
  * DeepSeek-R1/QwQ 仍用 max_tokens。`reasoningEffort` 来自 llm.json，
  * 配置后按 OpenAI 推理模型处理并发送 reasoning_effort。
  */
-export async function completes(
-  {
-    baseURL,
-    apiKey,
-    model,
-    // llm.json 的历史字段名；早于本适配层，不能要求所有调用方自己改名。
-    providerCompleteApiUrl,
-    providerApiSecret,
-    reasoningEffort: configReasoningEffort,
-    _extra
-  },
+function buildChatParams(
+  { model, reasoningEffort: configReasoningEffort, _extra },
   messages,
-  /**
-   * 可选采样参数。默认值保持原行为（100 tokens）——现有调用方（已读不回、LLM 测试）
-   * 依赖这个上限；职位筛选需要更长的结构化输出，由调用方显式传入。
-   */
   { maxTokens = 100, temperature = 0.1, reasoningEffort } = {}
 ) {
-  const openai = new OpenAI({
-    baseURL: baseURL ?? providerCompleteApiUrl,
-    apiKey: apiKey ?? providerApiSecret,
-  });
-
   const effort = String(reasoningEffort ?? configReasoningEffort ?? "").trim();
   const openAiReasoning = isOpenAiReasoningModel(model);
-  const reasoning = Boolean(effort) || openAiReasoning || isOtherReasoningModel(model);
+  const reasoning =
+    Boolean(effort) || openAiReasoning || isOtherReasoningModel(model);
 
   const params = { messages, model };
   if (reasoning) {
@@ -75,11 +69,64 @@ export async function completes(
   if (_extra && typeof _extra === "object" && !Array.isArray(_extra)) {
     Object.assign(params, _extra);
   }
+  return params;
+}
 
-  const completion = await openai.chat.completions.create(params);
+/**
+ * 唯一的 LLM 出口。
+ */
+export async function completes(config, messages, options = {}) {
+  const openai = createClient(config);
+  const completion = await openai.chat.completions.create(
+    buildChatParams(config, messages, options)
+  );
 
   console.log(completion.choices[0].message.content);
   return completion;
+}
+
+/**
+ * 流式版本：逐块回调 reasoning/content，最终返回拼接结果与 finish_reason。
+ * 参数适配与 `completes` 共用 buildChatParams，避免两套预算逻辑漂移。
+ */
+export async function completesStream(
+  config,
+  messages,
+  options = {},
+  onDelta = () => {}
+) {
+  const openai = createClient(config);
+  const stream = await openai.chat.completions.create({
+    ...buildChatParams(config, messages, options),
+    stream: true,
+  });
+
+  let content = "";
+  let reasoning = "";
+  let finishReason = null;
+  for await (const chunk of stream) {
+    const choice = chunk?.choices?.[0];
+    if (!choice) continue;
+    if (choice.finish_reason) finishReason = choice.finish_reason;
+    const delta = choice.delta;
+    if (!delta) continue;
+
+    const reasoningDelta =
+      typeof delta.reasoning_content === "string"
+        ? delta.reasoning_content
+        : typeof delta.reasoning === "string"
+          ? delta.reasoning
+          : "";
+    if (reasoningDelta) {
+      reasoning += reasoningDelta;
+      onDelta({ type: "reasoning", delta: reasoningDelta });
+    }
+    if (typeof delta.content === "string" && delta.content) {
+      content += delta.content;
+      onDelta({ type: "content", delta: delta.content });
+    }
+  }
+  return { content, reasoning, finishReason };
 }
 
 /**

@@ -12,7 +12,7 @@ const { createMock, OpenAICtor } = vi.hoisted(() => {
 
 vi.mock('openai', () => ({ default: OpenAICtor }))
 
-const { completes, extractReasoningContent } = await import('./gpt-request.mjs')
+const { completes, completesStream, extractReasoningContent } = await import('./gpt-request.mjs')
 
 const makeCompletion = (content = 'hello') => ({
   choices: [{ message: { content } }]
@@ -176,6 +176,55 @@ describe('completes', () => {
       model: 'custom-reasoner',
       max_completion_tokens: 4096,
       reasoning_effort: 'high'
+    })
+  })
+
+  it('流式请求复用参数适配并逐块回调 reasoning/content', async () => {
+    createMock.mockResolvedValue(
+      (async function* () {
+        yield { choices: [{ delta: { reasoning_content: '先想' } }] }
+        yield { choices: [{ delta: { content: '答' } }] }
+        yield { choices: [{ delta: { content: '案' }, finish_reason: 'stop' }] }
+      })()
+    )
+    const deltas = []
+    const result = await completesStream(
+      { baseURL: 'b', apiKey: 'k', model: 'deepseek-reasoner' },
+      [],
+      {},
+      (delta) => deltas.push(delta)
+    )
+
+    expect(createMock).toHaveBeenCalledWith({
+      messages: [],
+      model: 'deepseek-reasoner',
+      max_tokens: 512,
+      stream: true
+    })
+    expect(result).toEqual({
+      content: '答案',
+      reasoning: '先想',
+      finishReason: 'stop'
+    })
+    expect(deltas).toEqual([
+      { type: 'reasoning', delta: '先想' },
+      { type: 'content', delta: '答' },
+      { type: 'content', delta: '案' }
+    ])
+  })
+
+  it('流式 OpenAI 推理模型使用 max_completion_tokens', async () => {
+    createMock.mockResolvedValue(
+      (async function* () {
+        yield { choices: [{ delta: { content: 'ok' }, finish_reason: 'stop' }] }
+      })()
+    )
+    await completesStream({ baseURL: 'b', apiKey: 'k', model: 'o3-mini' }, [])
+    expect(createMock).toHaveBeenCalledWith({
+      messages: [],
+      model: 'o3-mini',
+      max_completion_tokens: 4096,
+      stream: true
     })
   })
 

@@ -18,13 +18,18 @@ import {
   pickUsableLlmConfig,
   toListJobView
 } from '@geekgeekrun/geek-auto-start-chat-with-boss/llm-job-filter.mjs'
-import { completes, extractReasoningContent } from '@geekgeekrun/utils/gpt-request.mjs'
+import {
+  completes,
+  completesStream,
+  extractReasoningContent
+} from '@geekgeekrun/utils/gpt-request.mjs'
 import { readConfig } from '../config-store'
 
 export const FILTER_AUTHORING_CHANNELS = {
   buildPrompt: 'filter-authoring:build-prompt',
   generateRules: 'filter-authoring:generate-rules',
   explainFilters: 'filter-authoring:explain-filters',
+  explainFiltersChunk: 'filter-authoring:explain-filters-chunk',
   evaluate: 'filter-authoring:evaluate',
   evaluateAi: 'filter-authoring:evaluate-ai'
 } as const
@@ -39,7 +44,7 @@ type PromptBuildPayload = {
 
 type RuleGeneratePayload = { prompt?: string }
 
-type FilterExplainPayload = { config?: Record<string, unknown> }
+type FilterExplainPayload = { config?: Record<string, unknown>; requestId?: string }
 
 type EvaluatePayload = {
   config?: Record<string, unknown>
@@ -115,28 +120,35 @@ export function registerFilterAuthoringIpc(): () => void {
     )
   }
 
-  const onExplainFilters = async (_: unknown, payload: FilterExplainPayload = {}) => {
+  const onExplainFilters = async (event, payload: FilterExplainPayload = {}) => {
     const config = pickFilterExplanationConfig(payload.config ?? {})
     const llmConfig = await getLlmConfig()
     if (!llmConfig) throw new Error('LLM_CONFIG_MISSING')
 
+    const requestId = typeof payload.requestId === 'string' ? payload.requestId : ''
+    const sendChunk = (delta: { type: 'reasoning' | 'content'; delta: string }) => {
+      if (!requestId || event.sender.isDestroyed()) return
+      event.sender.send(FILTER_AUTHORING_CHANNELS.explainFiltersChunk, {
+        requestId,
+        ...delta
+      })
+    }
+
     const configured = Number(llmConfig.explanationMaxTokens)
     const maxTokens = Number.isFinite(configured) && configured > 0 ? configured : 4096
-    const completion = await completes(llmConfig, buildFilterExplanationMessages(config), {
-      maxTokens,
-      temperature: 0.3
-    })
-    const explanation = completion?.choices?.[0]?.message?.content?.trim()
+    const { content, reasoning, finishReason } = await completesStream(
+      llmConfig,
+      buildFilterExplanationMessages(config),
+      { maxTokens, temperature: 0.3 },
+      sendChunk
+    )
+    const explanation = content.trim()
     if (!explanation) {
-      if (completion?.choices?.[0]?.finish_reason === 'length') {
-        throw new Error('EMPTY_EXPLANATION_LENGTH')
-      }
-      if (extractReasoningContent(completion)) {
-        throw new Error('EMPTY_EXPLANATION_REASONING_ONLY')
-      }
+      if (finishReason === 'length') throw new Error('EMPTY_EXPLANATION_LENGTH')
+      if (reasoning.trim()) throw new Error('EMPTY_EXPLANATION_REASONING_ONLY')
       throw new Error('EMPTY_EXPLANATION')
     }
-    return { explanation, reasoning: extractReasoningContent(completion) }
+    return { explanation, reasoning: reasoning.trim() }
   }
 
   const onEvaluate = async (_: unknown, payload: EvaluatePayload = {}) => {

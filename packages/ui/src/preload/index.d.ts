@@ -37,7 +37,15 @@ declare global {
         }) => Promise<{ fields: Record<string, unknown>; errors: string[]; reasoning: string }>
         explainFilters: (payload: {
           config?: Record<string, unknown>
+          requestId?: string
         }) => Promise<{ explanation: string; reasoning: string }>
+        onExplainFiltersChunk: (
+          listener: (chunk: {
+            requestId: string
+            type: 'reasoning' | 'content'
+            delta: string
+          }) => void
+        ) => () => void
         evaluate: (payload: {
           config?: Record<string, unknown>
           jobs?: Array<Record<string, unknown>>
