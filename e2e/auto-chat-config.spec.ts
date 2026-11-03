@@ -568,9 +568,15 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
       .locator('.el-form-item', { hasText: '职位名称/类型/描述 正则匹配筛选逻辑' })
       .locator('.el-select')
       .first()
-    for (const locator of [cityItem, salarySelect, workExpSelect, jobLogicSelect]) {
+    for (const locator of [cityItem, jobLogicSelect]) {
       const box = await locator.boundingBox()
       expect(box?.width ?? 0).toBeGreaterThan((cardBox?.width ?? 0) * 0.7)
+    }
+    // 薪资筛选方式与工作经验下拉固定为容器宽度的一半
+    for (const locator of [salarySelect, workExpSelect]) {
+      const box = await locator.boundingBox()
+      expect(box?.width ?? 0).toBeGreaterThan((cardBox?.width ?? 0) * 0.4)
+      expect(box?.width ?? 0).toBeLessThan((cardBox?.width ?? 0) * 0.6)
     }
 
     // AI 页签不展示这个区块

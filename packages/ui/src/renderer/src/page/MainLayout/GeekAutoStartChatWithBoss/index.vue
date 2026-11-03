@@ -530,6 +530,7 @@
                         <div font-size-12px>薪资筛选方式</div>
                         <el-select
                           v-model="formContent.expectSalaryCalculateWay"
+                          style="width: 50%"
                           @change="handleExpectSalaryCalculateWayChanged"
                         >
                           <el-option
@@ -712,6 +713,7 @@
                     <el-select
                       v-model="formContent.expectWorkExpList"
                       multiple
+                      style="width: 50%"
                       placeholder="不限制，都匹配"
                       @change="(value) => gtagRenderer('expect_work_exp_list_changed', { value })"
                     >
