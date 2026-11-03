@@ -550,6 +550,29 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
       rows.filter({ hasText: '当前职位公司名命中屏蔽公司正则时' }).locator('.el-select')
     ).toHaveCount(1)
 
+    // 右侧策略列移除后，城市、薪资、工作经验、职位详情的控件铺满卡片宽度
+    const filterCard = page.locator('.el-card', { hasText: '职位列表筛选条件' }).first()
+    const cardBox = await filterCard.boundingBox()
+    const cityItem = page
+      .locator('.el-form-item', { hasText: '当前已选择城市' })
+      .first()
+    const salarySelect = page
+      .locator('.el-form-item', { hasText: '薪资筛选方式' })
+      .locator('.el-select')
+      .first()
+    const workExpSelect = page
+      .locator('.el-form-item', { hasText: '认为匹配的工作经验' })
+      .locator('.el-select')
+      .first()
+    const jobLogicSelect = page
+      .locator('.el-form-item', { hasText: '职位名称/类型/描述 正则匹配筛选逻辑' })
+      .locator('.el-select')
+      .first()
+    for (const locator of [cityItem, salarySelect, workExpSelect, jobLogicSelect]) {
+      const box = await locator.boundingBox()
+      expect(box?.width ?? 0).toBeGreaterThan((cardBox?.width ?? 0) * 0.7)
+    }
+
     // AI 页签不展示这个区块
     await page.getByRole('tab', { name: 'AI匹配' }).click()
     await expect(section).not.toBeVisible()
