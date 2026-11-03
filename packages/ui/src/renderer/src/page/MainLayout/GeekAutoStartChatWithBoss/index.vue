@@ -1039,8 +1039,7 @@
                 </el-form-item>
               </div>
             </div>
-            <div class="h-1px bg-#f0f0f0" mt16px mb16px />
-            <NotSuitStrategyCard :form="formContent" />
+            <NotSuitStrategyCard :form="formContent" mt16px />
               </el-tab-pane>
               <el-tab-pane name="ai">
                 <template #label>
