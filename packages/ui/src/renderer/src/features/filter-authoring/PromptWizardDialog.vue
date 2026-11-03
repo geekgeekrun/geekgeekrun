@@ -202,9 +202,7 @@
       <template v-else-if="step === 4 && hasAnyFilterCondition">
         <section class="wizard-field">
           <div class="wizard-field__label">不合适处理</div>
-          <div class="wizard-field__hint">
-            这些策略只影响“判定不匹配后做什么”，与筛选条件本身分开配置；选项与配置页一致。
-          </div>
+          <div class="wizard-field__hint">选项与配置页一致。</div>
           <div class="wizard-not-suit-grid">
             <template v-for="(row, index) in notSuitRows" :key="row.key">
               <div v-if="index > 0" class="h-1px bg-#f0f0f0 mt16px mb16px" />

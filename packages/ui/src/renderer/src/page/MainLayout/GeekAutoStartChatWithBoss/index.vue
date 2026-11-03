@@ -455,7 +455,7 @@
                   gap: '10px'
                 }"
               >
-                <el-form-item prop="expectCityList" mb0>
+                <el-form-item prop="expectCityList" mb0 :style="{ flex: 1, minWidth: 0 }">
                   <div
                     font-size-12px
                     :style="{
@@ -507,72 +507,15 @@
                     </city-chooser>
                   </div>
                 </el-form-item>
-                <div
-                  v-if="false"
-                  :style="{
-                    width: '400px',
-                    borderLeft: '1px solid #f0f0f0',
-                    paddingLeft: '10px',
-                    flex: `0 0 auto`
-                  }"
-                >
-                  <el-form-item
-                    mb10px
-                    :style="{
-                      width: '100%'
-                    }"
-                  >
-                    <div font-size-12px>当前职位工作地与选择的工作地不匹配时：</div>
-                    <el-select
-                      v-model="formContent.expectCityNotMatchStrategy"
-                      @change="
-                        (value) => gtagRenderer('expect_city_not_match_strategy_changed', { value })
-                      "
-                    >
-                      <el-option
-                        v-for="op in strategyOptionWhenCurrentJobNotMatch"
-                        :key="op.value"
-                        :label="op.name"
-                        :value="op.value"
-                        >{{ op.name }}</el-option
-                      >
-                    </el-select>
-                  </el-form-item>
-                  <el-form-item
-                    v-if="
-                      [
-                        MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_BOSS,
-                        MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_LOCAL
-                      ].includes(formContent.expectCityNotMatchStrategy)
-                    "
-                    mb0
-                    :style="{
-                      width: '100%'
-                    }"
-                  >
-                    <div font-size-12px>标记不合适针对的职位范围：</div>
-                    <el-select
-                      v-model="formContent.strategyScopeOptionWhenMarkJobCityNotMatch"
-                      @change="
-                        (value) => gtagRenderer('strategy_scope_option_wmjcnm_changed', { value })
-                      "
-                    >
-                      <el-option
-                        v-for="op in strategyScopeOptionWhenMarkJobNotMatch"
-                        :key="op.value"
-                        :label="op.name"
-                        :value="op.value"
-                        >{{ op.name }}</el-option
-                      >
-                    </el-select>
-                  </el-form-item>
-                </div>
               </div>
             </div>
             <div class="h-1px bg-#f0f0f0" mt16px mb16px />
             <div mt16px>
               <div font-size-14px mb8px>
                 薪资（仅支持按月计算薪资的职位；非按月计算薪资职位（例如兼职职位、实习职位）将直接跳过）
+              </div>
+              <div font-size-12px class="color-#999" mb8px>
+                切换月薪 / 年包时，已填金额会按 12 个月折算：月薪 K × 12 ÷ 10 = 年包万元；年包万元 × 10 ÷ 12 = 月薪 K。
               </div>
               <div
                 :style="{
@@ -581,7 +524,7 @@
                   gap: '10px'
                 }"
               >
-                <div>
+                <div :style="{ flex: 1, minWidth: 0 }">
                     <el-form-item prop="expectSalaryLow" mb10px>
                       <div w-full>
                         <div font-size-12px>薪资筛选方式</div>
@@ -744,67 +687,6 @@
                       </div>
                     </el-form-item>
                 </div>
-                <div
-                  v-if="false"
-                  :style="{
-                    width: '400px',
-                    borderLeft: '1px solid #f0f0f0',
-                    paddingLeft: '10px',
-                    flex: `0 0 auto`
-                  }"
-                >
-                  <el-form-item
-                    mb10px
-                    :style="{
-                      width: '100%'
-                    }"
-                  >
-                    <div font-size-12px>当前职位薪资{{ salaryMarkAsNotSuitLabelText }}时：</div>
-                    <el-select
-                      v-model="formContent.expectSalaryNotMatchStrategy"
-                      @change="
-                        (value) =>
-                          gtagRenderer('expect_salary_not_match_strategy_changed', { value })
-                      "
-                    >
-                      <el-option
-                        v-for="op in strategyOptionWhenCurrentJobNotMatch"
-                        :key="op.value"
-                        :label="op.name"
-                        :value="op.value"
-                        >{{ op.name }}</el-option
-                      >
-                    </el-select>
-                  </el-form-item>
-                  <el-form-item
-                    v-if="
-                      [
-                        MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_BOSS,
-                        MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_LOCAL
-                      ].includes(formContent.expectSalaryNotMatchStrategy)
-                    "
-                    mb0
-                    :style="{
-                      width: '100%'
-                    }"
-                  >
-                    <div font-size-12px>标记不合适针对的职位范围：</div>
-                    <el-select
-                      v-model="formContent.strategyScopeOptionWhenMarkSalaryNotMatch"
-                      @change="
-                        (value) => gtagRenderer('strategy_scope_option_wmjsnm_changed', { value })
-                      "
-                    >
-                      <el-option
-                        v-for="op in strategyScopeOptionWhenMarkJobNotMatch"
-                        :key="op.value"
-                        :label="op.name"
-                        :value="op.value"
-                        >{{ op.name }}</el-option
-                      >
-                    </el-select>
-                  </el-form-item>
-                </div>
               </div>
             </div>
             <div class="h-1px bg-#f0f0f0" mt16px mb16px />
@@ -817,7 +699,7 @@
                   gap: '10px'
                 }"
               >
-                <el-form-item prop="expectWorkExpList" mb0>
+                <el-form-item prop="expectWorkExpList" mb0 :style="{ flex: 1, minWidth: 0 }">
                   <div font-size-12px>认为匹配的工作经验</div>
                   <div
                     font-size-12px
@@ -846,66 +728,6 @@
                     </el-select>
                   </div>
                 </el-form-item>
-                <div
-                  v-if="false"
-                  :style="{
-                    width: '400px',
-                    borderLeft: '1px solid #f0f0f0',
-                    paddingLeft: '10px',
-                    flex: `0 0 auto`
-                  }"
-                >
-                  <el-form-item
-                    mb10px
-                    :style="{
-                      width: '100%'
-                    }"
-                  >
-                    <div font-size-12px>当前工作经验不匹配时：</div>
-                    <el-select
-                      v-model="formContent.expectWorkExpNotMatchStrategy"
-                      @change="
-                        (value) => gtagRenderer('expect_we_not_match_strategy_changed', { value })
-                      "
-                    >
-                      <el-option
-                        v-for="op in strategyOptionWhenCurrentJobNotMatch"
-                        :key="op.value"
-                        :label="op.name"
-                        :value="op.value"
-                        >{{ op.name }}</el-option
-                      >
-                    </el-select>
-                  </el-form-item>
-                  <el-form-item
-                    v-if="
-                      [
-                        MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_BOSS,
-                        MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_LOCAL
-                      ].includes(formContent.expectWorkExpNotMatchStrategy)
-                    "
-                    mb0
-                    :style="{
-                      width: '100%'
-                    }"
-                  >
-                    <div font-size-12px>标记不合适针对的职位范围：</div>
-                    <el-select
-                      v-model="formContent.strategyScopeOptionWhenMarkJobWorkExpNotMatch"
-                      @change="
-                        (value) => gtagRenderer('strategy_scope_option_wmjwenm_changed', { value })
-                      "
-                    >
-                      <el-option
-                        v-for="op in strategyScopeOptionWhenMarkJobNotMatch"
-                        :key="op.value"
-                        :label="op.name"
-                        :value="op.value"
-                        >{{ op.name }}</el-option
-                      >
-                    </el-select>
-                  </el-form-item>
-                </div>
               </div>
             </div>
             <el-form-item mb0 mt20px>
@@ -1165,42 +987,6 @@
                     </el-form-item>
                   </div>
                 </div>
-                <div
-                  v-if="false"
-                  :style="{
-                    width: '400px',
-                    borderLeft: '1px solid #f0f0f0',
-                    paddingLeft: '10px',
-                    flex: `0 0 auto`
-                  }"
-                >
-                  <div class="mt10px lh-2em font-size-12px">
-                    当前职位名称/类型/描述不符合投递条件时：
-                  </div>
-                  <el-form-item mb0>
-                    <el-select
-                      v-model="formContent.jobNotMatchStrategy"
-                      @change="(value) => gtagRenderer('job_not_match_strategy_changed', { value })"
-                    >
-                      <el-option
-                        v-for="op in strategyOptionWhenCurrentJobNotMatch"
-                        :key="op.value"
-                        :label="op.name"
-                        :value="op.value"
-                        >{{ op.name }}</el-option
-                      >
-                    </el-select>
-                  </el-form-item>
-                </div>
-                <div
-                  v-else
-                  :style="{
-                    width: '400px',
-                    borderLeft: '1px solid transparent',
-                    paddingLeft: '10px',
-                    flex: `0 0 auto`
-                  }"
-                />
               </div>
             </div>
             <div class="h-1px bg-#f0f0f0" mt16px mb16px />

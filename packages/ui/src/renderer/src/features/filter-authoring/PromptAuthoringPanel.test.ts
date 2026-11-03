@@ -56,7 +56,7 @@ describe('PromptAuthoringPanel', () => {
     const wrapper = mountPanel(form)
     const button = wrapper
       .findAll('button')
-      .find((it) => it.text().includes('从当前正则生成 Prompt'))!
+      .find((it) => it.text().includes('从当前字符串/正则匹配规则生成 Prompt'))!
     await button.trigger('click')
     await flushPromises()
     expect(buildPrompt).toHaveBeenCalledWith(expect.objectContaining({ form, mode: 'local' }))
@@ -79,7 +79,7 @@ describe('PromptAuthoringPanel', () => {
 
     await wrapper
       .findAll('button')
-      .find((it) => it.text().includes('从当前正则生成 Prompt'))!
+      .find((it) => it.text().includes('从当前字符串/正则匹配规则生成 Prompt'))!
       .trigger('click')
     await flushPromises()
     const textarea = wrapper.find('textarea')
@@ -197,7 +197,7 @@ describe('PromptAuthoringPanel', () => {
       global: { plugins: [ElementPlus] }
     })
     await flushPromises()
-    expect(promptWrapper.text()).toContain('从当前正则生成 Prompt')
+    expect(promptWrapper.text()).toContain('从当前字符串/正则匹配规则生成 Prompt')
     expect(promptWrapper.text()).not.toContain('使用大模型生成筛选条件')
     expect(promptWrapper.text()).not.toContain('使用大模型解读筛选条件')
 
@@ -211,7 +211,7 @@ describe('PromptAuthoringPanel', () => {
     // 直接基于表单 Prompt 生成的入口已删除，只剩对话框入口
     expect(ruleWrapper.text()).not.toContain('从 Prompt 生成正则')
     expect(ruleWrapper.text()).not.toContain('手动输入 Prompt')
-    expect(ruleWrapper.text()).not.toContain('从当前正则生成 Prompt')
+    expect(ruleWrapper.text()).not.toContain('从当前字符串/正则匹配规则生成 Prompt')
   })
 
   it('使用大模型解读筛选条件：点击入口后发送当前筛选字段并展示解读', async () => {

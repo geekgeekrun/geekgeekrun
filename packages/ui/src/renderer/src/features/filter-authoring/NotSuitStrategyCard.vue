@@ -2,9 +2,6 @@
   <div class="not-suit-strategy-section">
     <el-form-item mb0>
       <div font-size-16px>不合适职位处理方式</div>
-      <div font-size-12px class="color-#999" line-height-1.6em>
-        这些策略只影响“判定不匹配后做什么”，不影响筛选条件本身。
-      </div>
     </el-form-item>
 
     <div class="not-suit-strategy-grid">

@@ -3,7 +3,7 @@
     <div class="prompt-authoring__toolbar">
       <template v-if="section !== 'rule'">
         <el-button size="small" :loading="generating" @click="handleBuildFromForm"
-          >从当前正则生成 Prompt</el-button
+          >从当前字符串/正则匹配规则生成 Prompt</el-button
         >
         <el-button size="small" :loading="generating" @click="openWizard('prompt')"
           >用向导生成 Prompt</el-button

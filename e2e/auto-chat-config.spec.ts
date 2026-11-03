@@ -412,7 +412,7 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await launchWithBoss()
     await page.getByRole('tab', { name: 'AI匹配' }).click()
     await expect(
-      page.getByRole('button', { name: '从当前正则生成 Prompt' })
+      page.getByRole('button', { name: '从当前字符串/正则匹配规则生成 Prompt' })
     ).toBeVisible()
     await expect(page.getByText('生成方式')).toHaveCount(0)
     // 工具栏在选项卡之后、标题之前；Prompt 输入仍在自己的表单项里
@@ -428,7 +428,7 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
 
     await page.getByRole('tab', { name: '字符串/正则匹配' }).click()
     await expect(
-      page.getByRole('button', { name: '从当前正则生成 Prompt' })
+      page.getByRole('button', { name: '从当前字符串/正则匹配规则生成 Prompt' })
     ).not.toBeVisible()
     await expect(page.getByRole('button', { name: '使用大模型生成筛选条件' })).toBeVisible()
     // 直接基于表单 Prompt 生成的入口已删除，只剩对话框入口
@@ -820,13 +820,13 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await expect(dialog).toBeHidden()
   })
 
-  test('从当前正则生成 Prompt：预览确认后才回填', async () => {
+  test('从当前字符串/正则匹配规则生成 Prompt：预览确认后才回填', async () => {
     await launchWithBoss({ expectJobNameRegExpStr: '前端', expectCityList: ['北京'] })
     await page.getByRole('tab', { name: 'AI匹配' }).click()
     const aiPrompt = page.locator('textarea[placeholder^="例如：只要北京"]')
     await expect(aiPrompt).toHaveValue('')
 
-    await page.getByRole('button', { name: '从当前正则生成 Prompt' }).click()
+    await page.getByRole('button', { name: '从当前字符串/正则匹配规则生成 Prompt' }).click()
     const preview = page.getByRole('dialog', { name: 'Prompt 预览' })
     await expect(preview).toBeVisible()
     await expect(preview.locator('textarea')).toHaveValue(/前端/)
