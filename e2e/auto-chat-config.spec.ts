@@ -533,8 +533,8 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await expect(page.locator('.el-card .not-suit-strategy-section')).toHaveCount(1)
 
     // 每类条件一行、左右两列，行顺序固定
-    await expect(section).toContainText('不合适时怎么办')
     await expect(section).toContainText('标记不合适针对的职位范围')
+    await expect(section).not.toContainText('不合适时怎么办')
     const rows = section.locator('.not-suit-strategy-item')
     await expect(rows).toHaveCount(6)
     const rowTexts = await rows.allTextContents()
@@ -553,6 +553,23 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     // AI 页签不展示这个区块
     await page.getByRole('tab', { name: 'AI匹配' }).click()
     await expect(section).not.toBeVisible()
+  })
+
+  test('未设置条件时策略行仍展示，下拉禁用', async () => {
+    await launchWithBoss()
+    const section = page.locator('.not-suit-strategy-section')
+    const blockRow = section
+      .locator('.not-suit-strategy-item')
+      .filter({ hasText: '当前职位公司名命中屏蔽公司正则时' })
+    await expect(blockRow).toBeVisible()
+    await expect(blockRow.locator('.el-select')).toHaveCount(1)
+    await expect(blockRow.locator('.el-select__wrapper')).toHaveClass(/is-disabled/)
+
+    const cityRow = section
+      .locator('.not-suit-strategy-item')
+      .filter({ hasText: '当前职位工作地与选择的工作地不匹配时' })
+    await expect(cityRow.locator('.el-select')).toHaveCount(2)
+    await expect(cityRow.locator('.el-select__wrapper').nth(1)).toHaveClass(/is-disabled/)
   })
 
   test('已保存为 AI 匹配时重新打开，radio 回显在 AI 上', async () => {
@@ -665,7 +682,6 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     // 5 · 不合适处理：选项与配置页同源；每类条件一行，右侧范围仅在标记策略时出现
     await wizard.getByRole('button', { name: '下一步' }).click()
     await expect(wizard).toContainText('不合适处理')
-    await expect(wizard).toContainText('不合适时怎么办')
     await expect(wizard).toContainText('标记不合适针对的职位范围')
     const strategyRows = wizard.locator('.wizard-not-suit-item')
     await expect(strategyRows).toHaveCount(5)
@@ -679,15 +695,17 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
       hasText: '当前职位工作地与选择的工作地不匹配时'
     })
     await expect(cityStrategyItem).toBeVisible()
-    // 默认城市策略是“仅本次运行跳过”，右侧范围留空
-    await expect(cityStrategyItem.locator('.el-select')).toHaveCount(1)
+    // 默认城市策略是“仅本次运行跳过”，右侧范围禁用且为空
+    await expect(cityStrategyItem.locator('.el-select')).toHaveCount(2)
+    const cityScopeSelect = cityStrategyItem.locator('.el-select').nth(1)
+    await expect(cityScopeSelect.locator('.el-select__wrapper')).toHaveClass(/is-disabled/)
     await cityStrategyItem.locator('.el-select').first().click()
     await page
       .locator('.el-select-dropdown__item:visible', { hasText: '在 BOSS 直聘上标记不合适' })
       .first()
       .click()
-    await expect(cityStrategyItem.locator('.el-select')).toHaveCount(2)
-    await cityStrategyItem.locator('.el-select').nth(1).click()
+    await expect(cityScopeSelect.locator('.el-select__wrapper')).not.toHaveClass(/is-disabled/)
+    await cityScopeSelect.click()
     await page.locator('.el-select-dropdown__item:visible', { hasText: '所有职位' }).first().click()
 
     // 6 · 查看生成结果：先展示草稿，可返回上一步修改
@@ -744,8 +762,8 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
       .filter({ hasText: '当前职位工作地与选择的工作地不匹配时' })
     await expect(cardCityItem).toContainText('在 BOSS 直聘上标记不合适')
     await expect(cardCityItem).toContainText('所有职位')
-    await expect(card).toContainText('不合适时怎么办')
     await expect(card).toContainText('标记不合适针对的职位范围')
+    await expect(card).not.toContainText('不合适时怎么办')
     await expect(cardCityItem.locator('.el-select')).toHaveCount(2)
   })
 

@@ -287,18 +287,31 @@ describe('PromptWizardDialog', () => {
     expect(wrapper.text()).toContain('不合适处理')
     vm.step = 4
     await flushPromises()
-    expect(wrapper.text()).toContain('当前职位工作地与选择的工作地不匹配时')
-    // 没有职位关键词时不展示职位策略
-    expect(wrapper.text()).not.toContain('当前职位名称/类型/描述不符合投递条件时')
+    const rows = wrapper.findAll('.wizard-not-suit-item')
+    expect(rows).toHaveLength(5)
+    expect(rows[0].text()).toContain('当前职位工作地')
+    expect(rows[1].text()).toContain('当前职位薪资')
+    expect(rows[2].text()).toContain('当前职位工作经验')
+    expect(rows[3].text()).toContain('当前职位名称/类型/描述')
+    expect(rows[4].text()).toContain('当前职位活跃度')
+    const strategyDisabled = (index: number) =>
+      rows[index].findAllComponents({ name: 'ElSelect' })[0].props('disabled')
+    expect(strategyDisabled(0)).toBe(false)
+    expect(strategyDisabled(1)).toBe(true)
+    expect(strategyDisabled(2)).toBe(true)
+    expect(strategyDisabled(3)).toBe(true)
+    expect(strategyDisabled(4)).toBe(true)
     vm.state.keywordsText = '前端'
     await flushPromises()
-    expect(wrapper.text()).toContain('当前职位名称/类型/描述不符合投递条件时')
-    expect(wrapper.text()).not.toContain('当前职位薪资与期望薪资不匹配时')
-    expect(wrapper.text()).not.toContain('当前职位工作经验与期望经验不匹配时')
-    expect(wrapper.text()).not.toContain('当前职位活跃度在所选范围内')
+    expect(
+      wrapper
+        .findAll('.wizard-not-suit-item')[3]
+        .findAllComponents({ name: 'ElSelect' })[0]
+        .props('disabled')
+    ).toBe(false)
   })
 
-  it('不合适处理按条件各占一行，右侧范围仅在标记策略时出现', async () => {
+  it('不合适处理按条件各占一行，右侧范围仅在标记策略时可用', async () => {
     const wrapper = mountWizard()
     const vm = wrapper.vm as any
     vm.state.cities = ['杭州']
@@ -310,16 +323,23 @@ describe('PromptWizardDialog', () => {
     await flushPromises()
 
     const rows = wrapper.findAll('.wizard-not-suit-item')
+    expect(rows).toHaveLength(5)
     expect(rows[0].text()).toContain('当前职位工作地')
     expect(rows[1].text()).toContain('当前职位薪资')
     expect(rows[2].text()).toContain('当前职位工作经验')
     expect(rows[3].text()).toContain('当前职位名称/类型/描述')
     expect(rows[4].text()).toContain('当前职位活跃度')
-    // 默认城市策略是“仅本次运行跳过”，右侧范围留空
-    expect(rows[0].findAll('.el-select')).toHaveLength(1)
+    const citySelects = () =>
+      wrapper.findAll('.wizard-not-suit-item')[0].findAllComponents({ name: 'ElSelect' })
+    expect(citySelects()).toHaveLength(2)
+    expect(citySelects()[0].props('disabled')).toBe(false)
+    // 默认城市策略是“仅本次运行跳过”，右侧范围禁用且为空
+    expect(citySelects()[1].props('disabled')).toBe(true)
+    expect(citySelects()[1].props('modelValue')).toBeUndefined()
     vm.state.notSuit.expectCityNotMatchStrategy = 1
     await flushPromises()
-    expect(wrapper.findAll('.wizard-not-suit-item')[0].findAll('.el-select')).toHaveLength(2)
+    expect(citySelects()[1].props('disabled')).toBe(false)
+    expect(citySelects()[1].props('modelValue')).toBe(2)
   })
 
   it('不合适处理初值取当前表单，完成后随条件返回', async () => {

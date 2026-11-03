@@ -8,38 +8,48 @@
     </el-form-item>
 
     <div class="not-suit-strategy-grid">
-      <div class="not-suit-strategy-head-row">
-        <div class="not-suit-strategy-head">不合适时怎么办</div>
-        <div class="not-suit-strategy-head">标记不合适针对的职位范围</div>
-      </div>
-      <div v-for="row in rows" :key="row.key" class="not-suit-strategy-item">
-        <div class="not-suit-strategy-cell">
-          <div class="not-suit-strategy-label">{{ row.label }}</div>
-          <el-select v-model="form[row.strategyField]" class="w100%">
-            <el-option
-              v-for="op in strategyOptions"
-              :key="op.value"
-              :label="op.name"
-              :value="op.value"
-            />
-          </el-select>
+      <template v-for="(row, index) in rows" :key="row.key">
+        <div v-if="index > 0" class="h-1px bg-#f0f0f0 mt16px mb16px" />
+        <div class="not-suit-strategy-item">
+          <div class="not-suit-strategy-cell">
+            <div class="not-suit-strategy-label">{{ row.label }}</div>
+            <el-select
+              :model-value="row.conditionSet ? form[row.strategyField] : undefined"
+              :disabled="!row.conditionSet"
+              placeholder=""
+              class="w100%"
+              @update:model-value="(value) => setField(row.strategyField, value)"
+            >
+              <el-option
+                v-for="op in strategyOptions"
+                :key="op.value"
+                :label="op.name"
+                :value="op.value"
+              />
+            </el-select>
+          </div>
+          <div class="not-suit-strategy-cell">
+            <template v-if="row.scopeField">
+              <div class="not-suit-strategy-label">标记不合适针对的职位范围</div>
+              <el-select
+                :model-value="scopeEnabled(row) ? form[row.scopeField] : undefined"
+                :disabled="!scopeEnabled(row)"
+                placeholder=""
+                class="w100%"
+                aria-label="标记不合适针对的职位范围"
+                @update:model-value="(value) => setField(row.scopeField, value)"
+              >
+                <el-option
+                  v-for="op in scopeOptions"
+                  :key="op.value"
+                  :label="op.name"
+                  :value="op.value"
+                />
+              </el-select>
+            </template>
+          </div>
         </div>
-        <div class="not-suit-strategy-cell">
-          <el-select
-            v-if="row.scopeField && isMarkStrategy(form[row.strategyField])"
-            v-model="form[row.scopeField]"
-            class="w100%"
-            aria-label="标记不合适针对的职位范围"
-          >
-            <el-option
-              v-for="op in scopeOptions"
-              :key="op.value"
-              :label="op.name"
-              :value="op.value"
-            />
-          </el-select>
-        </div>
-      </div>
+      </template>
     </div>
   </div>
 </template>
@@ -57,7 +67,7 @@ type StrategyRow = {
   label: string
   strategyField: string
   scopeField: string
-  visible: boolean
+  conditionSet: boolean
 }
 
 const props = defineProps<{ form: Record<string, any> }>()
@@ -78,52 +88,58 @@ const hasJobDetailCondition = computed(
     Boolean(props.form.expectJobDescRegExpStr?.trim?.())
 )
 
-const rows = computed<StrategyRow[]>(() =>
-  [
-    {
-      key: 'blockCompany',
-      label: '当前职位公司名命中屏蔽公司正则时：',
-      strategyField: 'blockCompanyNameRegMatchStrategy',
-      scopeField: '',
-      visible: Boolean(props.form.blockCompanyNameRegExpStr?.trim?.())
-    },
-    {
-      key: 'city',
-      label: '当前职位工作地与选择的工作地不匹配时：',
-      strategyField: 'expectCityNotMatchStrategy',
-      scopeField: 'strategyScopeOptionWhenMarkJobCityNotMatch',
-      visible: Boolean(props.form.expectCityList?.length)
-    },
-    {
-      key: 'salary',
-      label: '当前职位薪资与期望薪资不匹配时：',
-      strategyField: 'expectSalaryNotMatchStrategy',
-      scopeField: 'strategyScopeOptionWhenMarkSalaryNotMatch',
-      visible: isSalaryFilterEnabled.value
-    },
-    {
-      key: 'workExp',
-      label: '当前职位工作经验与期望经验不匹配时：',
-      strategyField: 'expectWorkExpNotMatchStrategy',
-      scopeField: 'strategyScopeOptionWhenMarkJobWorkExpNotMatch',
-      visible: Boolean(props.form.expectWorkExpList?.length)
-    },
-    {
-      key: 'jobDetail',
-      label: '当前职位名称/类型/描述不符合投递条件时：',
-      strategyField: 'jobNotMatchStrategy',
-      scopeField: '',
-      visible: hasJobDetailCondition.value
-    },
-    {
-      key: 'active',
-      label: '当前职位活跃度在所选范围内（即不活跃）时：',
-      strategyField: 'jobNotActiveStrategy',
-      scopeField: '',
-      visible: Number(props.form.markAsNotActiveSelectedTimeRange) > 0
-    }
-  ].filter((row) => row.visible)
-)
+const rows = computed<StrategyRow[]>(() => [
+  {
+    key: 'blockCompany',
+    label: '当前职位公司名命中屏蔽公司正则时：',
+    strategyField: 'blockCompanyNameRegMatchStrategy',
+    scopeField: '',
+    conditionSet: Boolean(props.form.blockCompanyNameRegExpStr?.trim?.())
+  },
+  {
+    key: 'city',
+    label: '当前职位工作地与选择的工作地不匹配时：',
+    strategyField: 'expectCityNotMatchStrategy',
+    scopeField: 'strategyScopeOptionWhenMarkJobCityNotMatch',
+    conditionSet: Boolean(props.form.expectCityList?.length)
+  },
+  {
+    key: 'salary',
+    label: '当前职位薪资与期望薪资不匹配时：',
+    strategyField: 'expectSalaryNotMatchStrategy',
+    scopeField: 'strategyScopeOptionWhenMarkSalaryNotMatch',
+    conditionSet: isSalaryFilterEnabled.value
+  },
+  {
+    key: 'workExp',
+    label: '当前职位工作经验与期望经验不匹配时：',
+    strategyField: 'expectWorkExpNotMatchStrategy',
+    scopeField: 'strategyScopeOptionWhenMarkJobWorkExpNotMatch',
+    conditionSet: Boolean(props.form.expectWorkExpList?.length)
+  },
+  {
+    key: 'jobDetail',
+    label: '当前职位名称/类型/描述不符合投递条件时：',
+    strategyField: 'jobNotMatchStrategy',
+    scopeField: '',
+    conditionSet: hasJobDetailCondition.value
+  },
+  {
+    key: 'active',
+    label: '当前职位活跃度在所选范围内（即不活跃）时：',
+    strategyField: 'jobNotActiveStrategy',
+    scopeField: '',
+    conditionSet: Number(props.form.markAsNotActiveSelectedTimeRange) > 0
+  }
+])
+
+function scopeEnabled(row: StrategyRow) {
+  return row.conditionSet && isMarkStrategy(props.form[row.strategyField])
+}
+
+function setField(field: string, value: number) {
+  props.form[field] = value
+}
 </script>
 
 <style scoped>
@@ -133,21 +149,12 @@ const rows = computed<StrategyRow[]>(() =>
 .not-suit-strategy-grid {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  margin-top: 8px;
 }
-.not-suit-strategy-head-row,
 .not-suit-strategy-item {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 20px;
-}
-.not-suit-strategy-item {
-  align-items: end;
-}
-.not-suit-strategy-head {
-  font-size: 12px;
-  color: var(--el-text-color-secondary);
-  line-height: 1.5;
 }
 .not-suit-strategy-cell {
   min-width: 0;
@@ -158,7 +165,6 @@ const rows = computed<StrategyRow[]>(() =>
   margin-bottom: 6px;
 }
 @media (max-width: 760px) {
-  .not-suit-strategy-head-row,
   .not-suit-strategy-item {
     grid-template-columns: 1fr;
   }

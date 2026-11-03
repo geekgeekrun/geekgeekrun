@@ -206,38 +206,48 @@
             这些策略只影响“判定不匹配后做什么”，与筛选条件本身分开配置；选项与配置页一致。
           </div>
           <div class="wizard-not-suit-grid">
-            <div class="wizard-not-suit-head-row">
-              <div class="wizard-not-suit-head">不合适时怎么办</div>
-              <div class="wizard-not-suit-head">标记不合适针对的职位范围</div>
-            </div>
-            <div v-for="row in notSuitRows" :key="row.key" class="wizard-not-suit-item">
-              <div class="wizard-not-suit-cell">
-                <div class="wizard-field__label">{{ row.label }}</div>
-                <el-select v-model="state.notSuit[row.strategyField]" class="w100%">
-                  <el-option
-                    v-for="op in NOT_SUIT_STRATEGY_OPTIONS"
-                    :key="op.value"
-                    :label="op.name"
-                    :value="op.value"
-                  />
-                </el-select>
+            <template v-for="(row, index) in notSuitRows" :key="row.key">
+              <div v-if="index > 0" class="h-1px bg-#f0f0f0 mt16px mb16px" />
+              <div class="wizard-not-suit-item">
+                <div class="wizard-not-suit-cell">
+                  <div class="wizard-field__label">{{ row.label }}</div>
+                  <el-select
+                    :model-value="row.conditionSet ? state.notSuit[row.strategyField] : undefined"
+                    :disabled="!row.conditionSet"
+                    placeholder=""
+                    class="w100%"
+                    @update:model-value="(value) => setNotSuitField(row.strategyField, value)"
+                  >
+                    <el-option
+                      v-for="op in NOT_SUIT_STRATEGY_OPTIONS"
+                      :key="op.value"
+                      :label="op.name"
+                      :value="op.value"
+                    />
+                  </el-select>
+                </div>
+                <div class="wizard-not-suit-cell">
+                  <template v-if="row.scopeField">
+                    <div class="wizard-field__label">标记不合适针对的职位范围</div>
+                    <el-select
+                      :model-value="scopeEnabled(row) ? state.notSuit[row.scopeField] : undefined"
+                      :disabled="!scopeEnabled(row)"
+                      placeholder=""
+                      class="w100%"
+                      aria-label="标记不合适针对的职位范围"
+                      @update:model-value="(value) => setNotSuitField(row.scopeField, value)"
+                    >
+                      <el-option
+                        v-for="op in NOT_SUIT_SCOPE_OPTIONS"
+                        :key="op.value"
+                        :label="op.name"
+                        :value="op.value"
+                      />
+                    </el-select>
+                  </template>
+                </div>
               </div>
-              <div class="wizard-not-suit-cell">
-                <el-select
-                  v-if="row.scopeField && isMarkStrategy(state.notSuit[row.strategyField])"
-                  v-model="state.notSuit[row.scopeField]"
-                  class="w100%"
-                  aria-label="标记不合适针对的职位范围"
-                >
-                  <el-option
-                    v-for="op in NOT_SUIT_SCOPE_OPTIONS"
-                    :key="op.value"
-                    :label="op.name"
-                    :value="op.value"
-                  />
-                </el-select>
-              </div>
-            </div>
+            </template>
           </div>
         </section>
       </template>
@@ -435,48 +445,54 @@ type NotSuitRow = {
   label: string
   strategyField: string
   scopeField: string
-  visible: boolean
+  conditionSet: boolean
 }
 
-const notSuitRows = computed<NotSuitRow[]>(() =>
-  [
-    {
-      key: 'city',
-      label: '当前职位工作地与选择的工作地不匹配时：',
-      strategyField: 'expectCityNotMatchStrategy',
-      scopeField: 'strategyScopeOptionWhenMarkJobCityNotMatch',
-      visible: state.cities.length > 0
-    },
-    {
-      key: 'salary',
-      label: '当前职位薪资与期望薪资不匹配时：',
-      strategyField: 'expectSalaryNotMatchStrategy',
-      scopeField: 'strategyScopeOptionWhenMarkSalaryNotMatch',
-      visible: hasSalaryCondition.value
-    },
-    {
-      key: 'workExp',
-      label: '当前职位工作经验与期望经验不匹配时：',
-      strategyField: 'expectWorkExpNotMatchStrategy',
-      scopeField: 'strategyScopeOptionWhenMarkJobWorkExpNotMatch',
-      visible: hasWorkExpCondition.value
-    },
-    {
-      key: 'jobDetail',
-      label: '当前职位名称/类型/描述不符合投递条件时：',
-      strategyField: 'jobNotMatchStrategy',
-      scopeField: '',
-      visible: keywordList.value.length > 0
-    },
-    {
-      key: 'active',
-      label: '当前职位活跃度在所选范围内（即不活跃）时：',
-      strategyField: 'jobNotActiveStrategy',
-      scopeField: '',
-      visible: state.activeRange > 0
-    }
-  ].filter((row) => row.visible)
-)
+const notSuitRows = computed<NotSuitRow[]>(() => [
+  {
+    key: 'city',
+    label: '当前职位工作地与选择的工作地不匹配时：',
+    strategyField: 'expectCityNotMatchStrategy',
+    scopeField: 'strategyScopeOptionWhenMarkJobCityNotMatch',
+    conditionSet: state.cities.length > 0
+  },
+  {
+    key: 'salary',
+    label: '当前职位薪资与期望薪资不匹配时：',
+    strategyField: 'expectSalaryNotMatchStrategy',
+    scopeField: 'strategyScopeOptionWhenMarkSalaryNotMatch',
+    conditionSet: hasSalaryCondition.value
+  },
+  {
+    key: 'workExp',
+    label: '当前职位工作经验与期望经验不匹配时：',
+    strategyField: 'expectWorkExpNotMatchStrategy',
+    scopeField: 'strategyScopeOptionWhenMarkJobWorkExpNotMatch',
+    conditionSet: hasWorkExpCondition.value
+  },
+  {
+    key: 'jobDetail',
+    label: '当前职位名称/类型/描述不符合投递条件时：',
+    strategyField: 'jobNotMatchStrategy',
+    scopeField: '',
+    conditionSet: keywordList.value.length > 0
+  },
+  {
+    key: 'active',
+    label: '当前职位活跃度在所选范围内（即不活跃）时：',
+    strategyField: 'jobNotActiveStrategy',
+    scopeField: '',
+    conditionSet: state.activeRange > 0
+  }
+])
+
+function scopeEnabled(row: NotSuitRow) {
+  return row.conditionSet && isMarkStrategy(state.notSuit[row.strategyField])
+}
+
+function setNotSuitField(field: string, value: number) {
+  state.notSuit[field] = value
+}
 
 const steps = computed(() => {
   const visible = hasAnyFilterCondition.value
@@ -636,28 +652,17 @@ defineExpose({ state, step, next, finish, reviewPrompt })
 .wizard-not-suit-grid {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  margin-top: 8px;
 }
-.wizard-not-suit-head-row,
 .wizard-not-suit-item {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 20px;
 }
-.wizard-not-suit-item {
-  align-items: end;
-}
-.wizard-not-suit-head,
 .wizard-not-suit-cell {
   min-width: 0;
 }
-.wizard-not-suit-head {
-  font-size: 12px;
-  color: var(--el-text-color-secondary);
-  line-height: 1.5;
-}
 @media (max-width: 760px) {
-  .wizard-not-suit-head-row,
   .wizard-not-suit-item {
     grid-template-columns: 1fr;
   }

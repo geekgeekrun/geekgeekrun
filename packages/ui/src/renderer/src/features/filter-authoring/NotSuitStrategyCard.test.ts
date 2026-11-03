@@ -18,7 +18,7 @@ describe('NotSuitStrategyCard', () => {
     expect(wrapper.find('.el-card').exists()).toBe(false)
   })
 
-  it('按已启用条件每行展示一类策略，顺序固定', () => {
+  it('六类条件各占一行，顺序固定', () => {
     const wrapper = mountCard({
       blockCompanyNameRegExpStr: '外包',
       expectCityList: ['北京'],
@@ -34,34 +34,49 @@ describe('NotSuitStrategyCard', () => {
     expect(rows[3]).toContain('当前职位工作经验与期望经验不匹配时')
     expect(rows[4]).toContain('当前职位名称/类型/描述不符合投递条件时')
     expect(rows[5]).toContain('当前职位活跃度在所选范围内')
-    expect(wrapper.text()).toContain('不合适时怎么办')
     expect(wrapper.text()).toContain('标记不合适针对的职位范围')
+    expect(wrapper.text()).not.toContain('不合适时怎么办')
   })
 
-  it('没有对应筛选条件时不展示该行，职位详情也不再无条件保留', () => {
+  it('未设置条件时仍展示该行，下拉置空并禁用', () => {
     const wrapper = mountCard({})
-    expect(wrapper.findAll('.not-suit-strategy-item')).toHaveLength(0)
-    expect(wrapper.text()).not.toContain('当前职位工作地')
-    expect(wrapper.text()).not.toContain('当前职位薪资')
-    expect(wrapper.text()).not.toContain('当前职位工作经验')
-    expect(wrapper.text()).not.toContain('当前职位名称/类型/描述')
+    const selectGroups = wrapper
+      .findAll('.not-suit-strategy-item')
+      .map((row) => row.findAllComponents({ name: 'ElSelect' }))
+    expect(selectGroups).toHaveLength(6)
+    // 屏蔽公司 / 职位详情 / 活跃度没有范围列，各只有一个下拉
+    expect(selectGroups[0]).toHaveLength(1)
+    expect(selectGroups[4]).toHaveLength(1)
+    expect(selectGroups[5]).toHaveLength(1)
+    for (const selects of selectGroups) {
+      expect(selects[0].props('disabled')).toBe(true)
+      expect(selects[0].props('modelValue')).toBeUndefined()
+    }
+    // 工作地/薪资/工作经验有范围列；未设置条件时同样禁用且为空
+    for (const index of [1, 2, 3]) {
+      expect(selectGroups[index]).toHaveLength(2)
+      expect(selectGroups[index][1].props('disabled')).toBe(true)
+      expect(selectGroups[index][1].props('modelValue')).toBeUndefined()
+    }
   })
 
-  it('只有标记类策略才展示标注范围，跳过类右侧留空', async () => {
+  it('条件已设置时，右侧范围只在标记策略下可用', async () => {
     const form = {
       expectCityList: ['北京'],
       expectCityNotMatchStrategy: 3,
       strategyScopeOptionWhenMarkJobCityNotMatch: 1
     }
     const wrapper = mountCard(form)
-    const cityRow = () =>
-      wrapper
-        .findAll('.not-suit-strategy-item')
-        .find((item) => item.text().includes('当前职位工作地'))!
-    expect(cityRow().findAll('.el-select')).toHaveLength(1)
+    const citySelects = () =>
+      wrapper.findAll('.not-suit-strategy-item')[1].findAllComponents({ name: 'ElSelect' })
+    expect(citySelects()).toHaveLength(2)
+    expect(citySelects()[0].props('disabled')).toBe(false)
+    expect(citySelects()[1].props('disabled')).toBe(true)
+    expect(citySelects()[1].props('modelValue')).toBeUndefined()
 
     form.expectCityNotMatchStrategy = 1
     await wrapper.setProps({ form: { ...form } })
-    expect(cityRow().findAll('.el-select')).toHaveLength(2)
+    expect(citySelects()[1].props('disabled')).toBe(false)
+    expect(citySelects()[1].props('modelValue')).toBe(1)
   })
 })
