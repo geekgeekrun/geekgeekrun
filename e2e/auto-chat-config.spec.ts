@@ -482,7 +482,16 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
   })
 
   test('页面布局：选项卡与工具按钮在筛选卡片顶部，不合适处理合并进筛选卡片', async () => {
-    await launchWithBoss()
+    await launchWithBoss({
+      blockCompanyNameRegExpStr: '外包',
+      expectCityList: ['北京'],
+      expectSalaryLow: 20,
+      expectWorkExpList: ['3-5年'],
+      expectJobNameRegExpStr: '前端',
+      markAsNotActiveSelectedTimeRange: 7,
+      expectCityNotMatchStrategy: 1,
+      strategyScopeOptionWhenMarkJobCityNotMatch: 1
+    })
 
     // 卡片顺序保持原样：职位来源在前，职位列表筛选条件在后
     const cardTexts = await page
@@ -522,6 +531,24 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await expect(section.getByText('不合适职位处理方式')).toBeVisible()
     await expect(section.locator('.el-card')).toHaveCount(0)
     await expect(page.locator('.el-card .not-suit-strategy-section')).toHaveCount(1)
+
+    // 每类条件一行、左右两列，行顺序固定
+    await expect(section).toContainText('不合适时怎么办')
+    await expect(section).toContainText('标记不合适针对的职位范围')
+    const rows = section.locator('.not-suit-strategy-item')
+    await expect(rows).toHaveCount(6)
+    const rowTexts = await rows.allTextContents()
+    expect(rowTexts[0]).toContain('当前职位公司名命中屏蔽公司正则时')
+    expect(rowTexts[1]).toContain('当前职位工作地与选择的工作地不匹配时')
+    expect(rowTexts[2]).toContain('当前职位薪资与期望薪资不匹配时')
+    expect(rowTexts[3]).toContain('当前职位工作经验与期望经验不匹配时')
+    expect(rowTexts[4]).toContain('当前职位名称/类型/描述不符合投递条件时')
+    expect(rowTexts[5]).toContain('当前职位活跃度在所选范围内')
+    // 标记类策略才出现右侧范围；没有范围字段的行只有左侧一个下拉
+    await expect(rows.filter({ hasText: '当前职位工作地' }).locator('.el-select')).toHaveCount(2)
+    await expect(
+      rows.filter({ hasText: '当前职位公司名命中屏蔽公司正则时' }).locator('.el-select')
+    ).toHaveCount(1)
 
     // AI 页签不展示这个区块
     await page.getByRole('tab', { name: 'AI匹配' }).click()
@@ -635,19 +662,31 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await expect(wizard).toContainText('半年前活跃～本月活跃')
     await expect(wizard).toContainText('至少「2周内活跃」才算活跃')
 
-    // 5 · 不合适处理：选项与配置页同源；选标记策略后出现标注范围
+    // 5 · 不合适处理：选项与配置页同源；每类条件一行，右侧范围仅在标记策略时出现
     await wizard.getByRole('button', { name: '下一步' }).click()
     await expect(wizard).toContainText('不合适处理')
-    const cityStrategyItem = wizard
-      .locator('.wizard-not-suit-item')
-      .filter({ hasText: '当前职位工作地与选择的工作地不匹配时' })
+    await expect(wizard).toContainText('不合适时怎么办')
+    await expect(wizard).toContainText('标记不合适针对的职位范围')
+    const strategyRows = wizard.locator('.wizard-not-suit-item')
+    await expect(strategyRows).toHaveCount(5)
+    const strategyRowTexts = await strategyRows.allTextContents()
+    expect(strategyRowTexts[0]).toContain('当前职位工作地')
+    expect(strategyRowTexts[1]).toContain('当前职位薪资')
+    expect(strategyRowTexts[2]).toContain('当前职位工作经验')
+    expect(strategyRowTexts[3]).toContain('当前职位名称/类型/描述')
+    expect(strategyRowTexts[4]).toContain('当前职位活跃度')
+    const cityStrategyItem = strategyRows.filter({
+      hasText: '当前职位工作地与选择的工作地不匹配时'
+    })
     await expect(cityStrategyItem).toBeVisible()
+    // 默认城市策略是“仅本次运行跳过”，右侧范围留空
+    await expect(cityStrategyItem.locator('.el-select')).toHaveCount(1)
     await cityStrategyItem.locator('.el-select').first().click()
     await page
       .locator('.el-select-dropdown__item:visible', { hasText: '在 BOSS 直聘上标记不合适' })
       .first()
       .click()
-    await expect(cityStrategyItem).toContainText('标记不合适针对的职位范围')
+    await expect(cityStrategyItem.locator('.el-select')).toHaveCount(2)
     await cityStrategyItem.locator('.el-select').nth(1).click()
     await page.locator('.el-select-dropdown__item:visible', { hasText: '所有职位' }).first().click()
 
@@ -705,6 +744,9 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
       .filter({ hasText: '当前职位工作地与选择的工作地不匹配时' })
     await expect(cardCityItem).toContainText('在 BOSS 直聘上标记不合适')
     await expect(cardCityItem).toContainText('所有职位')
+    await expect(card).toContainText('不合适时怎么办')
+    await expect(card).toContainText('标记不合适针对的职位范围')
+    await expect(cardCityItem.locator('.el-select')).toHaveCount(2)
   })
 
   test('Prompt 生成向导：不填任何条件生成“看到就投递”草稿', async () => {

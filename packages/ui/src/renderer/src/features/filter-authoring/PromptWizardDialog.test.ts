@@ -298,6 +298,30 @@ describe('PromptWizardDialog', () => {
     expect(wrapper.text()).not.toContain('当前职位活跃度在所选范围内')
   })
 
+  it('不合适处理按条件各占一行，右侧范围仅在标记策略时出现', async () => {
+    const wrapper = mountWizard()
+    const vm = wrapper.vm as any
+    vm.state.cities = ['杭州']
+    vm.state.salaryLow = 20
+    vm.state.expMin = 3
+    vm.state.keywordsText = '前端'
+    vm.state.activeRange = 7
+    vm.step = 4
+    await flushPromises()
+
+    const rows = wrapper.findAll('.wizard-not-suit-item')
+    expect(rows[0].text()).toContain('当前职位工作地')
+    expect(rows[1].text()).toContain('当前职位薪资')
+    expect(rows[2].text()).toContain('当前职位工作经验')
+    expect(rows[3].text()).toContain('当前职位名称/类型/描述')
+    expect(rows[4].text()).toContain('当前职位活跃度')
+    // 默认城市策略是“仅本次运行跳过”，右侧范围留空
+    expect(rows[0].findAll('.el-select')).toHaveLength(1)
+    vm.state.notSuit.expectCityNotMatchStrategy = 1
+    await flushPromises()
+    expect(wrapper.findAll('.wizard-not-suit-item')[0].findAll('.el-select')).toHaveLength(2)
+  })
+
   it('不合适处理初值取当前表单，完成后随条件返回', async () => {
     const wrapper = mount(PromptWizardDialog, {
       props: {
@@ -322,6 +346,7 @@ describe('PromptWizardDialog', () => {
     vm.step = 4
     await flushPromises()
     expect(wrapper.text()).toContain('标记不合适针对的职位范围')
+    expect(wrapper.findAll('.wizard-not-suit-item')[0].findAll('.el-select')).toHaveLength(2)
     await button(wrapper, '下一步').trigger('click')
     expect(vm.step).toBe(5)
     await button(wrapper, '完成').trigger('click')
