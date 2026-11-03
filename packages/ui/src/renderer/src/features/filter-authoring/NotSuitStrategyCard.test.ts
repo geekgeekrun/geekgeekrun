@@ -34,7 +34,7 @@ describe('NotSuitStrategyCard', () => {
     expect(rows[3]).toContain('当前职位工作经验与期望经验不匹配时')
     expect(rows[4]).toContain('当前职位名称/类型/描述不符合投递条件时')
     expect(rows[5]).toContain('当前职位活跃度在所选范围内')
-    expect(wrapper.text()).toContain('标记不合适针对的职位范围')
+    expect(wrapper.text()).toContain('标记不合适针对的职位范围：')
     expect(wrapper.text()).not.toContain('不合适时怎么办')
   })
 

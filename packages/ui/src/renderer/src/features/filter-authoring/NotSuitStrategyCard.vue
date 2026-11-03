@@ -30,7 +30,7 @@
           </div>
           <div class="not-suit-strategy-cell">
             <template v-if="row.scopeField">
-              <div class="not-suit-strategy-label">标记不合适针对的职位范围</div>
+              <div class="not-suit-strategy-label">标记不合适针对的职位范围：</div>
               <el-select
                 :model-value="scopeEnabled(row) ? form[row.scopeField] : undefined"
                 :disabled="!scopeEnabled(row)"

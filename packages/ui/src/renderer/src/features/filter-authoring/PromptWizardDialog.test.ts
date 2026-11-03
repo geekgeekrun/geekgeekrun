@@ -288,27 +288,20 @@ describe('PromptWizardDialog', () => {
     vm.step = 4
     await flushPromises()
     const rows = wrapper.findAll('.wizard-not-suit-item')
-    expect(rows).toHaveLength(5)
+    expect(rows).toHaveLength(1)
     expect(rows[0].text()).toContain('当前职位工作地')
-    expect(rows[1].text()).toContain('当前职位薪资')
-    expect(rows[2].text()).toContain('当前职位工作经验')
-    expect(rows[3].text()).toContain('当前职位名称/类型/描述')
-    expect(rows[4].text()).toContain('当前职位活跃度')
-    const strategyDisabled = (index: number) =>
-      rows[index].findAllComponents({ name: 'ElSelect' })[0].props('disabled')
-    expect(strategyDisabled(0)).toBe(false)
-    expect(strategyDisabled(1)).toBe(true)
-    expect(strategyDisabled(2)).toBe(true)
-    expect(strategyDisabled(3)).toBe(true)
-    expect(strategyDisabled(4)).toBe(true)
+    expect(rows[0].findAllComponents({ name: 'ElSelect' })[0].props('disabled')).toBe(false)
+    expect(rows[0].findAllComponents({ name: 'ElSelect' })[1].props('disabled')).toBe(true)
     vm.state.keywordsText = '前端'
     await flushPromises()
-    expect(
-      wrapper
-        .findAll('.wizard-not-suit-item')[3]
-        .findAllComponents({ name: 'ElSelect' })[0]
-        .props('disabled')
-    ).toBe(false)
+    const rowsAfter = wrapper.findAll('.wizard-not-suit-item')
+    expect(rowsAfter).toHaveLength(2)
+    expect(rowsAfter[0].text()).toContain('当前职位工作地')
+    expect(rowsAfter[1].text()).toContain('当前职位名称/类型/描述')
+    expect(rowsAfter[1].findAllComponents({ name: 'ElSelect' })[0].props('disabled')).toBe(false)
+    expect(wrapper.text()).not.toContain('当前职位薪资')
+    expect(wrapper.text()).not.toContain('当前职位工作经验')
+    expect(wrapper.text()).not.toContain('当前职位活跃度')
   })
 
   it('不合适处理按条件各占一行，右侧范围仅在标记策略时可用', async () => {
@@ -329,6 +322,7 @@ describe('PromptWizardDialog', () => {
     expect(rows[2].text()).toContain('当前职位工作经验')
     expect(rows[3].text()).toContain('当前职位名称/类型/描述')
     expect(rows[4].text()).toContain('当前职位活跃度')
+    expect(wrapper.text()).toContain('标记不合适针对的职位范围：')
     const citySelects = () =>
       wrapper.findAll('.wizard-not-suit-item')[0].findAllComponents({ name: 'ElSelect' })
     expect(citySelects()).toHaveLength(2)
@@ -365,7 +359,7 @@ describe('PromptWizardDialog', () => {
     vm.state.notSuit.expectCityNotMatchStrategy = 2
     vm.step = 4
     await flushPromises()
-    expect(wrapper.text()).toContain('标记不合适针对的职位范围')
+    expect(wrapper.text()).toContain('标记不合适针对的职位范围：')
     expect(wrapper.findAll('.wizard-not-suit-item')[0].findAll('.el-select')).toHaveLength(2)
     await button(wrapper, '下一步').trigger('click')
     expect(vm.step).toBe(5)

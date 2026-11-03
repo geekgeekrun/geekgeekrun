@@ -533,7 +533,7 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await expect(page.locator('.el-card .not-suit-strategy-section')).toHaveCount(1)
 
     // 每类条件一行、左右两列，行顺序固定
-    await expect(section).toContainText('标记不合适针对的职位范围')
+    await expect(section).toContainText('标记不合适针对的职位范围：')
     await expect(section).not.toContainText('不合适时怎么办')
     const rows = section.locator('.not-suit-strategy-item')
     await expect(rows).toHaveCount(6)
@@ -682,7 +682,7 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     // 5 · 不合适处理：选项与配置页同源；每类条件一行，右侧范围仅在标记策略时出现
     await wizard.getByRole('button', { name: '下一步' }).click()
     await expect(wizard).toContainText('不合适处理')
-    await expect(wizard).toContainText('标记不合适针对的职位范围')
+    await expect(wizard).toContainText('标记不合适针对的职位范围：')
     const strategyRows = wizard.locator('.wizard-not-suit-item')
     await expect(strategyRows).toHaveCount(5)
     const strategyRowTexts = await strategyRows.allTextContents()
@@ -762,7 +762,7 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
       .filter({ hasText: '当前职位工作地与选择的工作地不匹配时' })
     await expect(cardCityItem).toContainText('在 BOSS 直聘上标记不合适')
     await expect(cardCityItem).toContainText('所有职位')
-    await expect(card).toContainText('标记不合适针对的职位范围')
+    await expect(card).toContainText('标记不合适针对的职位范围：')
     await expect(card).not.toContainText('不合适时怎么办')
     await expect(cardCityItem.locator('.el-select')).toHaveCount(2)
   })

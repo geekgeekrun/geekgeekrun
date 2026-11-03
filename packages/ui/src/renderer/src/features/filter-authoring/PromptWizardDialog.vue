@@ -228,7 +228,7 @@
                 </div>
                 <div class="wizard-not-suit-cell">
                   <template v-if="row.scopeField">
-                    <div class="wizard-field__label">标记不合适针对的职位范围</div>
+                    <div class="wizard-field__label">标记不合适针对的职位范围：</div>
                     <el-select
                       :model-value="scopeEnabled(row) ? state.notSuit[row.scopeField] : undefined"
                       :disabled="!scopeEnabled(row)"
@@ -448,43 +448,45 @@ type NotSuitRow = {
   conditionSet: boolean
 }
 
-const notSuitRows = computed<NotSuitRow[]>(() => [
-  {
-    key: 'city',
-    label: '当前职位工作地与选择的工作地不匹配时：',
-    strategyField: 'expectCityNotMatchStrategy',
-    scopeField: 'strategyScopeOptionWhenMarkJobCityNotMatch',
-    conditionSet: state.cities.length > 0
-  },
-  {
-    key: 'salary',
-    label: '当前职位薪资与期望薪资不匹配时：',
-    strategyField: 'expectSalaryNotMatchStrategy',
-    scopeField: 'strategyScopeOptionWhenMarkSalaryNotMatch',
-    conditionSet: hasSalaryCondition.value
-  },
-  {
-    key: 'workExp',
-    label: '当前职位工作经验与期望经验不匹配时：',
-    strategyField: 'expectWorkExpNotMatchStrategy',
-    scopeField: 'strategyScopeOptionWhenMarkJobWorkExpNotMatch',
-    conditionSet: hasWorkExpCondition.value
-  },
-  {
-    key: 'jobDetail',
-    label: '当前职位名称/类型/描述不符合投递条件时：',
-    strategyField: 'jobNotMatchStrategy',
-    scopeField: '',
-    conditionSet: keywordList.value.length > 0
-  },
-  {
-    key: 'active',
-    label: '当前职位活跃度在所选范围内（即不活跃）时：',
-    strategyField: 'jobNotActiveStrategy',
-    scopeField: '',
-    conditionSet: state.activeRange > 0
-  }
-])
+const notSuitRows = computed<NotSuitRow[]>(() =>
+  [
+    {
+      key: 'city',
+      label: '当前职位工作地与选择的工作地不匹配时：',
+      strategyField: 'expectCityNotMatchStrategy',
+      scopeField: 'strategyScopeOptionWhenMarkJobCityNotMatch',
+      conditionSet: state.cities.length > 0
+    },
+    {
+      key: 'salary',
+      label: '当前职位薪资与期望薪资不匹配时：',
+      strategyField: 'expectSalaryNotMatchStrategy',
+      scopeField: 'strategyScopeOptionWhenMarkSalaryNotMatch',
+      conditionSet: hasSalaryCondition.value
+    },
+    {
+      key: 'workExp',
+      label: '当前职位工作经验与期望经验不匹配时：',
+      strategyField: 'expectWorkExpNotMatchStrategy',
+      scopeField: 'strategyScopeOptionWhenMarkJobWorkExpNotMatch',
+      conditionSet: hasWorkExpCondition.value
+    },
+    {
+      key: 'jobDetail',
+      label: '当前职位名称/类型/描述不符合投递条件时：',
+      strategyField: 'jobNotMatchStrategy',
+      scopeField: '',
+      conditionSet: keywordList.value.length > 0
+    },
+    {
+      key: 'active',
+      label: '当前职位活跃度在所选范围内（即不活跃）时：',
+      strategyField: 'jobNotActiveStrategy',
+      scopeField: '',
+      conditionSet: state.activeRange > 0
+    }
+  ].filter((row) => row.conditionSet)
+)
 
 function scopeEnabled(row: NotSuitRow) {
   return row.conditionSet && isMarkStrategy(state.notSuit[row.strategyField])
