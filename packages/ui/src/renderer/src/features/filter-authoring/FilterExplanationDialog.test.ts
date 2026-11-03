@@ -68,6 +68,11 @@ function useTypingTimers(randomValue = 0) {
   return vi.spyOn(Math, 'random').mockReturnValue(randomValue)
 }
 
+function useAllTypingTimers(randomValue = 0) {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] })
+  return vi.spyOn(Math, 'random').mockReturnValue(randomValue)
+}
+
 async function advanceTyping(ms = 100) {
   await vi.advanceTimersByTimeAsync(ms)
   await flushPromises()
@@ -223,6 +228,81 @@ describe('FilterExplanationDialog', () => {
     await flushPromises()
     expect(wrapper.find('pre').text()).toBe('正文完成。')
     expect(wrapper.find('.filter-explanation__caret').exists()).toBe(false)
+  })
+
+  it('新上屏的文本按批次渐显', async () => {
+    useTypingTimers()
+    const request = pendingRequest()
+    const wrapper = mountDialog({})
+    await flushPromises()
+    const requestId = explainFilters.mock.calls[0][0].requestId
+    chunkListener!({ requestId, type: 'content', delta: 'a'.repeat(120) })
+    await flushPromises()
+
+    await advanceTyping()
+    expect(wrapper.findAll('.filter-explanation__text .filter-explanation__fade-in')).toHaveLength(1)
+    await advanceTyping()
+    expect(wrapper.findAll('.filter-explanation__text .filter-explanation__fade-in')).toHaveLength(2)
+    await advanceTyping()
+    expect(wrapper.findAll('.filter-explanation__text .filter-explanation__fade-in')).toHaveLength(3)
+
+    request.resolve({ explanation: 'a'.repeat(120), reasoning: '' })
+    await flushPromises()
+    expect(wrapper.find('.filter-explanation__text').text()).toBe('a'.repeat(120))
+  })
+
+  it('深度思考打完后自动折叠；用户滚动过则不折叠', async () => {
+    useAllTypingTimers()
+    const request = pendingRequest()
+    const wrapper = mountDialog({})
+    await flushPromises()
+    const requestId = explainFilters.mock.calls[0][0].requestId
+    const details = () => wrapper.find('details').element as HTMLDetailsElement
+
+    chunkListener!({ requestId, type: 'reasoning', delta: '思考中。' })
+    await flushPromises()
+    expect(details().open).toBe(true)
+    await vi.advanceTimersByTimeAsync(100)
+    await flushPromises()
+    expect(wrapper.find('.filter-explanation__reasoning-body').text()).toBe('思考中。')
+
+    // 仍在深度思考流里，不折叠
+    await vi.advanceTimersByTimeAsync(500)
+    await flushPromises()
+    expect(details().open).toBe(true)
+
+    // 正文开始后，深度思考打字结束，等待 0.4s 自动折叠
+    chunkListener!({ requestId, type: 'content', delta: '正文。' })
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(400)
+    await flushPromises()
+    expect(details().open).toBe(false)
+
+    request.resolve({ explanation: '正文。', reasoning: '思考中。' })
+  })
+
+  it('用户主动滚动或折叠过深度思考后，不再自动折叠', async () => {
+    useAllTypingTimers()
+    const request = pendingRequest()
+    const wrapper = mountDialog({})
+    await flushPromises()
+    const requestId = explainFilters.mock.calls[0][0].requestId
+    const details = () => wrapper.find('details').element as HTMLDetailsElement
+
+    chunkListener!({ requestId, type: 'reasoning', delta: '思考中。' })
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(100)
+    await wrapper.find('.filter-explanation__reasoning-body').trigger('wheel')
+    await wrapper.find('summary').trigger('click')
+    await wrapper.find('summary').trigger('click')
+
+    chunkListener!({ requestId, type: 'content', delta: '正文。' })
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(400)
+    await flushPromises()
+    expect(details().open).toBe(true)
+
+    request.resolve({ explanation: '正文。', reasoning: '思考中。' })
   })
 
   it('每 0.1 秒从队列取 50-150 字上屏', async () => {

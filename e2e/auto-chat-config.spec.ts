@@ -283,10 +283,13 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await page.getByRole('button', { name: '使用大模型解读筛选条件' }).click()
     const dialog = page.getByRole('dialog', { name: '筛选条件解读' })
     await expect(dialog).toBeVisible()
-    // 最终结果返回前，打字队列先按每秒一批上屏
-    await expect(dialog).toContainText('流式片段。')
     const reasoningBlock = dialog.locator('.filter-explanation__reasoning')
     const reasoningBody = reasoningBlock.locator('.filter-explanation__reasoning-body')
+    await expect(reasoningBody).toBeVisible()
+    // 标记用户已操作，避免自动折叠影响后续手动折叠断言
+    await reasoningBody.evaluate((el) => el.dispatchEvent(new Event('wheel')))
+    // 最终结果返回前，打字队列先按每秒一批上屏
+    await expect(dialog).toContainText('流式片段。')
     await expect(reasoningBlock.locator('summary')).toHaveText('深度思考')
     await expect(reasoningBlock).toContainText('先看城市。')
     await expect(reasoningBody).toBeVisible()

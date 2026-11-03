@@ -6,14 +6,33 @@
     @update:model-value="emit('update:modelValue', $event)"
   >
     <div v-loading="loading && !explanation && !reasoning" class="filter-explanation__body">
-      <details v-if="hasReasoning" class="filter-explanation__reasoning" open>
-        <summary class="filter-explanation__reasoning-summary">深度思考</summary>
+      <details
+        v-if="hasReasoning"
+        ref="reasoningDetailsRef"
+        class="filter-explanation__reasoning"
+        open
+      >
+        <summary
+          class="filter-explanation__reasoning-summary"
+          @click="markReasoningUserToggled"
+          @keydown.enter="markReasoningUserToggled"
+          @keydown.space="markReasoningUserToggled"
+        >
+          深度思考
+        </summary>
         <div
           ref="reasoningBodyRef"
           class="filter-explanation__reasoning-body"
           @scroll="handleReasoningScroll"
+          @wheel.passive="markReasoningUserScrolled"
+          @touchmove.passive="markReasoningUserScrolled"
+          @pointerdown="markReasoningUserScrolled"
         >
-          <span>{{ reasoning }}</span
+          <span
+            v-for="segment in reasoningSegments"
+            :key="segment.id"
+            class="filter-explanation__fade-in"
+            >{{ segment.text }}</span
           ><span v-if="reasoningTyping" class="filter-explanation__caret" aria-hidden="true" />
         </div>
       </details>
@@ -25,11 +44,13 @@
         ref="explanationTextRef"
         class="filter-explanation__text"
         @scroll="handleExplanationScroll"
-      ><span>{{ explanation }}</span><span
-          v-if="explanationTyping"
-          class="filter-explanation__caret"
-          aria-hidden="true"
-        /></pre>
+      ><span
+          v-for="segment in explanationSegments"
+          :key="segment.id"
+          class="filter-explanation__fade-in"
+          >{{ segment.text }}</span
+        ><span v-if="explanationTyping" class="filter-explanation__caret" aria-hidden="true"
+      /></pre>
       <div v-else-if="!loading && !hasPendingTyping" class="color-#999">没有可展示的解读结果</div>
     </div>
     <div font-size-12px class="color-#999" line-height-1.6em mt10px>
@@ -54,10 +75,17 @@ const STICK_TO_BOTTOM_THRESHOLD_PX = 40
 const TYPE_INTERVAL_MS = 100
 const TYPE_CHARS_MIN = 50
 const TYPE_CHARS_MAX = 150
+const AUTO_COLLAPSE_DELAY_MS = 400
+
+type TextSegment = { id: number; text: string }
+
+let nextSegmentId = 1
 
 const loading = ref(false)
 const explanation = ref('')
 const reasoning = ref('')
+const reasoningSegments = ref<TextSegment[]>([])
+const explanationSegments = ref<TextSegment[]>([])
 const explanationQueue = ref('')
 const reasoningQueue = ref('')
 const hasReasoning = computed(() => (reasoning.value + reasoningQueue.value).trim().length > 0)
@@ -76,10 +104,18 @@ const hasPendingTyping = computed(
 )
 const reasoningBodyRef = ref<HTMLElement | null>(null)
 const explanationTextRef = ref<HTMLElement | null>(null)
+const reasoningDetailsRef = ref<HTMLDetailsElement | null>(null)
+const reasoningUserToggled = ref(false)
+const reasoningUserScrolled = ref(false)
 let reasoningFollowsBottom = true
 let explanationFollowsBottom = true
 let currentRequestId = ''
 let typeTimer: ReturnType<typeof setInterval> | null = null
+let autoCollapseTimer: ReturnType<typeof setTimeout> | null = null
+
+function createSegment(text: string): TextSegment {
+  return { id: nextSegmentId++, text }
+}
 
 function startTyping() {
   if (typeTimer === null) typeTimer = setInterval(flushTyping, TYPE_INTERVAL_MS)
@@ -99,14 +135,18 @@ function pickTypeSize() {
 function typeReasoningBatch() {
   if (!reasoningQueue.value) return
   const size = pickTypeSize()
-  reasoning.value += reasoningQueue.value.slice(0, size)
+  const text = reasoningQueue.value.slice(0, size)
+  reasoning.value += text
+  reasoningSegments.value.push(createSegment(text))
   reasoningQueue.value = reasoningQueue.value.slice(size)
 }
 
 function typeExplanationBatch() {
   if (!explanationQueue.value) return
   const size = pickTypeSize()
-  explanation.value += explanationQueue.value.slice(0, size)
+  const text = explanationQueue.value.slice(0, size)
+  explanation.value += text
+  explanationSegments.value.push(createSegment(text))
   explanationQueue.value = explanationQueue.value.slice(size)
 }
 
@@ -140,6 +180,37 @@ function scrollToBottom(el: HTMLElement | null, followsBottom: boolean) {
   if (el && followsBottom) el.scrollTop = el.scrollHeight
 }
 
+function markReasoningUserToggled() {
+  reasoningUserToggled.value = true
+}
+
+function markReasoningUserScrolled() {
+  reasoningUserScrolled.value = true
+}
+
+function cancelAutoCollapse() {
+  if (autoCollapseTimer !== null) {
+    clearTimeout(autoCollapseTimer)
+    autoCollapseTimer = null
+  }
+}
+
+function scheduleAutoCollapse() {
+  cancelAutoCollapse()
+  autoCollapseTimer = setTimeout(() => {
+    autoCollapseTimer = null
+    if (reasoningUserToggled.value || reasoningUserScrolled.value || error.value) return
+    if (reasoningTyping.value || !reasoning.value.trim()) return
+    const details = reasoningDetailsRef.value
+    if (details) details.open = false
+  }, AUTO_COLLAPSE_DELAY_MS)
+}
+
+watch([reasoningTyping, reasoning], () => {
+  if (!reasoningTyping.value && reasoning.value.trim()) scheduleAutoCollapse()
+  else cancelAutoCollapse()
+})
+
 watch(reasoning, async () => {
   await nextTick()
   scrollToBottom(reasoningBodyRef.value, reasoningFollowsBottom)
@@ -164,6 +235,7 @@ const unsubscribeChunks =
 onBeforeUnmount(() => {
   unsubscribeChunks()
   stopTyping()
+  cancelAutoCollapse()
 })
 
 watch(
@@ -199,11 +271,17 @@ async function requestExplanation(retryAfterConfig = true) {
   error.value = null
   explanation.value = ''
   reasoning.value = ''
+  reasoningSegments.value = []
+  explanationSegments.value = []
   explanationQueue.value = ''
   reasoningQueue.value = ''
   activeStream.value = null
   reasoningFollowsBottom = true
   explanationFollowsBottom = true
+  reasoningUserToggled.value = false
+  reasoningUserScrolled.value = false
+  cancelAutoCollapse()
+  if (reasoningDetailsRef.value) reasoningDetailsRef.value.open = true
   currentRequestId = createRequestId()
   startTyping()
   try {
@@ -216,6 +294,11 @@ async function requestExplanation(retryAfterConfig = true) {
       explanationQueue.value,
       result.explanation
     )
+    if (finalExplanation.display !== explanation.value) {
+      explanationSegments.value = finalExplanation.display
+        ? [createSegment(finalExplanation.display)]
+        : []
+    }
     explanation.value = finalExplanation.display
     explanationQueue.value = finalExplanation.queue
     const finalReasoning = reconcileFinalText(
@@ -223,6 +306,11 @@ async function requestExplanation(retryAfterConfig = true) {
       reasoningQueue.value,
       result.reasoning ?? ''
     )
+    if (finalReasoning.display !== reasoning.value) {
+      reasoningSegments.value = finalReasoning.display
+        ? [createSegment(finalReasoning.display)]
+        : []
+    }
     reasoning.value = finalReasoning.display
     reasoningQueue.value = finalReasoning.queue
   } catch (err) {
@@ -299,6 +387,26 @@ defineExpose({ requestExplanation, reasoning, hasReasoning })
   vertical-align: text-bottom;
   background: #66c5ac;
   animation: filter-explanation-caret-blink 1s step-end infinite;
+}
+
+.filter-explanation__fade-in {
+  animation: filter-explanation-fade-in 0.4s ease-out;
+}
+
+@keyframes filter-explanation-fade-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .filter-explanation__fade-in {
+    animation: none;
+  }
 }
 
 @keyframes filter-explanation-caret-blink {
