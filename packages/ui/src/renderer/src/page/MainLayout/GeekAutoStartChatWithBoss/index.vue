@@ -935,7 +935,6 @@
                       <div ref="jobDetailRegExpSectionEl" font-size-12px flex items-center gap-6px>
                         <span>职位类型正则（推荐填写，不区分大小写）</span>
                         <el-button
-                          link
                           type="primary"
                           size="small"
                           @click="jobTypePickerVisible = true"
