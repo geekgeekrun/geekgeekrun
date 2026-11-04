@@ -60,6 +60,8 @@ import {
 } from './llm-job-filter.mjs'
 import {
   NOT_SUIT_CONDITION_REASON_MAP,
+  buildNotSuitConditionMap,
+  pickNotSuitMarkCondition,
   resolveNotSuitReasonCodes
 } from './not-suit-reasons.mjs'
 import { pickCityMismatchJobIds } from './job-prefilter.mjs'
@@ -621,39 +623,6 @@ async function markJobAsNotSuitInRecommendPage (reasonCode) {
     }
   }
   return result
-}
-
-export function testIfJobTitleOrDescriptionSuit (jobInfo, matchLogic) {
-  let isJobNameSuit = matchLogic === JobDetailRegExpMatchLogic.SOME ? false : true
-  try {
-    if (expectJobNameRegExpStr.trim()) {
-      const regExp = new RegExp(expectJobNameRegExpStr, 'im')
-      isJobNameSuit = regExp.test(jobInfo.jobName?.replace(/\n/g, '') ?? '')
-    }
-  } catch {
-  }
-  let isJobTypeSuit = matchLogic === JobDetailRegExpMatchLogic.SOME ? false : true
-  try {
-    if (expectJobTypeRegExpStr.trim()) {
-      const regExp = new RegExp(expectJobTypeRegExpStr, 'im')
-      isJobTypeSuit = regExp.test(jobInfo.positionName?.replace(/\n/g, '') ?? '')
-    }
-  } catch {
-  }
-  let isJobDescSuit = matchLogic === JobDetailRegExpMatchLogic.SOME ? false : true
-  try {
-    if (expectJobDescRegExpStr.trim()) {
-      const regExp = new RegExp(expectJobDescRegExpStr, 'im')
-      isJobDescSuit = regExp.test(jobInfo.postDescription?.replace(/\n/g, '') ?? '')
-    }
-  } catch {
-  }
-  if (matchLogic === JobDetailRegExpMatchLogic.SOME) {
-    return isJobNameSuit || isJobTypeSuit || isJobDescSuit
-  }
-  else {
-    return isJobNameSuit && isJobTypeSuit && isJobDescSuit
-  }
 }
 
 async function setFilterCondition (selectedFilters) {
@@ -1688,30 +1657,25 @@ async function toRecommendPage (hooks) {
                       markAsNotActiveSelectedTimeRange
                     }
                   })
-                  for (const reason of evaluation.reasons) {
-                    switch (reason.code) {
-                      case 'COMPANY_BLOCKED':
-                        notSuitReasonIdToStrategyMap.companyName = blockCompanyNameRegMatchStrategy
-                        break
-                      case 'CITY_MISMATCH':
-                        notSuitReasonIdToStrategyMap.city = expectCityNotMatchStrategy
-                        break
-                      case 'WORK_EXP_MISMATCH':
-                        notSuitReasonIdToStrategyMap.workExp = expectWorkExpNotMatchStrategy
-                        break
-                      case 'JOB_DETAIL_MISMATCH':
-                        notSuitReasonIdToStrategyMap.jobDetail = jobNotMatchStrategy
-                        break
-                      case 'SALARY_MISMATCH':
-                      case 'SALARY_UNPARSABLE':
-                        notSuitReasonIdToStrategyMap.salary = expectSalaryNotMatchStrategy
-                        break
-                      case 'BOSS_INACTIVE':
-                        notSuitReasonIdToStrategyMap.active = jobNotActiveStrategy
-                        break
-                      default:
-                        break
-                    }
+                  Object.assign(
+                    notSuitReasonIdToStrategyMap,
+                    buildNotSuitConditionMap(
+                      evaluation.reasons.map(reason => reason.code),
+                      {
+                        companyName: blockCompanyNameRegMatchStrategy,
+                        active: jobNotActiveStrategy,
+                        city: expectCityNotMatchStrategy,
+                        workExp: expectWorkExpNotMatchStrategy,
+                        jobDetail: jobNotMatchStrategy,
+                        salary: expectSalaryNotMatchStrategy
+                      }
+                    )
+                  )
+                  notSuitReasonCodes.push(...resolveNotSuitReasonCodes(notSuitReasonIdToStrategyMap))
+                  const markCondition = pickNotSuitMarkCondition(notSuitReasonIdToStrategyMap)
+                  if (markCondition) {
+                    await notSuitConditionHandleMap[markCondition]()
+                    continue continueFind
                   }
                   // #endregion
                   }

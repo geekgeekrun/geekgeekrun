@@ -69,32 +69,39 @@ function normalizeJob(job = {}) {
 }
 
 function compileRegExp(pattern) {
-  const source = text(pattern).trim()
-  if (!source) return null
+  const source = text(pattern)
+  if (!source.trim()) return null
   try {
+    // 与旧实现一致：只有纯空白视为未配置，编译时保留原字符串（不去首尾空白）
     return new RegExp(source, 'im')
   } catch {
-    // 与主脚本的既有行为一致：非法正则不参与判定，而不是拦掉所有职位
     return null
   }
 }
 
 function matchesJobDetail(job, config) {
-  const nameReg = compileRegExp(config.expectJobNameRegExpStr)
-  const typeReg = compileRegExp(config.expectJobTypeRegExpStr)
-  const descReg = compileRegExp(config.expectJobDescRegExpStr)
-  const hasAny = Boolean(nameReg || typeReg || descReg)
-  if (!hasAny) return true
+  const specs = [
+    [config.expectJobNameRegExpStr, job.jobName],
+    [config.expectJobTypeRegExpStr, job.positionName],
+    [config.expectJobDescRegExpStr, job.description]
+  ].filter(([pattern]) => text(pattern).trim())
 
-  const results = []
-  if (nameReg) results.push(nameReg.test(job.jobName.replace(/\n/g, '')))
-  if (typeReg) results.push(typeReg.test(job.positionName.replace(/\n/g, '')))
-  if (descReg) results.push(descReg.test(job.description.replace(/\n/g, '')))
-  if (!results.length) return true
+  // 旧实现按「配置了几个」判定：一个都没配时，EVERY 通过、SOME 不通过。
+  // 正常工作流里配置加载会把全空强行改成 EVERY，这里保留旧行为以防配置被绕过。
+  if (!specs.length) return config.jobDetailRegExpMatchLogic !== 2
+
+  const results = specs.map(([pattern, value]) => {
+    try {
+      return new RegExp(text(pattern), 'im').test(value.replace(/\n/g, ''))
+    } catch {
+      // 非法正则：EVERY 视为通过、SOME 视为不通过——与旧实现逐例一致
+      return null
+    }
+  })
 
   return config.jobDetailRegExpMatchLogic === 2
-    ? results.some(Boolean)
-    : results.every(Boolean)
+    ? results.some((it) => it === true)
+    : results.every((it) => it !== false)
 }
 
 function getJobSalary(job) {
@@ -138,9 +145,9 @@ export function evaluateJobForRegexFilters({ job, config = {}, skipMissingFields
     }
   }
 
-  // 公司黑名单
+  // 公司黑名单。旧详情页判定直接拿原文匹配（正则带 i 标志），不预先转小写。
   const blockReg = compileRegExp(config.blockCompanyNameRegExpStr)
-  if (blockReg && blockReg.test(normalized.companyName.toLowerCase())) {
+  if (blockReg && blockReg.test(normalized.companyName)) {
     addReason('COMPANY_BLOCKED', `公司「${normalized.companyName || '未知'}」`)
   }
 

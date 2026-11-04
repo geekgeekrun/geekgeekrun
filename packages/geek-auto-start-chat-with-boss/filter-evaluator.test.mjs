@@ -36,7 +36,7 @@ function legacyReasonCodes(job, config) {
   const company = String(job.companyName ?? job.brandName ?? '')
   if (config.blockCompanyNameRegExpStr?.trim?.()) {
     try {
-      if (new RegExp(config.blockCompanyNameRegExpStr, 'im').test(company.toLowerCase())) {
+      if (new RegExp(config.blockCompanyNameRegExpStr, 'im').test(company)) {
         codes.push('COMPANY_BLOCKED')
       }
     } catch {}
@@ -204,5 +204,159 @@ describe('filter-evaluator', () => {
         'preset-inactive'
       ])
     )
+  })
+})
+
+/** master c4ebdb08 `testIfJobTitleOrDescriptionSuit` 的逐字版（仅把模块级配置改成参数）。 */
+function legacyJobDetailSuit(jobInfo, patterns, matchLogic) {
+  let isJobNameSuit = matchLogic === 2 ? false : true
+  try {
+    if (patterns.expectJobNameRegExpStr.trim()) {
+      const regExp = new RegExp(patterns.expectJobNameRegExpStr, 'im')
+      isJobNameSuit = regExp.test(jobInfo.jobName?.replace(/\n/g, '') ?? '')
+    }
+  } catch {}
+  let isJobTypeSuit = matchLogic === 2 ? false : true
+  try {
+    if (patterns.expectJobTypeRegExpStr.trim()) {
+      const regExp = new RegExp(patterns.expectJobTypeRegExpStr, 'im')
+      isJobTypeSuit = regExp.test(jobInfo.positionName?.replace(/\n/g, '') ?? '')
+    }
+  } catch {}
+  let isJobDescSuit = matchLogic === 2 ? false : true
+  try {
+    if (patterns.expectJobDescRegExpStr.trim()) {
+      const regExp = new RegExp(patterns.expectJobDescRegExpStr, 'im')
+      isJobDescSuit = regExp.test(jobInfo.postDescription?.replace(/\n/g, '') ?? '')
+    }
+  } catch {}
+  return matchLogic === 2
+    ? isJobNameSuit || isJobTypeSuit || isJobDescSuit
+    : isJobNameSuit && isJobTypeSuit && isJobDescSuit
+}
+
+/** master c4ebdb08 详情页公司屏蔽的逐字版。 */
+function legacyCompanyBlocked(companyName, pattern) {
+  if (!pattern?.trim()) return false
+  try {
+    return new RegExp(pattern, 'im').test(companyName ?? '')
+  } catch {
+    return false
+  }
+}
+
+describe('与 master c4ebdb08 的正则/字符串判定等价', () => {
+  const regexJobs = [
+    { id: 'plain', jobName: '前端开发', positionName: '前端工程师', postDescription: '熟悉 Vue3' },
+    { id: 'newline', jobName: 'Java\n开发', positionName: '后端\n工程师', postDescription: 'Java\nSpring' },
+    { id: 'empty', jobName: '', positionName: '', postDescription: '' }
+  ]
+  const patternSets = [
+    { id: 'all-empty', name: '', type: '', desc: '' },
+    { id: 'normal', name: '前端', type: '开发', desc: 'Vue' },
+    { id: 'padded', name: ' 前端 ', type: '开发', desc: 'Vue' },
+    { id: 'invalid-one', name: '[', type: '开发', desc: 'Vue' },
+    { id: 'invalid-only', name: '[', type: '', desc: '' },
+    { id: 'case', name: 'java', type: '后端', desc: 'spring' }
+  ]
+
+  it('职位名称/类型/描述逐例一致（含非法正则与 SOME/EVERY）', () => {
+    for (const logic of [1, 2]) {
+      for (const patterns of patternSets) {
+        for (const job of regexJobs) {
+          const expected = legacyJobDetailSuit(
+            job,
+            {
+              expectJobNameRegExpStr: patterns.name,
+              expectJobTypeRegExpStr: patterns.type,
+              expectJobDescRegExpStr: patterns.desc
+            },
+            logic
+          )
+            ? []
+            : ['JOB_DETAIL_MISMATCH']
+          const actual = reasonCodes(
+            evaluateJobForRegexFilters({
+              job,
+              config: {
+                expectJobNameRegExpStr: patterns.name,
+                expectJobTypeRegExpStr: patterns.type,
+                expectJobDescRegExpStr: patterns.desc,
+                jobDetailRegExpMatchLogic: logic
+              }
+            })
+          )
+          expect(actual, `${patterns.id}/logic=${logic}/${job.id}`).toEqual(expected)
+        }
+      }
+    }
+  })
+
+  it('公司屏蔽正则逐例一致（保留原文与首尾空白）', () => {
+    const companies = ['ABC 外包公司', 'ABC 科技', 'ßeta', 'ẞETA', '腾讯', '']
+    const patterns = ['外包', ' 外包 ', '[', 'abc', 'ß', '腾讯', '']
+    for (const pattern of patterns) {
+      for (const companyName of companies) {
+        const expected = legacyCompanyBlocked(companyName, pattern) ? ['COMPANY_BLOCKED'] : []
+        const actual = reasonCodes(
+          evaluateJobForRegexFilters({
+            job: { companyName },
+            config: { blockCompanyNameRegExpStr: pattern }
+          })
+        )
+        expect(actual, `pattern=${JSON.stringify(pattern)}/company=${JSON.stringify(companyName)}`).toEqual(
+          expected
+        )
+      }
+    }
+  })
+
+  it('城市/经验的 includes 匹配逐例一致', () => {
+    const cases = [
+      { list: ['北京'], value: '北京' },
+      { list: ['北京'], value: '上海' },
+      { list: ['北京'], value: '' },
+      { list: [], value: '北京' },
+      { list: ['北京', '上海'], value: undefined }
+    ]
+    for (const { list, value } of cases) {
+      const mismatch = Array.isArray(list) && list.length && !list.includes(value)
+      expect(
+        reasonCodes(
+          evaluateJobForRegexFilters({ job: { cityName: value }, config: { expectCityList: list } })
+        )
+      ).toEqual(mismatch ? ['CITY_MISMATCH'] : [])
+      expect(
+        reasonCodes(
+          evaluateJobForRegexFilters({
+            job: { jobExperience: value },
+            config: { expectWorkExpList: list }
+          })
+        )
+      ).toEqual(mismatch ? ['WORK_EXP_MISMATCH'] : [])
+    }
+  })
+
+  it('公司白名单的字符串匹配逐例一致', () => {
+    const companies = ['ABC 科技', 'abc 科技', '', '腾讯']
+    const lists = [['ABC'], ['abc'], ['腾讯'], []]
+    for (const list of lists) {
+      for (const companyName of companies) {
+        const expected =
+          list.length &&
+          !list.some((name) => (companyName ?? '').toLowerCase().includes(name.toLowerCase()))
+            ? ['COMPANY_NOT_ALLOWED']
+            : []
+        const actual = reasonCodes(
+          evaluateJobForRegexFilters({
+            job: { companyName },
+            config: { expectCompanies: list, enableCompanyAllowList: list.length > 0 }
+          })
+        )
+        expect(actual, `list=${JSON.stringify(list)}/company=${JSON.stringify(companyName)}`).toEqual(
+          expected
+        )
+      }
+    }
   })
 })
