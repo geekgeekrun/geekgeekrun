@@ -1053,11 +1053,8 @@
                   </span>
                 </template>
                 <PromptAuthoringPanel :form="formContent" section="prompt" />
-                <el-form-item mb0>
-                  <div font-size-16px>职位列表筛选条件</div>
-                </el-form-item>
                 <el-form-item prop="jobFilterLlmPrompt" mb0>
-                  <div font-size-14px class="w100%">
+                  <div font-size-16px class="w100%">
                     AI 筛选 Prompt
                   </div>
                   <el-input
