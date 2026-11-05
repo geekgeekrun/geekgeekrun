@@ -71,10 +71,14 @@ function truncate(value, max) {
   return text.length > max ? `${text.slice(0, max)}…` : text
 }
 
-/** 列表阶段只传列表里看得见的字段，避免把详情字段混进去污染判断 */
+/**
+ * 列表阶段只传列表里看得见的字段；活跃度、职位描述等详情字段不参与列表判定，
+ * 不要加进来（列表阶段没有活跃度，活跃度只在详情阶段判断）。
+ */
 export function toListJobView(job) {
   return {
     index: job.__index,
+    id: job.encryptJobId ?? job.encryptId ?? '',
     company: job.brandName ?? job.companyName ?? '',
     jobName: job.jobName ?? job.positionName ?? '',
     experience: job.jobExperience ?? job.experienceName ?? '',
@@ -82,6 +86,16 @@ export function toListJobView(job) {
     salary: job.salaryDesc ?? job.salary ?? '',
     city: job.cityName ?? job.city ?? ''
   }
+}
+
+/**
+ * 只挑出还没送给模型判定过的职位。
+ *
+ * 列表会随下滚不断增加，每次全量重判会把已分析过的职位再计费一遍；
+ * 缺 `encryptJobId` 的条目无法去重，直接跳过。
+ */
+export function pickUnanalyzedJobs(jobs, analyzedJobIds) {
+  return jobs.filter((job) => job.encryptJobId && !analyzedJobIds.has(job.encryptJobId))
 }
 
 /** 详情阶段：职位描述截断，避免单条职位把上下文撑爆 */
@@ -99,10 +113,13 @@ export function buildListFilterMessages({ prompt, jobs }) {
       role: 'system',
       content: [
         '你是职位筛选器。只依据用户要求和职位字段判断，不要臆测。',
-        '当前阶段只能依据列表里可见的字段：公司、职位名称、工作经验、学历、薪资、工作地。',
+        '当前阶段只能依据列表里可见的字段：职位 id、公司、职位名称、工作经验、学历、薪资、工作地。',
+        '列表阶段是粗筛：详情页才有的信息（BOSS 活跃度、职位描述、职位类型等）不参与列表判定；不要因为缺少这些信息、或用户筛选要求里提到这些条件，就把职位放进 unknown 或 mismatch。',
+        'match 表示“进入详情复核”，不是最终通过：只要列表可见字段没有明确违反用户要求，就放进 match，由详情阶段继续判断活跃度、职位描述等条件。',
         '输出必须是 JSON（不要 markdown 代码块、不要解释），结构：',
         '{"match":[{"index":0,"score":85,"explain":"...","reason":"..."}],"mismatch":[{"index":1,"score":20,"reasonType":"company|experience|education|salary|city|other","explain":"...","reason":"...","shouldMarkNotSuit":true}],"unknown":[2]}',
-        'index 是 jobs 数组的 0-based 下标；没有明确把握的放进 unknown。',
+        'index 是本次 jobs 数组的 0-based 下标，不是职位 id。',
+        'unknown 只用于列表可见字段本身缺失或自相矛盾、无法形成判断的情况；缺详情信息不算 unknown。',
         'score 是 0-100 的匹配度整数；explain 是一句话见解；reason 是不符合时的具体理由。',
         'reasonType 必须是给定枚举之一；shouldMarkNotSuit 表示用户要求“不符合就标记不合适”时为 true。',
         '如果用户没有要求标记，shouldMarkNotSuit 一律 false。'
@@ -260,7 +277,8 @@ export async function requestLlmJsonWithRetry({
   retries = 2,
   retryDelayMs = 500,
   request = completes,
-  logger = console
+  logger = console,
+  validate
 }) {
   let lastError
   for (let attempt = 0; attempt <= retries; attempt += 1) {
@@ -270,8 +288,11 @@ export async function requestLlmJsonWithRetry({
         temperature: 0.1
       })
       const content = completion?.choices?.[0]?.message?.content
+      const payload = parseLlmJson(content)
+      // 能解析成 JSON 不代表结构正确；结构不对要重试，不能交给规范化静默降级。
+      validate?.(payload)
       return {
-        payload: parseLlmJson(content),
+        payload,
         rawContent: typeof content === 'string' ? content : '',
         thinkingContent: extractReasoningContent(completion)
       }
@@ -290,6 +311,20 @@ export async function requestLlmJsonWithRetry({
 }
 
 /**
+ * 模型偶尔会返回详情阶段的单个对象（如 `{"index":0,"score":88,...}`）。
+ * 它能通过 JSON 解析，但没有 match/mismatch/unknown 任何一个分类数组；
+ * 若直接规范化，整批职位都会静默变成 unknown 并被永久跳过。
+ */
+function assertListPayloadShape(payload) {
+  const hasDecisionBucket = ['match', 'mismatch', 'unknown'].some((key) =>
+    Array.isArray(payload?.[key])
+  )
+  if (!hasDecisionBucket) {
+    throw new Error('列表判定结果缺少 match/mismatch/unknown 数组')
+  }
+}
+
+/**
  * 列表阶段：返回与 jobs 等长的决策数组。
  *
  * `onResponse` 在拿到模型响应后调用一次（列表页判定不落库，调用方用它把
@@ -302,6 +337,7 @@ export async function classifyJobListWithLlm({
   request = completes,
   retries = 2,
   retryDelayMs = 500,
+  logger = console,
   onResponse
 }) {
   const { payload, rawContent, thinkingContent } = await requestLlmJsonWithRetry({
@@ -309,7 +345,9 @@ export async function classifyJobListWithLlm({
     messages: buildListFilterMessages({ prompt, jobs }),
     request,
     retries,
-    retryDelayMs
+    retryDelayMs,
+    logger,
+    validate: assertListPayloadShape
   })
   const decisions = normalizeListDecision(payload, jobs.length).map((decision) => ({
     ...decision,

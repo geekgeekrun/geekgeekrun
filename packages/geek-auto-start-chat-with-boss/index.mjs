@@ -58,6 +58,7 @@ import {
   classifyJobListWithLlm,
   detailReasonTypeToHandlerKey,
   listReasonTypeToHandlerKey,
+  pickUnanalyzedJobs,
   pickUsableLlmConfig
 } from './llm-job-filter.mjs'
 import {
@@ -437,9 +438,10 @@ const blockJobNotSuit = new Set()
 
 /** AI 列表判定缓存：jobId -> { status, reasonType, matchScore, explain, reason, shouldMarkNotSuit } */
 const llmListDecisionByJobId = new Map()
+/** 已送给模型做过列表判定的岗位，列表增长时不重复请求 */
+const llmListAnalyzedJobIds = new Set()
 /** 已判定为跳过（unknown / 不标记）的岗位，避免每轮重复判定 */
 const llmListSkippedJobIds = new Set()
-let llmListSignature = ''
 
 /**
  * 把一次 AI 判定落库，返回记录 id。
@@ -528,33 +530,33 @@ function getLlmListNotMatchStrategy(reasonType) {
 }
 
 /**
- * 给当前列表做一次 AI 判定。
+ * 给当前列表做一次 AI 判定——只发尚未分析过的职位。
  *
- * 只在列表指纹变化时请求；每次请求送**当前列表全部职位**（用户要求），
- * 结果按 jobId 缓存。失败会由 `classifyJobListWithLlm` 重试 2 次后抛
- * `LlmJobFilterError`，由 worker 终止任务并弹窗。
+ * 列表随下滚不断增长，已判定过的职位结果缓存在 `llmListDecisionByJobId`，
+ * 不再重复送给模型（省 token）。失败会由 `classifyJobListWithLlm` 重试 2 次
+ * 后抛 `LlmJobFilterError`，由 worker 终止任务并弹窗。
  */
 async function classifyLlmListJobs(jobs, hooks) {
   if (!isLlmJobFilterEnabled) return
-  const signature = jobs.map(it => it.encryptJobId ?? '').join('|')
-  if (signature === llmListSignature) return
-  llmListSignature = signature
+  const pendingJobs = pickUnanalyzedJobs(jobs, llmListAnalyzedJobIds)
+  if (pendingJobs.length === 0) return
   if (!llmJobFilterConfig) {
     throw new LlmJobFilterError('没有可用的大语言模型配置，无法执行 AI 职位筛选')
   }
-  console.log(`[llm-job-filter] 列表判定：${jobs.length} 个职位`)
+  console.log(
+    `[llm-job-filter] 列表判定：${pendingJobs.length} 个未分析职位（列表共 ${jobs.length} 个）`
+  )
   await waitForSageTimeOrJustContinue({ tag: 'beforeLlmListFilter', hooks })
   const decisions = await classifyJobListWithLlm({
     llmConfig: llmJobFilterConfig,
     prompt: jobFilterLlmPrompt,
-    jobs,
-    onResponse: (response) => logLlmListEvaluation(response, jobs)
+    jobs: pendingJobs,
+    onResponse: (response) => logLlmListEvaluation(response, pendingJobs)
   })
-  for (let index = 0; index < jobs.length; index += 1) {
-    const job = jobs[index]
-    if (!job.encryptJobId) continue
-    const decision = decisions[index]
-    llmListDecisionByJobId.set(job.encryptJobId, decision)
+  for (let index = 0; index < pendingJobs.length; index += 1) {
+    const job = pendingJobs[index]
+    llmListAnalyzedJobIds.add(job.encryptJobId)
+    llmListDecisionByJobId.set(job.encryptJobId, decisions[index])
     // 列表页判定只是「要不要进详情」的粗筛，不落库；无论 match 还是 mismatch，
     // AI 匹配记录都只在详情阶段、由最终判定产生。
   }
@@ -1438,7 +1440,7 @@ async function toRecommendPage (hooks) {
                             }
                           )
                         } catch(err) {
-                          console.log(`mark boss inactive failed`, err)
+                          console.error(`mark company name not suit failed`, err)
                         }
                       }
                     },
@@ -1480,7 +1482,7 @@ async function toRecommendPage (hooks) {
                             }
                           )
                         } catch(err) {
-                          console.log(`mark boss inactive failed`, err)
+                          console.error(`mark boss inactive failed`, err)
                         }
                       }
                     },
@@ -1521,7 +1523,7 @@ async function toRecommendPage (hooks) {
                             }
                           )
                         } catch(err) {
-                          console.log(`mark job city not suit failed`, err)
+                          console.error(`mark job city not suit failed`, err)
                         }
                       }
                     },
@@ -1562,7 +1564,7 @@ async function toRecommendPage (hooks) {
                             }
                           )
                         } catch(err) {
-                          console.log(`mark job work exp not suit failed`, err)
+                          console.error(`mark job work exp not suit failed`, err)
                         }
                       }
                     },
@@ -1604,7 +1606,7 @@ async function toRecommendPage (hooks) {
                             }
                           )
                         } catch(err) {
-                          console.log(`mark job detail not suit failed`, err)
+                          console.error(`mark job detail not suit failed`, err)
                         }
                       }
                     },
@@ -1648,7 +1650,7 @@ async function toRecommendPage (hooks) {
                             }
                           )
                         } catch(err) {
-                          console.log(`mark job salary not suit failed`, err)
+                          console.error(`mark job salary not suit failed`, err)
                         }
                       }
                     }

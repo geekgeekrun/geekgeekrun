@@ -11,8 +11,10 @@ import {
   normalizeDetailDecision,
   normalizeListDecision,
   parseLlmJson,
+  pickUnanalyzedJobs,
   pickUsableLlmConfig,
-  requestLlmJsonWithRetry
+  requestLlmJsonWithRetry,
+  toListJobView
 } from './llm-job-filter.mjs'
 
 const validConfig = {
@@ -55,6 +57,7 @@ describe('LLM 配置校验', () => {
 describe('prompt 构造与解析', () => {
   const jobs = [
     {
+      encryptJobId: 'job-listed-1',
       brandName: '公司A',
       jobName: '前端',
       jobExperience: '3-5年',
@@ -70,10 +73,16 @@ describe('prompt 构造与解析', () => {
     expect(messages).toHaveLength(2)
     expect(messages[0].content).toContain('mismatch')
     expect(messages[0].content).toContain('reasonType')
+    // 列表阶段不能拿详情字段（活跃度等）做判定，否则目标公司职位会全被 unknown 跳过
+    expect(messages[0].content).toContain('BOSS 活跃度')
+    expect(messages[0].content).toContain('不参与列表判定')
+    expect(messages[0].content).toContain('缺详情信息不算 unknown')
+    expect(messages[0].content).toContain('进入详情复核')
     const userPayload = JSON.parse(messages[1].content)
     expect(userPayload.用户筛选要求).toBe('只看北京')
     expect(userPayload.职位列表[0]).toMatchObject({
       index: 0,
+      id: 'job-listed-1',
       company: '公司A',
       experience: '3-5年',
       degree: '本科',
@@ -81,6 +90,25 @@ describe('prompt 构造与解析', () => {
       city: '北京'
     })
     expect(JSON.stringify(userPayload)).not.toContain('不应出现在列表 prompt')
+    expect(userPayload.职位列表[0]).not.toHaveProperty('activeTimeDesc')
+  })
+
+  it('列表视图带职位 id，索引按本次发送数组计算', () => {
+    expect(toListJobView({ encryptJobId: 'job-1', __index: 3 })).toMatchObject({
+      index: 3,
+      id: 'job-1'
+    })
+    expect(toListJobView({ encryptId: 'job-2', __index: 0 }).id).toBe('job-2')
+    expect(toListJobView({ __index: 1 }).id).toBe('')
+  })
+
+  it('只挑未分析过的职位，缺失 id 的条目跳过', () => {
+    const analyzed = new Set(['job-a'])
+    const pending = pickUnanalyzedJobs(
+      [{ encryptJobId: 'job-a' }, { encryptJobId: 'job-b' }, { encryptJobId: '' }, {}],
+      analyzed
+    )
+    expect(pending.map((it) => it.encryptJobId)).toEqual(['job-b'])
   })
 
   it('详情 prompt 带职位名称/类型/描述/活跃度', () => {
@@ -288,6 +316,40 @@ describe('请求与重试', () => {
     expect(calls[0].rawContent).toContain('"match"')
     expect(calls[0].thinkingContent).toBe('先看城市')
     expect(calls[0].decisions[0]).toMatchObject({ status: 'match', matchScore: 90 })
+  })
+
+  it('列表响应缺少分类数组时重试，而不是把整批职位静默记为 unknown', async () => {
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce(completionOf({ index: 0, score: 88, explain: '详情形态' }))
+      .mockResolvedValueOnce(
+        completionOf({ match: [{ index: 0 }], mismatch: [], unknown: [] })
+      )
+    const decisions = await classifyJobListWithLlm({
+      llmConfig: validConfig,
+      prompt: 'p',
+      jobs: [{ brandName: 'A' }],
+      request,
+      retryDelayMs: 0,
+      logger: { error: () => {} }
+    })
+    expect(request).toHaveBeenCalledTimes(2)
+    expect(decisions[0].status).toBe('match')
+  })
+
+  it('列表响应始终不是分类结构时抛错，不静默跳过整批', async () => {
+    const request = vi.fn().mockResolvedValue(completionOf({ index: 0 }))
+    await expect(
+      classifyJobListWithLlm({
+        llmConfig: validConfig,
+        prompt: 'p',
+        jobs: [{ brandName: 'A' }],
+        request,
+        retries: 0,
+        logger: { error: () => {} }
+      })
+    ).rejects.toMatchObject({ name: 'LlmJobFilterError' })
+    expect(request).toHaveBeenCalledTimes(1)
   })
 
   it('深度思考内容随判定一起返回，并挂到每条列表决策上', async () => {
