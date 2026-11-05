@@ -36,6 +36,12 @@ export enum JobSource {
   search = 3,
 }
 
+/** 职位匹配方式：开聊记录 / 标记不合适记录通过它区分判定来源 */
+export enum JobMatchMethod {
+  STRING_OR_REGEX = 1,
+  AI = 2,
+}
+
 export enum CombineRecommendJobFilterType {
   ANY_COMBINE = 1,
   STATIC_COMBINE = 2,

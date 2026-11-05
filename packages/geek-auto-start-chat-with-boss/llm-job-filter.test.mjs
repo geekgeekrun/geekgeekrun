@@ -115,7 +115,7 @@ describe('结果规范化', () => {
       {
         match: [{ index: 0 }],
         mismatch: [
-          { index: 1, reasonType: 'city', reason: '城市不符', shouldMarkNotSuit: true },
+          { index: 1, reasonType: 'city', score: 12, explain: '城市不在期望范围', reason: '城市不符', shouldMarkNotSuit: true },
           { index: 99, reasonType: 'city' }
         ],
         unknown: [2],
@@ -128,19 +128,53 @@ describe('结果规范化', () => {
     expect(decisions[1]).toMatchObject({
       status: 'mismatch',
       reasonType: 'city',
+      matchScore: 12,
+      explain: '城市不在期望范围',
       shouldMarkNotSuit: true
     })
     expect(decisions[2].status).toBe('unknown')
+    expect(decisions[2].matchScore).toBe(-1)
+    expect(decisions[2].explain).toBe('')
     expect(decisions).toHaveLength(3)
   })
 
+  it('评分收敛到 0-100；缺失或非法时记 -1', () => {
+    const decisions = normalizeListDecision(
+      {
+        match: [
+          { index: 0, score: 120 },
+          { index: 1, score: '88.6' },
+          { index: 2, score: 'high' }
+        ]
+      },
+      3
+    )
+    expect(decisions[0].matchScore).toBe(100)
+    expect(decisions[1].matchScore).toBe(89)
+    expect(decisions[2].matchScore).toBe(-1)
+    expect(decisions[2].explain).toBe('')
+  })
+
   it('详情：true/false/null 三态', () => {
-    expect(normalizeDetailDecision({ match: true })).toMatchObject({ status: 'match' })
+    expect(normalizeDetailDecision({ match: true })).toMatchObject({
+      status: 'match',
+      matchScore: -1
+    })
     expect(
-      normalizeDetailDecision({ match: false, reasonType: 'active', shouldMarkNotSuit: true })
+      normalizeDetailDecision({
+        match: false,
+        reasonType: 'active',
+        score: 5,
+        explain: 'BOSS 长期不活跃',
+        reason: '活跃度不符合',
+        shouldMarkNotSuit: true
+      })
     ).toMatchObject({
       status: 'mismatch',
       reasonType: 'active',
+      matchScore: 5,
+      explain: 'BOSS 长期不活跃',
+      reason: '活跃度不符合',
       shouldMarkNotSuit: true
     })
     expect(normalizeDetailDecision({ match: null })).toMatchObject({ status: 'unknown' })
@@ -172,7 +206,11 @@ describe('请求与重试', () => {
       logger: { error: () => {} },
       retryDelayMs: 0
     })
-    expect(result).toEqual({ match: true })
+    expect(result).toEqual({
+      payload: { match: true },
+      rawContent: JSON.stringify({ match: true }),
+      thinkingContent: ''
+    })
     expect(request).toHaveBeenCalledTimes(3)
   })
 
@@ -220,6 +258,60 @@ describe('请求与重试', () => {
       reasonType: 'jobDetail',
       shouldMarkNotSuit: true
     })
+  })
+
+  it('列表判定把模型原始响应交给 onResponse，回调抛错不影响结果', async () => {
+    const request = vi.fn().mockResolvedValue({
+      choices: [
+        {
+          message: {
+            content: '说明\n```json\n{"match":[{"index":0,"score":90}]}\n```',
+            reasoning_content: '  先看城市  '
+          }
+        }
+      ]
+    })
+    const calls = []
+    const decisions = await classifyJobListWithLlm({
+      llmConfig: validConfig,
+      prompt: 'p',
+      jobs: [{ brandName: 'A' }],
+      request,
+      onResponse: (info) => {
+        calls.push(info)
+        throw new Error('log down')
+      }
+    })
+    expect(decisions[0].status).toBe('match')
+    expect(calls).toHaveLength(1)
+    expect(calls[0].payload).toEqual({ match: [{ index: 0, score: 90 }] })
+    expect(calls[0].rawContent).toContain('"match"')
+    expect(calls[0].thinkingContent).toBe('先看城市')
+    expect(calls[0].decisions[0]).toMatchObject({ status: 'match', matchScore: 90 })
+  })
+
+  it('深度思考内容随判定一起返回，并挂到每条列表决策上', async () => {
+    const request = vi.fn().mockResolvedValue({
+      choices: [
+        {
+          message: {
+            content: JSON.stringify({
+              match: [{ index: 0, score: 90 }],
+              mismatch: [{ index: 1, reasonType: 'salary', score: 10 }]
+            }),
+            reasoning_content: '  先看城市，再看薪资  '
+          }
+        }
+      ]
+    })
+    const decisions = await classifyJobListWithLlm({
+      llmConfig: validConfig,
+      prompt: 'p',
+      jobs: [{ brandName: 'A' }, { brandName: 'B' }],
+      request
+    })
+    expect(decisions[0].thinkingContent).toBe('先看城市，再看薪资')
+    expect(decisions[1].thinkingContent).toBe('先看城市，再看薪资')
   })
 
   it('请求参数使用较大的 max_tokens', async () => {

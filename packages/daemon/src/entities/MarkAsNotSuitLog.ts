@@ -1,4 +1,4 @@
-import { JobSource, MarkAsNotSuitOp, MarkAsNotSuitReason } from "../enums.js";
+import { JobMatchMethod, JobSource, MarkAsNotSuitOp, MarkAsNotSuitReason } from "../enums.js";
 import * as typeorm from 'typeorm';
 import { ChatStartupFrom } from "./ChatStartupLog.js";
 const { Entity, Column, PrimaryGeneratedColumn } = typeorm
@@ -67,4 +67,18 @@ export class MarkAsNotSuitLog {
     type: 'varchar'
   })
   filterConditionSnapshotId?: string;
+
+  /** 这次标记是字符串/正则匹配还是 AI 匹配判定的；旧数据为 null */
+  @Column({
+    nullable: true,
+    type: 'int'
+  })
+  matchMethod?: JobMatchMethod;
+
+  /** 指向 ai_match_record.id；正则匹配或旧数据为 null */
+  @Column({
+    nullable: true,
+    type: 'int'
+  })
+  aiMatchRecordId?: number;
 }

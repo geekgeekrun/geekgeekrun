@@ -1,4 +1,4 @@
-import { completes } from '@geekgeekrun/utils/gpt-request.mjs'
+import { completes, extractReasoningContent } from '@geekgeekrun/utils/gpt-request.mjs'
 import { parseLlmJson } from './llm-json.mjs'
 
 // 兼容既有调用方/测试的导入路径；实现已收敛到 llm-json.mjs
@@ -101,8 +101,9 @@ export function buildListFilterMessages({ prompt, jobs }) {
         '你是职位筛选器。只依据用户要求和职位字段判断，不要臆测。',
         '当前阶段只能依据列表里可见的字段：公司、职位名称、工作经验、学历、薪资、工作地。',
         '输出必须是 JSON（不要 markdown 代码块、不要解释），结构：',
-        '{"match":[{"index":0,"reason":"..."}],"mismatch":[{"index":1,"reasonType":"company|experience|education|salary|city|other","reason":"...","shouldMarkNotSuit":true}],"unknown":[2]}',
+        '{"match":[{"index":0,"score":85,"explain":"...","reason":"..."}],"mismatch":[{"index":1,"score":20,"reasonType":"company|experience|education|salary|city|other","explain":"...","reason":"...","shouldMarkNotSuit":true}],"unknown":[2]}',
         'index 是 jobs 数组的 0-based 下标；没有明确把握的放进 unknown。',
+        'score 是 0-100 的匹配度整数；explain 是一句话见解；reason 是不符合时的具体理由。',
         'reasonType 必须是给定枚举之一；shouldMarkNotSuit 表示用户要求“不符合就标记不合适”时为 true。',
         '如果用户没有要求标记，shouldMarkNotSuit 一律 false。'
       ].join('\n')
@@ -125,8 +126,9 @@ export function buildDetailFilterMessages({ prompt, job }) {
         '你是职位筛选器。只依据用户要求和职位详情判断，不要臆测。',
         '当前阶段依据：职位名称、职位类型、职位描述、BOSS 活跃度（也可参考公司、经验、学历、薪资、工作地）。',
         '输出必须是 JSON（不要 markdown 代码块、不要解释），结构：',
-        '{"match":true,"reasonType":"jobDetail|active|other","reason":"...","shouldMarkNotSuit":false}',
+        '{"match":true,"score":85,"reasonType":"jobDetail|active|other","explain":"...","reason":"...","shouldMarkNotSuit":false}',
         'match 只能是 true / false / null：null 表示信息不足、没有明确把握，调用方会跳过。',
+        'score 是 0-100 的匹配度整数；explain 是一句话见解；reason 是不符合时的具体理由。',
         '只有 match=false 且用户要求标记时，shouldMarkNotSuit 才为 true。'
       ].join('\n')
     },
@@ -146,6 +148,17 @@ function normalizeEntry(entry) {
   return null
 }
 
+/** 模型没给评分或给了非法值时记 -1（数据库列非空） */
+function normalizeMatchScore(value) {
+  const score = Number(value)
+  if (!Number.isFinite(score)) return -1
+  return Math.max(0, Math.min(100, Math.round(score)))
+}
+
+function normalizeExplain(value) {
+  return typeof value === 'string' ? value : ''
+}
+
 /**
  * 把列表阶段的输出规范化为与输入下标一一对应的决策数组。
  * 模型漏掉的项按 unknown 处理——这是“没有明确符合不符合就跳过”的落地点。
@@ -154,6 +167,8 @@ export function normalizeListDecision(payload, count) {
   const decisions = Array.from({ length: count }, () => ({
     status: 'unknown',
     reasonType: 'other',
+    matchScore: -1,
+    explain: '',
     reason: '',
     shouldMarkNotSuit: false
   }))
@@ -171,6 +186,8 @@ export function normalizeListDecision(payload, count) {
       reasonType: LLM_LIST_REASON_TYPES.includes(normalized.reasonType)
         ? normalized.reasonType
         : 'other',
+      matchScore: normalizeMatchScore(normalized.score),
+      explain: normalizeExplain(normalized.explain),
       reason: typeof normalized.reason === 'string' ? normalized.reason : '',
       shouldMarkNotSuit: status === 'mismatch' && normalized.shouldMarkNotSuit === true
     }
@@ -186,10 +203,24 @@ export function normalizeListDecision(payload, count) {
 
 export function normalizeDetailDecision(payload) {
   if (!payload || typeof payload !== 'object') {
-    return { status: 'unknown', reasonType: 'other', reason: '', shouldMarkNotSuit: false }
+    return {
+      status: 'unknown',
+      reasonType: 'other',
+      matchScore: -1,
+      explain: '',
+      reason: '',
+      shouldMarkNotSuit: false
+    }
   }
   if (payload.match === true) {
-    return { status: 'match', reasonType: 'other', reason: '', shouldMarkNotSuit: false }
+    return {
+      status: 'match',
+      reasonType: 'other',
+      matchScore: normalizeMatchScore(payload.score),
+      explain: normalizeExplain(payload.explain),
+      reason: typeof payload.reason === 'string' ? payload.reason : '',
+      shouldMarkNotSuit: false
+    }
   }
   if (payload.match === false) {
     return {
@@ -197,11 +228,20 @@ export function normalizeDetailDecision(payload) {
       reasonType: LLM_DETAIL_REASON_TYPES.includes(payload.reasonType)
         ? payload.reasonType
         : 'other',
+      matchScore: normalizeMatchScore(payload.score),
+      explain: normalizeExplain(payload.explain),
       reason: typeof payload.reason === 'string' ? payload.reason : '',
       shouldMarkNotSuit: payload.shouldMarkNotSuit === true
     }
   }
-  return { status: 'unknown', reasonType: 'other', reason: '', shouldMarkNotSuit: false }
+  return {
+    status: 'unknown',
+    reasonType: 'other',
+    matchScore: -1,
+    explain: '',
+    reason: '',
+    shouldMarkNotSuit: false
+  }
 }
 
 function sleep(ms) {
@@ -210,6 +250,8 @@ function sleep(ms) {
 
 /**
  * 请求一次 LLM 并解析；失败重试 `retries` 次。
+ * 返回 `{ payload, rawContent, thinkingContent }`：`rawContent` 是模型原始输出，
+ * 供调用方落日志；`thinkingContent` 是深度思考内容，随判定一起落库。
  * 注入 `request` 便于单测完全不出网。
  */
 export async function requestLlmJsonWithRetry({
@@ -228,7 +270,11 @@ export async function requestLlmJsonWithRetry({
         temperature: 0.1
       })
       const content = completion?.choices?.[0]?.message?.content
-      return parseLlmJson(content)
+      return {
+        payload: parseLlmJson(content),
+        rawContent: typeof content === 'string' ? content : '',
+        thinkingContent: extractReasoningContent(completion)
+      }
     } catch (err) {
       lastError = err
       logger.error?.(
@@ -243,23 +289,38 @@ export async function requestLlmJsonWithRetry({
   )
 }
 
-/** 列表阶段：返回与 jobs 等长的决策数组 */
+/**
+ * 列表阶段：返回与 jobs 等长的决策数组。
+ *
+ * `onResponse` 在拿到模型响应后调用一次（列表页判定不落库，调用方用它把
+ * 原始响应写进日志文件）。回调抛错不影响筛选本身。
+ */
 export async function classifyJobListWithLlm({
   llmConfig,
   prompt,
   jobs,
   request = completes,
   retries = 2,
-  retryDelayMs = 500
+  retryDelayMs = 500,
+  onResponse
 }) {
-  const payload = await requestLlmJsonWithRetry({
+  const { payload, rawContent, thinkingContent } = await requestLlmJsonWithRetry({
     llmConfig,
     messages: buildListFilterMessages({ prompt, jobs }),
     request,
     retries,
     retryDelayMs
   })
-  return normalizeListDecision(payload, jobs.length)
+  const decisions = normalizeListDecision(payload, jobs.length).map((decision) => ({
+    ...decision,
+    thinkingContent
+  }))
+  try {
+    onResponse?.({ payload, rawContent, thinkingContent, decisions })
+  } catch {
+    // 日志失败不能影响筛选
+  }
+  return decisions
 }
 
 /** 详情阶段：返回单个职位的决策 */
@@ -271,14 +332,14 @@ export async function classifyJobDetailWithLlm({
   retries = 2,
   retryDelayMs = 500
 }) {
-  const payload = await requestLlmJsonWithRetry({
+  const { payload, thinkingContent } = await requestLlmJsonWithRetry({
     llmConfig,
     messages: buildDetailFilterMessages({ prompt, job }),
     request,
     retries,
     retryDelayMs
   })
-  return normalizeDetailDecision(payload)
+  return { ...normalizeDetailDecision(payload), thinkingContent }
 }
 
 /** 列表原因类别 -> 现有 notSuitConditionHandleMap 的 key */

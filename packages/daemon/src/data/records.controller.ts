@@ -19,6 +19,7 @@ import {
   saveJobInfoFromRecommendPage,
   saveChatStartupRecord,
   saveMarkAsNotSuitRecord,
+  saveAiMatchRecord,
   saveChatMessageRecord,
   saveGptCompletionRequestRecord,
   saveJobHireStatusRecord,
@@ -159,6 +160,19 @@ export class RecordsController {
       body?.opts ?? {}
     )
     return { ok: true }
+  }
+
+  /** body: `{ record: { encryptJobId, matchScore, explain?, reason?, thinkingContent? } }` */
+  @Post('ai-match')
+  async saveAiMatch(
+    @Body() body: { record?: unknown }
+  ): Promise<{ ok: true; id: number }> {
+    const record = requireObject<Record<string, unknown>>(body?.record, 'record')
+    if (typeof record.encryptJobId !== 'string' || !record.encryptJobId.trim()) {
+      throw new BadRequestException('`record.encryptJobId` 必须是非空字符串')
+    }
+    const saved = await saveAiMatchRecord(record)
+    return { ok: true, id: saved.id }
   }
 
   @Post('user-info')

@@ -1,6 +1,6 @@
 import * as typeorm from 'typeorm';
 import { ChatStartupFrom } from "./ChatStartupLog.js";
-import { MarkAsNotSuitReason } from "../enums.js";
+import { JobMatchMethod, MarkAsNotSuitReason } from "../enums.js";
 const { ViewEntity, ViewColumn } = typeorm;
 @ViewEntity({
   expression: `SELECT
@@ -12,6 +12,8 @@ const { ViewEntity, ViewColumn } = typeorm;
     mark_as_not_suit_log.extInfo,
     mark_as_not_suit_log.notSuitReasons,
     mark_as_not_suit_log.filterConditionSnapshotId,
+    mark_as_not_suit_log.matchMethod,
+    mark_as_not_suit_log.aiMatchRecordId,
     filter_condition_snapshot.content AS filterConditionContent,
     boss_info.name AS bossName,
     company_info.name AS companyName
@@ -82,6 +84,12 @@ export class VMarkAsNotSuitLog {
 
   @ViewColumn()
   filterConditionSnapshotId?: string;
+
+  @ViewColumn()
+  matchMethod?: JobMatchMethod;
+
+  @ViewColumn()
+  aiMatchRecordId?: number;
 
   /** 快照的规范化 JSON 原文；旧数据/无快照时为 null */
   @ViewColumn()

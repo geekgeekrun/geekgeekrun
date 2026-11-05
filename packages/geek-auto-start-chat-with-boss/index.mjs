@@ -17,6 +17,7 @@ import {
   resolveBrowserLaunchRetryOptions
 } from '@geekgeekrun/utils/browser-launch-backoff.mjs'
 import { launchBrowserWithInitTest } from '@geekgeekrun/utils/browser-init-test.mjs'
+import { getRuntimeFolderPath } from '@geekgeekrun/utils/runtime-dir.mjs'
 
 import { readConfigFile, writeStorageFile, ensureConfigFileExist, readStorageFile, ensureStorageFileExist } from './runtime-file-utils.mjs'
 import {
@@ -35,6 +36,7 @@ import {
   SalaryCalculateWay,
   JobDetailRegExpMatchLogic,
   JobSource,
+  JobMatchMethod,
   CombineRecommendJobFilterType
 } from '@geekgeekrun/sqlite-plugin/dist/enums'
 import {
@@ -433,11 +435,74 @@ const blockBossNotNewChat = new Set()
 const blockBossNotActive = new Set()
 const blockJobNotSuit = new Set()
 
-/** AI 列表判定缓存：jobId -> { status, reasonType, shouldMarkNotSuit } */
+/** AI 列表判定缓存：jobId -> { status, reasonType, matchScore, explain, reason, shouldMarkNotSuit } */
 const llmListDecisionByJobId = new Map()
 /** 已判定为跳过（unknown / 不标记）的岗位，避免每轮重复判定 */
 const llmListSkippedJobIds = new Set()
 let llmListSignature = ''
+
+/**
+ * 把一次 AI 判定落库，返回记录 id。
+ *
+ * 落库失败只打日志、返回 null——记录缺失不能挡住开聊或标记主流程。
+ */
+async function saveLlmMatchRecord(hooks, encryptJobId, decision) {
+  if (!encryptJobId || !decision || decision.status === 'unknown') return null
+  const matchContext = {
+    encryptJobId,
+    matchScore: decision.matchScore,
+    explain: decision.explain,
+    reason: decision.reason,
+    thinkingContent: decision.thinkingContent
+  }
+  try {
+    await hooks.jobMatchedWithLlm?.promise(matchContext)
+    return typeof matchContext.aiMatchRecordId === 'number'
+      ? matchContext.aiMatchRecordId
+      : null
+  } catch (err) {
+    console.log('[llm-job-filter] AI 匹配记录保存失败', err)
+    return null
+  }
+}
+
+/**
+ * 列表页评估不落库，但模型响应要留档：按 JSONL 追加到运行时目录的
+ * `log/llm-job-filter.log`。写入失败只打日志，不影响筛选。
+ */
+function logLlmListEvaluation({ payload, rawContent, thinkingContent, decisions }, jobs) {
+  const line = JSON.stringify({
+    time: new Date().toISOString(),
+    stage: 'list',
+    model: llmJobFilterConfig?.model ?? '',
+    jobCount: jobs.length,
+    jobs: jobs.map((job, index) => ({
+      index,
+      encryptJobId: job.encryptJobId ?? '',
+      company: job.brandName ?? job.companyName ?? '',
+      jobName: job.jobName ?? job.positionName ?? ''
+    })),
+    payload,
+    thinkingContent,
+    rawContent,
+    decisions: decisions.map((decision, index) => ({
+      index,
+      status: decision.status,
+      reasonType: decision.reasonType,
+      matchScore: decision.matchScore,
+      explain: decision.explain,
+      reason: decision.reason,
+      shouldMarkNotSuit: decision.shouldMarkNotSuit
+    }))
+  })
+  try {
+    const logDir = path.join(getRuntimeFolderPath(), 'log')
+    fs.mkdirSync(logDir, { recursive: true })
+    fs.appendFileSync(path.join(logDir, 'llm-job-filter.log'), `${line}\n`)
+  } catch (err) {
+    console.log('[llm-job-filter] 列表评估日志写入失败', err)
+  }
+}
 
 function isMarkableNotSuitStrategy(strategy) {
   return strategy === MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_BOSS ||
@@ -482,12 +547,17 @@ async function classifyLlmListJobs(jobs, hooks) {
   const decisions = await classifyJobListWithLlm({
     llmConfig: llmJobFilterConfig,
     prompt: jobFilterLlmPrompt,
-    jobs
+    jobs,
+    onResponse: (response) => logLlmListEvaluation(response, jobs)
   })
-  jobs.forEach((job, index) => {
-    if (!job.encryptJobId) return
-    llmListDecisionByJobId.set(job.encryptJobId, decisions[index])
-  })
+  for (let index = 0; index < jobs.length; index += 1) {
+    const job = jobs[index]
+    if (!job.encryptJobId) continue
+    const decision = decisions[index]
+    llmListDecisionByJobId.set(job.encryptJobId, decision)
+    // 列表页判定只是「要不要进详情」的粗筛，不落库；无论 match 还是 mismatch，
+    // AI 匹配记录都只在详情阶段、由最终判定产生。
+  }
 }
 
 async function markJobAsNotSuitInRecommendPage (reasonCode) {
@@ -1041,7 +1111,7 @@ async function toRecommendPage (hooks) {
           return !document.querySelector('.job-recommend-result .job-rec-loading')
         })
         try {
-          const { targetJobIndex, targetJobData } = await new Promise(async (resolve, reject) => {
+          const { targetJobIndex, targetJobData, currentAiMatchRecordId } = await new Promise(async (resolve, reject) => {
             try {
               let requestNextPagePromiseWithResolver = null
               page.on(
@@ -1128,6 +1198,8 @@ async function toRecommendPage (hooks) {
               let hasReachLastPage = false
               let targetJobIndex = -1
               let targetJobData, selectedJobData // they show be same; one is from list, another is from detail
+              /** 当前详情这轮 AI 判定落库的记录 id；非 AI 模式恒为 null */
+              let currentAiMatchRecordId = null
               // 判断逻辑在 `salary-filter.mjs`（纯函数、有单测）——本文件在 coverage
               // 排除项里，薪资这种「错了会静默少投/多投」的判断不该只长在这里。
               function checkIfSalarySuit(salaryDesc) {
@@ -1225,6 +1297,7 @@ async function toRecommendPage (hooks) {
                 })
               }
               continueFind: while (targetJobIndex < 0 && !hasReachLastPage) {
+                currentAiMatchRecordId = null
                 // when disable company allow list, we will believe that the first one in the list is your expect job.
                 let tempTargetJobIndexToCheckDetail = getTempTargetJobIndexToCheckDetail()
                 while (tempTargetJobIndexToCheckDetail < 0 && !hasReachLastPage) {
@@ -1316,7 +1389,12 @@ async function toRecommendPage (hooks) {
                   const notSuitReasonCodes = []
                   const notSuitMarkContext = {
                     notSuitReasons: notSuitReasonCodes,
-                    filterConditions: filterConditionSnapshot
+                    filterConditions: filterConditionSnapshot,
+                    // 匹配方式在这里统一决定，避免每个 handler 各写一遍
+                    matchMethod: isLlmJobFilterEnabled
+                      ? JobMatchMethod.AI
+                      : JobMatchMethod.STRING_OR_REGEX,
+                    aiMatchRecordId: currentAiMatchRecordId
                   }
                   // 所有 handler 都经这里调用，保证「执行标记」和「记录全部原因/条件」
                   // 不会因为漏改某一处而分裂。
@@ -1581,7 +1659,9 @@ async function toRecommendPage (hooks) {
                       targetJobData.jobInfo.encryptId
                     )
 
-                    // 列表阶段已判定「不符合但要求标记」：详情已经打开，直接按对应字段策略标记
+                    // 列表阶段已判定「不符合但要求标记」：详情已经打开，直接按对应字段策略标记。
+                    // 这里不再跑详情判定，因此没有 AI 匹配记录可关联；matchMethod 仍记为 AI，
+                    // 因为它确实是 AI 列表判定驱动的。
                     if (llmListDecision?.status === 'mismatch') {
                       const handlerKey = listReasonTypeToHandlerKey(llmListDecision.reasonType)
                       const reason = NOT_SUIT_CONDITION_REASON_MAP[handlerKey]
@@ -1611,6 +1691,17 @@ async function toRecommendPage (hooks) {
                         city: selectedJobData?.cityName ?? ''
                       }
                     })
+
+                    // 详情阶段的 match / mismatch 是最终判定，落一条 AI 匹配记录；
+                    // unknown 只是「信息不足」，不构成判定，不落库。
+                    if (detailDecision.status !== 'unknown') {
+                      currentAiMatchRecordId = await saveLlmMatchRecord(
+                        hooks,
+                        targetJobData.jobInfo.encryptId,
+                        detailDecision
+                      )
+                      notSuitMarkContext.aiMatchRecordId = currentAiMatchRecordId
+                    }
 
                     if (detailDecision.status !== 'match') {
                       if (detailDecision.status === 'mismatch' && detailDecision.shouldMarkNotSuit) {
@@ -1720,7 +1811,8 @@ async function toRecommendPage (hooks) {
               resolve(
                 {
                   targetJobIndex,
-                  targetJobData
+                  targetJobData,
+                  currentAiMatchRecordId
                 }
               )
             } catch(err) {
@@ -1772,7 +1864,11 @@ async function toRecommendPage (hooks) {
               targetJobData,
               {
                 chatStartupFrom: ChatStartupFrom.AutoFromRecommendList,
-                jobSource: JobSource[computedSourceList[currentSourceIndex]?.type]
+                jobSource: JobSource[computedSourceList[currentSourceIndex]?.type],
+                matchMethod: isLlmJobFilterEnabled
+                  ? JobMatchMethod.AI
+                  : JobMatchMethod.STRING_OR_REGEX,
+                aiMatchRecordId: currentAiMatchRecordId
               }
             )
             blockBossNotNewChat.add(targetJobData.jobInfo.encryptUserId)

@@ -24,7 +24,10 @@ export async function saveChatStartupRecord(
   _ds: unknown,
   _jobInfo: any,
   ctx: { encryptUserId: string },
-  opts: { autoStartupChatRecordId?: number; chatStartupFrom?: any; jobSource?: any } = {}
+  opts: {
+    autoStartupChatRecordId?: number; chatStartupFrom?: any; jobSource?: any;
+    matchMethod?: number; aiMatchRecordId?: number;
+  } = {}
 ): Promise<void> {
   await daemonPost('/api/records/chat-startup', { _jobInfo, ctx, opts })
 }
@@ -47,9 +50,25 @@ export async function saveMarkAsNotSuitRecord(
     markReason?: number | string; markOp?: number | string; jobSource?: any;
     notSuitReasons?: number[];
     filterConditions?: unknown;
+    matchMethod?: number; aiMatchRecordId?: number;
   } = {}
 ): Promise<void> {
   await daemonPost('/api/records/not-suit', { _jobInfo, ctx, opts })
+}
+
+/** 保存一条 AI 匹配记录，返回自增 id（用于回填开聊/标记记录的外键列） */
+export async function saveAiMatchRecord(
+  _ds: unknown,
+  record: {
+    encryptJobId: string
+    matchScore: number
+    explain?: string
+    reason?: string
+    thinkingContent?: string
+  }
+): Promise<number | undefined> {
+  const res = await daemonPost<{ ok: true; id: number }>('/api/records/ai-match', { record })
+  return res?.id
 }
 
 /** 批量保存聊天消息 */

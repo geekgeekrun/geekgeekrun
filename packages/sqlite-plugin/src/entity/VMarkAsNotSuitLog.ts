@@ -1,5 +1,5 @@
 import { ChatStartupFrom } from "./ChatStartupLog.js";
-import { MarkAsNotSuitReason } from "../enums.js";
+import { JobMatchMethod, MarkAsNotSuitReason } from "../enums.js";
 export class VMarkAsNotSuitLog {
   encryptJobId: number;
   jobName: string;
@@ -24,4 +24,8 @@ export class VMarkAsNotSuitLog {
   /** 标记时筛选条件的规范化 JSON 原文 */
   filterConditionContent?: string;
   companyName: string;
+  /** 匹配方式：字符串/正则匹配 or AI 匹配；null = 迁移前或手动操作 */
+  matchMethod?: JobMatchMethod;
+  /** 关联的 AI 匹配记录 id */
+  aiMatchRecordId?: number;
 }

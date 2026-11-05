@@ -10,6 +10,7 @@
  */
 import minimist from 'minimist'
 import {
+  saveAiMatchRecord,
   saveChatStartupRecord,
   saveJobInfoFromRecommendPage,
   saveMarkAsNotSuitRecord,
@@ -151,18 +152,20 @@ export default class SqlitePlugin {
 
     hooks.newChatStartup.tapPromise(
       'SqlitePlugin',
-      async (_jobInfo: any, { chatStartupFrom = ChatStartupFrom.AutoFromRecommendList, jobSource = undefined }: any = {}) => {
+      async (_jobInfo: any, { chatStartupFrom = ChatStartupFrom.AutoFromRecommendList, jobSource = undefined, matchMethod = undefined, aiMatchRecordId = undefined }: any = {}) => {
         await saveChatStartupRecord(null, _jobInfo, this.userInfo, {
           autoStartupChatRecordId: this.runRecordId,
           chatStartupFrom,
-          jobSource
+          jobSource,
+          matchMethod,
+          aiMatchRecordId
         })
       }
     )
 
     hooks.jobMarkedAsNotSuit.tapPromise(
       'SqlitePlugin',
-      async (_jobInfo: any, { markFrom = ChatStartupFrom.AutoFromRecommendList, markReason = undefined, extInfo = undefined, markOp = undefined, jobSource = undefined, notSuitReasons = undefined, filterConditions = undefined }: any = {}) => {
+      async (_jobInfo: any, { markFrom = ChatStartupFrom.AutoFromRecommendList, markReason = undefined, extInfo = undefined, markOp = undefined, jobSource = undefined, notSuitReasons = undefined, filterConditions = undefined, matchMethod = undefined, aiMatchRecordId = undefined }: any = {}) => {
         await saveMarkAsNotSuitRecord(null, _jobInfo, this.userInfo, {
           autoStartupChatRecordId: this.runRecordId,
           markFrom,
@@ -171,10 +174,26 @@ export default class SqlitePlugin {
           markOp,
           jobSource,
           notSuitReasons,
-          filterConditions
+          filterConditions,
+          matchMethod,
+          aiMatchRecordId
         })
       }
     )
+
+    // AI 判定落库；worker 通过 matchContext.aiMatchRecordId 拿到 id 再回填到
+    // 后续的开聊/标记记录上。
+    hooks.jobMatchedWithLlm.tapPromise('SqlitePlugin', async (matchContext: any = {}) => {
+      const encryptJobId = matchContext?.encryptJobId
+      if (!encryptJobId) return
+      matchContext.aiMatchRecordId = await saveAiMatchRecord(null, {
+        encryptJobId,
+        matchScore: matchContext.matchScore,
+        explain: matchContext.explain,
+        reason: matchContext.reason,
+        thinkingContent: matchContext.thinkingContent
+      })
+    })
   }
 }
 
@@ -200,3 +219,4 @@ export * from './entity/VCompanyLibrary.js'
 export * from './entity/VMarkAsNotSuitLog.js'
 export * from './entity/LlmModelUsageRecord.js'
 export * from './entity/JobHireStatusRecord.js'
+export * from './entity/AiMatchRecord.js'

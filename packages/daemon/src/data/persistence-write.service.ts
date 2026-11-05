@@ -6,6 +6,8 @@
  */
 import { DataSource, Raw } from 'typeorm'
 import { getDataSource } from './data-source.js'
+import { JobMatchMethod } from '../enums.js'
+import { AiMatchRecord } from '../entities/AiMatchRecord.js'
 import { BossActiveStatusRecord } from '../entities/BossActiveStatusRecord.js'
 import { BossInfo } from '../entities/BossInfo.js'
 import { CompanyInfo } from '../entities/CompanyInfo.js'
@@ -203,7 +205,10 @@ export async function saveUserInfo(
 export async function saveChatStartupRecord(
   _jobInfo: any,
   ctx: { encryptUserId: string },
-  opts: { autoStartupChatRecordId?: number; chatStartupFrom?: any; jobSource?: any } = {},
+  opts: {
+    autoStartupChatRecordId?: number; chatStartupFrom?: any; jobSource?: any;
+    matchMethod?: JobMatchMethod; aiMatchRecordId?: number;
+  } = {},
   ds?: DataSource
 ): Promise<void> {
   const _ds = await resolveDs(ds)
@@ -222,7 +227,9 @@ export async function saveChatStartupRecord(
     encryptJobId: jobInfo.encryptId,
     autoStartupChatRecordId: opts.autoStartupChatRecordId,
     chatStartupFrom: opts.chatStartupFrom,
-    jobSource: opts.jobSource
+    jobSource: opts.jobSource,
+    matchMethod: opts.matchMethod,
+    aiMatchRecordId: opts.aiMatchRecordId
   })
   await _ds.getRepository(ChatStartupLog).save(log)
 }
@@ -237,6 +244,8 @@ export async function saveMarkAsNotSuitRecord(
     notSuitReasons?: number[];
     /** 标记时生效的筛选条件；由服务端规范化 + 按内容 hash 去重 */
     filterConditions?: unknown;
+    matchMethod?: JobMatchMethod;
+    aiMatchRecordId?: number;
   } = {},
   ds?: DataSource
 ): Promise<void> {
@@ -272,9 +281,47 @@ export async function saveMarkAsNotSuitRecord(
     markOp: opts.markOp,
     jobSource: opts.jobSource,
     notSuitReasons: reasons.length ? JSON.stringify(reasons) : undefined,
-    filterConditionSnapshotId
+    filterConditionSnapshotId,
+    matchMethod: opts.matchMethod,
+    aiMatchRecordId: opts.aiMatchRecordId
   })
   await _ds.getRepository(MarkAsNotSuitLog).save(log)
+}
+
+/**
+ * 保存一条 AI 匹配记录并返回（含自增 id）。
+ *
+ * `matchScore` 列非空：模型没给出可解析评分时存 -1。其余文本字段为空则存 NULL。
+ */
+export async function saveAiMatchRecord(
+  record: {
+    encryptJobId?: unknown
+    matchScore?: unknown
+    explain?: unknown
+    reason?: unknown
+    thinkingContent?: unknown
+  },
+  ds?: DataSource
+): Promise<AiMatchRecord> {
+  const _ds = await resolveDs(ds)
+  const encryptJobId =
+    typeof record?.encryptJobId === 'string' ? record.encryptJobId.trim() : ''
+  if (!encryptJobId) throw new Error('encryptJobId is required')
+
+  const score = Number(record?.matchScore)
+  const rounded = Number.isFinite(score) ? Math.round(score) : -1
+  const toText = (value: unknown) =>
+    typeof value === 'string' && value.trim() ? value.trim() : undefined
+
+  const entity = new AiMatchRecord()
+  Object.assign(entity, {
+    encryptJobId,
+    matchScore: rounded < 0 ? -1 : Math.min(100, rounded),
+    explain: toText(record?.explain),
+    reason: toText(record?.reason),
+    thinkingContent: toText(record?.thinkingContent)
+  })
+  return _ds.getRepository(AiMatchRecord).save(entity)
 }
 
 export async function saveChatMessageRecord(

@@ -189,6 +189,84 @@ describe('POST /api/records/llm-usage', () => {
   })
 })
 
+// ─── AI 匹配记录 ───────────────────────────────────────────────────
+
+describe('POST /api/records/ai-match → AI 匹配记录', () => {
+  it('保存评分/见解/理由/深度思考并返回自增 id', async () => {
+    const jobId = `job-ai-${Date.now()}`
+    const { status, json } = await http('POST', '/api/records/ai-match', {
+      record: {
+        encryptJobId: jobId,
+        matchScore: 87,
+        explain: '技术栈匹配',
+        reason: '符合要求',
+        thinkingContent: '先看城市，再看薪资'
+      }
+    })
+    expect([200, 201]).toContain(status)
+    expect(typeof json.id).toBe('number')
+
+    const ds = await getDataSource()
+    const rows = await ds.query('SELECT * FROM ai_match_record WHERE id = ?', [json.id])
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({
+      encryptJobId: jobId,
+      matchScore: 87,
+      explain: '技术栈匹配',
+      reason: '符合要求',
+      thinkingContent: '先看城市，再看薪资'
+    })
+  })
+
+  it('encryptJobId 为空 → 400', async () => {
+    const { status } = await http('POST', '/api/records/ai-match', {
+      record: { matchScore: 50 }
+    })
+    expect(status).toBe(400)
+  })
+})
+
+describe('开聊/标记记录通过视图带出匹配方式与 AI 记录 id', () => {
+  it('chat-startup 与 not-suit 写入后视图可查', async () => {
+    const jobId = `job-link-${Date.now()}`
+    const chatAi = await http('POST', '/api/records/ai-match', {
+      record: { encryptJobId: jobId, matchScore: 66, explain: '可以聊聊' }
+    })
+    const markAi = await http('POST', '/api/records/ai-match', {
+      record: { encryptJobId: jobId, matchScore: 10, reason: '城市不符' }
+    })
+    expect([200, 201]).toContain(chatAi.status)
+    expect([200, 201]).toContain(markAi.status)
+
+    const chat = await http('POST', '/api/records/chat-startup', {
+      _jobInfo: { jobInfo: { encryptId: jobId } },
+      ctx: { encryptUserId: 'user-link' },
+      opts: { matchMethod: 2, aiMatchRecordId: chatAi.json.id }
+    })
+    expect([200, 201]).toContain(chat.status)
+
+    const mark = await http('POST', '/api/records/not-suit', {
+      _jobInfo: { jobInfo: { encryptId: jobId } },
+      ctx: { encryptUserId: 'user-link' },
+      opts: { markReason: 1, matchMethod: 2, aiMatchRecordId: markAi.json.id }
+    })
+    expect([200, 201]).toContain(mark.status)
+
+    const ds = await getDataSource()
+    const chatRows = await ds.getRepository('VChatStartupLog').find({
+      where: { aiMatchRecordId: chatAi.json.id } as never
+    })
+    expect(chatRows).toHaveLength(1)
+    expect((chatRows[0] as unknown as Record<string, unknown>).matchMethod).toBe(2)
+
+    const markRows = await ds.getRepository('VMarkAsNotSuitLog').find({
+      where: { aiMatchRecordId: markAi.json.id } as never
+    })
+    expect(markRows).toHaveLength(1)
+    expect((markRows[0] as unknown as Record<string, unknown>).matchMethod).toBe(2)
+  })
+})
+
 // ─── AccessGuard 鉴权 ──────────────────────────────────────────────
 
 describe('AccessGuard 拦截', () => {
@@ -222,7 +300,8 @@ describe('写入端点的入参校验', () => {
     ['user-info 缺 userInfo', '/api/records/user-info', {}],
     ['chat-messages 的 records 不是数组', '/api/records/chat-messages', { records: {} }],
     ['llm-usage 缺 records', '/api/records/llm-usage', {}],
-    ['hire-status 缺 record', '/api/records/hire-status', {}]
+    ['hire-status 缺 record', '/api/records/hire-status', {}],
+    ['ai-match 缺 record', '/api/records/ai-match', {}]
   ]
 
   for (const [name, url, body] of cases) {

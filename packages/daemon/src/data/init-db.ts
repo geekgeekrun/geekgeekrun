@@ -6,6 +6,7 @@
  */
 import 'reflect-metadata'
 import * as typeorm from 'typeorm'
+import { AiMatchRecord } from '../entities/AiMatchRecord.js'
 import { BossActiveStatusRecord } from '../entities/BossActiveStatusRecord.js'
 import { BossInfo } from '../entities/BossInfo.js'
 import { BossInfoChangeLog } from '../entities/BossInfoChangeLog.js'
@@ -37,6 +38,7 @@ import { AddJobSourceColumnForChatStartupLogAndMarkAsNotSuitLog1752380078526 } f
 import { AddJobHireStatusTable1766466476822 } from '../migrations/1766466476822-AddJobHireStatusTable.js'
 import { AddNotSuitReasonsAndFilterConditionSnapshot1792870000000 } from '../migrations/1792870000000-AddNotSuitReasonsAndFilterConditionSnapshot.js'
 import { AddFilterLibraryTables1792870000001 } from '../migrations/1792870000001-AddFilterLibraryTables.js'
+import { AddAiMatchRecordAndMatchMethod1793000000000 } from '../migrations/1793000000000-AddAiMatchRecordAndMatchMethod.js'
 
 export function initDb(dbFilePath: string) {
   const { DataSource } = typeorm
@@ -48,6 +50,7 @@ export function initDb(dbFilePath: string) {
     database: dbFilePath,
     entities: [
       ChatStartupLog,
+      AiMatchRecord,
       BossInfo,
       BossInfoChangeLog,
       CompanyInfo,
@@ -78,7 +81,8 @@ export function initDb(dbFilePath: string) {
       AddJobSourceColumnForChatStartupLogAndMarkAsNotSuitLog1752380078526,
       AddJobHireStatusTable1766466476822,
       AddNotSuitReasonsAndFilterConditionSnapshot1792870000000,
-      AddFilterLibraryTables1792870000001
+      AddFilterLibraryTables1792870000001,
+      AddAiMatchRecordAndMatchMethod1793000000000
     ],
     migrationsRun: true
   })

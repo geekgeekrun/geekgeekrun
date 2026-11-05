@@ -1,3 +1,5 @@
+import { JobMatchMethod } from "../enums.js";
+
 export class VChatStartupLog {
   encryptJobId: number;
   jobName: string;
@@ -15,4 +17,8 @@ export class VChatStartupLog {
   bossName: string;
   bossTitle: string;
   companyName: string;
+  /** 匹配方式：字符串/正则匹配 or AI 匹配；null = 迁移前或手动操作 */
+  matchMethod?: JobMatchMethod;
+  /** 关联的 AI 匹配记录 id */
+  aiMatchRecordId?: number;
 }

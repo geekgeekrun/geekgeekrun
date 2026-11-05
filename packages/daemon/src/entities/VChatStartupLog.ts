@@ -1,10 +1,13 @@
 import * as typeorm from 'typeorm';
+import { JobMatchMethod } from '../enums.js';
 const { ViewEntity, ViewColumn } = typeorm;
 @ViewEntity({
   expression: `SELECT
     job_info.*,
     user_info.name as userName,
     chat_startup_log.date,
+    chat_startup_log.matchMethod,
+    chat_startup_log.aiMatchRecordId,
     boss_info.name AS bossName,
     boss_info.title AS bossTitle,
     company_info.name AS companyName
@@ -55,6 +58,12 @@ export class VChatStartupLog {
 
   @ViewColumn()
   date: string;
+
+  @ViewColumn()
+  matchMethod?: JobMatchMethod;
+
+  @ViewColumn()
+  aiMatchRecordId?: number;
 
   @ViewColumn()
   bossName: string;

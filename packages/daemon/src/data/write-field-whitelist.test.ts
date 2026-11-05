@@ -4,8 +4,15 @@ import os from 'node:os'
 import path from 'node:path'
 import type { DataSource } from 'typeorm'
 import { initDb } from './init-db.js'
-import { saveChatStartupRecord, saveMarkAsNotSuitRecord } from './persistence-write.service.js'
+import {
+  saveAiMatchRecord,
+  saveChatStartupRecord,
+  saveMarkAsNotSuitRecord
+} from './persistence-write.service.js'
 import { ChatStartupLog } from '../entities/ChatStartupLog.js'
+import { MarkAsNotSuitLog } from '../entities/MarkAsNotSuitLog.js'
+import { AiMatchRecord } from '../entities/AiMatchRecord.js'
+import { JobMatchMethod } from '../enums.js'
 
 /**
  * 写入端点只接受白名单字段。
@@ -94,5 +101,109 @@ describe('saveMarkAsNotSuitRecord 的字段白名单', () => {
       .findOne({ where: { encryptJobId: 'mark-extra' } })
     expect(row).toBeTruthy()
     expect((row as Record<string, unknown>).someUnknownField).toBeUndefined()
+  })
+})
+
+// ─── AI 匹配记录与匹配方式 ─────────────────────────────────────────
+
+describe('AI 匹配记录与匹配方式落库', () => {
+  it('开聊记录保存 matchMethod 与 aiMatchRecordId', async () => {
+    await saveChatStartupRecord(
+      jobInfo('chat-ai'),
+      { encryptUserId: 'user-1' },
+      { matchMethod: JobMatchMethod.AI, aiMatchRecordId: 42 },
+      dataSource
+    )
+    const row = await dataSource
+      .getRepository(ChatStartupLog)
+      .findOne({ where: { encryptJobId: 'chat-ai' } })
+    expect(row?.matchMethod).toBe(JobMatchMethod.AI)
+    expect(row?.aiMatchRecordId).toBe(42)
+
+    // 视图在迁移里被重建过；新增列必须能从查询视图读到
+    const viewRows = await dataSource
+      .getRepository('VChatStartupLog')
+      .find({ where: { aiMatchRecordId: 42 } as never })
+    expect(viewRows).toHaveLength(1)
+    expect((viewRows[0] as Record<string, unknown>).matchMethod).toBe(JobMatchMethod.AI)
+  })
+
+  it('标记记录保存 matchMethod 与 aiMatchRecordId', async () => {
+    await saveMarkAsNotSuitRecord(
+      jobInfo('mark-ai'),
+      { encryptUserId: 'user-1' },
+      {
+        markFrom: 'test',
+        markReason: 1,
+        matchMethod: JobMatchMethod.STRING_OR_REGEX,
+        aiMatchRecordId: 7
+      },
+      dataSource
+    )
+    const row = await dataSource
+      .getRepository(MarkAsNotSuitLog)
+      .findOne({ where: { encryptJobId: 'mark-ai' } })
+    expect(row?.matchMethod).toBe(JobMatchMethod.STRING_OR_REGEX)
+    expect(row?.aiMatchRecordId).toBe(7)
+
+    const viewRows = await dataSource
+      .getRepository('VMarkAsNotSuitLog')
+      .find({ where: { aiMatchRecordId: 7 } as never })
+    expect(viewRows).toHaveLength(1)
+    expect((viewRows[0] as Record<string, unknown>).matchMethod).toBe(
+      JobMatchMethod.STRING_OR_REGEX
+    )
+  })
+
+  it('AI 记录保存全部字段并返回自增 id', async () => {
+    const saved = await saveAiMatchRecord(
+      {
+        encryptJobId: '  job-ai-record  ',
+        matchScore: 87.6,
+        explain: '  技术栈匹配  ',
+        reason: '符合要求',
+        thinkingContent: '  先看城市  '
+      },
+      dataSource
+    )
+    expect(saved.id).toBeGreaterThan(0)
+
+    const row = await dataSource
+      .getRepository(AiMatchRecord)
+      .findOne({ where: { id: saved.id } })
+    expect(row).toMatchObject({
+      encryptJobId: 'job-ai-record',
+      matchScore: 88,
+      explain: '技术栈匹配',
+      reason: '符合要求',
+      thinkingContent: '先看城市'
+    })
+  })
+
+  it('评分收敛到 0-100，非法评分记 -1，空文本存 NULL', async () => {
+    const low = await saveAiMatchRecord(
+      { encryptJobId: 'job-low', matchScore: -5, explain: '   ' },
+      dataSource
+    )
+    expect(low.matchScore).toBe(-1)
+
+    const high = await saveAiMatchRecord(
+      { encryptJobId: 'job-high', matchScore: 150 },
+      dataSource
+    )
+    expect(high.matchScore).toBe(100)
+
+    const row = await dataSource
+      .getRepository(AiMatchRecord)
+      .findOne({ where: { id: low.id } })
+    expect(row?.explain ?? null).toBeNull()
+    expect(row?.reason ?? null).toBeNull()
+    expect(row?.thinkingContent ?? null).toBeNull()
+  })
+
+  it('缺 encryptJobId 抛错', async () => {
+    await expect(
+      saveAiMatchRecord({ encryptJobId: '   ' }, dataSource)
+    ).rejects.toThrow(/encryptJobId/)
   })
 })
