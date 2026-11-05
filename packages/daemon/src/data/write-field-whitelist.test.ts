@@ -167,6 +167,7 @@ describe('AI 匹配记录与匹配方式落库', () => {
       dataSource
     )
     expect(saved.id).toBeGreaterThan(0)
+    expect(saved.date).toBeInstanceOf(Date)
 
     const row = await dataSource
       .getRepository(AiMatchRecord)
@@ -178,6 +179,7 @@ describe('AI 匹配记录与匹配方式落库', () => {
       reason: '符合要求',
       thinkingContent: '先看城市'
     })
+    expect(row?.date).toBeInstanceOf(Date)
   })
 
   it('评分收敛到 0-100，非法评分记 -1，空文本存 NULL', async () => {

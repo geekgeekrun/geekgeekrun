@@ -42,7 +42,8 @@ export class AddAiMatchRecordAndMatchMethod1793000000000
         `"matchScore" integer NOT NULL, ` +
         `"explain" text, ` +
         `"reason" text, ` +
-        `"thinkingContent" text);`
+        `"thinkingContent" text, ` +
+        `"date" datetime);`
     )
     await queryRunner.query(
       `CREATE INDEX IF NOT EXISTS "IDX_ai_match_record_encryptJobId" ` +

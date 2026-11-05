@@ -316,6 +316,7 @@ export async function saveAiMatchRecord(
   const entity = new AiMatchRecord()
   Object.assign(entity, {
     encryptJobId,
+    date: new Date(),
     matchScore: rounded < 0 ? -1 : Math.min(100, rounded),
     explain: toText(record?.explain),
     reason: toText(record?.reason),

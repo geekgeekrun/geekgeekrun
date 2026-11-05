@@ -216,6 +216,7 @@ describe('POST /api/records/ai-match → AI 匹配记录', () => {
       reason: '符合要求',
       thinkingContent: '先看城市，再看薪资'
     })
+    expect(rows[0].date).toBeTruthy()
   })
 
   it('encryptJobId 为空 → 400', async () => {

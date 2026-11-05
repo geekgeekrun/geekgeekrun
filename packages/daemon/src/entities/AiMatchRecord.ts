@@ -17,6 +17,10 @@ export class AiMatchRecord {
   @Column()
   encryptJobId: string
 
+  /** 报告生成时间；历史数据可能为 null */
+  @Column({ nullable: true, type: 'datetime' })
+  date?: Date
+
   @Column({ type: 'int' })
   matchScore: number
 
