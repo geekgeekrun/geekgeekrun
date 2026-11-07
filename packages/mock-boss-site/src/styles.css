@@ -636,6 +636,80 @@ input {
   white-space: nowrap;
 }
 
+.job-card-preview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border-light);
+}
+
+.mock-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 4px;
+  background: #f0f2f5;
+  color: #5c6670;
+  font-size: 12px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.mock-tag-success {
+  background: #e8f7ee;
+  color: #1f9d55;
+}
+
+.mock-tag-danger {
+  background: #fdecec;
+  color: #d93025;
+}
+
+.mock-tag-mark {
+  background: #fff1f0;
+  color: #b42318;
+}
+
+.mock-tag-reason {
+  background: #fff4e5;
+  color: #b26a00;
+}
+
+.mock-tag-info,
+.mock-tag-detail {
+  background: #f6f8fa;
+  color: #6b7280;
+}
+
+.mock-tag-ai {
+  background: #eef5ff;
+  color: #2563eb;
+}
+
+.mock-tag-muted {
+  color: #9aa3ad;
+}
+
+.filter-hl-hit,
+.filter-hl-miss {
+  border-radius: 2px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  color: inherit;
+}
+
+.filter-hl-hit {
+  background: #e6f7ea;
+}
+
+.filter-hl-miss {
+  background: #fde8e8;
+}
+
 .loading-wait {
   display: flex;
   align-items: center;

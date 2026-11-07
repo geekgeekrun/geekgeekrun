@@ -89,6 +89,149 @@ async function main() {
       `期望标签仍在显示杭州：${initial.expectLabels.join(' / ')}`
     )
 
+    // 列表卡片的筛选预览与公司高亮
+    await page.waitForFunction(
+      () => document.querySelectorAll('.job-card-preview .mock-tag').length > 0,
+      { timeout: 5000 }
+    )
+    const previewState = await page.evaluate(() => {
+      const vm = document.querySelector('.page-jobs-main').__vue__
+      const companies = vm?.preview?.filters?.expectCompanies ?? []
+      const listSalary = document.querySelector(
+        '.job-list-container .job-salary .filter-hl-hit, .job-list-container .job-salary .filter-hl-miss'
+      )
+      const detailSalary = document.querySelector(
+        '.job-detail-box .job-salary .filter-hl-hit, .job-detail-box .job-salary .filter-hl-miss'
+      )
+      const listCompany = document.querySelector(
+        '.job-list-container .boss-name .filter-hl-hit, .job-list-container .boss-name .filter-hl-miss'
+      )
+      const listJobName = document.querySelector(
+        '.job-list-container .job-name .filter-hl-hit, .job-list-container .job-name .filter-hl-miss'
+      )
+      const listCity = document.querySelector(
+        '.job-list-container .company-location .filter-hl-hit, .job-list-container .company-location .filter-hl-miss'
+      )
+      const listExperience = document.querySelector(
+        '.job-list-container .tag-list li .filter-hl-hit, .job-list-container .tag-list li .filter-hl-miss'
+      )
+      const detailDesc = document.querySelector(
+        '.job-detail-box .desc .filter-hl-hit, .job-detail-box .desc .filter-hl-miss'
+      )
+      const detailCompany = document.querySelector(
+        '.job-detail-box .boss-info-attr .filter-hl-hit, .job-detail-box .boss-info-attr .filter-hl-miss'
+      )
+      const highlighted = [
+        listSalary,
+        detailSalary,
+        listCompany,
+        listJobName,
+        listCity,
+        listExperience,
+        detailDesc,
+        detailCompany
+      ].filter(Boolean)
+      const colorInherited = highlighted.every(
+        (el) => getComputedStyle(el).color === getComputedStyle(el.parentElement).color
+      )
+      const background = highlighted[0]
+        ? getComputedStyle(highlighted[0]).backgroundColor
+        : ''
+      const filters = vm?.preview?.filters ?? {}
+      return {
+        tagCount: document.querySelectorAll('.job-card-preview .mock-tag').length,
+        tagTexts: [...document.querySelectorAll('.job-card-preview .mock-tag')].map((el) =>
+          el.textContent.trim()
+        ),
+        mode: vm?.preview?.mode ?? '',
+        hasAllowlist: companies.length > 0,
+        salaryConfigured:
+          Number(filters.expectSalaryLow) > 0 || Number(filters.expectSalaryHigh) > 0,
+        jobNameConfigured: Boolean(String(filters.expectJobNameRegExpStr ?? '').trim()),
+        jobDescConfigured: Boolean(String(filters.expectJobDescRegExpStr ?? '').trim()),
+        cityConfigured: (filters.expectCityList ?? []).length > 0,
+        experienceConfigured: (filters.expectWorkExpList ?? []).length > 0,
+        allowHighlighted:
+          companies.length > 0 &&
+          vm.highlightCompany(`测试${companies[0]}测试`).includes('filter-hl-hit'),
+        salaryHighlighted: Boolean(listSalary),
+        detailSalaryHighlighted: Boolean(detailSalary),
+        companyHighlighted: Boolean(listCompany),
+        jobNameHighlighted: Boolean(listJobName),
+        cityHighlighted: Boolean(listCity),
+        experienceHighlighted: Boolean(listExperience),
+        detailDescHighlighted: Boolean(detailDesc),
+        detailCompanyHighlighted: Boolean(detailCompany),
+        highlightCount: highlighted.length,
+        colorInherited,
+        highlightBackground: background
+      }
+    })
+    assert(previewState.tagCount > 0, '列表卡片没有筛选预览标签')
+    assert(
+      ['ai', 'regex'].includes(previewState.mode),
+      `筛选预览模式异常：${previewState.mode}`
+    )
+    if (previewState.mode === 'regex') {
+      assert(
+        previewState.tagTexts.some((text) => ['会开聊', '标记不合适', '跳过'].includes(text)),
+        `正则模式没有展示处置结果：${previewState.tagTexts.join(' / ')}`
+      )
+      if (previewState.tagTexts.includes('标记不合适')) {
+        assert(
+          previewState.tagTexts.some((text) => text.startsWith('不合适依据：')),
+          '标记卡片没有展示标记条件'
+        )
+        assert(
+          previewState.tagTexts.some((text) => text.includes('记为：')),
+          '标记卡片没有展示标记结果'
+        )
+        assert(
+          previewState.tagTexts.some((text) => text.startsWith('不合适处置：')),
+          '标记卡片没有展示处置方式'
+        )
+        assert(
+          previewState.tagTexts.some(
+            (text) => text.includes('BOSS 直聘') || text.includes('本地数据库')
+          ),
+          '标记卡片没有展示标记方式'
+        )
+      }
+    }
+    assert(
+      !previewState.hasAllowlist || previewState.allowHighlighted,
+      '期望公司白名单没有产生绿色高亮'
+    )
+    if (previewState.salaryConfigured) {
+      assert(previewState.salaryHighlighted, '列表薪资没有筛选高亮')
+      assert(previewState.detailSalaryHighlighted, '详情薪资没有筛选高亮')
+    }
+    if (previewState.jobNameConfigured) {
+      assert(previewState.jobNameHighlighted, '列表职位名称没有筛选高亮')
+    }
+    if (previewState.jobDescConfigured) {
+      assert(previewState.detailDescHighlighted, '详情职位描述没有筛选高亮')
+    }
+    if (previewState.cityConfigured) {
+      assert(previewState.cityHighlighted, '列表工作地没有筛选高亮')
+    }
+    if (previewState.experienceConfigured) {
+      assert(previewState.experienceHighlighted, '列表工作经验没有筛选高亮')
+    }
+    if (previewState.hasAllowlist) {
+      assert(previewState.companyHighlighted, '列表公司名称没有筛选高亮')
+      assert(previewState.detailCompanyHighlighted, '详情公司名称没有筛选高亮')
+    }
+    if (previewState.highlightCount > 0) {
+      assert(previewState.colorInherited, '筛选高亮改变了字体颜色')
+      assert(
+        previewState.highlightBackground &&
+          previewState.highlightBackground !== 'rgba(0, 0, 0, 0)' &&
+          previewState.highlightBackground !== 'transparent',
+        `筛选高亮没有背景色：${previewState.highlightBackground}`
+      )
+    }
+
     if (process.env.MOCK_SCREENSHOT_PATH) {
       await page.screenshot({ path: process.env.MOCK_SCREENSHOT_PATH })
     }

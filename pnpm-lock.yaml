@@ -231,6 +231,12 @@ importers:
 
   packages/mock-boss-site:
     dependencies:
+      '@geekgeekrun/sqlite-plugin':
+        specifier: workspace:*
+        version: link:../sqlite-plugin
+      '@geekgeekrun/utils':
+        specifier: workspace:*
+        version: link:../utils
       vue:
         specifier: 2.7.16
         version: 2.7.16

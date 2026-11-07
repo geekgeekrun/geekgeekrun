@@ -10,6 +10,7 @@
  * 已经到达 mock 页面，而不必去读应用数据库。
  */
 import { loadMockJobs } from './job-source.mjs'
+import { buildFilterPreview } from './filter-preview.mjs'
 
 const DEFAULT_PAGE_SIZE = 10
 const RESPONSE_DELAY_MS = 120
@@ -59,6 +60,28 @@ export function mockBossApiPlugin() {
 
         const url = new URL(req.url, 'http://127.0.0.1')
         const pathname = url.pathname
+
+        // 列表卡片筛选预览：复用真实评估器，不写库、不调模型
+        if (pathname === '/mock/filter-preview') {
+          const dataset = getDataset()
+          if (dataset.error) {
+            sendJson(res, 503, { code: 503, message: dataset.error })
+            return
+          }
+          try {
+            sendJson(res, 200, {
+              code: 0,
+              message: 'Success',
+              zpData: buildFilterPreview(dataset.jobs)
+            })
+          } catch (err) {
+            sendJson(res, 500, {
+              code: 500,
+              message: err instanceof Error ? err.message : String(err)
+            })
+          }
+          return
+        }
 
         // E2E / 冒烟用的状态端点，不属于 BOSS 的 wapi 契约
         if (pathname === '/mock/state') {

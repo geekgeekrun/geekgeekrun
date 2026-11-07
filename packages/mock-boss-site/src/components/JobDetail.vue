@@ -4,12 +4,12 @@
       <div class="job-detail-header">
         <div class="job-header-info">
           <div class="job-detail-info">
-            <span class="job-name">{{ data.jobInfo.jobName }}</span>
-            <span class="job-salary">{{ data.jobInfo.salaryDesc }}</span>
+            <span class="job-name" v-html="highlightJobName()"></span>
+            <span class="job-salary" v-html="highlightSalary()"></span>
           </div>
           <ul class="tag-list">
-            <li><a href="javascript:;" @click.prevent>{{ data.jobInfo.locationName }}</a></li>
-            <li><span>{{ data.jobInfo.experienceName }}</span></li>
+            <li><a href="javascript:;" @click.prevent v-html="highlightCity()"></a></li>
+            <li><span v-html="highlightExperience()"></span></li>
             <li><span>{{ data.jobInfo.degreeName }}</span></li>
           </ul>
         </div>
@@ -38,7 +38,7 @@
           </div>
         </div>
 
-        <p class="desc">{{ data.jobInfo.postDescription }}</p>
+        <p class="desc" v-html="highlightDescription()"></p>
 
         <div class="job-boss-info">
           <div class="detail-figure">
@@ -49,7 +49,9 @@
               {{ data.bossInfo.name }}
               <span class="boss-active-time">{{ data.bossInfo.activeTimeDesc }}</span>
             </h2>
-            <div class="boss-info-attr">{{ data.brandComInfo.brandName }} · 招聘者</div>
+            <div class="boss-info-attr">
+              <span v-html="highlightCompany(data.brandComInfo.brandName)"></span> · 招聘者
+            </div>
           </div>
           <div class="job-search-scan">去App<br />与BOSS随时沟通</div>
         </div>
@@ -63,7 +65,7 @@
         </div>
 
         <div class="job-detail-meta">
-          <span>公司：{{ data.brandComInfo.brandName }}</span>
+          <span>公司：<span v-html="highlightCompany(data.brandComInfo.brandName)"></span></span>
           <span>行业：{{ data.brandComInfo.industryName || '未提供' }}</span>
           <span>规模：{{ data.brandComInfo.scaleName || '未提供' }}</span>
           <span>融资：{{ data.brandComInfo.stageName || '未提供' }}</span>
@@ -160,6 +162,12 @@
 </template>
 
 <script>
+import {
+  highlightCompanyName,
+  highlightRegex,
+  highlightWhole
+} from '../utils/filter-highlight.mjs'
+
 export default {
   name: 'JobDetail',
   props: {
@@ -178,6 +186,14 @@ export default {
     showNotSuitable: {
       type: Boolean,
       default: false
+    },
+    filterPreview: {
+      type: Object,
+      default: null
+    },
+    filterFilters: {
+      type: Object,
+      default: () => ({})
     }
   },
   data() {
@@ -191,6 +207,9 @@ export default {
     }
   },
   computed: {
+    fieldMatches() {
+      return this.filterPreview?.fieldMatches ?? {}
+    },
     interestReasons() {
       return this.reasons
         .filter((reason) => reason.code >= 41 && reason.code <= 45)
@@ -216,6 +235,36 @@ export default {
     },
     handleChat() {
       this.$emit('chat', this.data)
+    },
+    highlightJobName() {
+      return highlightRegex(
+        this.data.jobInfo.jobName,
+        this.filterFilters.expectJobNameRegExpStr,
+        this.fieldMatches.jobName
+      )
+    },
+    highlightSalary() {
+      return highlightWhole(this.data.jobInfo.salaryDesc, this.fieldMatches.salary)
+    },
+    highlightCity() {
+      return highlightWhole(this.data.jobInfo.locationName, this.fieldMatches.city)
+    },
+    highlightExperience() {
+      return highlightWhole(this.data.jobInfo.experienceName, this.fieldMatches.experience)
+    },
+    highlightDescription() {
+      return highlightRegex(
+        this.data.jobInfo.postDescription,
+        this.filterFilters.expectJobDescRegExpStr,
+        this.fieldMatches.jobDesc
+      )
+    },
+    highlightCompany(name) {
+      return highlightCompanyName(name, {
+        ...this.filterFilters,
+        allowMatched: this.fieldMatches.companyAllow ?? null,
+        blockMatched: this.fieldMatches.companyBlock ?? null
+      })
     },
     reasonLabel(reason) {
       const content = reason?.text?.content ?? ''

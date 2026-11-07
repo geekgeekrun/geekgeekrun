@@ -1,4 +1,4 @@
-import { MarkAsNotSuitOp, MarkAsNotSuitReason } from '@geekgeekrun/sqlite-plugin/dist/enums'
+import { MarkAsNotSuitOp, MarkAsNotSuitReason } from '@geekgeekrun/sqlite-plugin/dist/enums.js'
 /**
  * 条件 key -> 持久化用的不合适原因。
  *

@@ -1,0 +1,214 @@
+#!/usr/bin/env node
+/**
+ * 筛选预览的契约检查（不启动浏览器）。
+ *
+ * 用固定职位 + 固定配置验证：
+ * - 白名单命中 → 会开聊
+ * - 黑名单命中 → 标记不合适（BOSS 标记）
+ * - 白名单未命中且无列表可标记条件 → 跳过、不打开详情
+ * - 城市不匹配且策略为标记 + ALL_JOB → 打开详情并标记
+ * - AI 模式 → 本地无法判定
+ * - 公司高亮的绿/红片段与 HTML 转义
+ */
+import assert from 'node:assert/strict'
+import { buildFilterPreview } from '../server/filter-preview.mjs'
+import {
+  highlightCompanyName,
+  highlightRegex,
+  highlightWhole
+} from '../src/utils/filter-highlight.mjs'
+
+const job = {
+  listItem: {
+    encryptJobId: 'mock-job-0001',
+    encryptBossId: 'mock-boss-0001',
+    encryptBrandId: 'mock-brand-0001',
+    jobName: '前端开发工程师',
+    positionName: '前端开发工程师',
+    salaryDesc: '30-50K·16薪',
+    cityName: '北京',
+    jobExperience: '3-5年',
+    degreeName: '本科',
+    brandName: '字节跳动',
+    brandStageName: 'C轮',
+    brandIndustry: '互联网',
+    brandScaleName: '1000-9999人',
+    areaDistrict: '北京',
+    businessDistrict: '海淀区',
+    skills: []
+  },
+  detail: {
+    jobInfo: {
+      encryptId: 'mock-job-0001',
+      encryptUserId: 'mock-boss-0001',
+      jobName: '前端开发工程师',
+      positionName: '前端开发工程师',
+      salaryDesc: '30-50K·16薪',
+      locationName: '北京',
+      experienceName: '3-5年',
+      degreeName: '本科',
+      postDescription: 'Vue3 前端开发'
+    },
+    bossInfo: {
+      name: '招聘者',
+      title: 'HR',
+      activeTimeDesc: '刚刚活跃',
+      brandName: '字节跳动'
+    },
+    brandComInfo: {
+      encryptBrandId: 'mock-brand-0001',
+      brandName: '字节跳动',
+      stageName: 'C轮',
+      scaleName: '1000-9999人',
+      industryName: '互联网',
+      introduce: '',
+      logo: ''
+    }
+  }
+}
+
+function config(overrides = {}) {
+  return {
+    jobFilterMatchType: 'regex',
+    enableCompanyAllowList: true,
+    expectCompanies: ['字节'],
+    blockCompanyNameRegExpStr: '',
+    expectCityList: [],
+    expectWorkExpList: [],
+    expectSalaryLow: null,
+    expectSalaryHigh: null,
+    expectSalaryCalculateWay: 1,
+    expectJobNameRegExpStr: '',
+    expectJobTypeRegExpStr: '',
+    expectJobDescRegExpStr: '',
+    jobDetailRegExpMatchLogic: 1,
+    markAsNotActiveSelectedTimeRange: 0,
+    jobNotMatchStrategy: 1,
+    jobNotActiveStrategy: 1,
+    expectCityNotMatchStrategy: 3,
+    expectWorkExpNotMatchStrategy: 1,
+    expectSalaryNotMatchStrategy: 1,
+    blockCompanyNameRegMatchStrategy: 1,
+    strategyScopeOptionWhenMarkJobCityNotMatch: 2,
+    strategyScopeOptionWhenMarkJobWorkExpNotMatch: 2,
+    strategyScopeOptionWhenMarkSalaryNotMatch: 2,
+    ...overrides
+  }
+}
+
+function previewOf(cfg) {
+  return buildFilterPreview([job], cfg).previews['mock-job-0001']
+}
+
+const allowed = previewOf(config())
+assert.equal(allowed.action, 'chat')
+assert.equal(allowed.willOpenDetail, true)
+assert.equal(allowed.reasons.length, 0)
+
+const blocked = previewOf(config({ blockCompanyNameRegExpStr: '跳动' }))
+assert.equal(blocked.action, 'mark')
+assert.equal(blocked.markOp, 1)
+assert.equal(blocked.markConditionLabel, '公司名称')
+assert.equal(blocked.markReasonCode, 7)
+assert.equal(blocked.markReasonLabel, '公司名称不匹配')
+assert.equal(blocked.markOpLabel, '在 BOSS 直聘上标记（BOSS 推荐新职位置换）')
+assert.ok(blocked.reasons.some((reason) => reason.code === 'COMPANY_BLOCKED'))
+
+const noOpMark = previewOf(
+  config({ blockCompanyNameRegExpStr: '跳动', blockCompanyNameRegMatchStrategy: 3 })
+)
+assert.equal(noOpMark.action, 'skip')
+assert.equal(noOpMark.markOp, 3)
+assert.equal(noOpMark.markOpLabel, '仅在本次运行记录（本次再遇到直接跳过）')
+
+const notAllowed = previewOf(config({ expectCompanies: ['腾讯'] }))
+assert.equal(notAllowed.action, 'skip')
+assert.equal(notAllowed.willOpenDetail, false)
+assert.ok(notAllowed.reasons.some((reason) => reason.code === 'COMPANY_NOT_ALLOWED'))
+
+const cityMark = previewOf(
+  config({
+    expectCityList: ['上海'],
+    expectCityNotMatchStrategy: 1,
+    strategyScopeOptionWhenMarkJobCityNotMatch: 1
+  })
+)
+assert.equal(cityMark.action, 'mark')
+assert.equal(cityMark.willOpenDetail, true)
+assert.equal(cityMark.markConditionLabel, '工作城市')
+assert.equal(cityMark.markReasonCode, 4)
+assert.equal(cityMark.markReasonLabel, '工作地不合适')
+assert.ok(cityMark.reasons.some((reason) => reason.code === 'CITY_MISMATCH'))
+
+const fieldMatches = previewOf(
+  config({
+    expectJobNameRegExpStr: '前端',
+    expectJobDescRegExpStr: 'Vue3',
+    expectCityList: ['上海'],
+    expectWorkExpList: ['3-5年'],
+    expectSalaryLow: 20,
+    expectSalaryHigh: 40,
+    expectSalaryCalculateWay: 1,
+    expectCompanies: ['字节'],
+    blockCompanyNameRegExpStr: '跳动'
+  })
+).fieldMatches
+assert.deepEqual(fieldMatches, {
+  jobName: true,
+  jobDesc: true,
+  city: false,
+  experience: true,
+  salary: true,
+  companyAllow: true,
+  companyBlock: true
+})
+
+const noFilterMatches = previewOf(
+  config({
+    expectJobNameRegExpStr: '',
+    expectJobDescRegExpStr: '',
+    expectCityList: [],
+    expectWorkExpList: [],
+    expectSalaryLow: null,
+    expectSalaryHigh: null,
+    expectCompanies: [],
+    blockCompanyNameRegExpStr: ''
+  })
+).fieldMatches
+assert.deepEqual(noFilterMatches, {
+  jobName: null,
+  jobDesc: null,
+  city: null,
+  experience: null,
+  salary: null,
+  companyAllow: null,
+  companyBlock: null
+})
+
+const ai = buildFilterPreview([job], config({ jobFilterMatchType: 'ai' }))
+assert.equal(ai.mode, 'ai')
+assert.equal(ai.previews['mock-job-0001'].action, 'unknown')
+assert.equal(ai.previews['mock-job-0001'].willOpenDetail, null)
+
+const highlighted = highlightCompanyName('字节跳动', {
+  expectCompanies: ['字节'],
+  blockCompanyNameRegExpStr: '跳动'
+})
+assert.ok(highlighted.includes('filter-hl-hit'))
+assert.ok(highlighted.includes('filter-hl-miss'))
+assert.ok(highlighted.includes('>跳动</span>'))
+assert.ok(
+  highlightCompanyName('字节跳动', { expectCompanies: ['腾讯'] }).includes('filter-hl-miss')
+)
+assert.ok(highlightCompanyName('A<B>', {}).includes('A&lt;B&gt;'))
+
+const regexHit = highlightRegex('前端开发工程师', '前端', true)
+assert.ok(regexHit.includes('filter-hl-hit'))
+assert.ok(regexHit.includes('>前端</span>'))
+assert.ok(highlightRegex('Java开发', '前端', false).includes('filter-hl-miss'))
+assert.equal(highlightRegex('Java开发', '', null), 'Java开发')
+assert.ok(highlightWhole('北京', true).includes('filter-hl-hit'))
+assert.ok(highlightWhole('北京', false).includes('filter-hl-miss'))
+assert.equal(highlightWhole('北京', null), '北京')
+
+console.log('筛选预览契约检查通过')

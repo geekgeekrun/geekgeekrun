@@ -99,6 +99,14 @@ MOCK_JOBS_SOURCE=json pnpm --filter mock-boss-site dev
 - **标记不合适**：入口只在两个求职期望 tab（`.not-suitable`）出现；点击后展示
   「选择原因，减少不合适职位推荐」弹窗，原因来自 `negativefeedback/reasons.json`，
   确定后 POST `negativefeedback/save.json`。
+- **筛选预览**：每张列表卡片底部展示当前 `boss.json` 下脚本的处置结果——会开聊 /
+  标记不合适（含全部命中原因）/ 跳过，以及是否会点开详情。条件与处置策略直接复用
+  脚本的 `filter-evaluator.mjs` / `not-suit-reasons.mjs`，不是另写一套。
+  `jobFilterMatchType=ai` 时本地无法预测模型结果，只展示「AI 判定」提示。
+- **字段高亮**：列表和详情的职位名称、工作地、工作经验、薪资、公司名称，
+  以及详情里的职位描述，按当前配置标出命中/不命中：命中淡绿、不命中淡红。
+  只改背景，不改原字体颜色；公司名仍按 `expectCompanies` /
+  `blockCompanyNameRegExpStr` 做片段级高亮，整家公司不在白名单时整段淡红。
 - **筛选条**：URL 无关的城市/薪资/经验/学历/行业/规模下拉只为兼容脚本的
   `setFilterCondition` 流程，点击只改外观，不过滤数据。
 
@@ -131,6 +139,9 @@ pnpm --filter mock-boss-site smoke
 
 # 端到端：真实自动开聊脚本 mainLoop 完成首次职位详情读取 + Mock 投递后停止
 pnpm --filter mock-boss-site verify:automation
+
+# 筛选预览契约：开聊 / 标记 / 跳过 / AI 模式 / 公司高亮
+pnpm --filter mock-boss-site preview:check
 ```
 
 `verify:automation` 会用一个临时 `GEEKGEEKRUN_HOME` 和临时浏览器 profile，

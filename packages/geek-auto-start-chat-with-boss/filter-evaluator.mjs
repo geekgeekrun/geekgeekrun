@@ -1,4 +1,4 @@
-import { parseSalary } from '@geekgeekrun/sqlite-plugin/dist/utils/parser'
+import { parseSalary } from '@geekgeekrun/sqlite-plugin/dist/utils/parser.js'
 import { isBossNotActive } from './boss-activeness.mjs'
 import { isSalaryFilterConfigured, isSalarySuit } from './salary-filter.mjs'
 

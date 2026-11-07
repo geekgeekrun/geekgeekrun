@@ -1,0 +1,369 @@
+/**
+ * 列表卡片的筛选预览。
+ *
+ * 复用自动开聊脚本的评估器与「原因 → 处置策略」映射，给出每个职位在当前
+ * boss.json 下会：开聊 / 标记不合适（含全部命中原因）/ 跳过，以及脚本是否会
+ * 点开详情。只用于 mock 页面调试，不写库、不调用模型。
+ *
+ * `jobFilterMatchType=ai` 时无法本地预测模型结果：返回 `unknown`，页面只展示
+ * 公司高亮等确定性信息，并提示需运行脚本。
+ */
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { parseSalary } from '@geekgeekrun/sqlite-plugin/dist/utils/parser.js'
+import {
+  MarkAsNotSuitOp,
+  MarkAsNotSuitReason,
+  StrategyScopeOptionWhenMarkJobNotMatch
+} from '@geekgeekrun/sqlite-plugin/dist/enums.js'
+import { evaluateJobForRegexFilters } from '../../geek-auto-start-chat-with-boss/filter-evaluator.mjs'
+import {
+  NOT_SUIT_CONDITION_REASON_MAP,
+  buildNotSuitConditionMap,
+  pickNotSuitMarkCondition
+} from '../../geek-auto-start-chat-with-boss/not-suit-reasons.mjs'
+import {
+  isSalaryFilterConfigured,
+  isSalarySuit
+} from '../../geek-auto-start-chat-with-boss/salary-filter.mjs'
+import { resolveRuntimeHome } from './job-source.mjs'
+
+const MARK_CONDITION_LABELS = {
+  companyName: '公司名称',
+  active: 'BOSS活跃度',
+  city: '工作城市',
+  workExp: '工作经验',
+  jobDetail: '职位详情',
+  salary: '薪资'
+}
+
+const MARK_REASON_LABELS = {
+  [MarkAsNotSuitReason.BOSS_INACTIVE]: 'BOSS不活跃',
+  [MarkAsNotSuitReason.USER_MANUAL_OPERATION_WITH_UNKNOWN_REASON]: '手动标记不合适',
+  [MarkAsNotSuitReason.JOB_NOT_SUIT]: '职位不合适',
+  [MarkAsNotSuitReason.JOB_CITY_NOT_SUIT]: '工作地不合适',
+  [MarkAsNotSuitReason.JOB_WORK_EXP_NOT_SUIT]: '工作经验不合适',
+  [MarkAsNotSuitReason.JOB_SALARY_NOT_SUIT]: '薪资不合适',
+  [MarkAsNotSuitReason.COMPANY_NAME_NOT_SUIT]: '公司名称不匹配'
+}
+
+const MARK_OP_LABELS = {
+  [MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_BOSS]:
+    '在 BOSS 直聘上标记（BOSS 推荐新职位置换）',
+  [MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_LOCAL]:
+    '在本地数据库标记（7 天内再遇到直接跳过）',
+  [MarkAsNotSuitOp.NO_OP]: '仅在本次运行记录（本次再遇到直接跳过）'
+}
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const defaultConfigPath = path.resolve(
+  here,
+  '..',
+  '..',
+  'geek-auto-start-chat-with-boss',
+  'default-config-file',
+  'boss.json'
+)
+
+export function resolveBossConfigPath() {
+  return path.join(resolveRuntimeHome(), 'config', 'boss.json')
+}
+
+export function readBossConfig() {
+  const configPath = resolveBossConfigPath()
+  try {
+    return JSON.parse(fs.readFileSync(configPath, 'utf8'))
+  } catch {
+    return JSON.parse(fs.readFileSync(defaultConfigPath, 'utf8'))
+  }
+}
+
+function compileBlockRegExp(pattern) {
+  if (typeof pattern !== 'string' || !pattern.trim()) return null
+  try {
+    return new RegExp(pattern, 'im')
+  } catch {
+    return null
+  }
+}
+
+function hasMarkStrategy(strategy) {
+  return (
+    strategy === MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_BOSS ||
+    strategy === MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_LOCAL
+  )
+}
+
+function isAllJobScope(strategy) {
+  return strategy === StrategyScopeOptionWhenMarkJobNotMatch.ALL_JOB
+}
+
+function values(value) {
+  return Array.isArray(value) ? value.filter((it) => typeof it === 'string' && it.trim()) : []
+}
+
+function listMismatchCanOpenDetail(listItem, config, blockRegExp) {
+  const expectCityList = values(config.expectCityList)
+  const expectWorkExpList = values(config.expectWorkExpList)
+  const salaryConfigured = isSalaryFilterConfigured(
+    config.expectSalaryLow,
+    config.expectSalaryHigh
+  )
+
+  const cityMismatch =
+    expectCityList.length > 0 &&
+    hasMarkStrategy(config.expectCityNotMatchStrategy) &&
+    isAllJobScope(config.strategyScopeOptionWhenMarkJobCityNotMatch) &&
+    !expectCityList.includes(listItem.cityName)
+
+  const workExpMismatch =
+    expectWorkExpList.length > 0 &&
+    hasMarkStrategy(config.expectWorkExpNotMatchStrategy) &&
+    isAllJobScope(config.strategyScopeOptionWhenMarkJobWorkExpNotMatch) &&
+    !expectWorkExpList.includes(listItem.jobExperience)
+
+  const salaryMismatch =
+    salaryConfigured &&
+    hasMarkStrategy(config.expectSalaryNotMatchStrategy) &&
+    isAllJobScope(config.strategyScopeOptionWhenMarkSalaryNotMatch) &&
+    !isSalarySuit({
+      jobSalary: parseSalary(listItem.salaryDesc),
+      expectLow: config.expectSalaryLow,
+      expectHigh: config.expectSalaryHigh,
+      calculateWay: config.expectSalaryCalculateWay
+    })
+
+  const companyMismatch =
+    Boolean(blockRegExp) &&
+    blockRegExp.test(listItem.brandName ?? '') &&
+    hasMarkStrategy(config.blockCompanyNameRegMatchStrategy)
+
+  return cityMismatch || workExpMismatch || salaryMismatch || companyMismatch
+}
+
+/** 正则按脚本口径匹配；未配置返回 null（页面不做高亮） */
+function matchesPattern(text, pattern) {
+  const source = typeof pattern === 'string' ? pattern : ''
+  if (!source.trim()) return null
+  try {
+    return new RegExp(source, 'im').test(String(text ?? '').replace(/\n/g, ''))
+  } catch {
+    return false
+  }
+}
+
+/**
+ * 各字段的筛选命中结果，供页面做绿/红背景。
+ *
+ * `null` 表示该维度未配置，不做高亮；布尔值表示命中/不命中。
+ * 与 previewRegexJob 的最终判定分开：AI 模式下也能展示这些确定性字段。
+ */
+function computeFieldMatches(job, config, { enableCompanyAllowList, expectCompanies, blockRegExp }) {
+  const { listItem, detail } = job
+  const expectCityList = values(config.expectCityList)
+  const expectWorkExpList = values(config.expectWorkExpList)
+  const salaryConfigured = isSalaryFilterConfigured(
+    config.expectSalaryLow,
+    config.expectSalaryHigh
+  )
+  const allowlistMatched =
+    !enableCompanyAllowList ||
+    expectCompanies.some((name) =>
+      String(listItem.brandName ?? '')
+        .toLowerCase()
+        .includes(name.toLowerCase())
+    )
+
+  return {
+    jobName: matchesPattern(detail.jobInfo.jobName, config.expectJobNameRegExpStr),
+    jobDesc: matchesPattern(detail.jobInfo.postDescription, config.expectJobDescRegExpStr),
+    city: expectCityList.length ? expectCityList.includes(listItem.cityName) : null,
+    experience: expectWorkExpList.length
+      ? expectWorkExpList.includes(listItem.jobExperience)
+      : null,
+    salary: salaryConfigured
+      ? isSalarySuit({
+          jobSalary: parseSalary(listItem.salaryDesc),
+          expectLow: config.expectSalaryLow,
+          expectHigh: config.expectSalaryHigh,
+          calculateWay: config.expectSalaryCalculateWay
+        })
+      : null,
+    companyAllow: enableCompanyAllowList ? allowlistMatched : null,
+    companyBlock: blockRegExp ? blockRegExp.test(listItem.brandName ?? '') : null
+  }
+}
+
+function previewRegexJob(
+  job,
+  config,
+  { enableCompanyAllowList, expectCompanies, blockRegExp, fieldMatches }
+) {
+  const { listItem, detail } = job
+  const evaluation = evaluateJobForRegexFilters({
+    job: {
+      companyName: listItem.brandName,
+      jobName: detail.jobInfo.jobName,
+      positionName: detail.jobInfo.positionName,
+      postDescription: detail.jobInfo.postDescription,
+      cityName: listItem.cityName,
+      jobExperience: listItem.jobExperience,
+      degreeName: listItem.degreeName,
+      salaryDesc: listItem.salaryDesc,
+      activeTimeDesc: detail.bossInfo.activeTimeDesc
+    },
+    config: {
+      enableCompanyAllowList,
+      expectCompanies,
+      blockCompanyNameRegExpStr: config.blockCompanyNameRegExpStr,
+      expectCityList: config.expectCityList,
+      expectWorkExpList: config.expectWorkExpList,
+      expectSalaryLow: config.expectSalaryLow,
+      expectSalaryHigh: config.expectSalaryHigh,
+      expectSalaryCalculateWay: config.expectSalaryCalculateWay,
+      expectJobNameRegExpStr: config.expectJobNameRegExpStr,
+      expectJobTypeRegExpStr: config.expectJobTypeRegExpStr,
+      expectJobDescRegExpStr: config.expectJobDescRegExpStr,
+      jobDetailRegExpMatchLogic: config.jobDetailRegExpMatchLogic,
+      markAsNotActiveSelectedTimeRange: config.markAsNotActiveSelectedTimeRange
+    }
+  })
+
+  const allowlistMatched = fieldMatches.companyAllow !== false
+
+  // 与脚本 getTempTargetJobIndexToCheckDetail 的列表阶段条件一致：
+  // 公司不在白名单时，只有能凭列表字段直接标记的职位才会点进详情。
+  const willOpenDetail =
+    allowlistMatched || listMismatchCanOpenDetail(listItem, config, blockRegExp)
+
+  if (!willOpenDetail) {
+    return {
+      action: 'skip',
+      willOpenDetail: false,
+      markOp: null,
+      reasons: evaluation.reasons
+    }
+  }
+
+  const conditionMap = buildNotSuitConditionMap(
+    evaluation.reasons.map((reason) => reason.code),
+    {
+      companyName: config.blockCompanyNameRegMatchStrategy,
+      active: config.jobNotActiveStrategy,
+      city: config.expectCityNotMatchStrategy,
+      workExp: config.expectWorkExpNotMatchStrategy,
+      jobDetail: config.jobNotMatchStrategy,
+      salary: config.expectSalaryNotMatchStrategy
+    }
+  )
+  const markCondition = pickNotSuitMarkCondition(conditionMap)
+
+  if (evaluation.matched) {
+    return { action: 'chat', willOpenDetail: true, markOp: null, reasons: [] }
+  }
+  // pickNotSuitMarkCondition 会把 NO_OP 命中也选出来（脚本随后什么也不做）；
+  // 只有真正的 BOSS / 本地标记才算「标记不合适」。
+  const markOp = markCondition ? conditionMap[markCondition] : null
+  if (markCondition && hasMarkStrategy(markOp)) {
+    const markReasonCode = NOT_SUIT_CONDITION_REASON_MAP[markCondition]
+    return {
+      action: 'mark',
+      willOpenDetail: true,
+      markOp,
+      markCondition,
+      markConditionLabel: MARK_CONDITION_LABELS[markCondition] ?? markCondition,
+      markReasonCode,
+      markReasonLabel: MARK_REASON_LABELS[markReasonCode] ?? '',
+      markOpLabel: MARK_OP_LABELS[markOp] ?? '',
+      reasons: evaluation.reasons
+    }
+  }
+  if (markCondition && markOp === MarkAsNotSuitOp.NO_OP) {
+    const markReasonCode = NOT_SUIT_CONDITION_REASON_MAP[markCondition]
+    return {
+      action: 'skip',
+      willOpenDetail: true,
+      markOp,
+      markCondition,
+      markConditionLabel: MARK_CONDITION_LABELS[markCondition] ?? markCondition,
+      markReasonCode,
+      markReasonLabel: MARK_REASON_LABELS[markReasonCode] ?? '',
+      markOpLabel: MARK_OP_LABELS[markOp],
+      reasons: evaluation.reasons
+    }
+  }
+  return {
+    action: 'skip',
+    willOpenDetail: true,
+    markOp: null,
+    reasons: evaluation.reasons
+  }
+}
+
+/**
+ * @param {Array<{listItem: object, detail: object}>} jobs
+ * @param {object} [config]
+ */
+export function buildFilterPreview(jobs, config = readBossConfig()) {
+  const mode = config.jobFilterMatchType === 'ai' ? 'ai' : 'regex'
+  const expectCompanies = values(config.expectCompanies)
+  const enableCompanyAllowList =
+    config.enableCompanyAllowList !== false && expectCompanies.length > 0
+  const blockRegExp = compileBlockRegExp(config.blockCompanyNameRegExpStr)
+
+  const filters = {
+    mode,
+    enableCompanyAllowList,
+    expectCompanies,
+    blockCompanyNameRegExpStr:
+      typeof config.blockCompanyNameRegExpStr === 'string'
+        ? config.blockCompanyNameRegExpStr
+        : '',
+    expectCityList: values(config.expectCityList),
+    expectWorkExpList: values(config.expectWorkExpList),
+    expectSalaryLow: config.expectSalaryLow ?? null,
+    expectSalaryHigh: config.expectSalaryHigh ?? null,
+    expectSalaryCalculateWay: config.expectSalaryCalculateWay ?? null,
+    expectJobNameRegExpStr:
+      typeof config.expectJobNameRegExpStr === 'string'
+        ? config.expectJobNameRegExpStr
+        : '',
+    expectJobDescRegExpStr:
+      typeof config.expectJobDescRegExpStr === 'string'
+        ? config.expectJobDescRegExpStr
+        : ''
+  }
+
+  const previews = {}
+  for (const job of jobs) {
+    const jobId = job?.listItem?.encryptJobId
+    if (!jobId) continue
+    const fieldMatches = computeFieldMatches(job, config, {
+      enableCompanyAllowList,
+      expectCompanies,
+      blockRegExp
+    })
+    if (mode === 'ai') {
+      previews[jobId] = {
+        action: 'unknown',
+        willOpenDetail: null,
+        markOp: null,
+        reasons: [],
+        fieldMatches
+      }
+      continue
+    }
+    previews[jobId] = {
+      ...previewRegexJob(job, config, {
+        enableCompanyAllowList,
+        expectCompanies,
+        blockRegExp,
+        fieldMatches
+      }),
+      fieldMatches
+    }
+  }
+
+  return { mode, filters, previews }
+}

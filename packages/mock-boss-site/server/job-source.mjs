@@ -28,12 +28,14 @@ const DEFAULT_CACHE_MS = 5000
 
 let cache = null
 
+export function resolveRuntimeHome() {
+  return process.env.GEEKGEEKRUN_HOME?.trim() || path.join(os.homedir(), '.geekgeekrun')
+}
+
 export function resolveDbPath() {
-  const runtimeHome =
-    process.env.GEEKGEEKRUN_HOME?.trim() || path.join(os.homedir(), '.geekgeekrun')
   return (
     process.env.MOCK_JOBS_DB?.trim() ||
-    path.join(runtimeHome, 'storage', 'public.db')
+    path.join(resolveRuntimeHome(), 'storage', 'public.db')
   )
 }
 

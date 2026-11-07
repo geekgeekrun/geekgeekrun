@@ -10,9 +10,12 @@
     "preview": "vite preview",
     "smoke": "node scripts/smoke-contract.mjs",
     "verify:automation": "node scripts/verify-automation-entry.mjs",
-    "generate:initial-jobs": "node scripts/generate-initial-jobs.mjs"
+    "generate:initial-jobs": "node scripts/generate-initial-jobs.mjs",
+    "preview:check": "node scripts/preview-contract.mjs"
   },
   "dependencies": {
+    "@geekgeekrun/sqlite-plugin": "workspace:*",
+    "@geekgeekrun/utils": "workspace:*",
     "vue": "2.7.16"
   },
   "devDependencies": {

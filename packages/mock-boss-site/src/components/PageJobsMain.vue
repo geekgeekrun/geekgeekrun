@@ -69,11 +69,16 @@
                   <li class="job-card-box">
                     <div class="job-info">
                       <div class="job-title clearfix">
-                        <a class="job-name" href="javascript:;" @click.prevent>{{ job.jobName }}</a>
-                        <span class="job-salary">{{ job.salaryDesc }}</span>
+                        <a
+                          class="job-name"
+                          href="javascript:;"
+                          @click.prevent
+                          v-html="highlightJobName(job)"
+                        ></a>
+                        <span class="job-salary" v-html="highlightSalary(job)"></span>
                       </div>
                       <ul class="tag-list">
-                        <li>{{ job.jobExperience }}</li>
+                        <li v-html="highlightExperience(job)"></li>
                         <li>{{ job.degreeName }}</li>
                         <li v-for="skill in job.skills" :key="skill">{{ skill }}</li>
                       </ul>
@@ -83,11 +88,49 @@
                         <div class="boss-logo">
                           <span class="logo-letter">{{ initialOf(job.brandName) }}</span>
                         </div>
-                        <span class="boss-name">{{ job.brandName }}</span>
+                        <span class="boss-name" v-html="highlightCompany(job.brandName, job)"></span>
                       </a>
                       <span class="company-location">
-                        {{ job.areaDistrict }}<template v-if="job.businessDistrict">·{{ job.businessDistrict }}</template>
+                        <span v-html="highlightCity(job)"></span><template v-if="job.businessDistrict">·{{ job.businessDistrict }}</template>
                       </span>
+                    </div>
+                    <div v-if="previewFor(job)" class="job-card-preview">
+                      <template v-if="preview.mode === 'ai'">
+                        <span class="mock-tag mock-tag-ai">AI 判定</span>
+                        <span class="mock-tag mock-tag-muted">需运行脚本</span>
+                        <span class="mock-tag mock-tag-detail">详情：AI 列表判定</span>
+                      </template>
+                      <template v-else>
+                        <span class="mock-tag" :class="actionTagClass(previewFor(job))">
+                          {{ actionTagText(previewFor(job)) }}
+                        </span>
+                        <span
+                          v-if="previewFor(job).markConditionLabel"
+                          class="mock-tag mock-tag-mark"
+                        >
+                          不合适依据：{{ previewFor(job).markConditionLabel }} → 记为：{{
+                            previewFor(job).markReasonLabel
+                          }}
+                        </span>
+                        <span
+                          v-if="previewFor(job).markOpLabel"
+                          class="mock-tag mock-tag-mark"
+                        >
+                          不合适处置：{{ previewFor(job).markOpLabel }}
+                        </span>
+                        <span
+                          v-for="reason in previewFor(job).reasons"
+                          :key="reason.code"
+                          class="mock-tag mock-tag-reason"
+                          >{{ reason.label }}</span
+                        >
+                        <span
+                          class="mock-tag mock-tag-detail"
+                          :class="{ 'mock-tag-muted': previewFor(job).willOpenDetail === false }"
+                        >
+                          {{ previewFor(job).willOpenDetail ? '将会查看详情' : '不会查看详情' }}
+                        </span>
+                      </template>
                     </div>
                   </li>
                 </div>
@@ -111,6 +154,8 @@
               :loading="detailLoading"
               :chat-visible="chatVisible"
               :show-not-suitable="mode === 'expect'"
+              :filter-preview="previewFor(currentJob)"
+              :filter-filters="preview.filters"
               @chat="handleChat"
               @close-chat="chatVisible = false"
             />
@@ -124,6 +169,11 @@
 <script>
 import FilterBar from './FilterBar.vue'
 import JobDetail from './JobDetail.vue'
+import {
+  highlightCompanyName,
+  highlightRegex,
+  highlightWhole
+} from '../utils/filter-highlight.mjs'
 
 const PAGE_ENDPOINT = '/wapi/zpgeek/pc/recommend/job/list.json'
 const SEARCH_ENDPOINT = '/wapi/zpgeek/search/joblist.json'
@@ -164,7 +214,12 @@ export default {
       listRequestSeq: 0,
       detailLoading: false,
       detailData: null,
-      chatVisible: false
+      chatVisible: false,
+      preview: {
+        mode: 'regex',
+        filters: { expectCompanies: [], blockCompanyNameRegExpStr: '' },
+        previews: {}
+      }
     }
   },
   computed: {
@@ -189,6 +244,68 @@ export default {
       // 脚本打开页面后会等这个响应判断登录态；mock 里固定返回已登录。
       requestJson('/wapi/zpuser/wap/getUserInfo.json').catch(() => {})
     },
+    async loadPreview() {
+      try {
+        const data = await requestJson('/mock/filter-preview')
+        this.preview = {
+          mode: data?.mode === 'ai' ? 'ai' : 'regex',
+          filters: data?.filters ?? { expectCompanies: [], blockCompanyNameRegExpStr: '' },
+          previews: data?.previews ?? {}
+        }
+      } catch (err) {
+        console.error('[mock-boss] 筛选预览加载失败', err)
+      }
+    },
+    previewFor(job) {
+      return this.preview.previews[job.encryptJobId] ?? null
+    },
+    fieldMatchesOf(job) {
+      return job ? this.previewFor(job)?.fieldMatches ?? {} : {}
+    },
+    highlightJobName(job) {
+      return highlightRegex(
+        job.jobName,
+        this.preview.filters.expectJobNameRegExpStr,
+        this.fieldMatchesOf(job).jobName
+      )
+    },
+    highlightSalary(job) {
+      return highlightWhole(job.salaryDesc, this.fieldMatchesOf(job).salary)
+    },
+    highlightExperience(job) {
+      return highlightWhole(job.jobExperience, this.fieldMatchesOf(job).experience)
+    },
+    highlightCity(job) {
+      return highlightWhole(job.areaDistrict, this.fieldMatchesOf(job).city)
+    },
+    highlightCompany(name, job) {
+      const matches = this.fieldMatchesOf(job)
+      return highlightCompanyName(name, {
+        ...this.preview.filters,
+        allowMatched: matches.companyAllow ?? null,
+        blockMatched: matches.companyBlock ?? null
+      })
+    },
+    actionTagText(preview) {
+      if (!preview) return ''
+      return (
+        {
+          chat: '会开聊',
+          mark: '标记不合适',
+          skip: '跳过',
+          unknown: 'AI 判定'
+        }[preview.action] ?? preview.action
+      )
+    },
+    actionTagClass(preview) {
+      if (!preview) return {}
+      return {
+        'mock-tag-success': preview.action === 'chat',
+        'mock-tag-danger': preview.action === 'mark',
+        'mock-tag-info': preview.action === 'skip',
+        'mock-tag-ai': preview.action === 'unknown'
+      }
+    },
     buildListUrl(page) {
       if (this.mode === 'search') {
         const query = encodeURIComponent(this.formData.query.trim())
@@ -207,6 +324,7 @@ export default {
         this.detailData = null
         this.hasMore = true
         nextPage = 1
+        this.loadPreview()
       }
 
       const seq = ++this.listRequestSeq
