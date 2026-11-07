@@ -34,6 +34,7 @@ pnpm --filter mock-boss-site dev
 |---|---|---|
 | `MOCK_JOBS_SOURCE` | `auto` | `auto` 先读库失败回退 JSON；`db` 只读库；`json` 强制用内置数据 |
 | `MOCK_JOBS_DB` | `$GEEKGEEKRUN_HOME/storage/public.db` | 直接指定要读的 `.db` 文件 |
+| `MOCK_BOSS_CONFIG` | 空 | 筛选预览使用的配置路径；配置页「测试筛选条件」会指向临时配置文件 |
 | `MOCK_JOBS_COUNT` | `300` | 读库时最多取多少个职位（JSON 模式不截断） |
 | `MOCK_JOBS_CACHE_MS` | `5000` | 数据缓存时长；设为 `0` 则每次请求都重读 |
 

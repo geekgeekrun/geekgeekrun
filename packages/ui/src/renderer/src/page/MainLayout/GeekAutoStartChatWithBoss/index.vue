@@ -1088,15 +1088,23 @@
         <div
           :style="{
             display: 'flex',
-            justifyContent: 'end',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '12px',
             maxWidth: '1000px',
             margin: '0 auto',
             paddingLeft: '20px',
             paddingRight: 'calc(20px + 16px)'
           }"
         >
-          <el-button @click="handleSave">仅保存配置</el-button>
-          <el-button type="primary" @click="handleSubmit"> 保存配置，并开始求职！ </el-button>
+          <div v-if="mockPreviewSupported" :style="{ display: 'flex', gap: '10px' }">
+            <el-button @click="handleTestFilters">测试筛选条件</el-button>
+            <el-button @click="handleSimulateRun">用当前配置模拟运行</el-button>
+          </div>
+          <div :style="{ display: 'flex', gap: '10px' }">
+            <el-button @click="handleSave">仅保存配置</el-button>
+            <el-button type="primary" @click="handleSubmit"> 保存配置，并开始求职！ </el-button>
+          </div>
         </div>
       </div>
     </div>
@@ -1512,8 +1520,19 @@ const runRecordId = ref(null)
 const runningOverlayRef = ref(null)
 const taskManagerStore = useTaskManagerStore()
 const CURRENT_WORKER_ID = 'geekAutoStartWithBossMain'
+const mockPreviewSupported = ref(false)
+const previewOpened = ref(false)
+let previewUpdateTimer: ReturnType<typeof setTimeout> | null = null
 
 onMounted(async () => {
+  electron.ipcRenderer
+    .invoke('mock-preview:supported')
+    .then((supported) => {
+      mockPreviewSupported.value = Boolean(supported)
+    })
+    .catch(() => {
+      mockPreviewSupported.value = false
+    })
   await taskManagerStore.getRunningTasks()
   const existingWorker = taskManagerStore.runningTasks?.find(
     (it) => it.workerId === CURRENT_WORKER_ID
@@ -1541,6 +1560,92 @@ function validateJobFilterMatchType(): boolean {
   }
   return true
 }
+
+function buildMockConfigPayload(): string {
+  const cloned = JSON.parse(JSON.stringify(formContent.value))
+  cloned.expectJobRegExpStr = undefined
+  cloned.expectCompanies = normalizeCommaSplittedStr(cloned.expectCompanies ?? '')
+  cloned.jobFilterLlmPrompt = String(cloned.jobFilterLlmPrompt ?? '').trim()
+  cloned.jobSourceList = formatJobSourceFormValueToConfig(cloned.__jobSourceList)
+  delete cloned.__jobSourceList
+  cloned.__completeCommonConfigMigration = pendingCommonConfigMigration.value
+  return JSON.stringify(cloned)
+}
+
+async function ensureFormValidForRun(): Promise<boolean> {
+  if (!validateJobFilterMatchType()) return false
+  try {
+    await formRef.value!.validate()
+  } catch (err) {
+    ElMessage.error({
+      message: '表单校验失败，请检查有误的内容',
+      grouping: true
+    })
+    console.log(err)
+    return false
+  }
+  return true
+}
+
+const handleTestFilters = async () => {
+  try {
+    await electron.ipcRenderer.invoke('mock-preview:open', buildMockConfigPayload())
+    previewOpened.value = true
+  } catch (err) {
+    ElMessage.error({
+      message: `打开 mock 筛选测试失败：${err instanceof Error ? err.message : err}`,
+      duration: 8000,
+      grouping: true
+    })
+  }
+}
+
+const handleSimulateRun = async () => {
+  if (!(await ensureFormValidForRun())) return
+  try {
+    runningOverlayRef.value?.show()
+    const { runRecordId: rrId, isAlreadyRunning } = await electron.ipcRenderer.invoke(
+      'simulate-geek-auto-start-chat-with-boss',
+      buildMockConfigPayload()
+    )
+    runRecordId.value = rrId ?? 0
+    if (isAlreadyRunning) {
+      ElMessage.warning({
+        message: alreadyRunningMessage('求职'),
+        duration: 8000,
+        grouping: true
+      })
+    }
+  } catch (err) {
+    runningOverlayRef.value?.hide()
+    ElMessage.error({
+      message: `模拟运行启动失败：${err instanceof Error ? err.message : err}`,
+      duration: 8000
+    })
+  }
+}
+
+watch(
+  formContent,
+  () => {
+    if (!previewOpened.value) return
+    if (previewUpdateTimer) clearTimeout(previewUpdateTimer)
+    previewUpdateTimer = setTimeout(() => {
+      previewUpdateTimer = null
+      electron.ipcRenderer
+        .invoke('mock-preview:update-config', buildMockConfigPayload())
+        .catch(() => void 0)
+    }, 300)
+  },
+  { deep: true }
+)
+
+onBeforeUnmount(() => {
+  if (previewUpdateTimer) {
+    clearTimeout(previewUpdateTimer)
+    previewUpdateTimer = null
+  }
+})
 
 const jobTypePickerVisible = ref(false)
 

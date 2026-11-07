@@ -215,6 +215,7 @@ export default {
       detailLoading: false,
       detailData: null,
       chatVisible: false,
+      previewTimer: null,
       preview: {
         mode: 'regex',
         filters: { expectCompanies: [], blockCompanyNameRegExpStr: '' },
@@ -232,9 +233,17 @@ export default {
     window.addEventListener('scroll', this.handleWindowScroll, { passive: true })
     this.loadUserInfo()
     this.loadList({ reset: true })
+    // 配置页打开的预览窗口带 ?live=1：轮询筛选预览，表单改动无需手动刷新
+    if (new URLSearchParams(window.location.search).get('live') === '1') {
+      this.previewTimer = window.setInterval(() => this.loadPreview(), 1000)
+    }
   },
   beforeDestroy() {
     window.removeEventListener('scroll', this.handleWindowScroll)
+    if (this.previewTimer) {
+      window.clearInterval(this.previewTimer)
+      this.previewTimer = null
+    }
   },
   methods: {
     initialOf(name) {

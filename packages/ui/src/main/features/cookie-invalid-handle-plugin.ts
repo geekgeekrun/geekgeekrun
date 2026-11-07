@@ -12,6 +12,8 @@ const runRecordId = minimist(process.argv.slice(2))['run-record-id'] ?? null
 export class CookieInvalidHandlePlugin {
   apply(hooks) {
     hooks.cookieWillSet.tapPromise('CookieInvalidHandlePlugin', async ({ cookies, browser } = {}) => {
+      // 模拟运行：mock 页面不需要真实登录态，跳过 cookie 格式检查与登录助手
+      if (process.env.GEEKGEEKRUN_SKIP_LOGIN_CHECK === '1') return
       let isValid = checkCookieListFormat(cookies)
       while (!isValid) {
         try {
@@ -70,6 +72,7 @@ export class CookieInvalidHandlePlugin {
       })
     })
     hooks.userInfoResponse.tapPromise('CookieInvalidHandlePlugin', async ({ userInfoResponse, browser } = {}) => {
+      if (process.env.GEEKGEEKRUN_SKIP_LOGIN_CHECK === '1') return
       if (userInfoResponse.code === 0) {
         sendToDaemon({
           type: 'worker-to-gui-message',

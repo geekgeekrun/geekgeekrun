@@ -4,7 +4,15 @@ import { createDaemonClient } from '@geekgeekrun/client-sdk'
 import { getReLaunchEntryArgs } from '../utils/relaunch-args'
 import minimist from 'minimist'
 
-export async function runCommon({ mode }) {
+export async function runCommon({
+  mode,
+  extraEnv = {},
+  createRunRecord = true
+}: {
+  mode: string
+  extraEnv?: Record<string, string>
+  createRunRecord?: boolean
+}) {
   // 此处原有一次 `user-process-register`（→ POST /api/sessions）。该端点在守护进程
   // 侧**不存在**（SessionsController 只有 @Get()），恒 404；而它带 needCallback: true，
   // 于是 sendToDaemon 抛错、后面的 start-worker 根本执行不到——点「运行」什么也不会发生。
@@ -32,14 +40,15 @@ export async function runCommon({ mode }) {
   // 创建运行记录改走守护进程 HTTP（P4 3.4）：此前这条唯一的写入跟着旧
   // worker_threads 读通道走，它是删除旧通道前最后一个消费方。
   const endpoint = readDaemonEndpoint()
-  const currentRunRecord = endpoint
-    ? await createDaemonClient({ endpoint: endpoint.endpoint, token: endpoint.token }).createRunRecord<{
-        id?: number
-      }>()
-    : undefined
+  const currentRunRecord =
+    createRunRecord && endpoint
+      ? await createDaemonClient({ endpoint: endpoint.endpoint, token: endpoint.token }).createRunRecord<{
+          id?: number
+        }>()
+      : undefined
   // 不再注入 GEEKGEEKRUND_NO_AUTO_RESTART_EXIT_CODE：是否重启已由**退出原因**决定。
   // 守护进程侧的兼容解析也已删除（该变量现已无任何读写方）。
-  const subProcessEnv = { ...process.env }
+  const subProcessEnv = { ...process.env, ...extraEnv }
   const args = [
     ...getReLaunchEntryArgs(),
     `--mode=${mode}`,

@@ -47,6 +47,10 @@ export default class DingtalkPlugin {
     clearTimeout(sendQueueTimer)
   }
   apply (hooks) {
+    if (process.env.GEEKGEEKRUN_DRY_RUN === '1') {
+      console.log('[DingtalkPlugin] dry-run, skip notifications.')
+      return
+    }
     if (!this.dingtalkAccessToken) {
       console.log(`[DingtalkPlugin] AccessToken is empty, which makes the plugin won't do anything.`)
       return

@@ -82,6 +82,10 @@ export function readLegacyCommonConfigFile() {
  * 没有需要迁移的内容时返回 changed=false，不写盘。
  */
 export function migrateBossConfigFile() {
+  // 模拟运行读的是临时覆盖配置，不需要也不应该迁移真实 boss.json
+  if (process.env.GEEKGEEKRUN_BOSS_CONFIG_OVERRIDE?.trim()) {
+    return { migrated: false, reason: 'override' }
+  }
   const bossPath = path.join(configFolderPath, 'boss.json')
   if (!fs.existsSync(bossPath)) return { migrated: false, reason: 'no-boss-config' }
 
@@ -144,6 +148,16 @@ export const ensureConfigFileExist = () => {
 }
 
 export const readConfigFile = (fileName) => {
+  if (fileName === 'boss.json') {
+    const overridePath = process.env.GEEKGEEKRUN_BOSS_CONFIG_OVERRIDE?.trim()
+    if (overridePath) {
+      try {
+        return JSON.parse(fs.readFileSync(overridePath, 'utf8'))
+      } catch {
+        // 覆盖文件损坏时退回真实配置，避免 worker 直接崩在读取阶段
+      }
+    }
+  }
   const joinedPath = path.join(configFolderPath, fileName)
   if (!fs.existsSync(
     joinedPath

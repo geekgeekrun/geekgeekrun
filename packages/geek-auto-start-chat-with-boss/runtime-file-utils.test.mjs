@@ -140,6 +140,35 @@ describe('readConfigFile', () => {
     const m = await loadModule()
     expect(m.readConfigFile('not-registered.json')).toBeNull()
   })
+
+  it('boss.json 读取走 GEEKGEEKRUN_BOSS_CONFIG_OVERRIDE', async () => {
+    const m = await loadModule({ config: { 'boss.json': { foo: 'real' } } })
+    const overridePath = path.join(ctx.homeDir, 'override-boss.json')
+    fs.writeFileSync(overridePath, JSON.stringify({ foo: 'override' }))
+    const prev = process.env.GEEKGEEKRUN_BOSS_CONFIG_OVERRIDE
+    process.env.GEEKGEEKRUN_BOSS_CONFIG_OVERRIDE = overridePath
+    try {
+      expect(m.readConfigFile('boss.json')).toEqual({ foo: 'override' })
+      expect(m.migrateBossConfigFile()).toEqual({ migrated: false, reason: 'override' })
+    } finally {
+      if (prev === undefined) delete process.env.GEEKGEEKRUN_BOSS_CONFIG_OVERRIDE
+      else process.env.GEEKGEEKRUN_BOSS_CONFIG_OVERRIDE = prev
+    }
+  })
+
+  it('覆盖文件损坏时退回真实 boss.json', async () => {
+    const m = await loadModule({ config: { 'boss.json': { foo: 'real' } } })
+    const overridePath = path.join(ctx.homeDir, 'broken-override.json')
+    fs.writeFileSync(overridePath, '{ broken')
+    const prev = process.env.GEEKGEEKRUN_BOSS_CONFIG_OVERRIDE
+    process.env.GEEKGEEKRUN_BOSS_CONFIG_OVERRIDE = overridePath
+    try {
+      expect(m.readConfigFile('boss.json')).toEqual({ foo: 'real' })
+    } finally {
+      if (prev === undefined) delete process.env.GEEKGEEKRUN_BOSS_CONFIG_OVERRIDE
+      else process.env.GEEKGEEKRUN_BOSS_CONFIG_OVERRIDE = prev
+    }
+  })
 })
 
 describe('storage 文件', () => {

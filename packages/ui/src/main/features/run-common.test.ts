@@ -129,6 +129,30 @@ describe('runCommon —— 新任务编排', () => {
     ])
   })
 
+  it('模拟运行：注入额外 env 且不创建运行记录', async () => {
+    process.env.NODE_ENV = 'production'
+    const res = await runCommon({
+      mode: 'auto-chat',
+      createRunRecord: false,
+      extraEnv: {
+        GEEKGEEKRUN_DRY_RUN: '1',
+        GEEKGEEKRUN_MOCK_BOSS_URL: 'http://127.0.0.1:5180',
+        GEEKGEEKRUN_BOSS_CONFIG_OVERRIDE: '/tmp/mock-boss.json'
+      }
+    })
+
+    expect(res).toEqual({ runRecordId: undefined })
+    expect(createDaemonClient).not.toHaveBeenCalled()
+    const startWorkerCall = sendToDaemon.mock.calls.find(
+      ([p]) => (p as { type: string }).type === 'start-worker'
+    )!
+    const payload = startWorkerCall[0] as { args: string[]; env: Record<string, string> }
+    expect(payload.args).toEqual(['--mode=auto-chat', '--run-record-id=0'])
+    expect(payload.env.GEEKGEEKRUN_DRY_RUN).toBe('1')
+    expect(payload.env.GEEKGEEKRUN_MOCK_BOSS_URL).toBe('http://127.0.0.1:5180')
+    expect(payload.env.GEEKGEEKRUN_BOSS_CONFIG_OVERRIDE).toBe('/tmp/mock-boss.json')
+  })
+
   it('锁文件缺失（守护进程未启动）时兜底 run-record-id=0 且不创建客户端', async () => {
     process.env.NODE_ENV = 'production'
     readDaemonEndpoint.mockReturnValue(null)

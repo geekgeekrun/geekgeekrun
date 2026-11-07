@@ -111,3 +111,20 @@ describe('daemonGet / daemonPost', () => {
     await expect(daemonPost('/api/records/y', {})).rejects.toThrow(/HTTP 400 nope/)
   })
 })
+
+describe('dry-run', () => {
+  it('模拟运行不读写真实守护进程', async () => {
+    const spy = vi.fn()
+    globalThis.fetch = spy as never
+    const prev = process.env.GEEKGEEKRUN_DRY_RUN
+    process.env.GEEKGEEKRUN_DRY_RUN = '1'
+    try {
+      await expect(daemonGet('/api/records/x')).resolves.toBeNull()
+      await expect(daemonPost('/api/records/y', {})).resolves.toBeUndefined()
+      expect(spy).not.toHaveBeenCalled()
+    } finally {
+      if (prev === undefined) delete process.env.GEEKGEEKRUN_DRY_RUN
+      else process.env.GEEKGEEKRUN_DRY_RUN = prev
+    }
+  })
+})

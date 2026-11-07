@@ -67,6 +67,8 @@ const defaultConfigPath = path.resolve(
 )
 
 export function resolveBossConfigPath() {
+  const override = process.env.MOCK_BOSS_CONFIG?.trim()
+  if (override) return override
   return path.join(resolveRuntimeHome(), 'config', 'boss.json')
 }
 

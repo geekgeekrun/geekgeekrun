@@ -35,7 +35,13 @@ function buildHeaders(token: string): Record<string, string> {
   return { Authorization: `Bearer ${token}` }
 }
 
+function isDryRun(): boolean {
+  return process.env.GEEKGEEKRUN_DRY_RUN === '1'
+}
+
 export async function daemonGet<T>(path: string): Promise<T> {
+  // 模拟运行：不读真实历史记录，也不把空历史当成真实去重依据
+  if (isDryRun()) return null as T
   const ep = readDaemonEndpoint()
   if (!ep) throw new Error('[sqlite-plugin] daemon 未启动（daemon.lock 缺失）')
   const res = await fetch(`${ep.endpoint}${path}`, {
@@ -57,6 +63,8 @@ export async function daemonGet<T>(path: string): Promise<T> {
 }
 
 export async function daemonPost<T>(path: string, body: unknown): Promise<T> {
+  // 模拟运行：开聊/标记/AI 匹配等写入全部丢弃
+  if (isDryRun()) return undefined as T
   const ep = readDaemonEndpoint()
   if (!ep) throw new Error('[sqlite-plugin] daemon 未启动（daemon.lock 缺失）')
   const res = await fetch(`${ep.endpoint}${path}`, {
