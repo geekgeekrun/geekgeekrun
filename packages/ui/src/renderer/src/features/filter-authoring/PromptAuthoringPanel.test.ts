@@ -22,9 +22,7 @@ beforeEach(() => {
     filterAuthoring: {
       buildPrompt,
       generateRules,
-      explainFilters,
-      evaluate: vi.fn(),
-      evaluateAi: vi.fn()
+      explainFilters
     },
     getDaemonEndpoint: vi.fn().mockResolvedValue(null)
   })

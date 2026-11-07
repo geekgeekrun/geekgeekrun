@@ -1095,13 +1095,11 @@
             paddingRight: 'calc(20px + 16px)'
           }"
         >
-          <el-button @click="matchTestVisible = true">职位匹配测试</el-button>
           <el-button @click="handleSave">仅保存配置</el-button>
           <el-button type="primary" @click="handleSubmit"> 保存配置，并开始求职！ </el-button>
         </div>
       </div>
     </div>
-    <FilterMatchTestDialog v-model="matchTestVisible" :form="formContent" />
     <JobTypePickerDialog v-model="jobTypePickerVisible" @apply="applyJobTypeRegExp" />
     <div
       class="running-overlay__wrap"
@@ -1170,7 +1168,6 @@ import mittBus from '../../../utils/mitt'
 import CityChooser from './components/CityChooser.vue'
 import PromptAuthoringPanel from '@renderer/features/filter-authoring/PromptAuthoringPanel.vue'
 import FilterAssetDrawer from '@renderer/features/filter-authoring/FilterAssetDrawer.vue'
-import FilterMatchTestDialog from '@renderer/features/filter-authoring/FilterMatchTestDialog.vue'
 import JobTypePickerDialog from '@renderer/features/filter-authoring/JobTypePickerDialog.vue'
 import NotSuitStrategyCard from '@renderer/features/filter-authoring/NotSuitStrategyCard.vue'
 import {
@@ -1545,7 +1542,6 @@ function validateJobFilterMatchType(): boolean {
   return true
 }
 
-const matchTestVisible = ref(false)
 const jobTypePickerVisible = ref(false)
 
 // 历史记录 / 收藏抽屉：展示哪一类由当前选中的筛选方式决定（regex → 正则，ai → Prompt）

@@ -842,16 +842,6 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await expect(preview).toBeHidden()
   })
 
-  test('职位匹配测试弹窗可正常打开', async () => {
-    await launchWithBoss()
-    await page.getByRole('button', { name: '职位匹配测试' }).click()
-    const dialog = page.getByRole('dialog', { name: '职位匹配测试' })
-    await expect(dialog).toBeVisible()
-    await expect(dialog.getByRole('button', { name: '正则测试' })).toBeVisible()
-    await dialog.getByRole('button', { name: '关闭', exact: true }).click()
-    await expect(dialog).toBeHidden()
-  })
-
   test('从当前字符串/正则匹配规则生成 Prompt：预览确认后才回填', async () => {
     await launchWithBoss({ expectJobNameRegExpStr: '前端', expectCityList: ['北京'] })
     await page.getByRole('tab', { name: 'AI匹配' }).click()

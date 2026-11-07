@@ -46,36 +46,6 @@ declare global {
             delta: string
           }) => void
         ) => () => void
-        evaluate: (payload: {
-          config?: Record<string, unknown>
-          jobs?: Array<Record<string, unknown>>
-          skipMissingFields?: boolean
-        }) => Promise<
-          Array<{
-            job: Record<string, unknown>
-            result: {
-              matched: boolean
-              reasons: Array<{ code: string; label: string; detail: string }>
-              skipped: Array<{ code: string; label: string }>
-            }
-          }>
-        >
-        evaluateAi: (payload: {
-          config?: Record<string, unknown>
-          jobs?: Array<Record<string, unknown>>
-          prompt: string
-        }) => Promise<
-          Array<{
-            job: Record<string, unknown>
-            result: {
-              matched: boolean
-              status: 'match' | 'mismatch' | 'unknown'
-              reason: string
-              reasonType: string
-              reasons: Array<{ code: string; label: string; detail: string }>
-            }
-          }>
-        >
       }
     }
   }

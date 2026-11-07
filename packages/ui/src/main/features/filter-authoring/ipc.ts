@@ -13,12 +13,7 @@ import {
   buildFilterExplanationMessages,
   pickFilterExplanationConfig
 } from '@geekgeekrun/geek-auto-start-chat-with-boss/filter-explainer.mjs'
-import { evaluateJobForRegexFilters } from '@geekgeekrun/geek-auto-start-chat-with-boss/filter-evaluator.mjs'
-import {
-  classifyJobListWithLlm,
-  pickUsableLlmConfig,
-  toListJobView
-} from '@geekgeekrun/geek-auto-start-chat-with-boss/llm-job-filter.mjs'
+import { pickUsableLlmConfig } from '@geekgeekrun/geek-auto-start-chat-with-boss/llm-job-filter.mjs'
 import {
   completes,
   completesStream,
@@ -30,9 +25,7 @@ export const FILTER_AUTHORING_CHANNELS = {
   buildPrompt: 'filter-authoring:build-prompt',
   generateRules: 'filter-authoring:generate-rules',
   explainFilters: 'filter-authoring:explain-filters',
-  explainFiltersChunk: 'filter-authoring:explain-filters-chunk',
-  evaluate: 'filter-authoring:evaluate',
-  evaluateAi: 'filter-authoring:evaluate-ai'
+  explainFiltersChunk: 'filter-authoring:explain-filters-chunk'
 } as const
 
 type PromptBuildPayload = {
@@ -46,13 +39,6 @@ type PromptBuildPayload = {
 type RuleGeneratePayload = { prompt?: string }
 
 type FilterExplainPayload = { config?: Record<string, unknown>; requestId?: string }
-
-type EvaluatePayload = {
-  config?: Record<string, unknown>
-  jobs?: Array<Record<string, unknown>>
-  skipMissingFields?: boolean
-  prompt?: string
-}
 
 async function getLlmConfig() {
   return pickUsableLlmConfig(await readConfig<unknown>('llm.json'))
@@ -78,7 +64,7 @@ async function polishPrompt(localDraft: string, conditions: Record<string, unkno
 }
 
 /**
- * Prompt 生成、Prompt→正则、匹配测试共用的主进程 IPC。
+ * Prompt 生成、Prompt→正则、筛选解释共用的主进程 IPC。
  * 渲染层不接触 llm.json / API key，也不直接 import worker 包。
  */
 export function registerFilterAuthoringIpc(): () => void {
@@ -152,59 +138,16 @@ export function registerFilterAuthoringIpc(): () => void {
     return { explanation, reasoning: reasoning.trim() }
   }
 
-  const onEvaluate = async (_: unknown, payload: EvaluatePayload = {}) => {
-    const jobs = Array.isArray(payload.jobs) ? payload.jobs : []
-    const config = payload.config ?? {}
-    const skipMissingFields = payload.skipMissingFields === true
-    return jobs.map((job) => ({
-      job,
-      result: evaluateJobForRegexFilters({ job, config, skipMissingFields })
-    }))
-  }
-
-  const onEvaluateAi = async (_: unknown, payload: EvaluatePayload = {}) => {
-    const prompt = typeof payload.prompt === 'string' ? payload.prompt.trim() : ''
-    if (!prompt) throw new Error('PROMPT_REQUIRED')
-    const config = await getLlmConfig()
-    if (!config) throw new Error('LLM_CONFIG_MISSING')
-    const jobs = Array.isArray(payload.jobs) ? payload.jobs : []
-    if (!jobs.length) return []
-    const listJobs = jobs.map((job, index) => toListJobView({ ...job, __index: index }))
-    const decisions = await classifyJobListWithLlm({ llmConfig: config, prompt, jobs: listJobs })
-    return jobs.map((job, index) => {
-      const decision = decisions[index] ?? { status: 'unknown', reasonType: 'other', reason: '' }
-      return {
-        job,
-        result: {
-          matched: decision.status === 'match',
-          status: decision.status,
-          reason: decision.reason,
-          reasonType: decision.reasonType,
-          reasons:
-            decision.status === 'mismatch'
-              ? [{ code: decision.reasonType, label: decision.reason || 'AI 判定不符合', detail: '' }]
-              : []
-        }
-      }
-    })
-  }
-
   ipcMain.removeHandler(FILTER_AUTHORING_CHANNELS.buildPrompt)
   ipcMain.removeHandler(FILTER_AUTHORING_CHANNELS.generateRules)
   ipcMain.removeHandler(FILTER_AUTHORING_CHANNELS.explainFilters)
-  ipcMain.removeHandler(FILTER_AUTHORING_CHANNELS.evaluate)
-  ipcMain.removeHandler(FILTER_AUTHORING_CHANNELS.evaluateAi)
   ipcMain.handle(FILTER_AUTHORING_CHANNELS.buildPrompt, onBuildPrompt)
   ipcMain.handle(FILTER_AUTHORING_CHANNELS.generateRules, onGenerateRules)
   ipcMain.handle(FILTER_AUTHORING_CHANNELS.explainFilters, onExplainFilters)
-  ipcMain.handle(FILTER_AUTHORING_CHANNELS.evaluate, onEvaluate)
-  ipcMain.handle(FILTER_AUTHORING_CHANNELS.evaluateAi, onEvaluateAi)
 
   return () => {
     ipcMain.removeHandler(FILTER_AUTHORING_CHANNELS.buildPrompt)
     ipcMain.removeHandler(FILTER_AUTHORING_CHANNELS.generateRules)
     ipcMain.removeHandler(FILTER_AUTHORING_CHANNELS.explainFilters)
-    ipcMain.removeHandler(FILTER_AUTHORING_CHANNELS.evaluate)
-    ipcMain.removeHandler(FILTER_AUTHORING_CHANNELS.evaluateAi)
   }
 }
