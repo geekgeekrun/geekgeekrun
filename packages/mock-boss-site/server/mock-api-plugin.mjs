@@ -3,13 +3,20 @@
  *
  * 页面和自动化脚本都按真实站点的 wapi 路径发请求，这样脚本里
  * 「等某个接口响应」的逻辑在 mock 模式下可以直接命中本地服务。
- * 职位数据由 server/job-source.mjs 直接从本程序的运行时职位库只读查询，
- * 不落静态快照、不写数据库。
+ * 职位数据由 server/job-source.mjs 读取：默认只读本程序的运行时职位库，
+ * 空库时回退到内置 data/jobs.json；不写数据库。
+ *
+ * 另暴露 /mock/state 与 /mock/reset 两个调试端点，供 E2E 断言开聊请求
+ * 已经到达 mock 页面，而不必去读应用数据库。
  */
 import { loadMockJobs } from './job-source.mjs'
 
 const DEFAULT_PAGE_SIZE = 10
 const RESPONSE_DELAY_MS = 120
+
+const runtimeState = {
+  chatRequests: []
+}
 
 function getDataset() {
   try {
@@ -48,10 +55,31 @@ export function mockBossApiPlugin() {
     name: 'mock-boss-api',
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
-        if (!req.url || !req.url.startsWith('/wapi/')) return next()
+        if (!req.url) return next()
 
         const url = new URL(req.url, 'http://127.0.0.1')
         const pathname = url.pathname
+
+        // E2E / 冒烟用的状态端点，不属于 BOSS 的 wapi 契约
+        if (pathname === '/mock/state') {
+          const dataset = getDataset()
+          sendJson(res, 200, {
+            source: dataset.error ? 'error' : dataset.source,
+            total: dataset.jobs?.length ?? 0,
+            error: dataset.error ?? null,
+            chatRequests: runtimeState.chatRequests.length,
+            lastChatJobId:
+              runtimeState.chatRequests[runtimeState.chatRequests.length - 1]?.jobId ?? null
+          })
+          return
+        }
+        if (pathname === '/mock/reset') {
+          runtimeState.chatRequests = []
+          sendJson(res, 200, { code: 0, message: 'Success', zpData: {} })
+          return
+        }
+
+        if (!pathname.startsWith('/wapi/')) return next()
 
         // 登录态：脚本打开页面后必须看到这个响应，否则会判定登录失效
         if (pathname === '/wapi/zpuser/wap/getUserInfo.json') {
@@ -131,6 +159,10 @@ export function mockBossApiPlugin() {
 
         // 立即沟通
         if (pathname === '/wapi/zpgeek/friend/add.json') {
+          runtimeState.chatRequests.push({
+            jobId: url.searchParams.get('jobId') || '',
+            at: new Date().toISOString()
+          })
           withDelay(() =>
             sendJson(res, 200, {
               code: 0,

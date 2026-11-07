@@ -9,7 +9,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "smoke": "node scripts/smoke-contract.mjs",
-    "verify:automation": "node scripts/verify-automation-entry.mjs"
+    "verify:automation": "node scripts/verify-automation-entry.mjs",
+    "generate:initial-jobs": "node scripts/generate-initial-jobs.mjs"
   },
   "dependencies": {
     "vue": "2.7.16"

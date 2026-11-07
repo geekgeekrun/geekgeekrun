@@ -1,9 +1,11 @@
 /**
- * Mock 页面的职位数据源：直接只读查询本程序的运行时职位库。
+ * Mock 页面的职位数据源。
  *
- * 不做静态快照、不落任何新数据。每次请求命中缓存就复用，过期（默认 5s）
- * 后重新从 `$GEEKGEEKRUN_HOME/storage/public.db` 读取；库里有新职位，
- * 刷新页面就能看到。
+ * 默认直接只读查询本程序的运行时职位库；库不存在或没有可用记录时，
+ * 回退到 `data/jobs.json`（随仓库提交的脱敏初始数据）。E2E 用
+ * `MOCK_JOBS_SOURCE=json` 强制走内置数据，保证空运行时目录也能跑。
+ *
+ * 每次请求命中缓存就复用，过期（默认 5s）后重新读取。
  *
  * 用 sqlite3 CLI 而不是 better-sqlite3：mock 的 dev server 和 daemon /
  * Electron 用的是不同 Node ABI，直接 require 原生模块会踩 ABI 不匹配。
@@ -12,6 +14,14 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const BUNDLED_JOBS_PATH = path.join(
+  path.dirname(fileURLToPath(import.meta.url)),
+  '..',
+  'data',
+  'jobs.json'
+)
 
 const DEFAULT_JOB_COUNT = 300
 const DEFAULT_CACHE_MS = 5000
@@ -72,7 +82,7 @@ const DROP_JOB_FIELDS = [
   'latitude'
 ]
 
-function runQuery(dbPath, sql) {
+export function runQuery(dbPath, sql) {
   let raw
   try {
     raw = execFileSync(
@@ -106,6 +116,11 @@ function readRows(dbPath, jobCount) {
   const jobs = jobRows
     .map((row) => parseJson(row.jobJson))
     .filter((job) => job?.encryptId)
+  return readRowsForJobs(dbPath, jobs)
+}
+
+/** 给一批已解析的职位补齐招聘者/公司快照，供生成脚本复用。 */
+export function readRowsForJobs(dbPath, jobs) {
   if (!jobs.length) return []
 
   const jobIds = [...new Set(jobs.map((job) => job.encryptId))]
@@ -154,7 +169,7 @@ function readRows(dbPath, jobCount) {
   }))
 }
 
-function buildJobs(rows, jobCount) {
+export function buildJobs(rows, jobCount) {
   const seenJobIds = new Set()
   const bossIdMap = new Map()
   const brandIdMap = new Map()
@@ -257,10 +272,43 @@ function buildJobs(rows, jobCount) {
   return jobs
 }
 
+function buildDataset(jobs, { source, dbPath = null } = {}) {
+  return {
+    jobs,
+    dbPath,
+    source,
+    total: jobs.length,
+    loadedAt: new Date().toISOString()
+  }
+}
+
+function readBundledJobs() {
+  const parsed = JSON.parse(fs.readFileSync(BUNDLED_JOBS_PATH, 'utf8'))
+  const jobs = Array.isArray(parsed?.jobs) ? parsed.jobs : []
+  if (!jobs.length) {
+    throw new Error(`内置 mock 职位数据为空：${BUNDLED_JOBS_PATH}`)
+  }
+  return jobs
+}
+
+function resolveJobSource() {
+  const raw = (process.env.MOCK_JOBS_SOURCE || 'auto').trim().toLowerCase()
+  if (raw === 'auto' || raw === 'db' || raw === 'json') return raw
+  throw new Error(`MOCK_JOBS_SOURCE 只能是 auto / db / json，收到：${raw}`)
+}
+
+function cacheAndReturn(data) {
+  cache = { at: Date.now(), data }
+  return data
+}
+
 /**
  * 读取 mock 职位数据。
  *
- * @returns {{ jobs: object[], dbPath: string, total: number, loadedAt: string }}
+ * `MOCK_JOBS_SOURCE=json` 强制用内置数据（E2E 空库场景）；
+ * `=db` 只读职位库，读不到直接报错；默认 `auto` 先读库、失败回退 JSON。
+ *
+ * @returns {{ jobs: object[], dbPath: string|null, source: 'db'|'json', total: number, loadedAt: string }}
  */
 export function loadMockJobs() {
   const cacheMs = Math.max(
@@ -271,25 +319,35 @@ export function loadMockJobs() {
     return cache.data
   }
 
+  const source = resolveJobSource()
+  if (source === 'json') {
+    return cacheAndReturn(buildDataset(readBundledJobs(), { source: 'json' }))
+  }
+
   const dbPath = resolveDbPath()
   if (!fs.existsSync(dbPath)) {
-    throw new Error(
-      `找不到运行时数据库：${dbPath}。用 GEEKGEEKRUN_HOME 指向运行时目录，或用 MOCK_JOBS_DB 直接指定 .db 文件`
-    )
+    if (source === 'db') {
+      throw new Error(
+        `找不到运行时数据库：${dbPath}。用 GEEKGEEKRUN_HOME 指向运行时目录，或用 MOCK_JOBS_DB 直接指定 .db 文件`
+      )
+    }
+    console.warn(`[mock] 运行时数据库不存在（${dbPath}），回退到内置 data/jobs.json`)
+    return cacheAndReturn(buildDataset(readBundledJobs(), { source: 'json' }))
   }
 
-  const jobCount = Math.max(10, Number(process.env.MOCK_JOBS_COUNT) || DEFAULT_JOB_COUNT)
-  const jobs = buildJobs(readRows(dbPath, jobCount), jobCount)
-  if (jobs.length === 0) {
-    throw new Error('职位库里没有可用的完整职位记录（需要职位、招聘者、公司三份数据齐全）')
+  try {
+    const jobCount = Math.max(10, Number(process.env.MOCK_JOBS_COUNT) || DEFAULT_JOB_COUNT)
+    const jobs = buildJobs(readRows(dbPath, jobCount), jobCount)
+    if (jobs.length === 0) {
+      throw new Error('职位库里没有可用的完整职位记录（需要职位、招聘者、公司三份数据齐全）')
+    }
+    return cacheAndReturn(buildDataset(jobs, { source: 'db', dbPath }))
+  } catch (err) {
+    if (source === 'db') throw err
+    const reason = err instanceof Error ? err.message : String(err)
+    console.warn(`[mock] 读取职位库失败，回退到内置 data/jobs.json：${reason}`)
+    const data = buildDataset(readBundledJobs(), { source: 'json' })
+    data.fallbackReason = reason
+    return cacheAndReturn(data)
   }
-
-  const data = {
-    jobs,
-    dbPath,
-    total: jobs.length,
-    loadedAt: new Date().toISOString()
-  }
-  cache = { at: Date.now(), data }
-  return data
 }

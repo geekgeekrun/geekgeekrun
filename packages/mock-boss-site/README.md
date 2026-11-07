@@ -3,11 +3,14 @@
 本地 Mock 的 BOSS 直聘职位列表页，用来调试 `geek-auto-start-chat-with-boss` 的
 自动开聊流程。页面结构、Vue 实例字段和 wapi 路径都对齐真实站点。
 
-职位数据由 dev server **直接只读查询本程序的运行时职位库**
-（`server/job-source.mjs`），不生成快照文件、不写数据库；库里有新职位，
-刷新页面即可看到（默认 5 秒缓存）。脱敏在每次读取时完成：招聘者姓名统一成
-「招聘者」，头像与公司 logo 丢弃，职位 / 招聘者 / 公司 / 地址 id 换成
-`mock-*`，地图 URL、经纬度、公司介绍、职位描述里的邮箱 / 手机号 / 外链移除。
+职位数据默认由 dev server **直接只读查询本程序的运行时职位库**
+（`server/job-source.mjs`）；库不存在或没有可用记录时，回退到仓库内置的
+`data/jobs.json`（50 条脱敏初始职位，E2E 的空库场景就靠它）。不写数据库；
+库里有新职位，刷新页面即可看到（默认 5 秒缓存）。
+
+脱敏在读取 / 生成时完成：招聘者姓名统一成「招聘者」，头像与公司 logo 丢弃，
+职位 / 招聘者 / 公司 / 地址 id 换成 `mock-*`，地图 URL、经纬度、公司介绍、
+职位描述里的邮箱 / 手机号 / 外链移除。
 
 - 技术栈：Vue 2.7 + Vite（Vue 2 的 `__vue__` 是自动开聊脚本读取职位数据的入口）
 - 默认地址：`http://127.0.0.1:5180/web/geek/jobs`
@@ -15,25 +18,35 @@
 
 ## 启动
 
-```bash
-cd packages/mock-boss-site
-pnpm install --ignore-workspace   # 独立安装，不参与仓库 workspace 的 lockfile
-pnpm dev
-```
+先在仓库根安装依赖，然后：
 
-如果仓库根已经装好依赖，也可以在根目录执行 `pnpm install`，之后直接
-`pnpm --filter mock-boss-site dev`。
+```bash
+pnpm --filter mock-boss-site dev
+```
 
 可调的环境变量：
 
 | 变量 | 默认 | 作用 |
 |---|---|---|
+| `MOCK_JOBS_SOURCE` | `auto` | `auto` 先读库失败回退 JSON；`db` 只读库；`json` 强制用内置数据 |
 | `MOCK_JOBS_DB` | `$GEEKGEEKRUN_HOME/storage/public.db` | 直接指定要读的 `.db` 文件 |
-| `MOCK_JOBS_COUNT` | `300` | 最多取多少个职位 |
+| `MOCK_JOBS_COUNT` | `300` | 读库时最多取多少个职位（JSON 模式不截断） |
 | `MOCK_JOBS_CACHE_MS` | `5000` | 数据缓存时长；设为 `0` 则每次请求都重读 |
 
-> 读取依赖本机的 `sqlite3` 命令行工具；没有的话先安装（macOS 自带）。
+> 读库依赖本机的 `sqlite3` 命令行工具；没有的话先安装（macOS 自带）。
 > 数据库只读打开，不会影响正在运行的守护进程。
+
+### 内置初始数据
+
+`data/jobs.json` 由 `scripts/generate-initial-jobs.mjs` 从本机职位库随机抽取
+50 条（默认 30 条前端开发工程师 + 20 条其他职位），再复用同一套构建逻辑脱敏。
+需要重新生成时：
+
+```bash
+pnpm --filter mock-boss-site generate:initial-jobs
+# 或指定数量 / 随机种子
+node packages/mock-boss-site/scripts/generate-initial-jobs.mjs --frontend 30 --others 20 --seed 20261107
+```
 
 ## 让自动开聊脚本跑在 mock 页面上
 
@@ -60,11 +73,12 @@ pnpm start
 首次启动会用模板生成一份默认配置；要测 AI 筛选，把真实的
 `~/.geekgeekrun/config/llm.json` 复制过去即可。
 
-注意：隔离只针对**写入**。mock dev server 仍要读真实职位库，如果它也继承了
-同一个临时 `GEEKGEEKRUN_HOME`，需要单独指定：
+注意：隔离只针对**写入**。mock dev server 默认仍要读真实职位库；如果它也继承了
+同一个临时 `GEEKGEEKRUN_HOME`，要么单独指定库路径，要么直接用内置数据：
 
 ```bash
 MOCK_JOBS_DB=$HOME/.geekgeekrun/storage/public.db pnpm --filter mock-boss-site dev
+MOCK_JOBS_SOURCE=json pnpm --filter mock-boss-site dev
 ```
 
 ## 页面能力
@@ -75,19 +89,35 @@ MOCK_JOBS_DB=$HOME/.geekgeekrun/storage/public.db pnpm --filter mock-boss-site d
 - **详情联动**：点击左侧卡片请求 `/wapi/zpgeek/job/detail.json`，
   右侧 `.job-detail-box` 的 `__vue__.data` 更新为
   `{ jobInfo, bossInfo, brandComInfo }`。
-- **立即沟通**：点击后请求 `/wapi/zpgeek/friend/add.json?jobId=...` 并弹出一个
-  mock 对话框；点「取消」关闭，不会联系任何人。
+- **立即沟通**：点击后请求 `/wapi/zpgeek/friend/add.json?jobId=...`，展示与真实
+  站点一致的全局遮罩「已向BOSS发送消息」，带「留在页」「继续沟通」两个按钮；
+  不会联系任何人。
+- **标记不合适**：入口只在两个求职期望 tab（`.not-suitable`）出现；点击后展示
+  「选择原因，减少不合适职位推荐」弹窗，原因来自 `negativefeedback/reasons.json`，
+  确定后 POST `negativefeedback/save.json`。
 - **筛选条**：URL 无关的城市/薪资/经验/学历/行业/规模下拉只为兼容脚本的
   `setFilterCondition` 流程，点击只改外观，不过滤数据。
 
 ### 刻意不做的部分
 
-- 不渲染 `.not-suitable`（「不合适」按钮）。脚本在按钮不存在时会退回本地标记；
-  渲染它反而会让脚本去等 `negativefeedback/*.json` 的 UI 标记流程。
 - 不加载真实图片、地图、埋点、登录 SDK，所有请求都在本机闭环。
 - `pnpm preview` 只提供静态产物，不带 `/wapi` 假后端；请用 `pnpm dev`。
 
 ## 验证
+
+### 开聊脚本 E2E
+
+根目录的 Playwright E2E 已包含 `e2e/mock-auto-chat.spec.ts`：测试自己启动
+mock 站点（`MOCK_JOBS_SOURCE=json`，不依赖本机职位库），用隔离运行时目录启动
+打包应用，真实 worker 打开 mock 职位页并完成一次开聊，最后通过 mock 站点的
+`GET /mock/state` 断言 `friend/add` 已到达。运行前提与其它 E2E 相同：
+
+```bash
+pnpm --filter geekgeekrun-ui build:unpack
+env -u ELECTRON_RUN_AS_NODE pnpm exec playwright test mock-auto-chat.spec.ts --workers=1
+```
+
+### 手工冒烟
 
 `smoke` / `verify:automation` 需要 mock dev server 已经在运行。
 

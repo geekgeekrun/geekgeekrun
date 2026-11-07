@@ -1,0 +1,108 @@
+import { test, expect } from '@playwright/test'
+import type { ElectronApplication, Page } from '@playwright/test'
+import fs from 'node:fs'
+import { createIsolatedRuntimeDir, launchApp, closeApp } from './fixtures/electron-app'
+import {
+  resolveTestChromiumPath,
+  seedLastUsedBrowserRecord,
+  seedBossCookies,
+  PROVIDED_BOSS_COOKIES
+} from './fixtures/browser-runtime'
+import { startMockBossSite, seedBossConfig, type MockBossSite } from './fixtures/mock-boss-site'
+
+/**
+ * 自动开聊 × 本地 mock BOSS 站点 E2E。
+ *
+ * 与 auto-start-chat.spec.ts 的区别：那条只断言浏览器起停，这条真的让 worker
+ * 打开 mock 职位页、筛选、点「立即沟通」，并由 mock 站点的 /mock/state 证明确实
+ * 收到了 friend/add 请求。测试运行时目录是空的，所以 mock 站点固定使用仓库内置的
+ * `data/jobs.json`（50 条脱敏职位，30 条前端 + 20 条其他）。
+ */
+const chromiumPath = resolveTestChromiumPath()
+
+const START_BUTTON = '保存配置，并开始求职！'
+const STOP_BUTTON = '结束任务'
+const RUNNING_TEXT = '正在运行中'
+
+test.describe('自动开聊：mock BOSS 站点投递', () => {
+  test.skip(!chromiumPath, '需要 Playwright Chromium：npx playwright install chromium')
+  test.setTimeout(180_000)
+
+  let mockSite: MockBossSite
+  let runtimeDir: string
+  let app: ElectronApplication | undefined
+  let page: Page
+
+  test.beforeAll(async () => {
+    mockSite = await startMockBossSite()
+  })
+
+  test.afterAll(async () => {
+    await mockSite?.stop()
+  })
+
+  test.beforeEach(async () => {
+    const state = await mockSite.state()
+    expect(state.source).toBe('json')
+    expect(state.total).toBe(50)
+    expect(state.error).toBeNull()
+    await mockSite.reset()
+
+    runtimeDir = createIsolatedRuntimeDir()
+    seedBossConfig(runtimeDir, {
+      jobFilterMatchType: 'regex',
+      isSageTimeEnabled: false,
+      expectJobNameRegExpStr: '前端',
+      expectCityList: [],
+      expectWorkExpList: [],
+      expectSalaryLow: null,
+      expectSalaryHigh: null,
+      markAsNotActiveSelectedTimeRange: 0,
+      jobNotMatchStrategy: 3,
+      jobNotActiveStrategy: 3,
+      expectCityNotMatchStrategy: 3,
+      blockCompanyNameRegExpStr: '',
+      jobSourceList: [{ type: 'expect', enabled: true }]
+    })
+    seedLastUsedBrowserRecord(runtimeDir, chromiumPath!)
+    seedBossCookies(runtimeDir, PROVIDED_BOSS_COOKIES)
+
+    app = await launchApp(runtimeDir, {
+      CHROMIUM_EXECUTABLE_PATH: chromiumPath!,
+      GEEKGEEKRUN_MOCK_BOSS_URL: mockSite.baseUrl
+    })
+    page = await app.firstWindow()
+    await page
+      .getByRole('button', { name: START_BUTTON, exact: false })
+      .waitFor({ timeout: 30_000 })
+  })
+
+  test.afterEach(async () => {
+    if (app) await closeApp(app)
+    app = undefined
+    try {
+      fs.rmSync(runtimeDir, { recursive: true, force: true })
+    } catch {
+      // 后台进程可能短暂占用
+    }
+  })
+
+  test('启动后会向 mock 职位发起一次开聊', async () => {
+    await page.getByRole('button', { name: START_BUTTON, exact: false }).click()
+    await expect(page.getByText(RUNNING_TEXT)).toBeVisible({ timeout: 20_000 })
+
+    await expect
+      .poll(async () => (await mockSite.state()).chatRequests, {
+        timeout: 120_000,
+        intervals: [1_000],
+        message: '等待 worker 在 mock 页面上完成一次开聊'
+      })
+      .toBeGreaterThan(0)
+
+    const state = await mockSite.state()
+    expect(state.lastChatJobId).toMatch(/^mock-job-\d{4}$/)
+
+    await page.getByRole('button', { name: STOP_BUTTON, exact: false }).click()
+    await expect(page.getByText(RUNNING_TEXT)).toBeHidden({ timeout: 20_000 })
+  })
+})
