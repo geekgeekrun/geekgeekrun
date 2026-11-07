@@ -68,7 +68,7 @@
         "bossInfo": {
           "name": "招聘者",
           "title": "客户端研发",
-          "activeTimeDesc": "今日活跃",
+          "activeTimeDesc": null,
           "brandName": "网易杭州",
           "bossOnline": false,
           "certificated": true,
@@ -384,7 +384,7 @@
         "bossInfo": {
           "name": "招聘者",
           "title": "HR",
-          "activeTimeDesc": "刚刚活跃",
+          "activeTimeDesc": "今日活跃",
           "brandName": "字节跳动",
           "bossOnline": false,
           "certificated": true,
@@ -470,7 +470,7 @@
         "bossInfo": {
           "name": "招聘者",
           "title": "安全部hr",
-          "activeTimeDesc": "半年前活跃",
+          "activeTimeDesc": null,
           "brandName": "阿里集团",
           "bossOnline": false,
           "certificated": true,
@@ -542,7 +542,7 @@
         "bossInfo": {
           "name": "招聘者",
           "title": "招聘经理",
-          "activeTimeDesc": "今日活跃",
+          "activeTimeDesc": "刚刚活跃",
           "brandName": "东方福利网",
           "bossOnline": false,
           "certificated": true,
@@ -618,7 +618,7 @@
         "bossInfo": {
           "name": "招聘者",
           "title": "Alloyteam前端组长",
-          "activeTimeDesc": "本周活跃",
+          "activeTimeDesc": "2月内活跃",
           "brandName": "腾讯",
           "bossOnline": false,
           "certificated": true,
@@ -696,7 +696,7 @@
         "bossInfo": {
           "name": "招聘者",
           "title": "前端开发工程师",
-          "activeTimeDesc": "今日活跃",
+          "activeTimeDesc": "本月活跃",
           "brandName": "MiniMax",
           "bossOnline": false,
           "certificated": true,
@@ -926,7 +926,7 @@
         "bossInfo": {
           "name": "招聘者",
           "title": "HR",
-          "activeTimeDesc": "本周活跃",
+          "activeTimeDesc": "2月内活跃",
           "brandName": "Shopee",
           "bossOnline": false,
           "certificated": true,
@@ -1180,7 +1180,7 @@
         "bossInfo": {
           "name": "招聘者",
           "title": "前端开发工程师",
-          "activeTimeDesc": "今日活跃",
+          "activeTimeDesc": null,
           "brandName": "滴滴出行",
           "bossOnline": false,
           "certificated": true,
@@ -1489,7 +1489,7 @@
         "bossInfo": {
           "name": "招聘者",
           "title": "无线开发工程师",
-          "activeTimeDesc": "今日活跃",
+          "activeTimeDesc": null,
           "brandName": "蚂蚁集团",
           "bossOnline": false,
           "certificated": true,
@@ -1655,7 +1655,7 @@
         "bossInfo": {
           "name": "招聘者",
           "title": "web前端工程师",
-          "activeTimeDesc": "本月活跃",
+          "activeTimeDesc": "2月内活跃",
           "brandName": "腾讯",
           "bossOnline": false,
           "certificated": true,
@@ -1799,7 +1799,7 @@
         "bossInfo": {
           "name": "招聘者",
           "title": "招聘者",
-          "activeTimeDesc": "半年前活跃",
+          "activeTimeDesc": null,
           "brandName": "丰巢科技",
           "bossOnline": false,
           "certificated": true,
@@ -1884,7 +1884,7 @@
         "bossInfo": {
           "name": "招聘者",
           "title": "招聘专家",
-          "activeTimeDesc": "刚刚活跃",
+          "activeTimeDesc": "2周内活跃",
           "brandName": "京东物流",
           "bossOnline": false,
           "certificated": true,
@@ -2186,7 +2186,7 @@
         "bossInfo": {
           "name": "招聘者",
           "title": "HR",
-          "activeTimeDesc": "今日活跃",
+          "activeTimeDesc": "刚刚活跃",
           "brandName": "正元智晟",
           "bossOnline": false,
           "certificated": true,
@@ -2266,7 +2266,7 @@
         "bossInfo": {
           "name": "招聘者",
           "title": "资深软件开发工程师",
-          "activeTimeDesc": "今日活跃",
+          "activeTimeDesc": null,
           "brandName": "字节跳动",
           "bossOnline": false,
           "certificated": true,
@@ -2970,7 +2970,7 @@
         "bossInfo": {
           "name": "招聘者",
           "title": "Hr",
-          "activeTimeDesc": "今日活跃",
+          "activeTimeDesc": "2周内活跃",
           "brandName": "小米",
           "bossOnline": false,
           "certificated": true,
@@ -3055,7 +3055,7 @@
         "bossInfo": {
           "name": "招聘者",
           "title": "战略BP",
-          "activeTimeDesc": "刚刚活跃",
+          "activeTimeDesc": "本周活跃",
           "brandName": "猿辅导",
           "bossOnline": false,
           "certificated": true,
@@ -3138,7 +3138,7 @@
         "bossInfo": {
           "name": "招聘者",
           "title": "招聘专家",
-          "activeTimeDesc": "刚刚活跃",
+          "activeTimeDesc": "3日内活跃",
           "brandName": "小红书",
           "bossOnline": false,
           "certificated": true,
@@ -3210,7 +3210,7 @@
         "bossInfo": {
           "name": "招聘者",
           "title": "客户端开发",
-          "activeTimeDesc": "刚刚活跃",
+          "activeTimeDesc": "本周活跃",
           "brandName": "迅雷网络",
           "bossOnline": false,
           "certificated": true,
@@ -3450,7 +3450,7 @@
         "bossInfo": {
           "name": "招聘者",
           "title": "招聘经理",
-          "activeTimeDesc": "刚刚活跃",
+          "activeTimeDesc": "2周内活跃",
           "brandName": "新浪网",
           "bossOnline": false,
           "certificated": true,

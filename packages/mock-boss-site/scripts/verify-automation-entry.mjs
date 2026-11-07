@@ -28,40 +28,51 @@ const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ggr-mock-entry-'))
 process.env.GEEKGEEKRUN_HOME = runtimeDir
 process.env.GEEKGEEKRUN_MOCK_BOSS_URL = MOCK_URL
 
-// MOCK_VERIFY_FILTERS=1 时写一份带筛选条件的配置，覆盖脚本操作下拉/城市弹窗的路径
-if (process.env.MOCK_VERIFY_FILTERS === '1') {
-  fs.mkdirSync(path.join(runtimeDir, 'config'), { recursive: true })
-  fs.writeFileSync(
-    path.join(runtimeDir, 'config', 'boss.json'),
-    JSON.stringify(
-      {
-        configVersion: 1,
-        // STATIC_COMBINE：单条条件里同时带城市与经验，一次覆盖城市弹窗和下拉两条路径
-        combineRecommendJobFilterType: 2,
-        anyCombineRecommendJobFilter: {
-          cityList: [],
-          salaryList: [],
-          experienceList: [],
-          degreeList: [],
-          scaleList: [],
-          industryList: []
-        },
-        staticCombineRecommendJobFilterConditions: [{ city: '北京', experience: 104 }],
-        isSkipEmptyConditionForCombineRecommendJobFilter: false,
-        jobFilterMatchType: 'regex',
-        jobNotMatchStrategy: 1,
-        jobNotActiveStrategy: 1,
-        expectCityList: [],
-        expectCityNotMatchStrategy: 3,
-        jobSourceList: [{ type: 'expect', enabled: true }],
-        isSageTimeEnabled: false,
-        blockCompanyNameRegExpStr: ''
-      },
-      null,
-      2
-    )
+// 始终写一份确定性的配置：mock 数据的活跃度可能为 null（库里没有记录），
+// 关掉活跃度筛选，避免验证脚本被「未知活跃度按最不活跃处理」拦住。
+const defaultBossConfig = JSON.parse(
+  fs.readFileSync(
+    path.join(
+      repoRoot,
+      'packages/geek-auto-start-chat-with-boss/default-config-file/boss.json'
+    ),
+    'utf8'
   )
+)
+const bossConfig = {
+  ...defaultBossConfig,
+  jobFilterMatchType: 'regex',
+  isSageTimeEnabled: false,
+  markAsNotActiveSelectedTimeRange: 0
 }
+// MOCK_VERIFY_FILTERS=1 时再写一份带筛选条件的配置，覆盖下拉/城市弹窗路径
+if (process.env.MOCK_VERIFY_FILTERS === '1') {
+  Object.assign(bossConfig, {
+    // STATIC_COMBINE：单条条件里同时带城市与经验，一次覆盖城市弹窗和下拉两条路径
+    combineRecommendJobFilterType: 2,
+    anyCombineRecommendJobFilter: {
+      cityList: [],
+      salaryList: [],
+      experienceList: [],
+      degreeList: [],
+      scaleList: [],
+      industryList: []
+    },
+    staticCombineRecommendJobFilterConditions: [{ city: '北京', experience: 104 }],
+    isSkipEmptyConditionForCombineRecommendJobFilter: false,
+    jobNotMatchStrategy: 1,
+    jobNotActiveStrategy: 1,
+    expectCityList: [],
+    expectCityNotMatchStrategy: 3,
+    jobSourceList: [{ type: 'expect', enabled: true }],
+    blockCompanyNameRegExpStr: ''
+  })
+}
+fs.mkdirSync(path.join(runtimeDir, 'config'), { recursive: true })
+fs.writeFileSync(
+  path.join(runtimeDir, 'config', 'boss.json'),
+  JSON.stringify(bossConfig, null, 2)
+)
 
 function makeHook() {
   return {
@@ -173,7 +184,10 @@ try {
   if (!jobInfo?.encryptId) throw new Error('payload 缺 jobInfo.encryptId')
   if (!jobInfo?.jobName) throw new Error('payload 缺 jobInfo.jobName')
   if (!jobInfo?.postDescription) throw new Error('payload 缺 jobInfo.postDescription')
-  if (!bossInfo?.activeTimeDesc) throw new Error('payload 缺 bossInfo.activeTimeDesc')
+  // 活跃度可能取不到（库里没有记录或值为空），脚本会把空值按「未知」处理
+  if (!bossInfo || !('activeTimeDesc' in bossInfo)) {
+    throw new Error('payload 缺 bossInfo.activeTimeDesc 字段')
+  }
   if (!brandComInfo?.brandName) throw new Error('payload 缺 brandComInfo.brandName')
   if (userInfo?.code !== 0) throw new Error(`getUserInfo 响应异常：${JSON.stringify(userInfo)}`)
   if (!mainFlowArgs?.blockJobNotSuit) throw new Error('mainFlowWillLaunch 没有拿到黑名单集合')

@@ -119,7 +119,11 @@ function readRows(dbPath, jobCount) {
   return readRowsForJobs(dbPath, jobs)
 }
 
-/** 给一批已解析的职位补齐招聘者/公司快照，供生成脚本复用。 */
+function normalizeActiveStatus(value) {
+  return typeof value === 'string' && value.trim() ? value.trim() : null
+}
+
+/** 给一批已解析的职位补齐招聘者/公司/活跃度快照，供生成脚本复用。 */
 export function readRowsForJobs(dbPath, jobs) {
   if (!jobs.length) return []
 
@@ -137,7 +141,7 @@ export function readRowsForJobs(dbPath, jobs) {
     ? runQuery(
         dbPath,
         `SELECT encryptBossId, dataAsJson FROM boss_info_change_log ` +
-          `WHERE encryptBossId IN (${sqlStringList(bossIds)}) ORDER BY updateTime DESC`
+          `WHERE encryptBossId IN (${sqlStringList(bossIds)}) ORDER BY updateTime DESC, rowid DESC`
       )
     : []
   const bossJsonById = new Map()
@@ -147,12 +151,28 @@ export function readRowsForJobs(dbPath, jobs) {
     }
   }
 
+  // 活跃度以 boss_active_status_record 的最新记录为准；没有记录或值为空时
+  // 返回 null，交给脚本按「未知活跃度」处理（不拿 boss 快照里的旧文案兜底）。
+  const activeRows = bossIds.length
+    ? runQuery(
+        dbPath,
+        `SELECT encryptBossId, lastActiveStatus FROM boss_active_status_record ` +
+          `WHERE encryptBossId IN (${sqlStringList(bossIds)}) ORDER BY updateTime DESC, rowid DESC`
+      )
+    : []
+  const activeStatusByBossId = new Map()
+  for (const row of activeRows) {
+    if (!activeStatusByBossId.has(row.encryptBossId)) {
+      activeStatusByBossId.set(row.encryptBossId, normalizeActiveStatus(row.lastActiveStatus))
+    }
+  }
+
   const companyIds = [...new Set([...companyIdByJobId.values()].filter(Boolean))]
   const companyLogRows = companyIds.length
     ? runQuery(
         dbPath,
         `SELECT encryptCompanyId, dataAsJson FROM company_info_change_log ` +
-          `WHERE encryptCompanyId IN (${sqlStringList(companyIds)}) ORDER BY updateTime DESC`
+          `WHERE encryptCompanyId IN (${sqlStringList(companyIds)}) ORDER BY updateTime DESC, rowid DESC`
       )
     : []
   const companyJsonById = new Map()
@@ -165,7 +185,8 @@ export function readRowsForJobs(dbPath, jobs) {
   return jobs.map((job) => ({
     jobJson: JSON.stringify(job),
     bossJson: bossJsonById.get(job.encryptUserId) ?? null,
-    companyJson: companyJsonById.get(companyIdByJobId.get(job.encryptId)) ?? null
+    companyJson: companyJsonById.get(companyIdByJobId.get(job.encryptId)) ?? null,
+    activeStatus: activeStatusByBossId.get(job.encryptUserId) ?? null
   }))
 }
 
@@ -243,7 +264,7 @@ export function buildJobs(rows, jobCount) {
         bossInfo: {
           name: '招聘者',
           title: boss.title || '招聘负责人',
-          activeTimeDesc: boss.activeTimeDesc || '今日活跃',
+          activeTimeDesc: row.activeStatus ?? null,
           brandName: company.brandName,
           bossOnline: false,
           certificated: true,

@@ -12,6 +12,10 @@
 职位 / 招聘者 / 公司 / 地址 id 换成 `mock-*`，地图 URL、经纬度、公司介绍、
 职位描述里的邮箱 / 手机号 / 外链移除。
 
+详情里的 BOSS 活跃度取自 `boss_active_status_record` 的 `lastActiveStatus`
+（同一 BOSS 取最新一条）；没有记录或值为空时返回 `null`，页面不展示，
+脚本会按「未知活跃度」处理。不再用 `boss_info_change_log` 里的旧文案兜底。
+
 - 技术栈：Vue 2.7 + Vite（Vue 2 的 `__vue__` 是自动开聊脚本读取职位数据的入口）
 - 默认地址：`http://127.0.0.1:5180/web/geek/jobs`
 - 数据库：`$GEEKGEEKRUN_HOME/storage/public.db`（默认 `~/.geekgeekrun/...`）
