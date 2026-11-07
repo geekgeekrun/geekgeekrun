@@ -1,0 +1,21 @@
+{
+  "name": "mock-boss-site",
+  "private": true,
+  "version": "0.0.1",
+  "description": "本地 Mock 的 BOSS直聘职位列表页，供自动开聊脚本调试",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "smoke": "node scripts/smoke-contract.mjs",
+    "verify:automation": "node scripts/verify-automation-entry.mjs"
+  },
+  "dependencies": {
+    "vue": "2.7.16"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue2": "2.3.3",
+    "vite": "5.1.1"
+  }
+}

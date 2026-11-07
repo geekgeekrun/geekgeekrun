@@ -20,6 +20,7 @@ import { launchBrowserWithInitTest } from '@geekgeekrun/utils/browser-init-test.
 import { getRuntimeFolderPath } from '@geekgeekrun/utils/runtime-dir.mjs'
 
 import { readConfigFile, writeStorageFile, ensureConfigFileExist, readStorageFile, ensureStorageFileExist } from './runtime-file-utils.mjs'
+import { resolveBossSite } from './mock-site.mjs'
 import {
   calculateTotalCombinations,
   combineFiltersWithConstraintsGenerator,
@@ -345,8 +346,13 @@ if (!normalizedJobSource?.length) {
     type: 'expect'
   })
 }
-const localStoragePageUrl = `https://www.zhipin.com/desktop/`
-const recommendJobPageUrl = `https://www.zhipin.com/web/geek/jobs`
+/**
+ * 站点根。默认是真实 BOSS 直聘；`GEEKGEEKRUN_MOCK_BOSS_URL` 指向本仓库
+ * `packages/mock-boss-site` 时，所有页面导航与接口等待都切到本地 mock。
+ */
+const bossSite = resolveBossSite()
+const localStoragePageUrl = bossSite.pageUrl('/desktop/')
+const recommendJobPageUrl = bossSite.pageUrl('/web/geek/jobs')
 
 const expectCompanySet = new Set(targetCompanyList)
 const enableCompanyAllowList = Boolean(expectCompanySet.size)
@@ -579,7 +585,7 @@ async function markJobAsNotSuitInRecommendPage (reasonCode) {
     const rawReasonResData = (await (await page.waitForResponse(
       response => {
         if (
-          response.url().startsWith('https://www.zhipin.com/wapi/zpgeek/negativefeedback/reasons.json')
+          bossSite.isUrl(response.url(), '/wapi/zpgeek/negativefeedback/reasons.json')
         ) {
           return true
         }
@@ -668,7 +674,7 @@ async function markJobAsNotSuitInRecommendPage (reasonCode) {
         const response = await page.waitForResponse(
           response => {
             if (
-              response.url().startsWith('https://www.zhipin.com/wapi/zpgeek/negativefeedback/save.json')
+              bossSite.isUrl(response.url(), '/wapi/zpgeek/negativefeedback/save.json')
             ) {
               return true
             }
@@ -888,7 +894,7 @@ async function setFilterCondition (selectedFilters) {
 
 async function toRecommendPage (hooks) {
   let userInfoPromise = page.waitForResponse((response) => {
-      if (response.url().startsWith('https://www.zhipin.com/wapi/zpuser/wap/getUserInfo.json')) {
+      if (bossSite.isUrl(response.url(), '/wapi/zpuser/wap/getUserInfo.json')) {
         return true
       }
       return false
@@ -901,8 +907,8 @@ async function toRecommendPage (hooks) {
     return document.readyState === 'complete'
   }, { timeout: 120 * 1000 })
   if (
-    page.url().startsWith('https://www.zhipin.com/web/common/403.html') ||
-    page.url().startsWith('https://www.zhipin.com/web/common/error.html')
+    bossSite.isSamePage(page.url(), '/web/common/403.html') ||
+    bossSite.isSamePage(page.url(), '/web/common/error.html')
   ) {
     throw new Error("ACCESS_IS_DENIED")
   }
@@ -1091,8 +1097,8 @@ async function toRecommendPage (hooks) {
           await page.waitForResponse(
             response => {
               if (
-                response.url().startsWith('https://www.zhipin.com/wapi/zpgeek/pc/recommend/job/list.json') ||
-                response.url().startsWith('https://www.zhipin.com/wapi/zpgeek/search/joblist.json')
+                bossSite.isUrl(response.url(), '/wapi/zpgeek/pc/recommend/job/list.json') ||
+                bossSite.isUrl(response.url(), '/wapi/zpgeek/search/joblist.json')
               ) {
                 return true
               }
@@ -1120,8 +1126,8 @@ async function toRecommendPage (hooks) {
                 'request',
                 function reqHandler (request) {
                   if (
-                    request.url().startsWith('https://www.zhipin.com/wapi/zpgeek/pc/recommend/job/list.json') ||
-                    request.url().startsWith('https://www.zhipin.com/wapi/zpgeek/search/joblist.json')
+                    bossSite.isUrl(request.url(), '/wapi/zpgeek/pc/recommend/job/list.json') ||
+                    bossSite.isUrl(request.url(), '/wapi/zpgeek/search/joblist.json')
                   ) {
                     requestNextPagePromiseWithResolver = (() => {
                       const o = {}
@@ -1367,7 +1373,7 @@ async function toRecommendPage (hooks) {
                     await page.waitForResponse(
                       response => {
                         if (
-                          response.url().startsWith('https://www.zhipin.com/wapi/zpgeek/job/detail.json')
+                          bossSite.isUrl(response.url(), '/wapi/zpgeek/job/detail.json')
                         ) {
                           return true
                         }
@@ -1838,7 +1844,7 @@ async function toRecommendPage (hooks) {
             const addFriendResponse = await page.waitForResponse(
               response => {
                 if (
-                  response.url().startsWith('https://www.zhipin.com/wapi/zpgeek/friend/add.json') && response.url().includes(`jobId=${targetJobData.jobInfo.encryptId}`)
+                  bossSite.isUrl(response.url(), '/wapi/zpgeek/friend/add.json') && response.url().includes(`jobId=${targetJobData.jobInfo.encryptId}`)
                 ) {
                   return true
                 }
@@ -1853,7 +1859,7 @@ async function toRecommendPage (hooks) {
             }
             catch(err) {
               await sleep(2000)
-              if (page.url().startsWith('https://www.zhipin.com/web/geek/chat')) {
+              if (bossSite.isSamePage(page.url(), '/web/geek/chat')) {
                 throw new Error('PAGE_JUMPED_TO_CHAT_PAGE')
               }
               else {
@@ -1879,9 +1885,9 @@ async function toRecommendPage (hooks) {
             await sleepWithRandomDelay(1500)
             if (hasGoToChatPage) {
               await page.goBack()
-              await page.waitForFunction(() => {
-                return location.href.startsWith(`https://www.zhipin.com/web/geek/jobs`) && document.readyState === 'complete'
-              })
+              await page.waitForFunction((pageUrl) => {
+                return location.href.startsWith(pageUrl) && document.readyState === 'complete'
+              }, {}, recommendJobPageUrl)
               await sleepWithRandomDelay(2000)
             }
             const closeDialogButtonProxy = await page.$('.greet-boss-dialog .greet-boss-footer .cancel-btn')
@@ -1994,7 +2000,7 @@ async function toRecommendPage (hooks) {
       hooks.noPositionFoundAfterTraverseAllJob?.call()
       await sleep((20 + 30 * Math.random()) * 1000)
       await Promise.all([
-        page.goto(`https://www.zhipin.com/web/geek/jobs`),
+        page.goto(recommendJobPageUrl),
         page.waitForNavigation()
       ])
       currentSourceIndex = 0
@@ -2080,6 +2086,8 @@ export async function closeBrowserWindow () {
 }
 
 async function storeStorage (page) {
+  // mock 页面的 cookie/localStorage 没有价值，更不能拿它覆盖真实登录态
+  if (bossSite.isMock) return
   const [
     cookies, localStorage
   ] = await Promise.all([

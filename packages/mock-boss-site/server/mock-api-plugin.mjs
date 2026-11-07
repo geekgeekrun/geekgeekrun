@@ -1,0 +1,175 @@
+/**
+ * Mock 站点的假后端。
+ *
+ * 页面和自动化脚本都按真实站点的 wapi 路径发请求，这样脚本里
+ * 「等某个接口响应」的逻辑在 mock 模式下可以直接命中本地服务。
+ * 职位数据由 server/job-source.mjs 直接从本程序的运行时职位库只读查询，
+ * 不落静态快照、不写数据库。
+ */
+import { loadMockJobs } from './job-source.mjs'
+
+const DEFAULT_PAGE_SIZE = 10
+const RESPONSE_DELAY_MS = 120
+
+function getDataset() {
+  try {
+    return loadMockJobs()
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) }
+  }
+}
+
+function sendJson(res, status, payload) {
+  const body = JSON.stringify(payload)
+  res.statusCode = status
+  res.setHeader('Content-Type', 'application/json; charset=utf-8')
+  res.setHeader('Cache-Control', 'no-store')
+  res.end(body)
+}
+
+function paginate(list, url, pageSize = DEFAULT_PAGE_SIZE) {
+  const page = Math.max(1, Number(url.searchParams.get('page')) || 1)
+  const size = Math.max(1, Math.min(50, Number(url.searchParams.get('pageSize')) || pageSize))
+  const start = (page - 1) * size
+  return {
+    page,
+    pageSize: size,
+    list: list.slice(start, start + size),
+    hasMore: start + size < list.length
+  }
+}
+
+function withDelay(fn) {
+  setTimeout(fn, RESPONSE_DELAY_MS)
+}
+
+export function mockBossApiPlugin() {
+  return {
+    name: 'mock-boss-api',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        if (!req.url || !req.url.startsWith('/wapi/')) return next()
+
+        const url = new URL(req.url, 'http://127.0.0.1')
+        const pathname = url.pathname
+
+        // 登录态：脚本打开页面后必须看到这个响应，否则会判定登录失效
+        if (pathname === '/wapi/zpuser/wap/getUserInfo.json') {
+          withDelay(() =>
+            sendJson(res, 200, {
+              code: 0,
+              message: 'Success',
+              zpData: {
+                userId: 'mock-user-0001',
+                // 开聊记录表的 encryptCurrentUserId 非空，缺了会让写入 500
+                encryptUserId: 'mock-user-0001',
+                name: '求职者',
+                email: '',
+                phone: '',
+                isLogin: true
+              }
+            })
+          )
+          return
+        }
+
+        // 推荐列表 / 搜索列表
+        if (
+          pathname === '/wapi/zpgeek/pc/recommend/job/list.json' ||
+          pathname === '/wapi/zpgeek/search/joblist.json'
+        ) {
+          const dataset = getDataset()
+          if (dataset.error) {
+            sendJson(res, 503, { code: 503, message: dataset.error })
+            return
+          }
+          let list = dataset.jobs.map((it) => it.listItem)
+          if (pathname === '/wapi/zpgeek/search/joblist.json') {
+            const keyword = (url.searchParams.get('query') || '').trim().toLowerCase()
+            if (keyword) {
+              list = list.filter((it) =>
+                [it.jobName, it.positionName, it.brandName]
+                  .filter(Boolean)
+                  .some((text) => String(text).toLowerCase().includes(keyword))
+              )
+            }
+          }
+          const page = paginate(list, url)
+          withDelay(() =>
+            sendJson(res, 200, {
+              code: 0,
+              message: 'Success',
+              zpData: {
+                page: page.page,
+                pageSize: page.pageSize,
+                hasMore: page.hasMore,
+                jobList: page.list
+              }
+            })
+          )
+          return
+        }
+
+        // 职位详情
+        if (pathname === '/wapi/zpgeek/job/detail.json') {
+          const dataset = getDataset()
+          if (dataset.error) {
+            sendJson(res, 503, { code: 503, message: dataset.error })
+            return
+          }
+          const jobId = url.searchParams.get('jobId') || url.searchParams.get('encryptJobId')
+          const matched = dataset.jobs.find((it) => it.listItem.encryptJobId === jobId)
+          if (!matched) {
+            sendJson(res, 200, { code: 1, message: '职位不存在', zpData: null })
+            return
+          }
+          withDelay(() =>
+            sendJson(res, 200, { code: 0, message: 'Success', zpData: matched.detail })
+          )
+          return
+        }
+
+        // 立即沟通
+        if (pathname === '/wapi/zpgeek/friend/add.json') {
+          withDelay(() =>
+            sendJson(res, 200, {
+              code: 0,
+              message: 'Success',
+              zpData: { chatRemindDialog: null }
+            })
+          )
+          return
+        }
+
+        // 不合适原因：页面入口在期望推荐的详情页，脚本按 title 选原因
+        if (pathname === '/wapi/zpgeek/negativefeedback/reasons.json') {
+          withDelay(() =>
+            sendJson(res, 200, {
+              code: 0,
+              message: 'Success',
+              zpData: {
+                result: [
+                  { code: 41, text: { content: '职位不合适' } },
+                  { code: 42, text: { content: '工作城市不合适' } },
+                  { code: 43, text: { content: '薪资不合适' } },
+                  { code: 44, text: { content: '公司不合适' } },
+                  { code: 45, text: { content: 'BOSS活跃度低' } },
+                  { code: 46, text: { content: '重复推荐' } },
+                  { code: 47, text: { content: '职位停招/招满' } }
+                ]
+              }
+            })
+          )
+          return
+        }
+
+        if (pathname === '/wapi/zpgeek/negativefeedback/save.json') {
+          withDelay(() => sendJson(res, 200, { code: 0, message: 'Success', zpData: {} }))
+          return
+        }
+
+        sendJson(res, 404, { code: 404, message: `mock 未实现：${pathname}` })
+      })
+    }
+  }
+}
