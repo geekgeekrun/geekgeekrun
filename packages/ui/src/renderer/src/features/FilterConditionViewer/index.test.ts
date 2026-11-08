@@ -15,8 +15,13 @@ const content = JSON.stringify({
   combine: { type: 1, any: null, static: [], skipEmpty: true }
 })
 
+const regexContent = JSON.stringify({
+  ...JSON.parse(content),
+  llmFilter: { matchType: 'regex', enabled: false, prompt: '' }
+})
+
 describe('FilterConditionViewer', () => {
-  it('按分节展示筛选条件，并把枚举翻译成可读文案', () => {
+  it('AI 模式只展示 AI 筛选，不展示字符串/正则字段', () => {
     const wrapper = mount(FilterConditionViewer, { props: { content } })
     const text = wrapper.text()
     expect(text).toContain('AI 筛选')
@@ -24,6 +29,19 @@ describe('FilterConditionViewer', () => {
     expect(text).toContain('只看北京的前端')
     expect(text).toContain('数据来源')
     expect(text).toContain('recommend、search: 前端')
+    // 两套条件互斥：AI 模式下本地正则/城市/薪资等不参与判定，不再展示
+    expect(text).not.toContain('职位名称正则')
+    expect(text).not.toContain('期望城市')
+    expect(text).not.toContain('公司名黑名单正则')
+    expect(text).not.toContain('活跃度门槛')
+    expect(text).not.toContain('全部满足（AND）')
+    expect(text).not.toContain('共用字段来源')
+  })
+
+  it('字符串/正则模式只展示正则字段，不展示 AI 筛选', () => {
+    const wrapper = mount(FilterConditionViewer, { props: { content: regexContent } })
+    const text = wrapper.text()
+    expect(text).toContain('职位名称正则')
     expect(text).toContain('期望城市')
     expect(text).toContain('北京、上海')
     expect(text).toContain('不操作')
@@ -31,7 +49,9 @@ describe('FilterConditionViewer', () => {
     expect(text).toContain('本月活跃')
     expect(text).toContain('公司名黑名单正则')
     expect(text).toContain('外包')
-    expect(text).not.toContain('共用字段来源')
+    expect(text).toContain('数据来源')
+    expect(text).not.toContain('AI 筛选')
+    expect(text).not.toContain('匹配方式')
   })
 
   it('内容不是合法 JSON 时原样展示，不崩溃', () => {

@@ -101,6 +101,9 @@ function regexText(value: unknown): string {
   return typeof value === 'string' && value.trim() ? value : '不限'
 }
 
+/** 实际生效的匹配方式：只有「AI 模式 + Prompt 非空」才走 AI，其余都是字符串/正则 */
+const isAiMode = computed(() => parsed.value?.llmFilter?.enabled === true)
+
 const sections = computed(() => {
   const data = parsed.value!
   const sources = Array.isArray(data.sources)
@@ -110,28 +113,17 @@ const sections = computed(() => {
         .join('、')
     : ''
 
-  return [
-    {
-      title: 'AI 筛选',
-      items: [
-        {
-          label: '匹配方式',
-          value:
-            data.llmFilter?.matchType === 'ai' ||
-            (!data.llmFilter?.matchType && data.llmFilter?.enabled)
-              ? 'AI 匹配'
-              : '字符串/正则匹配'
-        },
-        { label: '状态', value: data.llmFilter?.enabled ? '启用' : '未启用' },
-        ...(data.llmFilter?.enabled
-          ? [{ label: 'Prompt', value: data.llmFilter.prompt || '' }]
-          : [])
-      ]
-    },
-    {
-      title: '数据来源',
-      items: [{ label: '职位来源', value: sources || '不限' }]
-    },
+  const aiSection = {
+    title: 'AI 筛选',
+    items: [
+      { label: '匹配方式', value: 'AI 匹配' },
+      { label: '状态', value: '启用' },
+      { label: 'Prompt', value: data.llmFilter?.prompt || '' }
+    ]
+  }
+  // AI 模式与字符串/正则模式二选一展示：UI 里两套字段不会同时生效，
+  // 并排展示只会让人误以为本地城市/薪资/正则也参与了判定。
+  const regexSections = [
     {
       title: '职位详情',
       items: [
@@ -197,7 +189,16 @@ const sections = computed(() => {
         },
         { label: '不活跃时', value: strategyText(data.active?.strategy) }
       ]
+    }
+  ]
+
+  return [
+    ...(isAiMode.value ? [aiSection] : []),
+    {
+      title: '数据来源',
+      items: [{ label: '职位来源', value: sources || '不限' }]
     },
+    ...(isAiMode.value ? [] : regexSections),
     {
       title: '组合筛选',
       items: [
