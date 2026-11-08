@@ -33,8 +33,9 @@
             >
               <div>
                 <span v-if="item.status === 'todo'">🕐</span>
-                <span v-if="item.status === 'pending'">👉</span>
+                <span v-if="item.status === 'pending'" class="step-icon-pending">👉</span>
                 <span v-if="item.status === 'fulfilled'">✅</span>
+                <span v-if="item.status === 'skipped'">⏭️</span>
                 <span v-if="item.status === 'rejected'">⛔️</span>
               </div>
               <span ml8px>{{ item.describe }}</span>
@@ -43,7 +44,6 @@
         </div>
         <div flex justify-between items-center w-full>
           <div>
-            {{ runningStatusTextMapByCode[currentRunningStatus] }}
             <!-- 退出原因（P3）：daemon 广播 worker-exited 时带 reason，直接呈现
                  「为什么退出」的带上下文说明；不再让用户面对一个要查表的数字。 -->
             <div v-if="exitReasonText" class="exit-reason-text">
@@ -82,23 +82,46 @@ const runningTaskInfo = computed(() => {
     return it.workerId === props.workerId
   })
 })
+const RUNNING_STEP_ID = 'run-auto-chat'
+
+/** 前置检查 + 「运行自动开聊」本身：运行状态也是步骤之一 */
+function allSteps() {
+  return [...getAutoStartChatSteps(), { id: RUNNING_STEP_ID, describe: '运行自动开聊' }].map(
+    (it) => ({ ...it, status: 'todo' })
+  )
+}
+
 const steps = ref([])
 const stepsForRender = computed(() => {
   const clonedSteps = JSON.parse(JSON.stringify(steps.value))
-  if (clonedSteps.some((it) => it.status === 'rejected')) {
-    return clonedSteps
+  const prerequisiteSteps = clonedSteps.filter((it) => it.id !== RUNNING_STEP_ID)
+  const hasRejectedPrerequisite = prerequisiteSteps.some((it) => it.status === 'rejected')
+  if (!hasRejectedPrerequisite) {
+    // 「已跳过」也算已处理：否则它会被下面的推进逻辑覆盖回进行中
+    const lastSettledIndex = prerequisiteSteps.findLastIndex(
+      (it) => it.status === 'fulfilled' || it.status === 'skipped'
+    )
+    const nextStep = prerequisiteSteps[lastSettledIndex + 1]
+    if (nextStep && nextStep.status === 'todo') {
+      nextStep.status = 'pending'
+    }
   }
-  const lastFulfilledIndex = clonedSteps.findLastIndex((it) => it.status === 'fulfilled')
-  if (lastFulfilledIndex + 1 < clonedSteps.length) {
-    clonedSteps[lastFulfilledIndex + 1].status = 'pending'
+  // 运行步骤的状态来自运行状态：运行中 👉、正常退出 ✅、异常退出 ⛔️
+  const runningStep = clonedSteps.find((it) => it.id === RUNNING_STEP_ID)
+  if (runningStep) {
+    if (currentRunningStatus.value === RUNNING_STATUS_ENUM.ERROR_EXITED) {
+      runningStep.status = 'rejected'
+    } else if (currentRunningStatus.value === RUNNING_STATUS_ENUM.NORMAL_EXITED) {
+      runningStep.status = 'fulfilled'
+    } else {
+      const prerequisitesSettled = prerequisiteSteps.every(
+        (it) => it.status !== 'todo' && it.status !== 'pending'
+      )
+      runningStep.status = prerequisitesSettled ? 'pending' : 'todo'
+    }
   }
   return clonedSteps
 })
-const runningStatusTextMapByCode = {
-  [RUNNING_STATUS_ENUM.RUNNING]: '正在运行中',
-  [RUNNING_STATUS_ENUM.NORMAL_EXITED]: '程序已正常退出',
-  [RUNNING_STATUS_ENUM.ERROR_EXITED]: '程序异常退出'
-}
 const currentRunningStatus = ref(RUNNING_STATUS_ENUM.RUNNING)
 /**
  * 退出原因的带上下文说明（P3：daemon 随 worker-exited 广播出 reason）。
@@ -116,9 +139,7 @@ function resetRunState() {
 }
 
 function fillEmptySteps() {
-  const arr = getAutoStartChatSteps()
-  arr.forEach((it) => (it.status = 'todo'))
-  steps.value = arr
+  steps.value = allSteps()
   resetRunState()
 }
 
@@ -128,13 +149,13 @@ function applyRuntimeStepStatus() {
     return
   }
   const stepMap = task.runtimeStorage.stepStatusMapByStepId
-  steps.value = getAutoStartChatSteps().map((step) => {
+  steps.value = allSteps().map((step) => {
     const saved = stepMap[step.id]
     // 没有记录的步骤回落为「待办」。`getAutoStartChatSteps()` 本身不带 status，
     // 原来直接 `return step` 会让这些步骤连图标都没有——此前这条分支从不执行
     // （runtimeStorage 根本没进投影），所以一直没人看见。
     if (!saved || !saved.step) {
-      return { ...step, status: 'todo' }
+      return step
     }
     return {
       ...step,
@@ -256,6 +277,22 @@ ipcRenderer.on('worker-exited', (ev, payload) => {
 </script>
 
 <style lang="scss">
+/* 进行中的步骤：放大缩小 + 左右平移，提示当前正在处理这一步 */
+.step-icon-pending {
+  display: inline-block;
+  animation: step-icon-pending 1.2s ease-in-out infinite;
+}
+
+@keyframes step-icon-pending {
+  0%,
+  100% {
+    transform: translateX(-2px) scale(0.95);
+  }
+  50% {
+    transform: translateX(4px) scale(1.2);
+  }
+}
+
 .el-overlay.running-overlay__modal {
   position: absolute;
   width: 100%;

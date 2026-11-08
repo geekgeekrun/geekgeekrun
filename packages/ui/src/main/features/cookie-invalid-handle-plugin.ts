@@ -72,7 +72,22 @@ export class CookieInvalidHandlePlugin {
       })
     })
     hooks.userInfoResponse.tapPromise('CookieInvalidHandlePlugin', async ({ userInfoResponse, browser } = {}) => {
-      if (process.env.GEEKGEEKRUN_SKIP_LOGIN_CHECK === '1') return
+      if (process.env.GEEKGEEKRUN_SKIP_LOGIN_CHECK === '1') {
+        // 模拟运行不执行登录检查，但要把这两步在运行面板标成「已跳过」，
+        // 否则它们会一直停在待办 / 进行中，看起来像卡住了
+        for (const id of ['basic-cookie-check', 'login-status-check']) {
+          sendToDaemon({
+            type: 'worker-to-gui-message',
+            workerId: process.env.GEEKGEEKRUND_WORKER_ID,
+            data: {
+              type: 'prerequisite-step-by-step-check',
+              step: { id, status: 'skipped' },
+              runRecordId
+            }
+          })
+        }
+        return
+      }
       if (userInfoResponse.code === 0) {
         sendToDaemon({
           type: 'worker-to-gui-message',

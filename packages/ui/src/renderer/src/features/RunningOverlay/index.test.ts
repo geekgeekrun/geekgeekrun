@@ -51,7 +51,7 @@ afterEach(() => {
 })
 
 describe('RunningOverlay', () => {
-  it('初始渲染 5 个前置检查步骤，首个为进行中(👉)其余待办(🕐)', () => {
+  it('初始渲染 5 个前置检查步骤 + 运行步骤，首个为进行中(👉)其余待办(🕐)', () => {
     const wrapper = mountOverlay()
     const text = wrapper.text()
     // 步骤描述来自 getAutoStartChatSteps()
@@ -62,12 +62,13 @@ describe('RunningOverlay', () => {
     expect(text).toContain('登录状态检查')
     // stepsForRender：无 fulfilled -> 第一个变 pending
     expect((text.match(/👉/g) || []).length).toBe(1)
-    expect((text.match(/🕐/g) || []).length).toBe(4)
+    expect((text.match(/🕐/g) || []).length).toBe(5)
   })
 
-  it('默认运行状态文案为“正在运行中”', () => {
+  it('运行状态是步骤列表的最后一项', () => {
     const wrapper = mountOverlay()
-    expect(wrapper.text()).toContain('正在运行中')
+    const items = wrapper.findAll('li')
+    expect(items[items.length - 1].text()).toContain('运行自动开聊')
   })
 
   it('暴露的 show()/hide() 控制对话框可见性', async () => {
@@ -106,6 +107,35 @@ describe('RunningOverlay', () => {
     expect(wrapper.text()).toContain('✅')
   })
 
+  it('已跳过的步骤显示 ⏭️，且不会被下一轮推进覆盖成进行中', async () => {
+    const wrapper = mountOverlay()
+    const sendStep = (id: string, status: string) => {
+      ipcHandlers['worker-to-gui-message'](
+        {},
+        {
+          data: {
+            type: 'prerequisite-step-by-step-check',
+            runRecordId: 1,
+            step: { id, status }
+          }
+        }
+      )
+    }
+    for (const id of ['worker-launch', 'puppeteer-executable-check', 'browser-init-test']) {
+      sendStep(id, 'fulfilled')
+    }
+    for (const id of ['basic-cookie-check', 'login-status-check']) {
+      sendStep(id, 'skipped')
+    }
+    await wrapper.vm.$nextTick()
+
+    const text = wrapper.text()
+    expect((text.match(/✅/g) || []).length).toBe(3)
+    expect((text.match(/⏭️/g) || []).length).toBe(2)
+    // 前置步骤都已处理完，运行步骤接棒成为进行中
+    expect((text.match(/👉/g) || []).length).toBe(1)
+  })
+
   it('runRecordId 不匹配的消息将被忽略', async () => {
     const wrapper = mountOverlay()
     ipcHandlers['worker-to-gui-message'](
@@ -122,26 +152,27 @@ describe('RunningOverlay', () => {
     expect(wrapper.text()).not.toContain('✅')
   })
 
-  it('worker 异常退出(非 NORMAL 码)时状态文案变为“程序异常退出”', async () => {
+  it('worker 异常退出(非 NORMAL 码)时运行步骤显示 ⛔️', async () => {
     const wrapper = mountOverlay()
     ipcHandlers['worker-exited']({}, { workerId: 'w1', code: 85 })
     await wrapper.vm.$nextTick()
-    expect(wrapper.text()).toContain('程序异常退出')
+    expect(wrapper.text()).toContain('⛔️')
     expect(send).toHaveBeenCalled() // gtagRenderer 埋点
   })
 
-  it('worker 正常退出(NORMAL=0)时状态文案变为“程序已正常退出”', async () => {
+  it('worker 正常退出(NORMAL=0)时运行步骤显示 ✅', async () => {
     const wrapper = mountOverlay()
     ipcHandlers['worker-exited']({}, { workerId: 'w1', code: 0 })
     await wrapper.vm.$nextTick()
-    expect(wrapper.text()).toContain('程序已正常退出')
+    expect(wrapper.text()).toContain('✅')
   })
 
   it('workerId 不匹配的退出事件被忽略', async () => {
     const wrapper = mountOverlay()
     ipcHandlers['worker-exited']({}, { workerId: 'other', code: 85 })
     await wrapper.vm.$nextTick()
-    expect(wrapper.text()).toContain('正在运行中')
+    expect(wrapper.text()).not.toContain('⛔️')
+    expect(wrapper.text()).not.toContain('✅')
   })
 
   it('退出事件带 reason 时呈现带上下文的说明而非仅数字', async () => {
@@ -162,16 +193,16 @@ describe('RunningOverlay', () => {
     await wrapper.vm.$nextTick()
     // 用户可见的是「为什么」——带上下文的说明，而不是一个要查表的数字
     expect(wrapper.text()).toContain('登录状态无效，请重新登录 BOSS 直聘')
-    expect(wrapper.text()).toContain('程序异常退出')
+    expect(wrapper.text()).toContain('⛔️')
     // detail 以可读形式附上
     expect(wrapper.text()).toContain('check-cookie')
   })
 
-  it('退出事件不带 reason 时维持旧文案、不显示原因行', async () => {
+  it('退出事件不带 reason 时仍以 ⛔️ 标记、不显示原因行', async () => {
     const wrapper = mountOverlay()
     ipcHandlers['worker-exited']({}, { workerId: 'w1', code: 85 })
     await wrapper.vm.$nextTick()
-    expect(wrapper.text()).toContain('程序异常退出')
+    expect(wrapper.text()).toContain('⛔️')
     expect(wrapper.text()).not.toContain('（') // 无 reason 时不应出现 detail 括号
   })
 
@@ -224,8 +255,8 @@ describe('RunningOverlay', () => {
       await flushPromises()
       await wrapper.vm.$nextTick()
 
-      // 5 步：1 已完成 + 1 进行中 + 3 待办
-      expect(wrapper.text().match(/🕐/g)?.length).toBe(3)
+      // 6 步：1 已完成 + 1 进行中 + 4 待办（含运行步骤）
+      expect(wrapper.text().match(/🕐/g)?.length).toBe(4)
     })
 
     it('快照为空时维持全待办，不抛错', async () => {
@@ -233,7 +264,7 @@ describe('RunningOverlay', () => {
       const wrapper = mountOverlay()
       await flushPromises()
       await wrapper.vm.$nextTick()
-      expect(wrapper.text().match(/🕐/g)?.length).toBe(4)
+      expect(wrapper.text().match(/🕐/g)?.length).toBe(5)
       expect(wrapper.text()).toContain('👉')
     })
   })
@@ -277,8 +308,8 @@ describe('RunningOverlay', () => {
       await wrapper.vm.$nextTick()
 
       expect(redText(wrapper).exists()).toBe(false)
-      // 状态也回到「正在运行中」，不能还停在「程序异常退出」
-      expect(wrapper.text()).toContain('正在运行中')
+      // 运行步骤也回到未完成，不能还停在 ⛔️
+      expect(wrapper.text()).not.toContain('⛔️')
     })
 
     it('对话框关闭（closed）后清掉——不留到下一次打开', async () => {
@@ -310,7 +341,7 @@ describe('RunningOverlay', () => {
       )
       await wrapper.vm.$nextTick()
       expect(redText(wrapper).exists()).toBe(false)
-      expect(wrapper.text()).toContain('程序已正常退出')
+      expect(wrapper.text()).toContain('✅')
       expect(wrapper.text()).not.toContain('用户主动停止')
     })
 

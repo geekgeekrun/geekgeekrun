@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 const sendToDaemon = vi.hoisted(() => vi.fn())
 vi.mock('../flow/OPEN_SETTING_WINDOW/connect-to-daemon', () => ({ sendToDaemon }))
@@ -43,6 +43,10 @@ beforeEach(() => {
   writeStorageFile.mockReset().mockResolvedValue(undefined)
   dockShow.mockClear()
   dockHide.mockClear()
+})
+
+afterEach(() => {
+  vi.unstubAllEnvs()
 })
 
 describe('cookieWillSet hook', () => {
@@ -110,6 +114,33 @@ describe('cookieWillSet hook', () => {
 })
 
 describe('userInfoResponse hook', () => {
+  it('模拟运行：跳过两项登录检查，但都上报 skipped 供运行面板展示', async () => {
+    vi.stubEnv('GEEKGEEKRUN_SKIP_LOGIN_CHECK', '1')
+
+    const { cookieWillSet, userInfoResponse } = collectTaps()
+    await cookieWillSet({ cookies: [], browser: null })
+    await expect(
+      userInfoResponse({ userInfoResponse: { code: 1 }, browser: null })
+    ).resolves.toBeUndefined()
+
+    expect(checkCookieListFormat).not.toHaveBeenCalled()
+    expect(requestCookieAssistant).not.toHaveBeenCalled()
+    expect(sendToDaemon).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          step: { id: 'basic-cookie-check', status: 'skipped' }
+        })
+      })
+    )
+    expect(sendToDaemon).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          step: { id: 'login-status-check', status: 'skipped' }
+        })
+      })
+    )
+  })
+
   it('code === 0 → 上报 login-status-check fulfilled 且不关闭浏览器', async () => {
     const close = vi.fn(() => Promise.resolve())
     const { userInfoResponse } = collectTaps()
