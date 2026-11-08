@@ -30,6 +30,7 @@ import {
 import { createReadNoReplyReminderLlmMockWindow } from '../../../window/readNoReplyReminderLlmMockWindow'
 import { checkUpdateForUi } from '../../../features/updater'
 import { daemonEE, sendToDaemon } from '../connect-to-daemon'
+import { ensureDaemonReady } from '../launch-daemon'
 import { runCommon } from '../../../features/run-common'
 import { readDaemonEndpoint } from '../../../features/daemon-endpoint'
 import { loginWithCookieAssistant } from '../../../features/login-with-cookie-assistant'
@@ -181,6 +182,13 @@ export default function initIpc() {
   })
 
   ipcMain.handle('get-task-manager-list', async () => {
+    // 渲染层每 2s 轮询一次：顺带当作守护进程心跳，崩了就在后台重新拉起
+    try {
+      await ensureDaemonReady()
+    } catch (err) {
+      console.error('[get-task-manager-list] 守护进程不可用：', err)
+      return { workers: [] }
+    }
     const result = await sendToDaemon(
       {
         type: 'get-status'
@@ -217,9 +225,16 @@ export default function initIpc() {
    * 这是 design D2 的核心约束。渲染层每次需要发请求时调用一次，
    * 因为守护进程重启后端口和令牌都会变，preload 的一次性注入会拿到旧值。
    *
-   * 返回 null 表示守护进程未启动或锁文件不存在/损坏。
+   * 返回 null 表示守护进程不可用（锁文件不存在 / 损坏，或探活与重新拉起都失败）。
    */
-  ipcMain.handle('get-daemon-endpoint', () => {
+  ipcMain.handle('get-daemon-endpoint', async () => {
+    try {
+      // 守护进程可能已被强杀 / 崩溃，锁文件却还在：先探活，必要时重新拉起
+      await ensureDaemonReady()
+    } catch (err) {
+      console.error('[get-daemon-endpoint] 守护进程不可用：', err)
+      return null
+    }
     return readDaemonEndpoint()
   })
 

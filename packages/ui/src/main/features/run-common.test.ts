@@ -20,6 +20,10 @@ vi.mock('@geekgeekrun/client-sdk', () => ({ createDaemonClient }))
 const getReLaunchEntryArgs = vi.hoisted(() => vi.fn<[], string[]>(() => []))
 vi.mock('../utils/relaunch-args', () => ({ getReLaunchEntryArgs }))
 
+// 启动任务前会先确保守护进程可用；单测里不真的探活 / spawn
+const ensureDaemonReady = vi.hoisted(() => vi.fn(async () => {}))
+vi.mock('../flow/OPEN_SETTING_WINDOW/launch-daemon', () => ({ ensureDaemonReady }))
+
 import { runCommon } from './run-common'
 
 const origArgv = process.argv
@@ -31,6 +35,8 @@ beforeEach(() => {
   readDaemonEndpoint.mockReset()
   createRunRecord.mockReset()
   createDaemonClient.mockClear()
+  ensureDaemonReady.mockReset()
+  ensureDaemonReady.mockResolvedValue(undefined)
   readDaemonEndpoint.mockReturnValue({
     endpoint: 'http://127.0.0.1:59999',
     token: 'test-token',
@@ -101,6 +107,12 @@ describe('runCommon —— 新任务编排', () => {
     expect(payload.env.GEEKGEEKRUND_NO_AUTO_RESTART_EXIT_CODE).toBeUndefined()
     // 注册 worker-exited 监听
     expect(daemonOn).toHaveBeenCalledWith('message', expect.any(Function))
+  })
+
+  it('启动前先确保守护进程可用', async () => {
+    process.env.NODE_ENV = 'production'
+    await runCommon({ mode: 'auto-chat' })
+    expect(ensureDaemonReady).toHaveBeenCalledTimes(1)
   })
 
   it('开发模式：args 前置由 getReLaunchEntryArgs 给出的绝对入口路径', async () => {

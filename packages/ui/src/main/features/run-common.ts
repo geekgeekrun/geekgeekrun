@@ -1,4 +1,5 @@
 import { daemonEE, sendToDaemon } from '../flow/OPEN_SETTING_WINDOW/connect-to-daemon'
+import { ensureDaemonReady } from '../flow/OPEN_SETTING_WINDOW/launch-daemon'
 import { readDaemonEndpoint } from './daemon-endpoint'
 import { createDaemonClient } from '@geekgeekrun/client-sdk'
 import { getReLaunchEntryArgs } from '../utils/relaunch-args'
@@ -13,6 +14,9 @@ export async function runCommon({
   extraEnv?: Record<string, string>
   createRunRecord?: boolean
 }) {
+  // 守护进程可能已被强杀 / 崩溃（锁文件仍指向旧端口）。启动任务前先探活并重连，
+  // 否则 get-status / start-worker 都会打到死端口上，界面表现为「点了没反应」。
+  await ensureDaemonReady()
   // 此处原有一次 `user-process-register`（→ POST /api/sessions）。该端点在守护进程
   // 侧**不存在**（SessionsController 只有 @Get()），恒 404；而它带 needCallback: true，
   // 于是 sendToDaemon 抛错、后面的 start-worker 根本执行不到——点「运行」什么也不会发生。

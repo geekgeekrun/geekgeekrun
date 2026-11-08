@@ -49,6 +49,66 @@ function getLockFilePath(): string {
   return path.join(getRuntimeFolderPath(), 'run', 'daemon.lock')
 }
 
+/** 本地回环探活；超过这个时间还没回应，就按「不在了」处理 */
+const HEALTH_PROBE_TIMEOUT_MS = 800
+/** 探活结果缓存：任务列表每 2s 轮询一次，没必要每次都打一遍 /healthz */
+const HEALTH_CACHE_MS = 1_000
+/** 两次拉起之间的最小间隔：守护进程起不来时不要每个查询都去 spawn 一次 */
+const MIN_RELAUNCH_INTERVAL_MS = 5_000
+
+let ensureInFlight: Promise<void> | null = null
+let lastRelaunchAt = 0
+let lastHealthyAt = 0
+
+export async function isDaemonHealthy(
+  timeoutMs = HEALTH_PROBE_TIMEOUT_MS
+): Promise<boolean> {
+  const endpoint = readDaemonEndpoint()
+  if (!endpoint) return false
+  try {
+    const res = await fetch(`${endpoint.endpoint}/healthz`, {
+      signal: AbortSignal.timeout(timeoutMs)
+    })
+    return res.ok
+  } catch {
+    return false
+  }
+}
+
+/**
+ * 确保守护进程在服务、且事件通道已连上。
+ *
+ * UI 只在启动时拉起一次守护进程；它被强杀 / 崩溃后锁文件会留在原地、指向旧端口，
+ * 渲染层每个查询拿到的都是这把陈旧锁（ERR_CONNECTION_REFUSED）。所以数据查询与
+ * 任务启动前都先经过这里：探活失败就按启动流程重新拉起并重建 WebSocket。
+ *
+ * 并发调用共享同一次探活 / 拉起；拉起失败后按最小间隔节流，避免狂刷 spawn。
+ */
+export async function ensureDaemonReady(): Promise<void> {
+  if (ensureInFlight) return ensureInFlight
+  ensureInFlight = (async () => {
+    if (Date.now() - lastHealthyAt >= HEALTH_CACHE_MS) {
+      if (await isDaemonHealthy()) {
+        lastHealthyAt = Date.now()
+      } else {
+        lastHealthyAt = 0
+        if (Date.now() - lastRelaunchAt < MIN_RELAUNCH_INTERVAL_MS) {
+          throw new Error('守护进程不可用，刚刚尝试过拉起，请稍后重试')
+        }
+        lastRelaunchAt = Date.now()
+        await launchDaemon()
+        lastHealthyAt = Date.now()
+        return
+      }
+    }
+    // 已经连上时 connectToDaemon 会直接返回；断过则在这里重建并拿到新 sessionId
+    await connectToDaemon()
+  })().finally(() => {
+    ensureInFlight = null
+  })
+  return ensureInFlight
+}
+
 export async function launchDaemon() {
   let daemonProcess: ReturnType<typeof spawn> | null = null
   async function startDaemon() {
