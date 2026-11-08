@@ -1411,7 +1411,11 @@ async function toRecommendPage (hooks) {
                   const notSuitConditionHandleMap = {
                     async companyName() {
                       blockJobNotSuit.add(targetJobData.jobInfo.encryptId)
-                      if (blockCompanyNameRegMatchStrategy === MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_LOCAL && !await page.$('.job-detail-box .job-detail-operate .not-suitable')) {
+                      // 与其它五个 handler 同一口径：本地策略直接本地标记；BOSS 策略在
+                      // 没有「不合适」入口的推荐 / 搜索列表里降级为本地标记。
+                      // 此前这里是 `&&`，导致期望 tab（有入口）下本地策略什么都不做、
+                      // 推荐 / 搜索下 BOSS 策略仍记成 BOSS 标记却没真正标记。
+                      if (blockCompanyNameRegMatchStrategy === MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_LOCAL || !await page.$('.job-detail-box .job-detail-operate .not-suitable')) {
                         try {
                           await markAsNotSuit(
                             targetJobData,
