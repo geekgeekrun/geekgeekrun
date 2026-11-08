@@ -80,12 +80,16 @@ const ElPaginationStub = defineComponent({
   }
 })
 const passthrough = (name: string) => ({ name, template: '<div><slot /></div>' })
-// 悬浮内容在真实组件里是 teleport 出去的；测试里把 default + content 两个插槽都渲染出来
+// 悬浮内容在真实组件里是 teleport 出去的；测试里把触发内容与悬浮内容分开渲染，便于分别断言
 const ElTooltipStub = defineComponent({
   name: 'ElTooltip',
   props: ['placement', 'showAfter'],
   setup(_, { slots }) {
-    return () => h('div', { class: 'el-tooltip-stub' }, [slots.default?.(), slots.content?.()])
+    return () =>
+      h('div', { class: 'el-tooltip-stub' }, [
+        h('div', { class: 'el-tooltip-trigger' }, slots.default?.()),
+        h('div', { class: 'el-tooltip-content' }, slots.content?.())
+      ])
   }
 })
 
@@ -297,7 +301,7 @@ describe('MarkAsNotSuitRecord', () => {
     expect(text).toContain('BOSS选项内容：公司名黑名单')
   })
 
-  it('AI 标记的记录展示「AI见解」标签，悬浮内容含匹配度/见解/理由', async () => {
+  it('AI 标记的入口展示匹配度百分比，悬浮内容只有见解/理由', async () => {
     const aiRow = {
       ...rows[0],
       encryptJobId: 'ai1',
@@ -311,28 +315,29 @@ describe('MarkAsNotSuitRecord', () => {
     const wrapper = mountLib()
     await flushPromises()
 
-    const text = wrapper.text()
-    expect(text).toContain('AI见解')
-    expect(text).toContain('匹配度：82')
-    expect(text).toContain('见解：公司不在期望范围')
-    expect(text).toContain('理由：该公司属于外包')
+    expect(wrapper.find('.el-tooltip-trigger').text()).toContain('AI匹配度：82%')
+    const content = wrapper.find('.el-tooltip-content').text()
+    expect(content).toContain('见解：公司不在期望范围')
+    expect(content).toContain('理由：该公司属于外包')
+    // 匹配度已经放到入口标签上，悬浮里不重复
+    expect(content).not.toContain('匹配度')
   })
 
-  it('AI 标记但没有详情记录时，悬浮给出说明而不是空内容', async () => {
+  it('AI 标记但没有详情记录时，匹配度显示未知、悬浮给出说明', async () => {
     const aiRow = { ...rows[0], encryptJobId: 'ai2', matchMethod: JobMatchMethod.AI }
     fetchMock.mockResolvedValue(daemonJson(paged([aiRow])))
     const wrapper = mountLib()
     await flushPromises()
 
-    expect(wrapper.text()).toContain('AI见解')
-    expect(wrapper.text()).toContain('未保存详细理由')
+    expect(wrapper.find('.el-tooltip-trigger').text()).toContain('AI匹配度：未知')
+    expect(wrapper.find('.el-tooltip-content').text()).toContain('未保存详细理由')
   })
 
-  it('非 AI 标记不展示「AI见解」标签', async () => {
+  it('非 AI 标记不展示 AI 匹配度入口', async () => {
     fetchMock.mockResolvedValue(daemonJson(paged([rows[0]])))
     const wrapper = mountLib()
     await flushPromises()
-    expect(wrapper.text()).not.toContain('AI见解')
+    expect(wrapper.text()).not.toContain('AI匹配度')
   })
 
   it('点击“快照”打开抽屉并选中该行', async () => {
