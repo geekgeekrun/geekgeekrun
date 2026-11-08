@@ -1672,9 +1672,16 @@ async function toRecommendPage (hooks) {
                     )
 
                     // 列表阶段已判定「不符合但要求标记」：详情已经打开，直接按对应字段策略标记。
-                    // 这里不再跑详情判定，因此没有 AI 匹配记录可关联；matchMethod 仍记为 AI，
-                    // 因为它确实是 AI 列表判定驱动的。
+                    // 这里不再跑详情判定，但列表判定本身也要落一条 AI 匹配记录——标记记录靠
+                    // aiMatchRecordId 关联它，「AI见解」才有匹配度/见解/理由可展示。
+                    // 列表阶段没有逐职位的思考内容，thinkingContent 留空。
                     if (llmListDecision?.status === 'mismatch') {
+                      currentAiMatchRecordId = await saveLlmMatchRecord(
+                        hooks,
+                        targetJobData.jobInfo.encryptId,
+                        llmListDecision
+                      )
+                      notSuitMarkContext.aiMatchRecordId = currentAiMatchRecordId
                       const handlerKey = listReasonTypeToHandlerKey(llmListDecision.reasonType)
                       const reason = NOT_SUIT_CONDITION_REASON_MAP[handlerKey]
                       if (reason !== undefined) notSuitReasonCodes.push(reason)
