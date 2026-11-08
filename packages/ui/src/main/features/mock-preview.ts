@@ -161,7 +161,9 @@ async function ensureMockServer(payload: Record<string, unknown>): Promise<MockS
       env: {
         ...process.env,
         ELECTRON_RUN_AS_NODE: '1',
-        MOCK_BOSS_CONFIG: configPath
+        MOCK_BOSS_CONFIG: configPath,
+        // 「测试筛选条件」一页最多加载 500 个职位（mock 读库默认只取 300）
+        MOCK_JOBS_COUNT: '500'
       },
       stdio: ['ignore', 'pipe', 'pipe'],
       detached: process.platform !== 'win32'
