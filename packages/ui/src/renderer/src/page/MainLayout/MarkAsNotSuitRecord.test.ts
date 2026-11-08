@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { defineComponent, h, provide, inject } from 'vue'
 import ElementPlus from 'element-plus'
-import { MarkAsNotSuitReason } from '@geekgeekrun/sqlite-plugin/src/enums'
+import { JobMatchMethod, MarkAsNotSuitReason } from '@geekgeekrun/sqlite-plugin/src/enums'
 import MarkAsNotSuitRecord from './MarkAsNotSuitRecord.vue'
 
 // el-table 与 happy-dom 不兼容，用 provide/inject 轻量替身复刻（支持 #default 作用域插槽与 formatter）。
@@ -80,6 +80,14 @@ const ElPaginationStub = defineComponent({
   }
 })
 const passthrough = (name: string) => ({ name, template: '<div><slot /></div>' })
+// 悬浮内容在真实组件里是 teleport 出去的；测试里把 default + content 两个插槽都渲染出来
+const ElTooltipStub = defineComponent({
+  name: 'ElTooltip',
+  props: ['placement', 'showAfter'],
+  setup(_, { slots }) {
+    return () => h('div', { class: 'el-tooltip-stub' }, [slots.default?.(), slots.content?.()])
+  }
+})
 
 const invoke = vi.fn()
 const send = vi.fn()
@@ -211,6 +219,7 @@ function mountLib() {
         ElTableColumn: ElTableColumnStub,
         ElPagination: ElPaginationStub,
         ElTag: passthrough('ElTag'),
+        ElTooltip: ElTooltipStub,
         ElDrawer: passthrough('ElDrawer'),
         JobInfoSnapshot: passthrough('JobInfoSnapshot')
       }
@@ -286,6 +295,44 @@ describe('MarkAsNotSuitRecord', () => {
     expect(text).toContain('BOSS选项内容：城市不匹配')
     expect(text).toContain('BOSS选项内容：经验不符')
     expect(text).toContain('BOSS选项内容：公司名黑名单')
+  })
+
+  it('AI 标记的记录展示「AI见解」标签，悬浮内容含匹配度/见解/理由', async () => {
+    const aiRow = {
+      ...rows[0],
+      encryptJobId: 'ai1',
+      matchMethod: JobMatchMethod.AI,
+      aiMatchRecordId: 9,
+      aiMatchScore: 82,
+      aiMatchExplain: '公司不在期望范围',
+      aiMatchReason: '该公司属于外包'
+    }
+    fetchMock.mockResolvedValue(daemonJson(paged([aiRow])))
+    const wrapper = mountLib()
+    await flushPromises()
+
+    const text = wrapper.text()
+    expect(text).toContain('AI见解')
+    expect(text).toContain('匹配度：82')
+    expect(text).toContain('见解：公司不在期望范围')
+    expect(text).toContain('理由：该公司属于外包')
+  })
+
+  it('AI 标记但没有详情记录时，悬浮给出说明而不是空内容', async () => {
+    const aiRow = { ...rows[0], encryptJobId: 'ai2', matchMethod: JobMatchMethod.AI }
+    fetchMock.mockResolvedValue(daemonJson(paged([aiRow])))
+    const wrapper = mountLib()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('AI见解')
+    expect(wrapper.text()).toContain('未保存详细理由')
+  })
+
+  it('非 AI 标记不展示「AI见解」标签', async () => {
+    fetchMock.mockResolvedValue(daemonJson(paged([rows[0]])))
+    const wrapper = mountLib()
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('AI见解')
   })
 
   it('点击“快照”打开抽屉并选中该行', async () => {

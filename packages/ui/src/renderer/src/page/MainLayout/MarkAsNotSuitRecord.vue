@@ -25,6 +25,24 @@
           <ElTableColumn prop="notSuitReasons" label="不合适原因" width="260">
             <template #default="{ row }">
               <div class="reason-list">
+                <ElTooltip
+                  v-if="row.matchMethod === JobMatchMethod.AI"
+                  placement="top"
+                  :show-after="200"
+                >
+                  <template #content>
+                    <div
+                      style="
+                        max-width: 420px;
+                        white-space: pre-wrap;
+                        line-height: 1.6;
+                        font-size: 12px;
+                      "
+                      >{{ aiInsightText(row) }}</div
+                    >
+                  </template>
+                  <ElTag size="small" type="success" class="reason-tag">AI见解</ElTag>
+                </ElTooltip>
                 <ElTag
                   v-for="reason in getRowReasons(row)"
                   :key="reason"
@@ -130,12 +148,20 @@
 
 <script setup lang="ts">
 import { ref, onMounted, onBeforeUnmount } from 'vue'
-import { ElTable, ElTableColumn, ElButton, ElPagination, ElDrawer, ElTag } from 'element-plus'
+import {
+  ElTable,
+  ElTableColumn,
+  ElButton,
+  ElPagination,
+  ElDrawer,
+  ElTag,
+  ElTooltip
+} from 'element-plus'
 import { type VMarkAsNotSuitLog } from '@geekgeekrun/sqlite-plugin/src/entity/VMarkAsNotSuitLog'
 import { PageReq, PagedRes } from '../../../../common/types/pagination'
 import JobInfoSnapshot from '../../features/JobInfoSnapshot/index.vue'
 import FilterConditionViewer from '../../features/FilterConditionViewer/index.vue'
-import { MarkAsNotSuitReason } from '@geekgeekrun/sqlite-plugin/src/enums'
+import { JobMatchMethod, MarkAsNotSuitReason } from '@geekgeekrun/sqlite-plugin/src/enums'
 import { transformUtcDateToLocalDate } from '@geekgeekrun/utils/date.mjs'
 import { getDaemonClient } from '@renderer/features/daemon-client'
 import { gtagRenderer } from '@renderer/utils/gtag'
@@ -259,6 +285,20 @@ const markReasonTopicMap = {
   [MarkAsNotSuitReason.JOB_WORK_EXP_NOT_SUIT]: '工作经验不合适',
   [MarkAsNotSuitReason.JOB_SALARY_NOT_SUIT]: '薪资不合适',
   [MarkAsNotSuitReason.COMPANY_NAME_NOT_SUIT]: '公司名称不匹配'
+}
+
+/**
+ * AI 标记的「AI见解」悬浮文本：匹配度 / 见解 / 理由。
+ * 列表阶段判定的标记没有详情记录（aiMatchRecordId 为空），给一句说明。
+ */
+function aiInsightText(row: VMarkAsNotSuitLog) {
+  const lines: string[] = []
+  if (typeof row.aiMatchScore === 'number' && row.aiMatchScore >= 0) {
+    lines.push(`匹配度：${row.aiMatchScore}`)
+  }
+  if (row.aiMatchExplain) lines.push(`见解：${row.aiMatchExplain}`)
+  if (row.aiMatchReason) lines.push(`理由：${row.aiMatchReason}`)
+  return lines.length ? lines.join('\n') : '本次 AI 判定未保存详细理由（列表阶段判定）'
 }
 
 function formatMarkReason(row: VMarkAsNotSuitLog) {

@@ -39,6 +39,7 @@ import { AddJobHireStatusTable1766466476822 } from '../migrations/1766466476822-
 import { AddNotSuitReasonsAndFilterConditionSnapshot1792870000000 } from '../migrations/1792870000000-AddNotSuitReasonsAndFilterConditionSnapshot.js'
 import { AddFilterLibraryTables1792870000001 } from '../migrations/1792870000001-AddFilterLibraryTables.js'
 import { AddAiMatchRecordAndMatchMethod1793000000000 } from '../migrations/1793000000000-AddAiMatchRecordAndMatchMethod.js'
+import { AddAiMatchInsightToMarkRecordView1794100000000 } from '../migrations/1794100000000-AddAiMatchInsightToMarkRecordView.js'
 
 export function initDb(dbFilePath: string) {
   const { DataSource } = typeorm
@@ -82,7 +83,8 @@ export function initDb(dbFilePath: string) {
       AddJobHireStatusTable1766466476822,
       AddNotSuitReasonsAndFilterConditionSnapshot1792870000000,
       AddFilterLibraryTables1792870000001,
-      AddAiMatchRecordAndMatchMethod1793000000000
+      AddAiMatchRecordAndMatchMethod1793000000000,
+      AddAiMatchInsightToMarkRecordView1794100000000
     ],
     migrationsRun: true
   })
