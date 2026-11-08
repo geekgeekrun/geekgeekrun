@@ -8,6 +8,9 @@ const { ViewEntity, ViewColumn } = typeorm;
     chat_startup_log.date,
     chat_startup_log.matchMethod,
     chat_startup_log.aiMatchRecordId,
+    ai_match_record.matchScore AS aiMatchScore,
+    ai_match_record.explain AS aiMatchExplain,
+    ai_match_record.reason AS aiMatchReason,
     boss_info.name AS bossName,
     boss_info.title AS bossTitle,
     company_info.name AS companyName
@@ -17,6 +20,7 @@ const { ViewEntity, ViewColumn } = typeorm;
     LEFT JOIN user_info ON chat_startup_log.encryptCurrentUserId = user_info.encryptUserId
     LEFT JOIN boss_info ON boss_info.encryptBossId = job_info.encryptBossId
     LEFT JOIN company_info ON company_info.encryptCompanyId = job_info.encryptCompanyId
+    LEFT JOIN ai_match_record ON ai_match_record.id = chat_startup_log.aiMatchRecordId
     `,
 })
 export class VChatStartupLog {
@@ -64,6 +68,16 @@ export class VChatStartupLog {
 
   @ViewColumn()
   aiMatchRecordId?: number;
+
+  /** AI 判定详情（来自 ai_match_record）；非 AI 开聊或未落记录时为 null */
+  @ViewColumn()
+  aiMatchScore?: number | null;
+
+  @ViewColumn()
+  aiMatchExplain?: string | null;
+
+  @ViewColumn()
+  aiMatchReason?: string | null;
 
   @ViewColumn()
   bossName: string;

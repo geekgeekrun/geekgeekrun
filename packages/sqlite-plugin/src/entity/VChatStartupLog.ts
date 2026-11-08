@@ -21,4 +21,8 @@ export class VChatStartupLog {
   matchMethod?: JobMatchMethod;
   /** 关联的 AI 匹配记录 id */
   aiMatchRecordId?: number;
+  /** AI 判定详情（非 AI 开聊或未落记录时为 null） */
+  aiMatchScore?: number | null;
+  aiMatchExplain?: string | null;
+  aiMatchReason?: string | null;
 }

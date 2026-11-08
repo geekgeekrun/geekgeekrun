@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { defineComponent, h, provide, inject } from 'vue'
 import ElementPlus from 'element-plus'
+import { JobMatchMethod } from '@geekgeekrun/sqlite-plugin/src/enums'
 import StartChatRecord from './StartChatRecord.vue'
 
 // el-table 与 happy-dom 不兼容，用 provide/inject 轻量替身复刻（支持 #default 作用域插槽与 formatter）。
@@ -79,6 +80,18 @@ const ElPaginationStub = defineComponent({
   }
 })
 const passthrough = (name: string) => ({ name, template: '<div><slot /></div>' })
+// 悬浮内容在真实组件里是 teleport 出去的；测试里把触发内容与悬浮内容分开渲染，便于分别断言
+const ElTooltipStub = defineComponent({
+  name: 'ElTooltip',
+  props: ['placement', 'showAfter'],
+  setup(_, { slots }) {
+    return () =>
+      h('div', { class: 'el-tooltip-stub' }, [
+        h('div', { class: 'el-tooltip-trigger' }, slots.default?.()),
+        h('div', { class: 'el-tooltip-content' }, slots.content?.())
+      ])
+  }
+})
 
 const invoke = vi.fn()
 const send = vi.fn()
@@ -120,6 +133,7 @@ function mountLib() {
         ElTable: ElTableStub,
         ElTableColumn: ElTableColumnStub,
         ElPagination: ElPaginationStub,
+        ElTooltip: ElTooltipStub,
         ElDrawer: passthrough('ElDrawer'),
         JobInfoSnapshot: passthrough('JobInfoSnapshot')
       }
@@ -184,6 +198,29 @@ describe('StartChatRecord', () => {
     expect(text).toContain('20-35k')
     // 日期列被格式化为 YYYY-MM-DD HH:mm:ss
     expect(text).toMatch(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/)
+  })
+
+  it('AI 匹配的记录展示匹配度入口与悬浮详情，非 AI 记录单元格为空', async () => {
+    const aiRow = {
+      ...rows[0],
+      encryptJobId: 'ai1',
+      matchMethod: JobMatchMethod.AI,
+      aiMatchRecordId: 9,
+      aiMatchScore: 88,
+      aiMatchExplain: '列表字段全部符合',
+      aiMatchReason: '公司、经验、薪资都在范围内'
+    }
+    const regexRow = { ...rows[0], encryptJobId: 'j2' }
+    fetchMock.mockResolvedValue(daemonJson(paged([aiRow, regexRow])))
+    const wrapper = mountLib()
+    await flushPromises()
+
+    const triggers = wrapper.findAll('.el-tooltip-trigger')
+    expect(triggers).toHaveLength(1)
+    expect(triggers[0].text()).toContain('AI匹配度：88%')
+    const content = wrapper.find('.el-tooltip-content').text()
+    expect(content).toContain('见解：列表字段全部符合')
+    expect(content).toContain('理由：公司、经验、薪资都在范围内')
   })
 
   it('点击“快照”打开抽屉并选中该行', async () => {

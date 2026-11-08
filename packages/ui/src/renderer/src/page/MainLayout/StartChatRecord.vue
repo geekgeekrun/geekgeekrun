@@ -32,6 +32,16 @@
           />
           <ElTableColumn prop="bossName" label="BOSS" />
           <ElTableColumn prop="bossTitle" label="BOSS身份" />
+          <ElTableColumn label="AI见解" width="150">
+            <template #default="{ row }">
+              <AiMatchInsight
+                v-if="row.matchMethod === JobMatchMethod.AI"
+                :score="row.aiMatchScore"
+                :explain="row.aiMatchExplain"
+                :reason="row.aiMatchReason"
+              />
+            </template>
+          </ElTableColumn>
           <ElTableColumn label="职位信息" fixed="right" :width="120">
             <template #default="{ row }">
               <ElButton
@@ -100,9 +110,11 @@
 import { ref, onMounted, onBeforeUnmount } from 'vue'
 import { ElTable, ElTableColumn, ElButton, ElPagination, ElDrawer } from 'element-plus'
 import { type VChatStartupLog } from '@geekgeekrun/sqlite-plugin/src/entity/VChatStartupLog'
+import { JobMatchMethod } from '@geekgeekrun/sqlite-plugin/src/enums'
 import { transformUtcDateToLocalDate } from '@geekgeekrun/utils/date.mjs'
 import { PageReq, PagedRes } from '../../../../common/types/pagination'
 import JobInfoSnapshot from '../../features/JobInfoSnapshot/index.vue'
+import AiMatchInsight from '../../features/AiMatchInsight/index.vue'
 import { getDaemonClient } from '@renderer/features/daemon-client'
 import { gtagRenderer } from '@renderer/utils/gtag'
 

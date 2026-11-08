@@ -40,6 +40,7 @@ import { AddNotSuitReasonsAndFilterConditionSnapshot1792870000000 } from '../mig
 import { AddFilterLibraryTables1792870000001 } from '../migrations/1792870000001-AddFilterLibraryTables.js'
 import { AddAiMatchRecordAndMatchMethod1793000000000 } from '../migrations/1793000000000-AddAiMatchRecordAndMatchMethod.js'
 import { AddAiMatchInsightToMarkRecordView1794100000000 } from '../migrations/1794100000000-AddAiMatchInsightToMarkRecordView.js'
+import { AddAiMatchInsightToChatRecordView1794200000000 } from '../migrations/1794200000000-AddAiMatchInsightToChatRecordView.js'
 
 export function initDb(dbFilePath: string) {
   const { DataSource } = typeorm
@@ -84,7 +85,8 @@ export function initDb(dbFilePath: string) {
       AddNotSuitReasonsAndFilterConditionSnapshot1792870000000,
       AddFilterLibraryTables1792870000001,
       AddAiMatchRecordAndMatchMethod1793000000000,
-      AddAiMatchInsightToMarkRecordView1794100000000
+      AddAiMatchInsightToMarkRecordView1794100000000,
+      AddAiMatchInsightToChatRecordView1794200000000
     ],
     migrationsRun: true
   })
