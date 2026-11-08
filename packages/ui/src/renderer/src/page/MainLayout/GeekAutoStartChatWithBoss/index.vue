@@ -1067,10 +1067,6 @@
                       formContent.jobFilterLlmPrompt = formContent.jobFilterLlmPrompt?.trim() ?? ''
                     "
                   />
-                  <div font-size-12px class="color-#999" line-height-1.6em>
-                    运行前会检查“大语言模型设置”是否已配置；没有会先引导你配置。列表阶段只看公司、经验、学历、薪资、工作地；符合的职位会进入详情继续判断职位名称、类型、描述与 BOSS
-                    活跃度。
-                  </div>
                 </el-form-item>
               </el-tab-pane>
             </el-tabs>
