@@ -18,6 +18,8 @@ body {
   margin: 0;
   padding: 0;
   min-height: 100%;
+  /* 对齐真实站点：固定桌面布局，不做响应式收缩 */
+  min-width: 1300px;
 }
 
 body {
@@ -778,6 +780,12 @@ input {
   overflow-y: auto;
 }
 
+/* 详情面板独立滚动，但不留一条灰色滚动条槽把白色卡片挤窄 */
+.job-detail-container::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+}
+
 .job-detail-box {
   background: #fff;
   border-radius: 12px;
@@ -1294,20 +1302,4 @@ input {
   gap: 18px;
   color: var(--text-muted);
   font-size: 12px;
-}
-
-@media (max-width: 1080px) {
-  .recommend-result-job {
-    flex-direction: column;
-  }
-
-  .job-list-container {
-    width: 100%;
-  }
-
-  .job-detail-container {
-    position: static;
-    max-height: none;
-    width: 100%;
-  }
 }

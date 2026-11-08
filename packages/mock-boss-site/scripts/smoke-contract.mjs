@@ -173,11 +173,17 @@ async function main() {
       `筛选预览模式异常：${previewState.mode}`
     )
     if (previewState.mode === 'regex') {
+      const actionTags = [
+        '🍀 开聊',
+        '❌ 标注不合适',
+        '⭕️ 跳过 - 不查看详情',
+        '⭕️ 跳过 - 查看详情后，不做任何事情'
+      ]
       assert(
-        previewState.tagTexts.some((text) => ['会开聊', '标记不合适', '跳过'].includes(text)),
+        previewState.tagTexts.some((text) => actionTags.includes(text)),
         `正则模式没有展示处置结果：${previewState.tagTexts.join(' / ')}`
       )
-      if (previewState.tagTexts.includes('标记不合适')) {
+      if (previewState.tagTexts.includes('❌ 标注不合适')) {
         assert(
           previewState.tagTexts.some((text) => text.startsWith('不合适依据：')),
           '标记卡片没有展示标记条件'

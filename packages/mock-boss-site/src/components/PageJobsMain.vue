@@ -53,7 +53,7 @@
 
     <div class="job-recommend-result">
       <div class="recommend-result-inner">
-        <div class="recommend-result-job clearfix">
+        <div class="recommend-result-job">
           <div class="job-list-container">
             <ul class="rec-job-list">
               <div
@@ -68,7 +68,7 @@
                 >
                   <li class="job-card-box">
                     <div class="job-info">
-                      <div class="job-title clearfix">
+                      <div class="job-title">
                         <a
                           class="job-name"
                           href="javascript:;"
@@ -124,12 +124,6 @@
                           class="mock-tag mock-tag-reason"
                           >{{ reason.label }}</span
                         >
-                        <span
-                          class="mock-tag mock-tag-detail"
-                          :class="{ 'mock-tag-muted': previewFor(job).willOpenDetail === false }"
-                        >
-                          {{ previewFor(job).willOpenDetail ? '将会查看详情' : '不会查看详情' }}
-                        </span>
                       </template>
                     </div>
                   </li>
@@ -297,14 +291,14 @@ export default {
     },
     actionTagText(preview) {
       if (!preview) return ''
-      return (
-        {
-          chat: '会开聊',
-          mark: '标记不合适',
-          skip: '跳过',
-          unknown: 'AI 判定'
-        }[preview.action] ?? preview.action
-      )
+      if (preview.action === 'chat') return '🍀 开聊'
+      if (preview.action === 'mark') return '❌ 标注不合适'
+      if (preview.action === 'skip') {
+        return preview.willOpenDetail
+          ? '⭕️ 跳过 - 查看详情后，不做任何事情'
+          : '⭕️ 跳过 - 不查看详情'
+      }
+      return 'AI 判定'
     },
     actionTagClass(preview) {
       if (!preview) return {}

@@ -13,7 +13,7 @@
             <li><span>{{ data.jobInfo.degreeName }}</span></li>
           </ul>
         </div>
-        <div class="job-detail-op clearfix">
+        <div class="job-detail-op">
           <a href="javascript:;" class="op-btn op-btn-like" @click.prevent>收藏</a>
           <a href="javascript:;" class="op-btn op-btn-chat" @click.prevent="handleChat">立即沟通</a>
         </div>
