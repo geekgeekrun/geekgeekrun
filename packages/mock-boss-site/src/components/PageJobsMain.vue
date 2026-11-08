@@ -78,6 +78,7 @@
                         <span class="job-salary" v-html="highlightSalary(job)"></span>
                       </div>
                       <ul class="tag-list">
+                        <li class="job-type-tag" v-html="highlightJobType(job)"></li>
                         <li v-html="highlightExperience(job)"></li>
                         <li>{{ job.degreeName }}</li>
                         <li v-for="skill in job.skills" :key="skill">{{ skill }}</li>
@@ -279,6 +280,13 @@ export default {
         job.jobName,
         this.preview.filters.expectJobNameRegExpStr,
         this.fieldMatchesOf(job).jobName
+      )
+    },
+    highlightJobType(job) {
+      return highlightRegex(
+        job.positionName,
+        this.preview.filters.expectJobTypeRegExpStr,
+        this.fieldMatchesOf(job).jobType
       )
     },
     highlightSalary(job) {

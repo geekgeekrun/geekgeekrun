@@ -35,7 +35,7 @@ pnpm --filter mock-boss-site dev
 | `MOCK_JOBS_SOURCE` | `auto` | `auto` 先读库失败回退 JSON；`db` 只读库；`json` 强制用内置数据 |
 | `MOCK_JOBS_DB` | `$GEEKGEEKRUN_HOME/storage/public.db` | 直接指定要读的 `.db` 文件 |
 | `MOCK_BOSS_CONFIG` | 空 | 筛选预览使用的配置路径；配置页「测试筛选条件」会指向临时配置文件 |
-| `MOCK_JOBS_COUNT` | `300` | 读库时最多取多少个职位（JSON 模式不截断） |
+| `MOCK_JOBS_COUNT` | `300` | 读库时最多取多少个职位（JSON 模式不截断）；配置页「测试筛选条件」拉起的预览实例固定取 500 |
 | `MOCK_JOBS_CACHE_MS` | `5000` | 数据缓存时长；设为 `0` 则每次请求都重读 |
 
 > 读库依赖本机的 `sqlite3` 命令行工具；没有的话先安装（macOS 自带）。
@@ -95,7 +95,7 @@ MOCK_JOBS_SOURCE=json pnpm --filter mock-boss-site dev
   右侧 `.job-detail-box` 的 `__vue__.data` 更新为
   `{ jobInfo, bossInfo, brandComInfo }`。
 - **立即沟通**：点击后请求 `/wapi/zpgeek/friend/add.json?jobId=...`，展示与真实
-  站点一致的全局遮罩「已向BOSS发送消息」，带「留在页」「继续沟通」两个按钮；
+  站点一致的全局遮罩「已向BOSS发送消息」，带「留在当前页」「继续沟通」两个按钮；
   不会联系任何人。
 - **标记不合适**：入口只在两个求职期望 tab（`.not-suitable`）出现；点击后展示
   「选择原因，减少不合适职位推荐」弹窗，原因来自 `negativefeedback/reasons.json`，
@@ -107,10 +107,12 @@ MOCK_JOBS_SOURCE=json pnpm --filter mock-boss-site dev
   标记处置随当前列表变化：只有期望推荐 tab 的详情页有「不合适」入口，推荐 /
   搜索列表下配置成 BOSS 标记会降级为本地标记（与脚本的兜底一致），卡片上会标出降级原因。
   `jobFilterMatchType=ai` 时本地无法预测模型结果，只展示「AI 判定」提示。
-- **字段高亮**：列表和详情的职位名称、工作地、工作经验、薪资、公司名称，
-  以及详情里的职位描述，按当前配置标出命中/不命中：命中淡绿、不命中淡红。
+- **字段高亮**：列表和详情的职位名称、职位类型、工作地、工作经验、薪资、公司名称、
+  活跃状态，以及详情里的职位描述，按当前配置标出命中/不命中：命中淡绿、不命中淡红。
   只改背景，不改原字体颜色；公司名仍按 `expectCompanies` /
   `blockCompanyNameRegExpStr` 做片段级高亮，整家公司不在白名单时整段淡红。
+  列表卡片的职位类型标签（蓝色）按 `expectJobTypeRegExpStr` 高亮，详情里的活跃状态
+  按 `markAsNotActiveSelectedTimeRange` 高亮。
 - **筛选条**：URL 无关的城市/薪资/经验/学历/行业/规模下拉只为兼容脚本的
   `setFilterCondition` 流程，点击只改外观，不过滤数据。
 

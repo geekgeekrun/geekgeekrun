@@ -47,7 +47,7 @@
           <div class="boss-info-main">
             <h2 class="name">
               {{ data.bossInfo.name }}
-              <span class="boss-active-time">{{ data.bossInfo.activeTimeDesc }}</span>
+              <span class="boss-active-time" v-html="highlightActive()"></span>
             </h2>
             <div class="boss-info-attr">
               <span v-html="highlightCompany(data.brandComInfo.brandName)"></span> · 招聘者
@@ -90,7 +90,7 @@
         <div class="greet-boss-message">您好，非常喜欢贵公司，希望可以和您聊聊这个职位</div>
         <p class="greet-boss-desc">如需修改打招呼内容，请在【消息通知-设置招呼语】页面修改</p>
         <div class="greet-boss-footer">
-          <a class="cancel-btn" href="javascript:;" @click.prevent="$emit('close-chat')">留在页</a>
+          <a class="cancel-btn" href="javascript:;" @click.prevent="$emit('close-chat')">留在当前页</a>
           <a class="confirm-btn" href="javascript:;" @click.prevent="$emit('close-chat')">继续沟通</a>
         </div>
       </div>
@@ -251,6 +251,9 @@ export default {
     },
     highlightExperience() {
       return highlightWhole(this.data.jobInfo.experienceName, this.fieldMatches.experience)
+    },
+    highlightActive() {
+      return highlightWhole(this.data.bossInfo.activeTimeDesc, this.fieldMatches.active)
     },
     highlightDescription() {
       return highlightRegex(

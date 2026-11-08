@@ -27,6 +27,7 @@ import {
   isSalaryFilterConfigured,
   isSalarySuit
 } from '../../geek-auto-start-chat-with-boss/salary-filter.mjs'
+import { isBossNotActive } from '../../geek-auto-start-chat-with-boss/boss-activeness.mjs'
 import { resolveRuntimeHome } from './job-source.mjs'
 
 const MARK_CONDITION_LABELS = {
@@ -179,9 +180,12 @@ function computeFieldMatches(job, config, { enableCompanyAllowList, expectCompan
         .toLowerCase()
         .includes(name.toLowerCase())
     )
+  const activeRange = Number(config.markAsNotActiveSelectedTimeRange) || 0
+  const activeTimeDesc = detail.bossInfo?.activeTimeDesc
 
   return {
     jobName: matchesPattern(detail.jobInfo.jobName, config.expectJobNameRegExpStr),
+    jobType: matchesPattern(detail.jobInfo.positionName, config.expectJobTypeRegExpStr),
     jobDesc: matchesPattern(detail.jobInfo.postDescription, config.expectJobDescRegExpStr),
     city: expectCityList.length ? expectCityList.includes(listItem.cityName) : null,
     experience: expectWorkExpList.length
@@ -196,7 +200,12 @@ function computeFieldMatches(job, config, { enableCompanyAllowList, expectCompan
         })
       : null,
     companyAllow: enableCompanyAllowList ? allowlistMatched : null,
-    companyBlock: blockRegExp ? blockRegExp.test(listItem.brandName ?? '') : null
+    companyBlock: blockRegExp ? blockRegExp.test(listItem.brandName ?? '') : null,
+    // 没配活跃度筛选、或页面没给活跃文案时不判定（没有文本可高亮）
+    active:
+      activeRange > 0 && typeof activeTimeDesc === 'string' && activeTimeDesc.trim()
+        ? !isBossNotActive(activeTimeDesc, activeRange)
+        : null
   }
 }
 
@@ -343,6 +352,10 @@ export function buildFilterPreview(jobs, config = readBossConfig(), listMode = '
     expectJobNameRegExpStr:
       typeof config.expectJobNameRegExpStr === 'string'
         ? config.expectJobNameRegExpStr
+        : '',
+    expectJobTypeRegExpStr:
+      typeof config.expectJobTypeRegExpStr === 'string'
+        ? config.expectJobTypeRegExpStr
         : '',
     expectJobDescRegExpStr:
       typeof config.expectJobDescRegExpStr === 'string'

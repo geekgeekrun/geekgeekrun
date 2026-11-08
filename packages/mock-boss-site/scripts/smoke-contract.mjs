@@ -322,7 +322,7 @@ async function main() {
     assert(greet.position === 'fixed', `遮罩没有铺满视口：position=${greet.position}`)
     assert(greet.title === '已向BOSS发送消息', `遮罩标题不对：${greet.title}`)
     assert(greet.message.length > 0, '遮罩没有展示打招呼内容')
-    assert(greet.cancel === '留在页', `取消按钮文本不对：${greet.cancel}`)
+    assert(greet.cancel === '留在当前页', `取消按钮文本不对：${greet.cancel}`)
     assert(greet.confirm === '继续沟通', `确认按钮文本不对：${greet.confirm}`)
     await page.click('.greet-boss-dialog .greet-boss-footer .cancel-btn')
     await page.waitForFunction(() => !document.querySelector('.greet-boss-dialog'), { timeout: 5000 })

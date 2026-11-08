@@ -592,6 +592,12 @@ input {
   font-size: 12px;
 }
 
+/* 职位类型（positionName）放在标签首位，用蓝色和筛选字段区分开 */
+.tag-list li.job-type-tag {
+  background: #eef5ff;
+  color: #2563eb;
+}
+
 .job-card-footer {
   display: flex;
   align-items: center;

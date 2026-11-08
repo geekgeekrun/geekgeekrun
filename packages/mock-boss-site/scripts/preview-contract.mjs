@@ -173,6 +173,7 @@ assert.ok(cityMark.reasons.some((reason) => reason.code === 'CITY_MISMATCH'))
 const fieldMatches = previewOf(
   config({
     expectJobNameRegExpStr: '前端',
+    expectJobTypeRegExpStr: '前端开发',
     expectJobDescRegExpStr: 'Vue3',
     expectCityList: ['上海'],
     expectWorkExpList: ['3-5年'],
@@ -185,17 +186,20 @@ const fieldMatches = previewOf(
 ).fieldMatches
 assert.deepEqual(fieldMatches, {
   jobName: true,
+  jobType: true,
   jobDesc: true,
   city: false,
   experience: true,
   salary: true,
   companyAllow: true,
-  companyBlock: true
+  companyBlock: true,
+  active: null
 })
 
 const noFilterMatches = previewOf(
   config({
     expectJobNameRegExpStr: '',
+    expectJobTypeRegExpStr: '',
     expectJobDescRegExpStr: '',
     expectCityList: [],
     expectWorkExpList: [],
@@ -207,13 +211,47 @@ const noFilterMatches = previewOf(
 ).fieldMatches
 assert.deepEqual(noFilterMatches, {
   jobName: null,
+  jobType: null,
   jobDesc: null,
   city: null,
   experience: null,
   salary: null,
   companyAllow: null,
-  companyBlock: null
+  companyBlock: null,
+  active: null
 })
+
+// 活跃状态：配置了筛选才判定；没给活跃文案时返回 null（没有文本可高亮）
+const activeSuit = previewOf(config({ markAsNotActiveSelectedTimeRange: 3 })).fieldMatches.active
+assert.equal(activeSuit, true)
+
+const activeNotSuit = buildFilterPreview(
+  [
+    {
+      ...job,
+      detail: {
+        ...job.detail,
+        bossInfo: { ...job.detail.bossInfo, activeTimeDesc: '半年前活跃' }
+      }
+    }
+  ],
+  config({ markAsNotActiveSelectedTimeRange: 3 })
+).previews['mock-job-0001'].fieldMatches.active
+assert.equal(activeNotSuit, false)
+
+const activeUnknown = buildFilterPreview(
+  [
+    {
+      ...job,
+      detail: {
+        ...job.detail,
+        bossInfo: { ...job.detail.bossInfo, activeTimeDesc: null }
+      }
+    }
+  ],
+  config({ markAsNotActiveSelectedTimeRange: 3 })
+).previews['mock-job-0001'].fieldMatches.active
+assert.equal(activeUnknown, null)
 
 const ai = buildFilterPreview([job], config({ jobFilterMatchType: 'ai' }))
 assert.equal(ai.mode, 'ai')
