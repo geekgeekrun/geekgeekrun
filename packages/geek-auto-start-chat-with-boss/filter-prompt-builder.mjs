@@ -321,9 +321,25 @@ export function ensurePromptPremise(prompt) {
   return /用中文(?:回应|回答)/.test(firstLine) ? text : `${PROMPT_PREMISE}\n${text}`
 }
 
+/** 润色的默认输出预算（见 `pickPolishMaxTokens`） */
+export const DEFAULT_POLISH_MAX_TOKENS = 8192
+
 /**
- * LLM 润色消息。只允许改写措辞，所以把“基准草稿”和“原始条件”都给它，
- * 并在 system 中明确禁止增删条件。
+ * 润色的 max_tokens。
+ *
+ * 推理模型的思考过程也占 max_tokens：deepseek-reasoner 在正常长度的草稿上思考
+ * 就要 9000+ token，预算给小了最终回答为空（finish_reason=length、content 为空）。
+ * 用户为每个模型配置的「解读最大输出 token」是这个模型的经验值，优先沿用；
+ * 没配时给一个足够大的默认值。
+ */
+export function pickPolishMaxTokens(config = {}) {
+  const configured = Number(config?.explanationMaxTokens)
+  return Number.isFinite(configured) && configured > 0 ? configured : DEFAULT_POLISH_MAX_TOKENS
+}
+
+/**
+ * LLM 润色消息。把“基准草稿”和“原始条件”都给它，并在 system 里明确：
+ * 除正则外不得增删条件；正则只用于理解意图，输出必须是自然语言。
  */
 export function buildPromptPolishMessages({ draft, conditions = {} }) {
   return [
@@ -331,7 +347,11 @@ export function buildPromptPolishMessages({ draft, conditions = {} }) {
       role: 'system',
       content:
         '你是职位筛选 Prompt 的文字编辑。只能改写用户给出的基准草稿，让表达更自然、' +
-        '更清晰；严禁增删、弱化或改变任何筛选条件、数字、正则、公司名和城市。' +
+        '更清晰；严禁无依据地增删、弱化或改变任何筛选条件、数字、公司名和城市。' +
+        '基准草稿和结构化条件里的正则表达式只用于理解意图：输出中**不得保留任何正则表达式写法**' +
+        '（如 ^、$、.*、\\d、(?:)、[abc]、{2,} 等），要把每条正则改写成它想表达的自然语言条件。' +
+        '如果正则本身写错了（语法不合法，或与它要表达的意思明显不符），按明显意图修正后用自然语言' +
+        '写出，不要输出修复后的正则本身。' +
         `草稿开头的「${PROMPT_PREMISE}」必须原样保留在第一行。` +
         '只输出润色后的 Prompt 正文，不要解释，不要 Markdown。'
     },

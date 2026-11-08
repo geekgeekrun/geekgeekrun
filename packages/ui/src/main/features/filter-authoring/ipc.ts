@@ -3,7 +3,8 @@ import {
   buildPromptDraftFromRegexForm,
   buildPromptDraftFromWizard,
   buildPromptPolishMessages,
-  ensurePromptPremise
+  ensurePromptPremise,
+  pickPolishMaxTokens
 } from '@geekgeekrun/geek-auto-start-chat-with-boss/filter-prompt-builder.mjs'
 import {
   buildRuleGenerationMessages,
@@ -47,20 +48,31 @@ async function getLlmConfig() {
 async function polishPrompt(localDraft: string, conditions: Record<string, unknown>) {
   const config = await getLlmConfig()
   if (!config) return { prompt: localDraft, warning: '没有可用的大语言模型配置，已保留本地草稿' }
-  try {
-    const completion = await completes(config, buildPromptPolishMessages({ draft: localDraft, conditions }), {
-      maxTokens: 1200,
-      temperature: 0.2
-    })
-    const polished = ensurePromptPremise(completion?.choices?.[0]?.message?.content)
-    if (!polished) return { prompt: localDraft, warning: '模型返回为空，已保留本地草稿' }
-    return { prompt: polished, warning: null }
-  } catch (err) {
-    return {
-      prompt: localDraft,
-      warning: `润色失败，已保留本地草稿：${err instanceof Error ? err.message : String(err)}`
+  // 推理模型的思考过程也占 max_tokens，预算给小了最终回答为空（见 pickPolishMaxTokens）
+  const maxTokens = pickPolishMaxTokens(config)
+  let failure = '模型返回为空'
+  for (let attempt = 0; attempt <= 1; attempt += 1) {
+    try {
+      const completion = await completes(
+        config,
+        buildPromptPolishMessages({ draft: localDraft, conditions }),
+        { maxTokens, temperature: 0.2 }
+      )
+      const choice = completion?.choices?.[0]
+      const polished = ensurePromptPremise(choice?.message?.content)
+      if (polished) return { prompt: polished, warning: null }
+      failure =
+        choice?.finish_reason === 'length'
+          ? `模型输出被截断（思考过程占满了 ${maxTokens} token 预算，可调大该模型的「解读最大输出 token」）`
+          : extractReasoningContent(completion)
+            ? '模型只返回了思考内容、没有最终回答'
+            : '模型返回为空'
+    } catch (err) {
+      failure = err instanceof Error ? err.message : String(err)
     }
+    if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 500))
   }
+  return { prompt: localDraft, warning: `润色失败，已保留本地草稿：${failure}` }
 }
 
 /**

@@ -20,6 +20,10 @@ export declare function renderPromptFromConditions(
 export declare function buildPromptDraftFromRegexForm(form?: Record<string, unknown>): string
 export declare function buildPromptDraftFromWizard(conditions?: Record<string, unknown>): string
 export declare function ensurePromptPremise(prompt: unknown): string
+export declare const DEFAULT_POLISH_MAX_TOKENS: number
+export declare function pickPolishMaxTokens(config?: {
+  explanationMaxTokens?: unknown
+}): number
 export declare function buildPromptPolishMessages(params: {
   draft: string
   conditions?: Record<string, unknown>

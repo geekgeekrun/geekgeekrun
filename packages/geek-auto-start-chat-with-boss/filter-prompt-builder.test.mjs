@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  DEFAULT_POLISH_MAX_TOKENS,
   EMPTY_PROMPT_DRAFT,
   PROMPT_PREMISE,
   WIZARD_EMPTY_PROMPT_DRAFT,
@@ -11,6 +12,7 @@ import {
   formatSalaryText,
   formatWorkExpYearsText,
   normalizeRegexFormToPromptConditions,
+  pickPolishMaxTokens,
   renderPromptFromConditions
 } from './filter-prompt-builder.mjs'
 
@@ -264,10 +266,19 @@ describe('filter-prompt-builder', () => {
     expect(conditions.regexLines).toEqual([])
   })
 
-  it('LLM 润色消息明确禁止增删条件，并要求保留中文回应前提', () => {
+  it('润色预算：优先用该模型的「解读最大输出 token」，否则用足够大的默认值', () => {
+    expect(pickPolishMaxTokens({ explanationMaxTokens: 16384 })).toBe(16384)
+    expect(pickPolishMaxTokens({})).toBe(DEFAULT_POLISH_MAX_TOKENS)
+    expect(pickPolishMaxTokens({ explanationMaxTokens: 'abc' })).toBe(DEFAULT_POLISH_MAX_TOKENS)
+  })
+
+  it('LLM 润色消息：禁止无依据增删条件，正则只保留意图、不保留写法', () => {
     const messages = buildPromptPolishMessages({ draft: '只看北京', conditions: { cities: ['北京'] } })
     expect(messages).toHaveLength(2)
-    expect(messages[0].content).toContain('严禁增删')
+    expect(messages[0].content).toContain('严禁无依据地增删')
+    expect(messages[0].content).toContain('不得保留任何正则表达式写法')
+    expect(messages[0].content).toContain('自然语言')
+    expect(messages[0].content).toContain('写错')
     expect(messages[0].content).toContain(PROMPT_PREMISE)
     expect(messages[0].content).toContain('第一行')
     expect(messages[1].content).toContain('只看北京')
