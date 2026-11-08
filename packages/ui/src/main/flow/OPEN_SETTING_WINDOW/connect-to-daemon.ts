@@ -125,7 +125,12 @@ export async function connectToDaemon(): Promise<void> {
     })
 
     ws.on('error', (err) => {
-      daemonEE.emit('error', err)
+      // EventEmitter 的 'error' 事件没有监听者时会**直接抛成未捕获异常**。启动阶段
+      // mainWindow 还没创建、监听器不在，若此时锁文件指向已退出的实例（ECONNREFUSED），
+      // 这里会把整个进程打崩，连 launchDaemon 的拉起兜底都执行不到。所以先判监听者。
+      if (daemonEE.listenerCount('error') > 0) {
+        daemonEE.emit('error', err)
+      }
       if (!settled) {
         settled = true
         clearTimeout(connectTimeout)
