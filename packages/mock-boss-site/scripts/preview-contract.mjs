@@ -114,6 +114,36 @@ assert.equal(blocked.markReasonLabel, '公司名称不匹配')
 assert.equal(blocked.markOpLabel, '在 BOSS 直聘上标记（BOSS 推荐新职位置换）')
 assert.ok(blocked.reasons.some((reason) => reason.code === 'COMPANY_BLOCKED'))
 
+// 处置方式随当前列表变化：详情页的「不合适」入口只在期望推荐 tab 出现，
+// 推荐 / 搜索列表下配置成 BOSS 标记时，脚本会降级为本地标记。
+const blockedInRecommend = buildFilterPreview(
+  [job],
+  config({ blockCompanyNameRegExpStr: '跳动' }),
+  'recommend'
+).previews['mock-job-0001']
+assert.equal(blockedInRecommend.action, 'mark')
+assert.equal(blockedInRecommend.markOp, 2)
+assert.equal(blockedInRecommend.configuredMarkOp, 1)
+assert.equal(blockedInRecommend.markOpLabel, '在本地数据库标记（7 天内再遇到直接跳过）')
+assert.ok(blockedInRecommend.markOpFallbackNote)
+
+const blockedInSearch = buildFilterPreview(
+  [job],
+  config({ blockCompanyNameRegExpStr: '跳动' }),
+  'search'
+).previews['mock-job-0001']
+assert.equal(blockedInSearch.markOp, 2)
+assert.ok(blockedInSearch.markOpFallbackNote)
+
+// 本地策略本来就是本地标记，任何列表下都不算降级
+const localInExpect = buildFilterPreview(
+  [job],
+  config({ blockCompanyNameRegExpStr: '跳动', blockCompanyNameRegMatchStrategy: 2 }),
+  'expect'
+).previews['mock-job-0001']
+assert.equal(localInExpect.markOp, 2)
+assert.equal(localInExpect.markOpFallbackNote, null)
+
 const noOpMark = previewOf(
   config({ blockCompanyNameRegExpStr: '跳动', blockCompanyNameRegMatchStrategy: 3 })
 )

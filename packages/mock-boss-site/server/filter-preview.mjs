@@ -56,6 +56,9 @@ const MARK_OP_LABELS = {
   [MarkAsNotSuitOp.NO_OP]: '仅在本次运行记录（本次再遇到直接跳过）'
 }
 
+/** 详情页的「不合适」入口只在期望推荐 tab 出现；其它列表下 BOSS 标记无从下手 */
+const MARK_OP_FALLBACK_NOTE = '当前列表没有「不合适」入口，已降级为本地标记'
+
 const here = path.dirname(fileURLToPath(import.meta.url))
 const defaultConfigPath = path.resolve(
   here,
@@ -200,7 +203,7 @@ function computeFieldMatches(job, config, { enableCompanyAllowList, expectCompan
 function previewRegexJob(
   job,
   config,
-  { enableCompanyAllowList, expectCompanies, blockRegExp, fieldMatches }
+  { enableCompanyAllowList, expectCompanies, blockRegExp, fieldMatches, listMode }
 ) {
   const { listItem, detail } = job
   const evaluation = evaluateJobForRegexFilters({
@@ -269,15 +272,23 @@ function previewRegexJob(
   const markOp = markCondition ? conditionMap[markCondition] : null
   if (markCondition && hasMarkStrategy(markOp)) {
     const markReasonCode = NOT_SUIT_CONDITION_REASON_MAP[markCondition]
+    // 脚本的每个标记 handler 都按「当前详情页有没有 .not-suitable」兜底：
+    // 推荐 / 搜索列表没有该入口，配置成 BOSS 标记时会降级为本地标记。
+    const effectiveMarkOp =
+      markOp === MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_BOSS && listMode !== 'expect'
+        ? MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_LOCAL
+        : markOp
     return {
       action: 'mark',
       willOpenDetail: true,
-      markOp,
+      markOp: effectiveMarkOp,
+      configuredMarkOp: markOp,
       markCondition,
       markConditionLabel: MARK_CONDITION_LABELS[markCondition] ?? markCondition,
       markReasonCode,
       markReasonLabel: MARK_REASON_LABELS[markReasonCode] ?? '',
-      markOpLabel: MARK_OP_LABELS[markOp] ?? '',
+      markOpLabel: MARK_OP_LABELS[effectiveMarkOp] ?? '',
+      markOpFallbackNote: effectiveMarkOp === markOp ? null : MARK_OP_FALLBACK_NOTE,
       reasons: evaluation.reasons
     }
   }
@@ -306,8 +317,10 @@ function previewRegexJob(
 /**
  * @param {Array<{listItem: object, detail: object}>} jobs
  * @param {object} [config]
+ * @param {'recommend'|'expect'|'search'} [listMode] 当前页面所在的列表；
+ *   只有期望推荐 tab 的详情页有「不合适」入口
  */
-export function buildFilterPreview(jobs, config = readBossConfig()) {
+export function buildFilterPreview(jobs, config = readBossConfig(), listMode = 'expect') {
   const mode = config.jobFilterMatchType === 'ai' ? 'ai' : 'regex'
   const expectCompanies = values(config.expectCompanies)
   const enableCompanyAllowList =
@@ -361,7 +374,8 @@ export function buildFilterPreview(jobs, config = readBossConfig()) {
         enableCompanyAllowList,
         expectCompanies,
         blockRegExp,
-        fieldMatches
+        fieldMatches,
+        listMode
       }),
       fieldMatches
     }

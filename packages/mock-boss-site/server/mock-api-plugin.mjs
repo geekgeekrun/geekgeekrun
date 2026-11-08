@@ -69,10 +69,15 @@ export function mockBossApiPlugin() {
             return
           }
           try {
+            // 标记处置随当前列表变化：只有期望推荐 tab 的详情页有「不合适」入口
+            const modeParam = url.searchParams.get('mode')
+            const listMode = ['recommend', 'expect', 'search'].includes(modeParam)
+              ? modeParam
+              : 'expect'
             sendJson(res, 200, {
               code: 0,
               message: 'Success',
-              zpData: buildFilterPreview(dataset.jobs)
+              zpData: buildFilterPreview(dataset.jobs, undefined, listMode)
             })
           } catch (err) {
             sendJson(res, 500, {

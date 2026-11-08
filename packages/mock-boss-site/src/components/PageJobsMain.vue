@@ -119,6 +119,12 @@
                           不合适处置：{{ previewFor(job).markOpLabel }}
                         </span>
                         <span
+                          v-if="previewFor(job).markOpFallbackNote"
+                          class="mock-tag mock-tag-detail"
+                        >
+                          {{ previewFor(job).markOpFallbackNote }}
+                        </span>
+                        <span
                           v-for="reason in previewFor(job).reasons"
                           :key="reason.code"
                           class="mock-tag mock-tag-reason"
@@ -249,7 +255,10 @@ export default {
     },
     async loadPreview() {
       try {
-        const data = await requestJson('/mock/filter-preview')
+        // 处置方式取决于当前列表：推荐 / 搜索没有「不合适」入口，BOSS 标记会降级
+        const data = await requestJson(
+          `/mock/filter-preview?mode=${encodeURIComponent(this.mode)}`
+        )
         this.preview = {
           mode: data?.mode === 'ai' ? 'ai' : 'regex',
           filters: data?.filters ?? { expectCompanies: [], blockCompanyNameRegExpStr: '' },
