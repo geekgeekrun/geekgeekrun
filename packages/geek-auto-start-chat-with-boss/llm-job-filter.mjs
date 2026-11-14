@@ -265,6 +265,26 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
+/** 列表 / 详情判定的默认输出预算 */
+export const DEFAULT_JOB_FILTER_MAX_TOKENS = 16384
+
+/**
+ * 列表 / 详情判定的 max_tokens。
+ *
+ * 推理模型的思考过程也计入 max_tokens：deepseek-reasoner 实测 4096 会被思考
+ * 吃光，最终 content 为空，表现为「模型返回中没有可解析的 JSON 对象」。
+ * 用户为该模型配置的「解读最大输出 token」是这个模型的经验值，优先沿用；
+ * 没配时给足默认预算。
+ */
+export function pickJobFilterMaxTokens(config = {}) {
+  const configured = Number(config?.explanationMaxTokens)
+  const value =
+    Number.isFinite(configured) && configured > 0
+      ? configured
+      : DEFAULT_JOB_FILTER_MAX_TOKENS
+  return Math.max(4096, value)
+}
+
 /**
  * 请求一次 LLM 并解析；失败重试 `retries` 次。
  * 返回 `{ payload, rawContent, thinkingContent }`：`rawContent` 是模型原始输出，
@@ -284,7 +304,7 @@ export async function requestLlmJsonWithRetry({
   for (let attempt = 0; attempt <= retries; attempt += 1) {
     try {
       const completion = await request(llmConfig, messages, {
-        maxTokens: 4096,
+        maxTokens: pickJobFilterMaxTokens(llmConfig),
         temperature: 0.1
       })
       const content = completion?.choices?.[0]?.message?.content

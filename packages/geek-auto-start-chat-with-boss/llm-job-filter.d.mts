@@ -25,6 +25,10 @@ export declare const LLM_DETAIL_REASON_TYPES: readonly string[]
 
 export declare function hasUsableLlmConfig(list: unknown): boolean
 export declare function pickUsableLlmConfig(list: unknown): LlmConfig | null
+export declare const DEFAULT_JOB_FILTER_MAX_TOKENS: number
+export declare function pickJobFilterMaxTokens(config?: {
+  explanationMaxTokens?: unknown
+}): number
 export declare function toListJobView(job: Record<string, unknown>): Record<string, unknown>
 export declare function toDetailJobView(job: Record<string, unknown>): Record<string, unknown>
 export declare function buildListFilterMessages(opts: {

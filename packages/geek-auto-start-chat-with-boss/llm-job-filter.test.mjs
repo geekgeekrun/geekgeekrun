@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
+  DEFAULT_JOB_FILTER_MAX_TOKENS,
   LlmJobFilterError,
   buildDetailFilterMessages,
   buildListFilterMessages,
@@ -11,6 +12,7 @@ import {
   normalizeDetailDecision,
   normalizeListDecision,
   parseLlmJson,
+  pickJobFilterMaxTokens,
   pickUnanalyzedJobs,
   pickUsableLlmConfig,
   requestLlmJsonWithRetry,
@@ -376,7 +378,7 @@ describe('请求与重试', () => {
     expect(decisions[1].thinkingContent).toBe('先看城市，再看薪资')
   })
 
-  it('请求参数使用较大的 max_tokens', async () => {
+  it('请求参数使用较大的 max_tokens（推理模型的思考也占这个预算）', async () => {
     const request = vi.fn().mockResolvedValue(completionOf({ match: true }))
     await requestLlmJsonWithRetry({
       llmConfig: validConfig,
@@ -385,6 +387,18 @@ describe('请求与重试', () => {
       logger: { error: () => {} },
       retryDelayMs: 0
     })
-    expect(request.mock.calls[0][2]).toMatchObject({ maxTokens: 4096, temperature: 0.1 })
+    expect(request.mock.calls[0][2]).toMatchObject({
+      maxTokens: DEFAULT_JOB_FILTER_MAX_TOKENS,
+      temperature: 0.1
+    })
+  })
+
+  it('预算优先用该模型的「解读最大输出 token」，且不低于 4096', () => {
+    expect(pickJobFilterMaxTokens({ explanationMaxTokens: 16384 })).toBe(16384)
+    expect(pickJobFilterMaxTokens({})).toBe(DEFAULT_JOB_FILTER_MAX_TOKENS)
+    expect(pickJobFilterMaxTokens({ explanationMaxTokens: 100 })).toBe(4096)
+    expect(pickJobFilterMaxTokens({ explanationMaxTokens: 'abc' })).toBe(
+      DEFAULT_JOB_FILTER_MAX_TOKENS
+    )
   })
 })
