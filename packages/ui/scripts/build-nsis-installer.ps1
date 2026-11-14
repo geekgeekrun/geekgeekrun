@@ -1,0 +1,105 @@
+﻿<#
+.SYNOPSIS
+  Builds the Windows installer for geekgeekrun-ui with the modern NSIS UI from nsismodern-ui-demo.
+
+.DESCRIPTION
+  Replaces electron-builder's NSIS target: nsis-modern-ui-demo packages the same payload, under the
+  same application identity (GUID, install directory, exe name, display name, shortcuts), so it can
+  upgrade an existing electron-builder install in place.
+
+  The artifact name follows the release convention the in-app updater expects
+  (geekgeekrun-ui_<version>_x64_setup.exe: one .exe asset per GitHub release).
+
+  This script only builds. It does not commit, tag or push, and it does not sign the installer.
+
+.EXAMPLE
+  ./scripts/build-nsis-installer.ps1 -BumpVersion
+  ./scripts/build-nsis-installer.ps1 -SkipBuild          # reuse an existing dist\win-unpacked
+#>
+[CmdletBinding()]
+param(
+    # Bump the patch version of package.json (and build-info) before packaging.
+    [switch] $BumpVersion,
+    # Skip "npm run build:unpack": package the dist\win-unpacked that is already there.
+    [switch] $SkipBuild,
+    # Version to stamp into the installer instead of the one in package.json.
+    [string] $Version,
+    # Where nsis-modern-ui-demo is checked out.
+    [string] $DemoRepo = $env:NSIS_DEMO_REPO
+)
+
+$ErrorActionPreference = 'Stop'
+
+$uiRoot = Split-Path -Parent $PSScriptRoot
+$configPath = Join-Path $PSScriptRoot 'nsis-product.json'
+$demoBuild = Join-Path $DemoRepo 'scripts\build.ps1'
+if (-not (Test-Path -LiteralPath $demoBuild)) {
+    throw "nsis-modern-ui-demo build script not found: $demoBuild (pass -DemoRepo)"
+}
+
+function Step($name) { Write-Host "==> $name" -ForegroundColor Cyan }
+
+if ($BumpVersion) {
+    Step 'Increasing the patch version'
+    Push-Location $uiRoot
+    try {
+        & node --input-type=module --eval "import inc from './scripts/steps/increase-package-version.mjs'; await inc('patch')"
+        if ($LASTEXITCODE) { throw 'Version bump failed' }
+    } finally { Pop-Location }
+}
+
+$appVersion = if ($Version) { $Version } else {
+    (Get-Content -LiteralPath (Join-Path $uiRoot 'package.json') -Raw | ConvertFrom-Json).version
+}
+# NSIS VIProductVersion needs 3 or 4 numeric parts; a prerelease tag cannot be expressed there.
+if ($appVersion -notmatch '^\d+\.\d+\.\d+$') {
+    throw "Installer version must be x.y.z (got '$appVersion'); pass -Version if package.json has a prerelease tag"
+}
+
+$unpacked = Join-Path $uiRoot 'dist\win-unpacked'
+if (-not $SkipBuild) {
+    Step 'Building the unpacked app (npm run build:unpack)'
+    Push-Location $uiRoot
+    try {
+        & npm run build:unpack
+        if ($LASTEXITCODE) { throw 'npm run build:unpack failed' }
+    } finally { Pop-Location }
+}
+$productExe = Join-Path $unpacked 'geekgeekrun.exe'
+if (-not (Test-Path -LiteralPath $productExe)) {
+    throw "geekgeekrun.exe not found in $unpacked (run without -SkipBuild)"
+}
+
+# The finish page offers a readme link, which the installer only follows if the file exists.
+Step 'Writing readme.txt into the payload'
+$readme = @(
+    "GeekGeekRun $appVersion",
+    '',
+    '项目主页 / Project homepage: https://github.com/geekgeekrun',
+    '',
+    '卸载时可以选择保留配置与缓存。',
+    'Uninstalling keeps your settings unless you clear the "keep configuration" option.'
+)
+[IO.File]::WriteAllLines((Join-Path $unpacked 'readme.txt'), $readme, (New-Object System.Text.UTF8Encoding($true)))
+
+$outName = "geekgeekrun-ui_${appVersion}_x64_setup.exe"
+Step "Packaging $outName"
+# CMake looks up CMakePresets.json in the current directory, so the demo build must run from its own
+# checkout rather than from this package.
+Push-Location $DemoRepo
+try {
+    & $demoBuild -Payload $unpacked -ProductConfig $configPath -ProductVersion $appVersion -OutName $outName -NoBaseline -SkipTests
+    if ($LASTEXITCODE) { throw 'Installer build failed' }
+} finally { Pop-Location }
+
+$artifact = Join-Path $DemoRepo "dist\$outName"
+if (-not (Test-Path -LiteralPath $artifact)) { throw "Installer not found: $artifact" }
+
+$outDir = Join-Path $uiRoot 'dist'
+New-Item -ItemType Directory -Force $outDir | Out-Null
+$target = Join-Path $outDir $outName
+Copy-Item -LiteralPath $artifact -Destination $target -Force
+
+$file = Get-Item -LiteralPath $target
+Write-Host "Built $target ($([math]::Round($file.Length / 1MB, 2)) MB, $appVersion)" -ForegroundColor Green
+$file.VersionInfo | Format-List ProductName, FileDescription, FileVersion, ProductVersion, CompanyName | Out-String | Write-Host
