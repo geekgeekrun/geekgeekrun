@@ -36,6 +36,12 @@ $demoBuild = Join-Path $DemoRepo 'scripts\build.ps1'
 if (-not (Test-Path -LiteralPath $demoBuild)) {
     throw "nsis-modern-ui-demo build script not found: $demoBuild (pass -DemoRepo)"
 }
+# The product agreement and wording live on the demo checkout's geekgeekrun branch; master carries
+# the demo skin. Packaging from the wrong branch silently ships the demo terms.
+$demoBranch = (& git -C $DemoRepo rev-parse --abbrev-ref HEAD 2>$null)
+if ($demoBranch -ne 'geekgeekrun') {
+    throw "nsis-modern-ui-demo is on '$demoBranch', not 'geekgeekrun': git -C `"$DemoRepo`" switch geekgeekrun"
+}
 
 function Step($name) { Write-Host "==> $name" -ForegroundColor Cyan }
 
