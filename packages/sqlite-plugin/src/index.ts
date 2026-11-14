@@ -152,13 +152,14 @@ export default class SqlitePlugin {
 
     hooks.newChatStartup.tapPromise(
       'SqlitePlugin',
-      async (_jobInfo: any, { chatStartupFrom = ChatStartupFrom.AutoFromRecommendList, jobSource = undefined, matchMethod = undefined, aiMatchRecordId = undefined }: any = {}) => {
+      async (_jobInfo: any, { chatStartupFrom = ChatStartupFrom.AutoFromRecommendList, jobSource = undefined, matchMethod = undefined, aiMatchRecordId = undefined, filterConditions = undefined }: any = {}) => {
         await saveChatStartupRecord(null, _jobInfo, this.userInfo, {
           autoStartupChatRecordId: this.runRecordId,
           chatStartupFrom,
           jobSource,
           matchMethod,
-          aiMatchRecordId
+          aiMatchRecordId,
+          filterConditions
         })
       }
     )

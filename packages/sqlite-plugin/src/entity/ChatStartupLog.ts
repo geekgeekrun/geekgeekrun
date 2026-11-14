@@ -13,4 +13,5 @@ export class ChatStartupLog {
   jobSource?: JobSource;
   matchMethod?: JobMatchMethod;
   aiMatchRecordId?: number;
+  filterConditionSnapshotId?: string;
 }

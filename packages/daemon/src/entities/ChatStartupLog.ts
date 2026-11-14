@@ -37,4 +37,8 @@ export class ChatStartupLog {
   /** 指向 ai_match_record.id；正则匹配或旧数据为 null */
   @Column({ nullable: true, type: 'int' })
   aiMatchRecordId?: number;
+
+  /** 指向 filter_condition_snapshot.id；null 表示旧数据或未采集条件 */
+  @Column({ nullable: true, type: 'varchar' })
+  filterConditionSnapshotId?: string;
 }

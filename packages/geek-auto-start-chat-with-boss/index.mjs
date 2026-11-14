@@ -1887,7 +1887,9 @@ async function toRecommendPage (hooks) {
                 matchMethod: isLlmJobFilterEnabled
                   ? JobMatchMethod.AI
                   : JobMatchMethod.STRING_OR_REGEX,
-                aiMatchRecordId: currentAiMatchRecordId
+                aiMatchRecordId: currentAiMatchRecordId,
+                // 开聊记录也要能回看当时生效的筛选条件（与标记记录同一份快照）
+                filterConditions: filterConditionSnapshot
               }
             )
             blockBossNotNewChat.add(targetJobData.jobInfo.encryptUserId)

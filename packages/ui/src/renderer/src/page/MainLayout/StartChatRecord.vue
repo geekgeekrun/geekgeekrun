@@ -42,6 +42,18 @@
               />
             </template>
           </ElTableColumn>
+          <ElTableColumn label="筛选条件" width="100">
+            <template #default="{ row }">
+              <ElButton
+                link
+                type="primary"
+                size="small"
+                :disabled="!row.filterConditionContent"
+                @click="openFilterCondition(row)"
+                >查看</ElButton
+              >
+            </template>
+          </ElTableColumn>
           <ElTableColumn label="职位信息" fixed="right" :width="120">
             <template #default="{ row }">
               <ElButton
@@ -103,6 +115,9 @@
         "
       />
     </ElDrawer>
+    <ElDrawer v-model="filterConditionDrawerVisible" title="开聊时的筛选条件" size="560px">
+      <FilterConditionViewer v-if="selectedFilterCondition" :content="selectedFilterCondition" />
+    </ElDrawer>
   </div>
 </template>
 
@@ -115,6 +130,7 @@ import { transformUtcDateToLocalDate } from '@geekgeekrun/utils/date.mjs'
 import { PageReq, PagedRes } from '../../../../common/types/pagination'
 import JobInfoSnapshot from '../../features/JobInfoSnapshot/index.vue'
 import AiMatchInsight from '../../features/AiMatchInsight/index.vue'
+import FilterConditionViewer from '../../features/FilterConditionViewer/index.vue'
 import { getDaemonClient } from '@renderer/features/daemon-client'
 import { gtagRenderer } from '@renderer/utils/gtag'
 
@@ -193,6 +209,15 @@ const selectedJobInfoForViewSnapshot = ref<VChatStartupLog | null>(null)
 function handleViewJobSnapshotButtonClick(record: VChatStartupLog) {
   selectedJobInfoForViewSnapshot.value = record
   drawVisibleModelValue.value = true
+}
+
+const filterConditionDrawerVisible = ref(false)
+const selectedFilterCondition = ref('')
+
+function openFilterCondition(record: VChatStartupLog) {
+  gtagRenderer('start_chat_record_view_filter_condition_clicked')
+  selectedFilterCondition.value = record.filterConditionContent ?? ''
+  filterConditionDrawerVisible.value = true
 }
 </script>
 

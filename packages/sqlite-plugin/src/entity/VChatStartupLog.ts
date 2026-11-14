@@ -25,4 +25,6 @@ export class VChatStartupLog {
   aiMatchScore?: number | null;
   aiMatchExplain?: string | null;
   aiMatchReason?: string | null;
+  /** 开聊时筛选条件的规范化 JSON 原文；旧数据/无快照时为 null */
+  filterConditionContent?: string | null;
 }

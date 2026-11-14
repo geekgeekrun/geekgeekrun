@@ -11,6 +11,7 @@ const { ViewEntity, ViewColumn } = typeorm;
     ai_match_record.matchScore AS aiMatchScore,
     ai_match_record.explain AS aiMatchExplain,
     ai_match_record.reason AS aiMatchReason,
+    filter_condition_snapshot.content AS filterConditionContent,
     boss_info.name AS bossName,
     boss_info.title AS bossTitle,
     company_info.name AS companyName
@@ -21,6 +22,7 @@ const { ViewEntity, ViewColumn } = typeorm;
     LEFT JOIN boss_info ON boss_info.encryptBossId = job_info.encryptBossId
     LEFT JOIN company_info ON company_info.encryptCompanyId = job_info.encryptCompanyId
     LEFT JOIN ai_match_record ON ai_match_record.id = chat_startup_log.aiMatchRecordId
+    LEFT JOIN filter_condition_snapshot ON filter_condition_snapshot.id = chat_startup_log.filterConditionSnapshotId
     `,
 })
 export class VChatStartupLog {
@@ -78,6 +80,10 @@ export class VChatStartupLog {
 
   @ViewColumn()
   aiMatchReason?: string | null;
+
+  /** 开聊时筛选条件的规范化 JSON 原文；旧数据/无快照时为 null */
+  @ViewColumn()
+  filterConditionContent?: string | null;
 
   @ViewColumn()
   bossName: string;

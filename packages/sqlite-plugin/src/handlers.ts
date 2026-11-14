@@ -27,6 +27,8 @@ export async function saveChatStartupRecord(
   opts: {
     autoStartupChatRecordId?: number; chatStartupFrom?: any; jobSource?: any;
     matchMethod?: number; aiMatchRecordId?: number;
+    /** 开聊时生效的筛选条件；由服务端规范化 + 按内容 hash 去重 */
+    filterConditions?: unknown;
   } = {}
 ): Promise<void> {
   await daemonPost('/api/records/chat-startup', { _jobInfo, ctx, opts })

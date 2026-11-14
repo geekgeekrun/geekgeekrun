@@ -223,6 +223,33 @@ describe('StartChatRecord', () => {
     expect(content).toContain('理由：公司、经验、薪资都在范围内')
   })
 
+  it('点击“查看”打开开聊时的筛选条件', async () => {
+    const row = {
+      ...rows[0],
+      filterConditionSnapshotId: 'a'.repeat(64),
+      filterConditionContent: JSON.stringify({
+        schemaVersion: 2,
+        llmFilter: { matchType: 'regex', enabled: false, prompt: '' },
+        sources: [{ type: 'recommend' }],
+        city: { values: ['北京', '上海'], notMatchStrategy: 3, scope: 2 }
+      })
+    }
+    fetchMock.mockResolvedValue(daemonJson(paged([row])))
+    const wrapper = mountLib()
+    await flushPromises()
+
+    const btn = wrapper.findAll('button').find((b) => b.text().includes('查看'))
+    await btn!.trigger('click')
+    await flushPromises()
+
+    const vm = wrapper.vm as any
+    expect(vm.filterConditionDrawerVisible).toBe(true)
+    expect(vm.selectedFilterCondition).toContain('"schemaVersion"')
+    // 抽屉里的 FilterConditionViewer 已把快照渲染成分节内容
+    expect(wrapper.text()).toContain('期望城市')
+    expect(wrapper.text()).toContain('北京、上海')
+  })
+
   it('点击“快照”打开抽屉并选中该行', async () => {
     fetchMock.mockResolvedValue(daemonJson(paged(rows)))
     const wrapper = mountLib()

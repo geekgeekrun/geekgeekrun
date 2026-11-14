@@ -208,11 +208,17 @@ export async function saveChatStartupRecord(
   opts: {
     autoStartupChatRecordId?: number; chatStartupFrom?: any; jobSource?: any;
     matchMethod?: JobMatchMethod; aiMatchRecordId?: number;
+    /** 开聊时生效的筛选条件；由服务端规范化 + 按内容 hash 去重 */
+    filterConditions?: unknown;
   } = {},
   ds?: DataSource
 ): Promise<void> {
   const _ds = await resolveDs(ds)
   const { jobInfo } = _jobInfo
+  const filterConditionSnapshotId =
+    opts.filterConditions && typeof opts.filterConditions === 'object'
+      ? await saveFilterConditionSnapshot(_ds, opts.filterConditions)
+      : undefined
   const log = new ChatStartupLog()
   // 逐字段枚举，**不要**写成 `...opts`。
   //
@@ -229,7 +235,8 @@ export async function saveChatStartupRecord(
     chatStartupFrom: opts.chatStartupFrom,
     jobSource: opts.jobSource,
     matchMethod: opts.matchMethod,
-    aiMatchRecordId: opts.aiMatchRecordId
+    aiMatchRecordId: opts.aiMatchRecordId,
+    filterConditionSnapshotId
   })
   await _ds.getRepository(ChatStartupLog).save(log)
 }
