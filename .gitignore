@@ -15,5 +15,9 @@ playwright-report
 verify-results
 
 packages/daemon/dist
+
+# landing-page 的构建产物（由 scripts/steps/build-landing-page.mjs 生成）
+packages/landing-page/dist
+packages/ui/src/renderer/public/landing-page
 # TRAE IDE local symlink (each dev creates locally)
 .trae/

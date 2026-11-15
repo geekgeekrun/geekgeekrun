@@ -66,7 +66,12 @@ export default defineConfig({
           name: 'web',
           environment: 'happy-dom',
           setupFiles: ['./test/setup/home-isolation.ts', './test/setup/vue.ts'],
-          include: ['packages/ui/src/renderer/**/*.{test,spec}.{ts,mjs,js}'],
+          include: [
+            'packages/ui/src/renderer/**/*.{test,spec}.{ts,mjs,js}',
+            // landing-page 只测与框架无关的协议逻辑；Vue 2 组件由安装器冒烟 + 首启 E2E 覆盖，
+            // 不在根 vitest（Vue 3 插件）里加载。
+            'packages/landing-page/src/agreement.test.ts'
+          ],
           exclude: COMMON_EXCLUDE
         }
       }
@@ -92,7 +97,10 @@ export default defineConfig({
         'packages/laodeng/**/*.js',
         'packages/geek-auto-start-chat-with-boss/**/*.mjs',
         'packages/launch-bosszhipin-login-page-with-preload-extension/**/*.mjs',
-        'packages/ui/src/**/*.{ts,vue,js}'
+        'packages/ui/src/**/*.{ts,vue,js}',
+        // landing-page：页面入口 / 路由 / Vue 2 SFC 是薄装配，交安装器冒烟与首启 E2E；
+        // 这里只把可单测的协议逻辑纳入覆盖率。
+        'packages/landing-page/src/agreement.ts'
       ],
       exclude: [
         // —— 「同一份代码被加载成两个模块实例、覆盖率被稀释成两半」这个坑，

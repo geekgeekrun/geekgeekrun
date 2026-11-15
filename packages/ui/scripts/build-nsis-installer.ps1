@@ -88,13 +88,27 @@ $readme = @(
 )
 [IO.File]::WriteAllLines((Join-Path $unpacked 'readme.txt'), $readme, (New-Object System.Text.UTF8Encoding($true)))
 
+# The agreement page is built once in this repo and injected into the installer skin; the NSIS checkout
+# must not keep a second copy of the terms (specs/008-product-agreement-page in nsis-modern-ui-demo).
+$landingPageDir = (Resolve-Path -LiteralPath (Join-Path $uiRoot '..\landing-page')).Path
+$agreementPage = Join-Path $landingPageDir 'dist\page.html'
+Step 'Building the agreement page (@geekgeekrun/landing-page)'
+Push-Location $uiRoot
+try {
+    & pnpm --filter '@geekgeekrun/landing-page' build
+    if ($LASTEXITCODE) { throw 'landing-page build failed' }
+} finally { Pop-Location }
+if (-not (Test-Path -LiteralPath $agreementPage)) {
+    throw "Agreement page not found: $agreementPage"
+}
+
 $outName = "geekgeekrun-ui_${appVersion}_x64_setup.exe"
 Step "Packaging $outName"
 # CMake looks up CMakePresets.json in the current directory, so the demo build must run from its own
 # checkout rather than from this package.
 Push-Location $DemoRepo
 try {
-    & $demoBuild -Payload $unpacked -ProductConfig $configPath -ProductVersion $appVersion -OutName $outName -NoBaseline -SkipTests
+    & $demoBuild -Payload $unpacked -ProductConfig $configPath -ProductVersion $appVersion -OutName $outName -NoBaseline -SkipTests -AgreementPage $agreementPage
     if ($LASTEXITCODE) { throw 'Installer build failed' }
 } finally { Pop-Location }
 
