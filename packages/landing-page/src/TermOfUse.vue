@@ -1,30 +1,38 @@
 <template>
   <div class="term-of-use">
     <div class="term-of-use__inner">
-      <h1 class="readme-title">欢迎使用GeekGeekRun！祝您求职顺利~</h1>
-      <p class="readme-desc">如下是使用必读，请您逐条阅读；如果已经了解且接受，请在每一条前面打勾</p>
-      <article class="readme-article" @click="handleArticleClick">
-        <div
+      <div class="readme-title">欢迎使用GeekGeekRun！祝您求职顺利~</div>
+      <div class="readme-desc">如下是使用必读，请您逐条阅读；如果已经了解且接受，请在每一条前面打勾</div>
+      <el-checkbox-group v-model="checkedLabels" class="readme-article" @change="handleCheckChange">
+        <el-checkbox :label="0" :class="{ unread: unread[0] }">
+          本程序从某种程度上说属于辅助工具，与<el-link
+            type="primary"
+            :underline="false"
+            @click.stop.prevent="openExternal(BOSS_AGREEMENT_URL)"
+            >《BOSS直聘用户协议》</el-link
+          >（2023年3月版）相关条款相违背，您在注册BOSS直聘时已签署过这一条款；根据该条款
+          <i>七、用户的平台使用义务</i>、<i>八、违约责任</i>
+          章节，如果一些非正常用户行为被风控监测到，您需要承受包括不仅限于<b class="color-red"
+            >账号被强制退出登录、账号被限制使用、账号被封禁</b
+          >等对您不利的风险；因此使用本程序即意味着<b class="color-red">您愿意接受以上风险</b
+          >，且如果相关风险发生，<b class="color-red">您需要自行承担相关后果，本程序不负责</b>。
+        </el-checkbox>
+        <el-checkbox
           v-for="(clause, index) in clauses"
           :key="index"
-          class="clause"
-          :class="{ unread: unread[index] }"
-          @click="handleClauseClick(index, $event)"
+          :label="index + 1"
+          :class="{ unread: unread[index + 1] }"
         >
-          <input
-            class="clause-input"
-            type="checkbox"
-            :checked="checked[index]"
-            :aria-label="'条款 ' + (index + 1)"
-            @click.stop
-            @change="handleCheckChange(index, $event)"
-          />
-          <span class="box" aria-hidden="true"></span>
-          <span class="clause-text" v-html="clause"></span>
-        </div>
-      </article>
+          <span v-html="clause"></span>
+        </el-checkbox>
+      </el-checkbox-group>
     </div>
-    <div v-show="toastVisible" class="toast" role="alert">{{ toastText }}</div>
+    <transition name="el-message-fade">
+      <div v-if="toastVisible" class="el-message el-message--warning" role="alert">
+        <i class="el-message__icon el-icon-warning"></i>
+        <p class="el-message__content">{{ toastText }}</p>
+      </div>
+    </transition>
   </div>
 </template>
 
@@ -40,31 +48,22 @@ import {
   markUnread
 } from './agreement.ts'
 
-function createChecked() {
-  const checked = []
-  for (let i = 0; i < CLAUSE_COUNT; i++) checked.push(false)
-  return checked
-}
-
-function externalLink(url, label) {
-  return '<a href="#" data-external-url="' + url + '">' + label + '</a>'
-}
-
 const BOSS_AGREEMENT_URL = 'https://about.zhipin.com/agreement/'
+// Kept in sync with the NSIS host (WebView2 NavigationStarting / IE BeforeNavigate2).
+const EXTERNAL_SCHEME = 'ggr-open-external:'
 
 export default {
   name: 'TermOfUse',
   data() {
     return {
-      checked: createChecked(),
+      checkedLabels: [],
       unread: {},
       toastVisible: false,
       toastText: '',
       toastTimer: null,
+      BOSS_AGREEMENT_URL,
+      // Clauses 2..10; clause 1 is in the template because it contains the el-link.
       clauses: [
-        '本程序从某种程度上说属于辅助工具，与' +
-          externalLink(BOSS_AGREEMENT_URL, '《BOSS直聘用户协议》') +
-          '（2023年3月版）相关条款相违背，您在注册BOSS直聘时已签署过这一条款；根据该条款 <i>七、用户的平台使用义务</i>、<i>八、违约责任</i> 章节，如果一些非正常用户行为被风控监测到，您需要承受包括不仅限于<b class="color-red">账号被强制退出登录、账号被限制使用、账号被封禁</b>等对您不利的风险；因此使用本程序即意味着<b class="color-red">您愿意接受以上风险</b>，且如果相关风险发生，<b class="color-red">您需要自行承担相关后果，本程序不负责</b>。',
         '本程序需要存储您的登录凭据，即Cookie，来模拟您在BOSS直聘上开聊BOSS的行为；本程序仅会把您的Cookie存储在本地，并在您访问BOSS直聘时将其传输到BOSS直聘，<b class="color-red">不会泄露给第三方</b>，也不会进行除自动开聊BOSS以外的行为；<b class="color-red">请勿向他人泄漏您的Cookie</b>。',
         '本程序会通过尽可能模仿用户行为来规避相关风险，但并不能保证可以完全规避。建议您使用本程序时<b class="color-red">注意节制</b>，建议当天开聊次数用尽后，隔几天再使用。建议您<b class="color-red">注册一个本程序专用的新的BOSS直聘账号</b>进行求职。',
         '本程序原理是模拟用户在BOSS直聘网页上，寻找关键元素并进行点击操作；BOSS直聘网站经常<b>发生改版</b>，且有可能<b>包含A/B实验</b>，这将导致本程序相关脚本失效（典型表现为本程序运行到某一步骤后，<b class="color-red">浏览器重复“闪退、重新启动”</b>）。如果您在使用过程中遇上程序未按照预期执行的情况，请点击程序左下角进行反馈。',
@@ -78,16 +77,20 @@ export default {
     }
   },
   mounted() {
-    this.handleWindowMessage = this.handleWindowMessage.bind(this)
     window.addEventListener('message', this.handleWindowMessage)
     // 安装器（WebView2 / IE）按同步返回值决定是否关闭协议窗口。
     window.checkAgreement = this.checkAgreement
+    this.applyAriaLabels()
+  },
+  updated() {
+    this.applyAriaLabels()
   },
   beforeDestroy() {
     window.removeEventListener('message', this.handleWindowMessage)
     if (window.checkAgreement === this.checkAgreement) {
       window.checkAgreement = null
     }
+    if (this.toastTimer) window.clearTimeout(this.toastTimer)
   },
   methods: {
     /**
@@ -95,10 +98,11 @@ export default {
      * 安装器与首启 iframe 都只认这个返回值。
      */
     checkAgreement() {
-      const result = evaluateAgreement(this.checked)
+      const checked = []
+      for (let i = 0; i < CLAUSE_COUNT; i++) checked.push(this.checkedLabels.indexOf(i) >= 0)
+      const result = evaluateAgreement(checked)
       if (result.ok) {
         this.unread = {}
-        this.hideToast()
         return true
       }
       this.unread = markUnread(result.unreadIndexes)
@@ -106,45 +110,47 @@ export default {
       this.scrollClauseIntoView(result.unreadIndexes[0])
       return false
     },
-    setChecked(index, value) {
-      this.$set(this.checked, index, value)
-      if (value) this.unread = clearUnread(this.unread, index)
+    /**
+     * Element UI's $message mounts a comment node under Vite's CJS bundle of element-ui; the same
+     * visual is an inline message built from Element UI's message classes, which works in IE11 too.
+     */
+    showToast(unreadCount) {
+      this.toastText = agreementToastText(unreadCount)
+      this.toastVisible = true
+      if (this.toastTimer) window.clearTimeout(this.toastTimer)
+      this.toastTimer = window.setTimeout(() => {
+        this.toastVisible = false
+        this.toastTimer = null
+      }, 3000)
     },
-    handleCheckChange(index, event) {
-      this.setChecked(index, !!(event.target && event.target.checked))
+    handleCheckChange(value) {
+      for (let i = 0; i < value.length; i++) {
+        if (this.unread[value[i]]) this.unread = clearUnread(this.unread, value[i])
+      }
     },
-    handleClauseClick(index, event) {
-      const link = this.findExternalLink(event)
-      if (link) {
-        event.preventDefault()
-        event.stopPropagation()
-        this.postToHost({ type: MESSAGE_OPEN_EXTERNAL, url: link })
+    /**
+     * Element UI's checkbox input does not forward aria-label; the installer's UIA tests and
+     * screen readers rely on "条款 N".
+     */
+    applyAriaLabels() {
+      this.$nextTick(() => {
+        const inputs = this.$el.querySelectorAll('.el-checkbox__original')
+        for (let i = 0; i < inputs.length; i++) {
+          inputs[i].setAttribute('aria-label', '条款 ' + (i + 1))
+        }
+      })
+    },
+    /**
+     * iframe（程序首次运行）走父窗口的 postMessage；顶层（安装器）导航到自定义 scheme，
+     * 由宿主拦截并交给系统浏览器。两种方式页面都不会离开协议。
+     */
+    openExternal(url) {
+      if (!/^https?:\/\//i.test(url)) return
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: MESSAGE_OPEN_EXTERNAL, url }, '*')
         return
       }
-      const target = event.target
-      if (target && target.tagName === 'INPUT') return
-      this.setChecked(index, !this.checked[index])
-    },
-    handleArticleClick(event) {
-      const link = this.findExternalLink(event)
-      if (!link) return
-      event.preventDefault()
-      this.postToHost({ type: MESSAGE_OPEN_EXTERNAL, url: link })
-    },
-    findExternalLink(event) {
-      let el = event.target
-      while (el && el !== event.currentTarget) {
-        if (el.tagName === 'A') {
-          return el.getAttribute('data-external-url') || el.getAttribute('href')
-        }
-        el = el.parentElement
-      }
-      return ''
-    },
-    postToHost(message) {
-      if (window.parent && window.parent !== window) {
-        window.parent.postMessage(message, '*')
-      }
+      window.location.href = EXTERNAL_SCHEME + encodeURI(url)
     },
     handleWindowMessage(event) {
       const data = event.data
@@ -155,23 +161,9 @@ export default {
         event.source.postMessage({ type: MESSAGE_AGREEMENT_RESULT, ok: !!ok }, '*')
       }
     },
-    showToast(unreadCount) {
-      this.toastText = agreementToastText(unreadCount)
-      this.toastVisible = true
-      if (this.toastTimer) window.clearTimeout(this.toastTimer)
-      this.toastTimer = window.setTimeout(() => {
-        this.toastVisible = false
-        this.toastTimer = null
-      }, 3000)
-    },
-    hideToast() {
-      if (this.toastTimer) window.clearTimeout(this.toastTimer)
-      this.toastTimer = null
-      this.toastVisible = false
-    },
     scrollClauseIntoView(index) {
       this.$nextTick(() => {
-        const nodes = this.$el.querySelectorAll('.clause')
+        const nodes = this.$el.querySelectorAll('.el-checkbox')
         const target = nodes[index]
         if (!target || !target.scrollIntoView) return
         try {
@@ -184,3 +176,66 @@ export default {
   }
 }
 </script>
+
+<style lang="scss" scoped>
+.term-of-use__inner {
+  width: 880px;
+  max-width: 100%;
+  margin: 0 auto;
+  padding: 30px 24px;
+}
+.readme-title {
+  font-size: 20px;
+  line-height: 1.4;
+  color: #1e1e1e;
+}
+.readme-desc {
+  margin-top: 10px;
+  font-size: 14px;
+  color: #606266;
+}
+.readme-article {
+  margin-top: 10px;
+}
+::v-deep .el-checkbox {
+  display: flex;
+  align-items: flex-start;
+  margin-right: 0;
+  padding-left: 8px;
+  border-left: 4px solid transparent;
+  white-space: normal;
+  &.unread {
+    border-left-color: #f77a36;
+    background-color: #fff5df;
+  }
+  .el-checkbox__input {
+    margin-top: 3px;
+  }
+  .el-checkbox__label {
+    flex: 1;
+    min-width: 0;
+    padding-left: 10px;
+    line-height: 1.5em;
+    white-space: normal;
+    font-size: 14px;
+    color: #303133;
+  }
+  & + .el-checkbox {
+    margin-left: 0;
+    margin-top: 5px;
+  }
+  &.is-checked .el-checkbox__label {
+    color: #303133;
+    opacity: 0.6;
+  }
+  .color-red {
+    color: #f56c6c;
+  }
+  i {
+    font-style: italic;
+  }
+  b {
+    font-weight: 700;
+  }
+}
+</style>

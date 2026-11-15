@@ -10,10 +10,13 @@ GeekGeekRun 的用户协议页，单独成包，供两处消费：
 ## 契约
 
 - 路由：`#/term-of-use`（根路径重定向到这里）。
+- 组件：Element UI 2（Vue 2 版本）的 `el-checkbox-group` / `el-checkbox` / `el-link`；未勾选提示用
+  Element UI 的 `.el-message` 样式。
 - `window.checkAgreement()`：全部勾选返回 `true`；否则高亮未勾选项、显示提示并返回 `false`。
   组件挂载时赋值，卸载时置空。
-- iframe 消息：`geekgeekrun:check-agreement` → `geekgeekrun:agreement-result { ok }`；
-  点击外链时发 `geekgeekrun:open-external { url }`。
+- iframe 消息：`geekgeekrun:check-agreement` → `geekgeekrun:agreement-result { ok }`。
+- 外链：iframe 内发 `geekgeekrun:open-external { url }` 给父窗口；顶层（安装器）导航到
+  `ggr-open-external:<encodeURI(url)>`，由宿主拦截并用系统浏览器打开。只转发 http(s)。
 
 ## 构建
 
@@ -29,5 +32,5 @@ pnpm --filter @geekgeekrun/landing-page build
 ## IE11 约束
 
 - 不使用 CSS 自定义属性、Grid、`gap`。
-- 不引入外部字体 / 图片。
-- 逻辑代码经 `@vitejs/plugin-legacy` 转译并提供 core-js polyfill。
+- 不引用网络字体 / 图片；Element UI 的图标字体随 `dist/assets` 一起输出。
+- 逻辑代码经 `@vitejs/plugin-legacy` 转译并提供 core-js polyfill；Element UI 2 本身支持 IE11。

@@ -26,7 +26,7 @@ UI / worker / MCP 都只是它的客户端**。原先的 `pm`（JSONL 文件管�
 | `mcp-server` (`@geekgeekrun/mcp-server`) | MCP 服务端，把 daemon 能力暴露给 Agent。**TypeScript** |
 | `geek-auto-start-chat-with-boss` | 自动开聊核心逻辑、配置/存储文件模板、job 过滤条件 |
 | `ui` (`geekgeekrun-ui`) | **Electron 桌面应用**，electron-vite + Vue 3 + Pinia，`src/{main,preload,renderer,common}`。六个 `--mode` 独立模式（五助手 + `messageBox`）由 daemon 按需 spawn |
-| `landing-page` (`@geekgeekrun/landing-page`) | **用户协议页**（Vite + Vue 2.7 + IE11 legacy 构建），路由 `#/term-of-use`。安装器与首次运行界面共用同一份 `dist/page.html`；`window.checkAgreement()` 是宿主契约 |
+| `landing-page` (`@geekgeekrun/landing-page`) | **用户协议页**（Vite + Vue 2.7 + Element UI 2 + IE11 legacy 构建），路由 `#/term-of-use`。安装器与首次运行界面共用同一份 `dist/page.html`；`window.checkAgreement()` 是宿主契约 |
 | `sqlite-plugin` | 数据持久化，**TypeScript**（需 `tsc` 编译到 `dist/`），基于 TypeORM |
 | `launch-bosszhipin-login-page-with-preload-extension` | 带预加载扩展的登录页启动 |
 | `laodeng` (`puppeteer-extra-plugin-laodeng`) | 自定义 puppeteer-extra 插件 |
@@ -147,7 +147,8 @@ pnpm verify:typecheck-ratchet  # 类型错误棘轮：不得超过 scripts/typec
   `packages/ui/scripts/build-nsis-installer.ps1` 把同一份产物传给 NSIS。不要在 UI 页面里另写条款，
   也不要在 NSIS 仓库里维护产品条款。iframe 与外层只经 `postMessage`
   （`geekgeekrun:check-agreement` → `...agreement-result`）通信，两层 `file://` 下不能直接调
-  `contentWindow` 上的函数。
+  `contentWindow` 上的函数。外链：iframe 内发 `geekgeekrun:open-external` 给父窗口；安装器顶层导航到
+  `ggr-open-external:<url>`，由 NSIS 宿主拦截并用系统浏览器打开。
 
 ## 运行时数据与配置
 
