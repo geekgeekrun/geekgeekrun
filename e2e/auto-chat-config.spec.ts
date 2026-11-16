@@ -309,6 +309,36 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     )
   })
 
+  test('多计薪方式：类型 1 的筛选方式独占一行，占位与单位正确', async () => {
+    await launchWithBoss({ expectSalaryLow: 20 })
+    await expect(page.getByRole('button', { name: '仅保存配置' })).toBeVisible()
+
+    const group = page.locator('[data-salary-type="1"]')
+    const checkbox = group.locator('.el-checkbox').first()
+    const select = group.locator('.el-select').first()
+    const rangeInputs = group.locator('.el-input-number input')
+
+    await expect(select).toBeVisible()
+    await expect(rangeInputs).toHaveCount(2)
+    await expect(rangeInputs.nth(0)).toHaveAttribute('placeholder', '不限')
+    await expect(rangeInputs.nth(1)).toHaveAttribute('placeholder', '不限')
+    await expect(group).toContainText('千元')
+
+    const groupBox = await group.boundingBox()
+    const checkboxBox = await checkbox.boundingBox()
+    const selectBox = await select.boundingBox()
+    expect(groupBox?.width ?? 0).toBeGreaterThan(350)
+    expect(groupBox?.width ?? 0).toBeLessThanOrEqual(410)
+    expect(selectBox?.y ?? 0).toBeGreaterThan(
+      (checkboxBox?.y ?? 0) + (checkboxBox?.height ?? 0) - 1
+    )
+    expect(selectBox?.width ?? 0).toBeGreaterThan((groupBox?.width ?? 0) * 0.8)
+
+    await select.click()
+    await page.locator('.el-select-dropdown__item:visible', { hasText: '总包' }).first().click()
+    await expect(group).toContainText('万元')
+  })
+
   test('多计薪方式：保存后回填勾选与日薪范围', async () => {
     await launchWithBoss({
       expectSalaryTypeList: [1, 4],

@@ -522,7 +522,7 @@
                   <div font-size-12px mb6px>要投递的计薪方式（至少选择一项）</div>
                   <el-checkbox-group
                     v-model="formContent.expectSalaryTypeList"
-                    class="flex flex-col gap-6px"
+                    class="flex flex-col gap-6px w400px"
                   >
                     <div
                       v-for="group in salaryTypeGroups"
@@ -533,35 +533,36 @@
                       <el-checkbox :value="group.type">
                         {{ group.label }}
                       </el-checkbox>
+                      <template v-if="group.type === SalaryType.MONTH_K">
+                        <el-select
+                          v-model="formContent.expectSalaryCalculateWay"
+                          class="w-full ml24px"
+                          :disabled="!formContent.expectSalaryTypeList.includes(group.type)"
+                          @change="handleExpectSalaryCalculateWayChanged"
+                        >
+                          <el-option
+                            v-for="op in expectSalaryCalculateWayOption"
+                            :key="op.value"
+                            :label="op.name"
+                            :value="op.value"
+                            >{{ op.name }}</el-option
+                          >
+                        </el-select>
+                      </template>
                       <div
-                        class="ml-24px flex flex-wrap items-center gap-8px"
+                        class="ml-24px flex flex-wrap items-center gap-8px w-full"
                         :class="{ 'opacity-55': !formContent.expectSalaryTypeList.includes(group.type) }"
                       >
-                        <template v-if="group.type === SalaryType.MONTH_K">
-                          <el-select
-                            v-model="formContent.expectSalaryCalculateWay"
-                            style="width: 180px"
-                            :disabled="!formContent.expectSalaryTypeList.includes(group.type)"
-                            @change="handleExpectSalaryCalculateWayChanged"
-                          >
-                            <el-option
-                              v-for="op in expectSalaryCalculateWayOption"
-                              :key="op.value"
-                              :label="op.name"
-                              :value="op.value"
-                              >{{ op.name }}</el-option
-                            >
-                          </el-select>
-                        </template>
                         <!-- Element Plus 2.8 的 aria-disabled 只在挂载时写入；勾选状态变化时重挂载，避免可编辑输入被误判为禁用 -->
                         <el-input-number
+                          class="flex-1"
                           :key="`salary-low-${group.type}-${formContent.expectSalaryTypeList.includes(group.type)}`"
                           v-model="formContent[group.lowKey]"
                           controls-position="right"
                           :min="0"
                           :step="group.step"
                           :disabled="!formContent.expectSalaryTypeList.includes(group.type)"
-                          placeholder="下限（不设置）"
+                          placeholder="不限"
                           @change="
                             () => {
                               gtagRenderer('expect_salary_low_changed')
@@ -576,15 +577,16 @@
                             }}</template>
                           </template>
                         </el-input-number>
-                        -
+                        <i class="font-size-14px">-</i>
                         <el-input-number
+                          class="flex-1"
                           :key="`salary-high-${group.type}-${formContent.expectSalaryTypeList.includes(group.type)}`"
                           v-model="formContent[group.highKey]"
                           controls-position="right"
                           :min="0"
                           :step="group.step"
                           :disabled="!formContent.expectSalaryTypeList.includes(group.type)"
-                          placeholder="上限（不设置）"
+                          placeholder="不限"
                           @change="
                             () => {
                               gtagRenderer('expect_salary_high_changed')
@@ -1322,8 +1324,8 @@ const salarySectionEl = ref()
 function salaryUnitForGroup(group) {
   if (group.type !== SalaryType.MONTH_K) return group.unit
   return formContent.value.expectSalaryCalculateWay === SalaryCalculateWay.ANNUAL_PACKAGE
-    ? 'W'
-    : 'k'
+    ? '万元'
+    : '千元'
 }
 
 function ensureSalaryRangeGroupCorrect(group) {
