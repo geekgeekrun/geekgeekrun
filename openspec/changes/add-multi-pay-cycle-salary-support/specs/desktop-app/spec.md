@@ -4,13 +4,15 @@
 
 自动开聊配置页的薪资区 SHALL 展示五组计薪方式，每组一个复选框与该方式对应的期望薪资范围：
 
-- 类型 `1` 全职/月薪 K：保留「薪资筛选方式」（月薪/年包）与 `expectSalaryLow` / `expectSalaryHigh`；
-- 类型 `2` 兼职/实习 按月计薪：`expectSalaryMonthYuanLow` / `expectSalaryMonthYuanHigh`，单位为元/月；
-- 类型 `3` 兼职 按周计薪：`expectSalaryWeekYuanLow` / `expectSalaryWeekYuanHigh`，单位为元/周；
-- 类型 `4` 兼职/实习 按日计薪：`expectSalaryDayYuanLow` / `expectSalaryDayYuanHigh`，单位为元/天；
-- 类型 `5` 兼职 按小时计薪：`expectSalaryHourYuanLow` / `expectSalaryHourYuanHigh`，单位为元/时。
+- 类型 `1` 全职 - 月薪（k / 千元）或 总包（万元）：保留「薪资筛选方式」（月薪/年包）与 `expectSalaryLow` / `expectSalaryHigh`；
+- 类型 `2` 兼职 - 按月计薪（元/月）：`expectSalaryMonthYuanLow` / `expectSalaryMonthYuanHigh`；
+- 类型 `3` 兼职 - 按周计薪（元/周）：`expectSalaryWeekYuanLow` / `expectSalaryWeekYuanHigh`；
+- 类型 `4` 实习 / 兼职 - 按日计薪（元/天）：`expectSalaryDayYuanLow` / `expectSalaryDayYuanHigh`；
+- 类型 `5` 兼职 - 按小时计薪（元/时）：`expectSalaryHourYuanLow` / `expectSalaryHourYuanHigh`。
 
 复选框 SHALL 绑定 `expectSalaryTypeList`；默认 MUST 勾选类型 `1`。取消勾选某组时，该组的范围输入 MUST 置灰且不参与运行，但已填数值 MUST 保留，重新勾选后回显。类型 `1` 的「薪资筛选方式」在其复选框未勾选时 MUST 一并置灰。
+
+类型 `1` 选择年包且填写范围时，「薪资范围满足以下条件的职位将会被匹配」及其换算表 MUST 紧跟在类型 `1` 的薪资输入框下方；类型 `1` 未勾选时 MUST 隐藏。
 
 表单校验 MUST 要求 `expectSalaryTypeList` 至少包含一项：一个都不勾选时 MUST 在保存或开始运行前报错并阻止继续，MUST NOT 静默保存或运行。薪资区 MUST NOT 再显示「仅支持按月计算薪资的职位；非按月计算薪资职位（例如兼职职位、实习职位）将直接跳过」与「暂不支持按日计算薪资的实习类职位」两处文案。
 
@@ -30,6 +32,14 @@ AI 匹配模式下，这五组配置 SHALL 只作为 Prompt 素材（用于生�
 - **WHEN** 用户为类型 `4` 填写 `1000-1200元/天` 后取消勾选该组
 - **THEN** 该组输入 MUST 置灰
 - **AND** 数值 MUST 保留；重新勾选后 MUST 原样回显
+
+#### Scenario: 年包换算表紧随月薪输入框
+
+- **WHEN** 用户勾选类型 `1`、选择总包并填写范围
+- **THEN** 换算表 MUST 出现在类型 `1` 的输入框下方
+- **AND** MUST NOT 出现在五组计薪方式之外或其它类型组下
+- **WHEN** 用户取消勾选类型 `1`
+- **THEN** 换算表 MUST 隐藏
 
 #### Scenario: 一个都不勾选无法继续
 
