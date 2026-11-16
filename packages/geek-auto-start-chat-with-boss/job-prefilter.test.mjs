@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest'
-import { pickCityMismatchJobIds, shouldPreBlockByCity } from './job-prefilter.mjs'
+import {
+  pickCityMismatchJobIds,
+  pickSalaryMismatchJobIds,
+  pickSalaryTypeMismatchJobIds,
+  shouldPreBlockByCity
+} from './job-prefilter.mjs'
 import { MarkAsNotSuitOp } from '@geekgeekrun/sqlite-plugin/dist/enums.js'
 
 const NO_OP = MarkAsNotSuitOp.NO_OP
@@ -114,6 +119,80 @@ describe('pickCityMismatchJobIds', () => {
         ...base,
         expectCityList: ['北京']
       })
+    ).toEqual([])
+  })
+})
+
+describe('pickSalaryMismatchJobIds', () => {
+  const jobs = [
+    { encryptJobId: 'k', salaryDesc: '20-35K' },
+    { encryptJobId: 'day', salaryDesc: '1000-1200元/天' },
+    { encryptJobId: 'negotiable', salaryDesc: '面议' }
+  ]
+
+  it('未勾选类型与类型未知都算不合适', () => {
+    expect(
+      pickSalaryMismatchJobIds(jobs, {
+        expectSalaryTypeList: [1],
+        expectSalaryLow: 20,
+        expectSalaryHigh: 35
+      })
+    ).toEqual(['day', 'negotiable'])
+  })
+
+  it('已勾选类型按各自区间判断', () => {
+    expect(
+      pickSalaryMismatchJobIds(jobs, {
+        expectSalaryTypeList: [1, 4],
+        expectSalaryLow: 20,
+        expectSalaryHigh: 35,
+        expectSalaryDayYuanLow: 1000,
+        expectSalaryDayYuanHigh: 1200
+      })
+    ).toEqual(['negotiable'])
+  })
+
+  it('五种类型全选且无区间时薪资维度不参与', () => {
+    expect(
+      pickSalaryMismatchJobIds(jobs, { expectSalaryTypeList: [1, 2, 3, 4, 5] })
+    ).toEqual([])
+  })
+
+  it('缺失/空列表不抛错', () => {
+    expect(pickSalaryMismatchJobIds(undefined, { expectSalaryTypeList: [1] })).toEqual([])
+    expect(pickSalaryMismatchJobIds([], { expectSalaryTypeList: [1] })).toEqual([])
+  })
+})
+
+describe('pickSalaryTypeMismatchJobIds（AI 模式只用类型门槛）', () => {
+  const jobs = [
+    { encryptJobId: 'k', salaryDesc: '20-35K' },
+    { encryptJobId: 'day-low', salaryDesc: '100元/天' },
+    { encryptJobId: 'day-ok', salaryDesc: '1000-1200元/天' },
+    { encryptJobId: 'negotiable', salaryDesc: '面议' }
+  ]
+
+  it('只按类型过滤，不看类型内区间', () => {
+    expect(
+      pickSalaryTypeMismatchJobIds(jobs, {
+        expectSalaryTypeList: [1, 4],
+        expectSalaryDayYuanLow: 1000,
+        expectSalaryDayYuanHigh: 1200
+      })
+    ).toEqual(['negotiable'])
+  })
+
+  it('类型未知在类型门槛生效时不通过', () => {
+    expect(pickSalaryTypeMismatchJobIds(jobs, { expectSalaryTypeList: [1] })).toEqual([
+      'day-low',
+      'day-ok',
+      'negotiable'
+    ])
+  })
+
+  it('五种类型全选时类型门槛不生效', () => {
+    expect(
+      pickSalaryTypeMismatchJobIds(jobs, { expectSalaryTypeList: [1, 2, 3, 4, 5] })
     ).toEqual([])
   })
 })

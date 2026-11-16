@@ -1,4 +1,12 @@
 import { MarkAsNotSuitOp } from '@geekgeekrun/sqlite-plugin/dist/enums.js'
+import { parseSalary } from '@geekgeekrun/sqlite-plugin/dist/utils/parser.js'
+import {
+  ALL_SALARY_TYPES,
+  isSalaryFilterDimensionEnabled,
+  isSalarySuit,
+  normalizeAllowedSalaryTypes,
+  resolveJobSalaryType
+} from './salary-filter.mjs'
 
 /**
  * 列表页的预屏蔽：哪些岗位不必进详情页就能判定不合适。
@@ -42,6 +50,56 @@ export function pickCityMismatchJobIds(jobList, config) {
   const wanted = config.expectCityList
   return (jobList ?? [])
     .filter((it) => !wanted.includes(it?.cityName))
+    .map((it) => it?.encryptJobId)
+    .filter((id) => typeof id === 'string' && id !== '')
+}
+
+/**
+ * 列表阶段只按**计薪方式**判定不合适的职位 id。
+ *
+ * AI 模式只用这把尺：类型白名单是确定性硬门槛，类型内的薪资范围仍交给模型。
+ * 五种类型全选时类型门槛不生效，返回空数组（类型未知按信息不足处理）。
+ */
+export function pickSalaryTypeMismatchJobIds(jobList, config = {}) {
+  const allowed = normalizeAllowedSalaryTypes(config.expectSalaryTypeList)
+  if (allowed.length >= ALL_SALARY_TYPES.length) return []
+  return (jobList ?? [])
+    .filter((it) => {
+      const type = resolveJobSalaryType(parseSalary(it?.salaryDesc))
+      return type === null || !allowed.includes(type)
+    })
+    .map((it) => it?.encryptJobId)
+    .filter((id) => typeof id === 'string' && id !== '')
+}
+
+/**
+ * 列表阶段能直接判定「薪资不合适」的职位 id。
+ *
+ * 覆盖两类：计薪方式不在白名单（含无法归类），以及已勾选类型但区间不匹配。
+ * 调用方按 `expectSalaryNotMatchStrategy` 决定这些 id 是直接 block，还是进入详情
+ * 执行本地/BOSS 标记；本函数只回答「薪资维度是否不合适」，不决定处置方式。
+ */
+export function pickSalaryMismatchJobIds(jobList, config = {}) {
+  if (
+    !isSalaryFilterDimensionEnabled({
+      ...config,
+      allowedTypes: config.expectSalaryTypeList
+    })
+  ) {
+    return []
+  }
+  return (jobList ?? [])
+    .filter((it) => {
+      const jobSalary = parseSalary(it?.salaryDesc)
+      return !isSalarySuit({
+        jobSalary,
+        expectLow: config.expectSalaryLow,
+        expectHigh: config.expectSalaryHigh,
+        calculateWay: config.expectSalaryCalculateWay,
+        allowedTypes: config.expectSalaryTypeList,
+        typeRangeSource: config
+      })
+    })
     .map((it) => it?.encryptJobId)
     .filter((id) => typeof id === 'string' && id !== '')
 }

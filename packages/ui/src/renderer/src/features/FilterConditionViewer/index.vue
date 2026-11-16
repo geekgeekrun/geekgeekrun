@@ -82,6 +82,30 @@ function salaryWayText(value: unknown): string {
   }
 }
 
+const SALARY_TYPE_LABELS: Record<number, string> = {
+  1: '月薪 K',
+  2: '元/月',
+  3: '元/周',
+  4: '元/天',
+  5: '元/时'
+}
+
+function salaryTypesText(value: unknown): string {
+  if (!Array.isArray(value) || !value.length) return '未设置'
+  return value.map((it) => SALARY_TYPE_LABELS[Number(it)] ?? String(it)).join('、')
+}
+
+function salaryRangeText(range: any, unit: string): string {
+  const low = range?.low
+  const high = range?.high
+  const hasLow = low !== null && low !== undefined && low !== ''
+  const hasHigh = high !== null && high !== undefined && high !== ''
+  if (!hasLow && !hasHigh) return '不限'
+  if (hasLow && hasHigh) return `${low}-${high}${unit}`
+  if (hasLow) return `${low}${unit}以上`
+  return `${high}${unit}以下`
+}
+
 function combineTypeText(value: unknown): string {
   switch (value) {
     case 1:
@@ -149,13 +173,18 @@ const sections = computed(() => {
       title: '薪资',
       items: [
         { label: '是否启用', value: data.salary?.enabled ? '是' : '否' },
+        { label: '计薪方式', value: salaryTypesText(data.salary?.allowedTypes) },
         {
-          label: '期望薪资',
-          value:
-            data.salary?.low === null || data.salary?.low === undefined
-              ? '不限'
-              : `${data.salary.low}-${data.salary.high}（${salaryWayText(data.salary.calculateWay)}）`
+          label: '月薪 K / 年包',
+          value: `${salaryRangeText(
+            { low: data.salary?.low, high: data.salary?.high },
+            data.salary?.calculateWay === 2 ? '万' : 'K'
+          )}（${salaryWayText(data.salary?.calculateWay)}）`
         },
+        { label: '元/月', value: salaryRangeText(data.salary?.monthYuan, '元/月') },
+        { label: '元/周', value: salaryRangeText(data.salary?.weekYuan, '元/周') },
+        { label: '元/天', value: salaryRangeText(data.salary?.dayYuan, '元/天') },
+        { label: '元/时', value: salaryRangeText(data.salary?.hourYuan, '元/时') },
         { label: '不匹配时', value: strategyText(data.salary?.notMatchStrategy) },
         { label: '作用范围', value: scopeText(data.salary?.scope) }
       ]

@@ -4,6 +4,7 @@ import {
   MarkAsNotSuitOp,
   StrategyScopeOptionWhenMarkJobNotMatch,
   SalaryCalculateWay,
+  SalaryType,
   JobDetailRegExpMatchLogic,
   JobSource,
   CombineRecommendJobFilterType,
@@ -39,6 +40,14 @@ describe('enums', () => {
   it('SalaryCalculateWay', () => {
     expect(SalaryCalculateWay.MONTH_SALARY).toBe(1)
     expect(SalaryCalculateWay.ANNUAL_PACKAGE).toBe(2)
+  })
+
+  it('SalaryType', () => {
+    expect(SalaryType.MONTH_K).toBe(1)
+    expect(SalaryType.MONTH_YUAN).toBe(2)
+    expect(SalaryType.WEEK_YUAN).toBe(3)
+    expect(SalaryType.DAY_YUAN).toBe(4)
+    expect(SalaryType.HOUR_YUAN).toBe(5)
   })
 
   it('JobDetailRegExpMatchLogic', () => {

@@ -170,4 +170,15 @@ describe('JobInfoHistoryList', () => {
     expect(html).toContain('<ins')
     expect(html).toContain('<del')
   })
+
+  it('日薪历史仍以原文 diff，不被转成 K', () => {
+    const dayList = [
+      { ...historyList[0], salaryDesc: '1000-1200元/天' },
+      { ...historyList[1], salaryDesc: '1000-1200元/天' }
+    ]
+    const wrapper = mountList({ jobInfo, jobInfoHistoryList: dayList })
+    const text = wrapper.text()
+    expect(text).toContain('1000-1200元/天')
+    expect(text).not.toContain('1000-1200k')
+  })
 })

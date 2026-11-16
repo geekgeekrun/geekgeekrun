@@ -107,7 +107,37 @@ async function ensureLlmConfigForPromptFilter(): Promise<boolean> {
   return false
 }
 
+/**
+ * 配置页会阻止保存 `expectSalaryTypeList: []`，但用户可能手改 boss.json。
+ * 显式空数组意味着「一种计薪方式都不投」，不能静默跑完一轮什么都不做。
+ */
+async function ensureSalaryConfigValid(): Promise<boolean> {
+  const bossConfig = readConfigFile('boss.json') ?? {}
+  if (
+    Array.isArray(bossConfig.expectSalaryTypeList) &&
+    bossConfig.expectSalaryTypeList.length === 0
+  ) {
+    try {
+      await requestMessageBox({
+        type: 'warning',
+        message: '至少选择一种计薪方式',
+        detail:
+          'boss.json 的 expectSalaryTypeList 为空。请在自动开聊配置页的「薪资」区' +
+          '勾选至少一种计薪方式后再运行。'
+      })
+    } catch {
+      // 弹窗不可用也必须终止，否则会静默地一个职位都不投
+    }
+    return false
+  }
+  return true
+}
+
 const runAutoChat = async () => {
+  if (!(await ensureSalaryConfigValid())) {
+    await exitWithReason('USER_STOPPED')
+    return
+  }
   if (!(await ensureLlmConfigForPromptFilter())) {
     await exitWithReason('LLM_UNAVAILABLE')
     return

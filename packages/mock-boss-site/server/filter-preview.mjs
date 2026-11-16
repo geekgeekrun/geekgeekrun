@@ -24,7 +24,7 @@ import {
   pickNotSuitMarkCondition
 } from '../../geek-auto-start-chat-with-boss/not-suit-reasons.mjs'
 import {
-  isSalaryFilterConfigured,
+  isSalaryFilterDimensionEnabled,
   isSalarySuit
 } from '../../geek-auto-start-chat-with-boss/salary-filter.mjs'
 import { isBossNotActive } from '../../geek-auto-start-chat-with-boss/boss-activeness.mjs'
@@ -112,10 +112,10 @@ function values(value) {
 function listMismatchCanOpenDetail(listItem, config, blockRegExp) {
   const expectCityList = values(config.expectCityList)
   const expectWorkExpList = values(config.expectWorkExpList)
-  const salaryConfigured = isSalaryFilterConfigured(
-    config.expectSalaryLow,
-    config.expectSalaryHigh
-  )
+  const salaryEnabled = isSalaryFilterDimensionEnabled({
+    ...config,
+    allowedTypes: config.expectSalaryTypeList
+  })
 
   const cityMismatch =
     expectCityList.length > 0 &&
@@ -130,14 +130,16 @@ function listMismatchCanOpenDetail(listItem, config, blockRegExp) {
     !expectWorkExpList.includes(listItem.jobExperience)
 
   const salaryMismatch =
-    salaryConfigured &&
+    salaryEnabled &&
     hasMarkStrategy(config.expectSalaryNotMatchStrategy) &&
     isAllJobScope(config.strategyScopeOptionWhenMarkSalaryNotMatch) &&
     !isSalarySuit({
       jobSalary: parseSalary(listItem.salaryDesc),
       expectLow: config.expectSalaryLow,
       expectHigh: config.expectSalaryHigh,
-      calculateWay: config.expectSalaryCalculateWay
+      calculateWay: config.expectSalaryCalculateWay,
+      allowedTypes: config.expectSalaryTypeList,
+      typeRangeSource: config
     })
 
   const companyMismatch =
@@ -169,10 +171,10 @@ function computeFieldMatches(job, config, { enableCompanyAllowList, expectCompan
   const { listItem, detail } = job
   const expectCityList = values(config.expectCityList)
   const expectWorkExpList = values(config.expectWorkExpList)
-  const salaryConfigured = isSalaryFilterConfigured(
-    config.expectSalaryLow,
-    config.expectSalaryHigh
-  )
+  const salaryEnabled = isSalaryFilterDimensionEnabled({
+    ...config,
+    allowedTypes: config.expectSalaryTypeList
+  })
   const allowlistMatched =
     !enableCompanyAllowList ||
     expectCompanies.some((name) =>
@@ -191,12 +193,14 @@ function computeFieldMatches(job, config, { enableCompanyAllowList, expectCompan
     experience: expectWorkExpList.length
       ? expectWorkExpList.includes(listItem.jobExperience)
       : null,
-    salary: salaryConfigured
+    salary: salaryEnabled
       ? isSalarySuit({
           jobSalary: parseSalary(listItem.salaryDesc),
           expectLow: config.expectSalaryLow,
           expectHigh: config.expectSalaryHigh,
-          calculateWay: config.expectSalaryCalculateWay
+          calculateWay: config.expectSalaryCalculateWay,
+          allowedTypes: config.expectSalaryTypeList,
+          typeRangeSource: config
         })
       : null,
     companyAllow: enableCompanyAllowList ? allowlistMatched : null,
@@ -236,6 +240,15 @@ function previewRegexJob(
       expectSalaryLow: config.expectSalaryLow,
       expectSalaryHigh: config.expectSalaryHigh,
       expectSalaryCalculateWay: config.expectSalaryCalculateWay,
+      expectSalaryTypeList: config.expectSalaryTypeList,
+      expectSalaryMonthYuanLow: config.expectSalaryMonthYuanLow,
+      expectSalaryMonthYuanHigh: config.expectSalaryMonthYuanHigh,
+      expectSalaryWeekYuanLow: config.expectSalaryWeekYuanLow,
+      expectSalaryWeekYuanHigh: config.expectSalaryWeekYuanHigh,
+      expectSalaryDayYuanLow: config.expectSalaryDayYuanLow,
+      expectSalaryDayYuanHigh: config.expectSalaryDayYuanHigh,
+      expectSalaryHourYuanLow: config.expectSalaryHourYuanLow,
+      expectSalaryHourYuanHigh: config.expectSalaryHourYuanHigh,
       expectJobNameRegExpStr: config.expectJobNameRegExpStr,
       expectJobTypeRegExpStr: config.expectJobTypeRegExpStr,
       expectJobDescRegExpStr: config.expectJobDescRegExpStr,

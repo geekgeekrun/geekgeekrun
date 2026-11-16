@@ -1,6 +1,10 @@
 import { parseSalary } from '@geekgeekrun/sqlite-plugin/dist/utils/parser.js'
 import { isBossNotActive } from './boss-activeness.mjs'
-import { isSalaryFilterConfigured, isSalarySuit } from './salary-filter.mjs'
+import {
+  isSalaryFilterDimensionEnabled,
+  isSalarySuit,
+  resolveJobSalaryType
+} from './salary-filter.mjs'
 
 /**
  * 正则模式的职位匹配评估器（纯函数）。
@@ -110,7 +114,9 @@ function getJobSalary(job) {
     return {
       low: Number.isFinite(job.salaryLow) ? job.salaryLow : null,
       high: Number.isFinite(job.salaryHigh) ? job.salaryHigh : null,
-      month: Number.isFinite(job.salaryMonth) ? job.salaryMonth : null
+      month: Number.isFinite(job.salaryMonth) ? job.salaryMonth : null,
+      // 历史行没有 salaryType；resolveJobSalaryType 会在有数值时按类型 1 处理
+      type: null
     }
   }
   return null
@@ -190,23 +196,26 @@ export function evaluateJobForRegexFilters({ job, config = {}, skipMissingFields
   }
 
   // 薪资
-  if (isSalaryFilterConfigured(config.expectSalaryLow, config.expectSalaryHigh)) {
+  if (
+    isSalaryFilterDimensionEnabled({
+      ...config,
+      allowedTypes: config.expectSalaryTypeList
+    })
+  ) {
     const jobSalary = getJobSalary(normalized)
     if (!jobSalary) {
       if (skipMissingFields) addSkipped('SALARY_UNKNOWN')
       else addReason('SALARY_UNPARSABLE', '职位未提供可解析薪资')
-    } else if (
-      (jobSalary.high === null || jobSalary.high === undefined) &&
-      (jobSalary.low === null || jobSalary.low === undefined)
-    ) {
+    } else if (resolveJobSalaryType(jobSalary) === null) {
       addReason('SALARY_UNPARSABLE', normalized.salaryDesc || '薪资为空')
     } else if (
-      isSalaryFilterConfigured(config.expectSalaryLow, config.expectSalaryHigh) &&
       !isSalarySuit({
         jobSalary,
         expectLow: config.expectSalaryLow,
         expectHigh: config.expectSalaryHigh,
-        calculateWay: config.expectSalaryCalculateWay
+        calculateWay: config.expectSalaryCalculateWay,
+        allowedTypes: config.expectSalaryTypeList,
+        typeRangeSource: config
       })
     ) {
       addReason('SALARY_MISMATCH', normalized.salaryDesc || `${jobSalary.low}-${jobSalary.high}K`)

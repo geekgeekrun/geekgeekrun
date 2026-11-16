@@ -81,11 +81,11 @@ const GENERATION_DISABLED_FIELDS = new Set(Object.keys(RULE_FIELD_UNAVAILABLE_RE
 /**
  * 配置页「认为匹配的工作经验」下拉里**真能选**的选项。
  * 过滤条件与 GeekAutoStartChatWithBoss/index.vue 的 `<el-option>` 一致：
- * 去掉「不限」（code 0）与被禁用的「在校生」（code 108）。
+ * 只去掉「不限」（code 0）；「在校生」已放开，不再排除。
  */
 export const WORK_EXP_OPTIONS = Object.freeze(
   jobFilterConditions.experienceList
-    .filter((op) => !!op.code && op.code !== 108 && op.name !== '在校生')
+    .filter((op) => !!op.code)
     .map((op) => op.name)
 )
 
@@ -167,10 +167,6 @@ function normalizeWorkExpListValue(list) {
   for (const item of list) {
     const raw = item.trim()
     if (!raw || raw === '不限') continue
-    if (raw === '在校生') {
-      errors.push('工作经验“在校生”在配置页不可选，已忽略')
-      continue
-    }
     if (!WORK_EXP_OPTIONS.includes(raw)) {
       errors.push(`工作经验“${raw}”不在可选项（${WORK_EXP_OPTIONS.join('/')}）中，已忽略`)
       continue

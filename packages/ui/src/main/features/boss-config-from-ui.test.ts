@@ -1,0 +1,44 @@
+import { describe, it, expect, vi } from 'vitest'
+
+vi.mock('@geekgeekrun/geek-auto-start-chat-with-boss/runtime-file-utils.mjs', () => ({
+  ensureConfigFileExist: vi.fn(),
+  readConfigFile: vi.fn(() => ({ configVersion: 1, expectCompanies: [] })),
+  readLegacyTargetCompanyListFile: vi.fn(() => [])
+}))
+
+import { buildBossConfigFromPayload } from './boss-config-from-ui'
+
+describe('buildBossConfigFromPayload · 多计薪方式', () => {
+  it('保存计薪方式白名单与四组元区间，且不递增 configVersion', () => {
+    const result = buildBossConfigFromPayload({
+      expectSalaryTypeList: ['1', '4'],
+      expectSalaryCalculateWay: 1,
+      expectSalaryLow: 20,
+      expectSalaryHigh: 35,
+      expectSalaryMonthYuanLow: 10000,
+      expectSalaryMonthYuanHigh: 15000,
+      expectSalaryWeekYuanLow: 1000,
+      expectSalaryWeekYuanHigh: 1200,
+      expectSalaryDayYuanLow: 1000,
+      expectSalaryDayYuanHigh: 1200,
+      expectSalaryHourYuanLow: 100,
+      expectSalaryHourYuanHigh: 500
+    })
+
+    expect(result.expectSalaryTypeList).toEqual([1, 4])
+    expect(result.expectSalaryMonthYuanLow).toBe(10000)
+    expect(result.expectSalaryMonthYuanHigh).toBe(15000)
+    expect(result.expectSalaryWeekYuanLow).toBe(1000)
+    expect(result.expectSalaryWeekYuanHigh).toBe(1200)
+    expect(result.expectSalaryDayYuanLow).toBe(1000)
+    expect(result.expectSalaryDayYuanHigh).toBe(1200)
+    expect(result.expectSalaryHourYuanLow).toBe(100)
+    expect(result.expectSalaryHourYuanHigh).toBe(500)
+    expect(result.configVersion).toBe(1)
+  })
+
+  it('显式空白名单会被保存，交给运行前校验拦截', () => {
+    const result = buildBossConfigFromPayload({ expectSalaryTypeList: [] })
+    expect(result.expectSalaryTypeList).toEqual([])
+  })
+})

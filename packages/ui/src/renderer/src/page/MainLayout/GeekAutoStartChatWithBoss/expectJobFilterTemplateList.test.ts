@@ -25,7 +25,11 @@ describe('职位详情筛选模板', () => {
       (it) => it.name === '前端开发工程师（不考虑外包、兼职）'
     )!
     const run = (job: Record<string, string>) =>
-      evaluateJobForRegexFilters({ job, config: template.config }).matched
+      evaluateJobForRegexFilters({
+        job,
+        // 本用例只验证职位详情模板；全选计薪方式 = 薪资维度不参与
+        config: { ...template.config, expectSalaryTypeList: [1, 2, 3, 4, 5] }
+      }).matched
 
     it('模板存在', () => {
       expect(template).toBeTruthy()

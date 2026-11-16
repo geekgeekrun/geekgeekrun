@@ -62,8 +62,25 @@ export function buildBossConfigFromPayload(payload: Record<string, any>): Record
       payload.strategyScopeOptionWhenMarkJobCityNotMatch
   }
 
+  if (hasOwn(payload, 'expectSalaryTypeList')) {
+    bossConfig.expectSalaryTypeList = Array.isArray(payload.expectSalaryTypeList)
+      ? payload.expectSalaryTypeList.map(Number).filter((it: number) => Number.isInteger(it))
+      : []
+  }
   if (hasOwn(payload, 'expectSalaryCalculateWay')) {
     bossConfig.expectSalaryCalculateWay = payload.expectSalaryCalculateWay
+  }
+  for (const key of [
+    'expectSalaryMonthYuanLow',
+    'expectSalaryMonthYuanHigh',
+    'expectSalaryWeekYuanLow',
+    'expectSalaryWeekYuanHigh',
+    'expectSalaryDayYuanLow',
+    'expectSalaryDayYuanHigh',
+    'expectSalaryHourYuanLow',
+    'expectSalaryHourYuanHigh'
+  ]) {
+    if (hasOwn(payload, key)) bossConfig[key] = payload[key]
   }
   if (hasOwn(payload, 'expectSalaryNotMatchStrategy')) {
     bossConfig.expectSalaryNotMatchStrategy = payload.expectSalaryNotMatchStrategy

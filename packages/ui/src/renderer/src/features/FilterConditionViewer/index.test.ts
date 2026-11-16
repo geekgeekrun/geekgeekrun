@@ -8,7 +8,19 @@ const content = JSON.stringify({
   sources: [{ type: 'recommend' }, { type: 'search', keyword: '前端' }],
   jobDetail: { nameRegExp: '前端', typeRegExp: '', descRegExp: '', matchLogic: 1, notMatchStrategy: 1 },
   city: { values: ['北京', '上海'], notMatchStrategy: 3, scope: 2 },
-  salary: { low: 20, high: 35, calculateWay: 1, enabled: true, notMatchStrategy: 3, scope: 2 },
+  salary: {
+    allowedTypes: [1, 4],
+    low: 20,
+    high: 35,
+    calculateWay: 1,
+    monthYuan: { low: null, high: null },
+    weekYuan: { low: null, high: null },
+    dayYuan: { low: 1000, high: 1200 },
+    hourYuan: { low: null, high: null },
+    enabled: true,
+    notMatchStrategy: 3,
+    scope: 2
+  },
   workExp: { values: ['3-5年'], notMatchStrategy: 3, scope: 2 },
   company: { allowList: ['某某科技'], blockNameRegExp: '外包', blockStrategy: 1 },
   active: { rangeIndex: 7, rangeText: '本月活跃', strategy: 1 },
@@ -43,6 +55,9 @@ describe('FilterConditionViewer', () => {
     const text = wrapper.text()
     expect(text).toContain('职位名称正则')
     expect(text).toContain('期望城市')
+    expect(text).toContain('计薪方式')
+    expect(text).toContain('月薪 K、元/天')
+    expect(text).toContain('1000-1200元/天')
     expect(text).toContain('北京、上海')
     expect(text).toContain('不操作')
     expect(text).toContain('全部满足（AND）')

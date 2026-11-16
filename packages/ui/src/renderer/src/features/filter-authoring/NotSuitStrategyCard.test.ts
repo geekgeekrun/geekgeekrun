@@ -39,7 +39,7 @@ describe('NotSuitStrategyCard', () => {
   })
 
   it('未设置条件时仍展示该行，下拉置空并禁用', () => {
-    const wrapper = mountCard({})
+    const wrapper = mountCard({ expectSalaryTypeList: [1, 2, 3, 4, 5] })
     const selectGroups = wrapper
       .findAll('.not-suit-strategy-item')
       .map((row) => row.findAllComponents({ name: 'ElSelect' }))
@@ -58,6 +58,14 @@ describe('NotSuitStrategyCard', () => {
       expect(selectGroups[index][1].props('disabled')).toBe(true)
       expect(selectGroups[index][1].props('modelValue')).toBeUndefined()
     }
+  })
+
+  it('默认只勾选月薪 K 时，薪资行可用（类型门槛生效）', () => {
+    const wrapper = mountCard({})
+    const salarySelects = wrapper
+      .findAll('.not-suit-strategy-item')[2]
+      .findAllComponents({ name: 'ElSelect' })
+    expect(salarySelects[0].props('disabled')).toBe(false)
   })
 
   it('条件已设置时，右侧范围只在标记策略下可用', async () => {

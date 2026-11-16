@@ -14,6 +14,7 @@ import {
   normalizeNotSuitConfig,
   pickNotSuitConfig
 } from './not-suit-strategy-options.mjs'
+import { normalizeAllowedSalaryTypes } from './salary-filter.mjs'
 
 const SALARY_CALCULATE_LABELS = {
   1: '月薪',
@@ -59,6 +60,66 @@ export function formatSalaryText(low, high, calculateWay) {
   if (lowText && highText) return `${label} ${lowText}${unit}-${highText}${unit}`
   if (lowText) return `${label} ${lowText}${unit} 以上`
   return `${label} ${highText}${unit} 以下`
+}
+
+const SALARY_TYPE_LABELS = {
+  1: '月薪 K',
+  2: '元/月',
+  3: '元/周',
+  4: '元/天',
+  5: '元/时'
+}
+
+const SALARY_TYPE_RANGE_FIELDS = {
+  2: { low: 'expectSalaryMonthYuanLow', high: 'expectSalaryMonthYuanHigh', unit: '元/月' },
+  3: { low: 'expectSalaryWeekYuanLow', high: 'expectSalaryWeekYuanHigh', unit: '元/周' },
+  4: { low: 'expectSalaryDayYuanLow', high: 'expectSalaryDayYuanHigh', unit: '元/天' },
+  5: { low: 'expectSalaryHourYuanLow', high: 'expectSalaryHourYuanHigh', unit: '元/时' }
+}
+
+function formatYuanSalaryText(low, high, unit) {
+  const lowText = toNumberText(low)
+  const highText = toNumberText(high)
+  if (!lowText && !highText) return ''
+  if (lowText && highText) return `${lowText}-${highText}${unit}`
+  if (lowText) return `${lowText}${unit} 以上`
+  return `${highText}${unit} 以下`
+}
+
+/**
+ * 把计薪方式白名单与各类型范围整理成 Prompt 里的一句话。
+ *
+ * 类型 1 用「月薪 K / 年包」，类型 2-5 用元/月、元/周、元/天、元/时；未勾选的
+ * 类型必须被明确写成「不投递」，否则模型会按自己的理解补全。
+ */
+export function formatSalaryTypesText(form = {}) {
+  const hasExplicitTypeList = Array.isArray(form.expectSalaryTypeList)
+  const allowed = normalizeAllowedSalaryTypes(form.expectSalaryTypeList)
+  const segments = []
+  for (const type of allowed) {
+    if (type === 1) {
+      const text = formatSalaryText(
+        form.expectSalaryLow,
+        form.expectSalaryHigh,
+        form.expectSalaryCalculateWay
+      )
+      if (text) segments.push(text)
+      continue
+    }
+    const range = SALARY_TYPE_RANGE_FIELDS[type]
+    if (!range) continue
+    const text = formatYuanSalaryText(form[range.low], form[range.high], range.unit)
+    if (text) segments.push(`${SALARY_TYPE_LABELS[type]} ${text}`)
+  }
+  // 真正的空表单（没有显式白名单、也没有任何范围）不应该因为默认白名单
+  // 而生成一条「只投递月薪 K」，否则空态文案永远不会出现。
+  if (!hasExplicitTypeList && segments.length === 0) {
+    return { allowedText: '', segments: [] }
+  }
+  const allowedText = allowed.length
+    ? allowed.map((type) => SALARY_TYPE_LABELS[type]).join('、')
+    : '无（配置无效）'
+  return { allowedText, segments }
 }
 
 function toYears(value) {
@@ -135,11 +196,10 @@ export function normalizeRegexFormToPromptConditions(form = {}) {
   const workExp = compact(asArray(form.expectWorkExpList))
   const degrees = compact(asArray(form.expectDegreeList))
   const blockCompanies = compact(asArray(form.blockCompanyNameRegExpStr))
-  const salaryText = formatSalaryText(
-    form.expectSalaryLow,
-    form.expectSalaryHigh,
-    form.expectSalaryCalculateWay
-  )
+  const salaryTypeInfo = formatSalaryTypesText(form)
+  const salaryText = salaryTypeInfo.allowedText
+    ? [`只投递：${salaryTypeInfo.allowedText}`, ...salaryTypeInfo.segments].join('；')
+    : ''
   const activeRange = formatActiveRangeText(form.markAsNotActiveSelectedTimeRange)
 
   const regexLines = [

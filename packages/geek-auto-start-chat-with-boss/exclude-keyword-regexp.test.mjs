@@ -90,7 +90,11 @@ describe('buildExcludeKeywordsLookahead：排除，但不把被否定的说法�
   })
 
   it('运行时评估器实测：被否定的职位通过、真外包被拦', () => {
-    const config = { expectJobDescRegExpStr: EXCLUDE, jobDetailRegExpMatchLogic: 1 }
+    const config = {
+      expectJobDescRegExpStr: EXCLUDE,
+      jobDetailRegExpMatchLogic: 1,
+      expectSalaryTypeList: [1, 2, 3, 4, 5]
+    }
     const run = (description) =>
       evaluateJobForRegexFilters({ job: { description }, config }).matched
     expect(run('自研产品，非外包。')).toBe(true)

@@ -58,6 +58,11 @@ import {
   NOT_SUIT_STRATEGY_OPTIONS,
   isMarkStrategy
 } from '@geekgeekrun/geek-auto-start-chat-with-boss/not-suit-strategy-options.mjs'
+import {
+  ALL_SALARY_TYPES,
+  isAnySalaryRangeConfigured,
+  normalizeAllowedSalaryTypes
+} from '@geekgeekrun/geek-auto-start-chat-with-boss/salary-filter.mjs'
 
 type StrategyRow = {
   key: string
@@ -73,9 +78,10 @@ const strategyOptions = NOT_SUIT_STRATEGY_OPTIONS
 const scopeOptions = NOT_SUIT_SCOPE_OPTIONS
 
 const isSalaryFilterEnabled = computed(() => {
-  const low = Number(props.form.expectSalaryLow)
-  const high = Number(props.form.expectSalaryHigh)
-  return (Number.isFinite(low) && low > 0) || (Number.isFinite(high) && high > 0)
+  const allowedTypes = normalizeAllowedSalaryTypes(props.form.expectSalaryTypeList)
+  if (allowedTypes.length === 0) return true
+  if (allowedTypes.length < ALL_SALARY_TYPES.length) return true
+  return isAnySalaryRangeConfigured({ ...props.form, allowedTypes })
 })
 
 const hasJobDetailCondition = computed(

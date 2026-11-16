@@ -168,10 +168,13 @@ describe('filter-evaluator', () => {
     )
   })
 
-  it('未配置薪资筛选时不因空薪资报错', () => {
+  it('薪资维度显式关闭（五种类型全选且无区间）时不因空薪资报错', () => {
     const result = evaluateJobForRegexFilters({
       job: { companyName: '示例', jobName: '前端', positionName: '开发', description: 'Vue' },
-      config: { expectJobNameRegExpStr: '前端' }
+      config: {
+        expectJobNameRegExpStr: '前端',
+        expectSalaryTypeList: [1, 2, 3, 4, 5]
+      }
     })
     expect(result.matched).toBe(true)
   })
@@ -282,7 +285,9 @@ describe('与 master c4ebdb08 的正则/字符串判定等价', () => {
                 expectJobNameRegExpStr: patterns.name,
                 expectJobTypeRegExpStr: patterns.type,
                 expectJobDescRegExpStr: patterns.desc,
-                jobDetailRegExpMatchLogic: logic
+                jobDetailRegExpMatchLogic: logic,
+                // 本用例只比对职位详情维度；全选计薪方式且不填区间 = 薪资维度不参与
+                expectSalaryTypeList: [1, 2, 3, 4, 5]
               }
             })
           )
@@ -301,7 +306,10 @@ describe('与 master c4ebdb08 的正则/字符串判定等价', () => {
         const actual = reasonCodes(
           evaluateJobForRegexFilters({
             job: { companyName },
-            config: { blockCompanyNameRegExpStr: pattern }
+            config: {
+              blockCompanyNameRegExpStr: pattern,
+              expectSalaryTypeList: [1, 2, 3, 4, 5]
+            }
           })
         )
         expect(actual, `pattern=${JSON.stringify(pattern)}/company=${JSON.stringify(companyName)}`).toEqual(
@@ -323,14 +331,17 @@ describe('与 master c4ebdb08 的正则/字符串判定等价', () => {
       const mismatch = Array.isArray(list) && list.length && !list.includes(value)
       expect(
         reasonCodes(
-          evaluateJobForRegexFilters({ job: { cityName: value }, config: { expectCityList: list } })
+          evaluateJobForRegexFilters({
+            job: { cityName: value },
+            config: { expectCityList: list, expectSalaryTypeList: [1, 2, 3, 4, 5] }
+          })
         )
       ).toEqual(mismatch ? ['CITY_MISMATCH'] : [])
       expect(
         reasonCodes(
           evaluateJobForRegexFilters({
             job: { jobExperience: value },
-            config: { expectWorkExpList: list }
+            config: { expectWorkExpList: list, expectSalaryTypeList: [1, 2, 3, 4, 5] }
           })
         )
       ).toEqual(mismatch ? ['WORK_EXP_MISMATCH'] : [])
@@ -350,7 +361,11 @@ describe('与 master c4ebdb08 的正则/字符串判定等价', () => {
         const actual = reasonCodes(
           evaluateJobForRegexFilters({
             job: { companyName },
-            config: { expectCompanies: list, enableCompanyAllowList: list.length > 0 }
+            config: {
+              expectCompanies: list,
+              enableCompanyAllowList: list.length > 0,
+              expectSalaryTypeList: [1, 2, 3, 4, 5]
+            }
           })
         )
         expect(actual, `list=${JSON.stringify(list)}/company=${JSON.stringify(companyName)}`).toEqual(
@@ -358,5 +373,45 @@ describe('与 master c4ebdb08 的正则/字符串判定等价', () => {
         )
       }
     }
+  })
+})
+
+describe('多计薪方式薪资判定', () => {
+  const jobOf = (salaryDesc) => ({ jobName: '前端', positionName: '前端', postDescription: 'Vue', salaryDesc })
+
+  it('类型 4 已勾选且区间相交时通过', () => {
+    const result = evaluateJobForRegexFilters({
+      job: jobOf('1000-1200元/天'),
+      config: {
+        expectSalaryTypeList: [4],
+        expectSalaryDayYuanLow: 1000,
+        expectSalaryDayYuanHigh: 1200
+      }
+    })
+    expect(result.matched).toBe(true)
+  })
+
+  it('类型不在白名单时登记薪资不合适', () => {
+    const result = evaluateJobForRegexFilters({
+      job: jobOf('1000-1200元/天'),
+      config: { expectSalaryTypeList: [1], expectSalaryLow: 10 }
+    })
+    expect(reasonCodes(result)).toContain('SALARY_MISMATCH')
+  })
+
+  it('类型未知（面议）登记薪资无法解析', () => {
+    const result = evaluateJobForRegexFilters({
+      job: jobOf('面议'),
+      config: { expectSalaryTypeList: [1] }
+    })
+    expect(reasonCodes(result)).toContain('SALARY_UNPARSABLE')
+  })
+
+  it('五种类型全选且未填区间时薪资维度不参与', () => {
+    const result = evaluateJobForRegexFilters({
+      job: jobOf('面议'),
+      config: { expectSalaryTypeList: [1, 2, 3, 4, 5] }
+    })
+    expect(result.matched).toBe(true)
   })
 })

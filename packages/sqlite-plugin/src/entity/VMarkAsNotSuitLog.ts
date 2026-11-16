@@ -7,6 +7,8 @@ export class VMarkAsNotSuitLog {
   salaryLow: number | null;
   salaryHigh: number | null;
   salaryMonth: number | null;
+  salaryType: number | null;
+  salaryDesc: string | null;
   experienceName: number | null;
   publishDate: Date | null;
   degreeName: string;

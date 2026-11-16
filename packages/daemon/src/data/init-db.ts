@@ -42,6 +42,7 @@ import { AddAiMatchRecordAndMatchMethod1793000000000 } from '../migrations/17930
 import { AddAiMatchInsightToMarkRecordView1794100000000 } from '../migrations/1794100000000-AddAiMatchInsightToMarkRecordView.js'
 import { AddAiMatchInsightToChatRecordView1794200000000 } from '../migrations/1794200000000-AddAiMatchInsightToChatRecordView.js'
 import { AddFilterConditionToChatRecord1794300000000 } from '../migrations/1794300000000-AddFilterConditionToChatRecord.js'
+import { AddSalaryTypeToJobInfo1794400000000 } from '../migrations/1794400000000-AddSalaryTypeToJobInfo.js'
 
 export function initDb(dbFilePath: string) {
   const { DataSource } = typeorm
@@ -88,7 +89,8 @@ export function initDb(dbFilePath: string) {
       AddAiMatchRecordAndMatchMethod1793000000000,
       AddAiMatchInsightToMarkRecordView1794100000000,
       AddAiMatchInsightToChatRecordView1794200000000,
-      AddFilterConditionToChatRecord1794300000000
+      AddFilterConditionToChatRecord1794300000000,
+      AddSalaryTypeToJobInfo1794400000000
     ],
     migrationsRun: true
   })

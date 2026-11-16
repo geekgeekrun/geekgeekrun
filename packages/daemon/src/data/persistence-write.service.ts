@@ -160,7 +160,9 @@ export async function saveJobInfoFromRecommendPage(
     experienceName: jobInfo.experienceName,
     salaryHigh: salary.high,
     salaryLow: salary.low,
-    salaryMonth: salary.month
+    salaryMonth: salary.month,
+    salaryType: salary.type ?? undefined,
+    salaryDesc: jobInfo.salaryDesc ?? undefined
   })
   await _ds.getRepository(JobInfo).save(job)
 

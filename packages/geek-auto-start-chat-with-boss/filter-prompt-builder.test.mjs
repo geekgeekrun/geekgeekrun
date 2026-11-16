@@ -10,6 +10,7 @@ import {
   ensurePromptPremise,
   formatActiveRangeText,
   formatSalaryText,
+  formatSalaryTypesText,
   formatWorkExpYearsText,
   normalizeRegexFormToPromptConditions,
   pickPolishMaxTokens,
@@ -283,5 +284,37 @@ describe('filter-prompt-builder', () => {
     expect(messages[0].content).toContain('第一行')
     expect(messages[1].content).toContain('只看北京')
     expect(messages[1].content).toContain('北京')
+  })
+})
+
+describe('多计薪方式 Prompt', () => {
+  const form = {
+    expectSalaryTypeList: [1, 4],
+    expectSalaryLow: 20,
+    expectSalaryHigh: 35,
+    expectSalaryCalculateWay: 1,
+    expectSalaryDayYuanLow: 1000,
+    expectSalaryDayYuanHigh: 1200
+  }
+
+  it('写明允许的计薪方式与各类型范围', () => {
+    const { allowedText, segments } = formatSalaryTypesText(form)
+    expect(allowedText).toBe('月薪 K、元/天')
+    expect(segments).toEqual(['月薪 20K-35K', '元/天 1000-1200元/天'])
+  })
+
+  it('Prompt 里明确只投递哪些计薪方式', () => {
+    const prompt = buildPromptDraftFromRegexForm(form)
+    expect(prompt).toContain('只投递：月薪 K、元/天')
+    expect(prompt).toContain('月薪 20K-35K')
+    expect(prompt).toContain('元/天 1000-1200元/天')
+  })
+
+  it('一个都不勾选时明确说明配置无效', () => {
+    const { allowedText } = formatSalaryTypesText({ expectSalaryTypeList: [] })
+    expect(allowedText).toBe('无（配置无效）')
+    expect(buildPromptDraftFromRegexForm({ expectSalaryTypeList: [] })).toContain(
+      '只投递：无（配置无效）'
+    )
   })
 })

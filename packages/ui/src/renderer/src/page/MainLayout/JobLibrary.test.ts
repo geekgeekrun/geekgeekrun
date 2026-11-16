@@ -185,9 +185,41 @@ describe('JobLibrary', () => {
     expect(wrapper.findAll('.el-table__body .el-table-row')).toHaveLength(1)
     const text = wrapper.text()
     expect(text).toContain('前端工程师')
-    expect(text).toContain('20-35k')
+    expect(text).toContain('20-35K')
     expect(text).toContain('14薪')
     expect(text).toContain('张三')
+  })
+
+  it('日薪与面议按类型回显', async () => {
+    fetchMock.mockResolvedValue(
+      daemonJson(
+        paged([
+          {
+            ...rows[0],
+            encryptJobId: 'j-day',
+            salaryType: 4,
+            salaryLow: 1000,
+            salaryHigh: 1200,
+            salaryMonth: 0
+          },
+          {
+            ...rows[0],
+            encryptJobId: 'j-negotiable',
+            salaryType: null,
+            salaryLow: null,
+            salaryHigh: null,
+            salaryMonth: null,
+            salaryDesc: '面议'
+          }
+        ])
+      )
+    )
+    const wrapper = mountLib()
+    await flushPromises()
+    const text = wrapper.text()
+    expect(text).toContain('1000-1200元/天')
+    expect(text).toContain('面议')
+    expect(text).not.toContain('1000-1200k')
   })
 
   it('点击“最新快照”打开抽屉并选中该行', async () => {

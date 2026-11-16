@@ -15,14 +15,7 @@
           <ElTableColumn prop="jobName" label="职位名称" />
           <ElTableColumn prop="positionName" label="职位分类" />
           <ElTableColumn prop="experienceName" label="工作经验" />
-          <ElTableColumn
-            label="薪资"
-            :formatter="
-              (row, _col, _val) =>
-                `${row.salaryLow}-${row.salaryHigh}k` +
-                (row.salaryMonth ? `* ${row.salaryMonth}薪` : '')
-            "
-          />
+          <ElTableColumn label="薪资" :formatter="(row) => formatJobSalary(row)" />
           <ElTableColumn prop="bossName" label="BOSS" />
           <ElTableColumn prop="bossTitle" label="BOSS身份" />
           <ElTableColumn label="职位信息" fixed="right" :width="200">
@@ -128,6 +121,7 @@ import JobInfoSnapshot from '../../features/JobInfoSnapshot/index.vue'
 import JobInfoHistoryList from '../../features/JobInfoHistoryList/index.vue'
 import { getDaemonClient } from '@renderer/features/daemon-client'
 import { gtagRenderer } from '@renderer/utils/gtag'
+import { formatJobSalary } from '@geekgeekrun/utils/parser.mjs'
 
 const tableData = ref<VChatStartupLog[]>([])
 const pageSizeList = ref<number[]>([100, 200, 300, 400])

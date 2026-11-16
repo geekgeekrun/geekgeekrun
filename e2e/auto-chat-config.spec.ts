@@ -199,7 +199,7 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
         .locator('textarea')
     ).toHaveValue('微服务')
     await expect(
-      page.locator('.el-form-item').filter({ hasText: '期望薪资范围' }).locator('input').first()
+      page.locator('[data-salary-type="1"] .el-input-number input').first()
     ).toHaveValue('30')
     await expect(page.getByPlaceholder(/不会被标记为不合适/)).toHaveValue('外包')
 
@@ -223,6 +223,87 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     expect(saved.expectCompanies).toEqual(['新公司A', '新公司B'])
     // target 只作为备份，保存不再写它
     expect(readTargetCompanyList()).toEqual(['旧公司'])
+  })
+
+  test('多计薪方式：默认只勾月薪 K，可切换日薪并校验至少一项', async () => {
+    await launchWithBoss()
+    await expect(page.getByRole('button', { name: '仅保存配置' })).toBeVisible()
+
+    for (const type of [1, 2, 3, 4, 5]) {
+      await expect(page.locator(`[data-salary-type="${type}"]`)).toBeVisible()
+    }
+
+    const typeCheckbox = (type: number) =>
+      page.locator(`[data-salary-type="${type}"] input[type="checkbox"]`)
+    const typeInput = (type: number) =>
+      page.locator(`[data-salary-type="${type}"] .el-input-number input`)
+
+    // 默认只勾月薪 K；其余四组未勾且输入禁用
+    await expect(typeCheckbox(1)).toBeChecked()
+    for (const type of [2, 3, 4, 5]) {
+      await expect(typeCheckbox(type)).not.toBeChecked()
+      await expect(typeInput(type).first()).toBeDisabled()
+    }
+
+    // 勾选日薪并填写范围；取消勾选月薪 K 后，月薪组置灰、日薪组可用
+    await page.locator('[data-salary-type="4"] .el-checkbox').click()
+    await expect(typeCheckbox(4)).toBeChecked()
+    await typeInput(4).nth(0).fill('1000')
+    await typeInput(4).nth(0).press('Tab')
+    await typeInput(4).nth(1).fill('1200')
+    await typeInput(4).nth(1).press('Tab')
+
+    await page.locator('[data-salary-type="1"] .el-checkbox').click()
+    await expect(typeCheckbox(1)).not.toBeChecked()
+    await expect(typeInput(1).first()).toBeDisabled()
+    await expect(typeInput(4).nth(0)).toBeEnabled()
+
+    await page.getByRole('button', { name: '仅保存配置' }).click()
+    await expect(page.locator('.el-message', { hasText: '配置保存成功' })).toBeVisible({
+      timeout: 10_000
+    })
+
+    const saved = readSavedBoss()
+    expect(saved.expectSalaryTypeList).toEqual([4])
+    expect(saved.expectSalaryDayYuanLow).toBe(1000)
+    expect(saved.expectSalaryDayYuanHigh).toBe(1200)
+    expect(saved.configVersion).toBe(1)
+
+    // 一个都不勾选时保存被拦住
+    await page.locator('[data-salary-type="4"] .el-checkbox').click()
+    await expect(typeCheckbox(4)).not.toBeChecked()
+    await page.getByRole('button', { name: '仅保存配置' }).click()
+    await expect(
+      page.locator('.el-form-item__error', { hasText: '至少选择一种计薪方式' })
+    ).toBeVisible()
+    // 保存被拦住，落盘内容仍是上一次成功的 [4]
+    expect(readSavedBoss().expectSalaryTypeList).toEqual([4])
+  })
+
+  test('多计薪方式：保存后回填勾选与日薪范围', async () => {
+    await launchWithBoss({
+      expectSalaryTypeList: [1, 4],
+      expectSalaryDayYuanLow: 1000,
+      expectSalaryDayYuanHigh: 1200
+    })
+    await expect(page.getByRole('button', { name: '仅保存配置' })).toBeVisible()
+
+    await expect(
+      page.locator('[data-salary-type="1"] input[type="checkbox"]')
+    ).toBeChecked()
+    await expect(
+      page.locator('[data-salary-type="4"] input[type="checkbox"]')
+    ).toBeChecked()
+    await expect(
+      page.locator('[data-salary-type="4"] .el-input-number input').nth(0)
+    ).toHaveValue('1000')
+    await expect(
+      page.locator('[data-salary-type="4"] .el-input-number input').nth(1)
+    ).toHaveValue('1200')
+    // 未勾选类型仍然禁用
+    await expect(
+      page.locator('[data-salary-type="5"] .el-input-number input').first()
+    ).toBeDisabled()
   })
 
   test('旧公司名单文件迁移进 boss.json 并写入配置版本', async () => {
@@ -559,10 +640,9 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     const cityItem = page
       .locator('.el-form-item', { hasText: '当前已选择城市' })
       .first()
-    const salarySelect = page
-      .locator('.el-form-item', { hasText: '薪资筛选方式' })
-      .locator('.el-select')
-      .first()
+    const monthKGroup = page.locator('[data-salary-type="1"]')
+    await expect(monthKGroup.locator('.el-select')).toHaveCount(1)
+    await expect(monthKGroup.locator('.el-input-number')).toHaveCount(2)
     const workExpSelect = page
       .locator('.el-form-item', { hasText: '认为匹配的工作经验' })
       .locator('.el-select')
@@ -575,9 +655,9 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
       const box = await locator.boundingBox()
       expect(box?.width ?? 0).toBeGreaterThan((cardBox?.width ?? 0) * 0.7)
     }
-    // 薪资筛选方式与工作经验下拉固定为容器宽度的一半
-    for (const locator of [salarySelect, workExpSelect]) {
-      const box = await locator.boundingBox()
+    // 工作经验下拉固定为容器宽度的一半
+    {
+      const box = await workExpSelect.boundingBox()
       expect(box?.width ?? 0).toBeGreaterThan((cardBox?.width ?? 0) * 0.4)
       expect(box?.width ?? 0).toBeLessThan((cardBox?.width ?? 0) * 0.6)
     }
@@ -913,7 +993,9 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     const rules = page.getByRole('dialog', { name: '生成的正则/字符串预览' })
     await expect(rules).toBeVisible()
     await expect(rules.getByText('查看深度思考')).toBeVisible()
-    await rules.getByText('查看深度思考').hover()
+    // Element Plus tooltip 监听 mouseenter；在 dialog footer 这个布局下 Playwright 的
+    // hover 不总能触发，直接派发事件，断言仍落在真实 tooltip 内容上。
+    await rules.getByText('查看深度思考').dispatchEvent('mouseenter')
     await expect(page.getByText('先解析城市与薪资，再生成正则。')).toBeVisible()
     await expect(rules).toContainText('Java')
     await expect(rules).toContainText('本月活跃')

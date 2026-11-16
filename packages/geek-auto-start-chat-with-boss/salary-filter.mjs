@@ -1,5 +1,5 @@
 import { hasIntersection } from '@geekgeekrun/utils/number.mjs'
-import { SalaryCalculateWay } from '@geekgeekrun/sqlite-plugin/dist/enums.js'
+import { SalaryCalculateWay, SalaryType } from '@geekgeekrun/sqlite-plugin/dist/enums.js'
 
 /**
  * 薪资范围匹配。
@@ -20,6 +20,137 @@ import { SalaryCalculateWay } from '@geekgeekrun/sqlite-plugin/dist/enums.js'
  * 所以这里显式地写成「0 与空都按不设限处理」，并由
  * `hasIntersection` 对 NaN 直接抛错来防住将来有人把 `||` 改成 `??`。
  */
+
+export const ALL_SALARY_TYPES = Object.freeze([
+  SalaryType.MONTH_K,
+  SalaryType.MONTH_YUAN,
+  SalaryType.WEEK_YUAN,
+  SalaryType.DAY_YUAN,
+  SalaryType.HOUR_YUAN
+])
+
+/** 旧配置/缺省配置只允许月薪 K——与本次变更前的行为一致。 */
+export const DEFAULT_ALLOWED_SALARY_TYPES = Object.freeze([SalaryType.MONTH_K])
+
+/**
+ * 归一化配置里的计薪方式白名单。
+ *
+ * - `undefined`/`null`/非数组 → 默认 `[1]`（旧配置兼容）；
+ * - 合法数组 → 只保留 1-5 的整数、去重、升序；
+ * - 显式 `[]` → 返回空数组。调用方应把空数组视为无效配置，而不是「默认全选」。
+ */
+export function normalizeAllowedSalaryTypes(value) {
+  if (!Array.isArray(value)) {
+    return [...DEFAULT_ALLOWED_SALARY_TYPES]
+  }
+  const set = new Set()
+  for (const item of value) {
+    const type = Number(item)
+    if (Number.isInteger(type) && type >= SalaryType.MONTH_K && type <= SalaryType.HOUR_YUAN) {
+      set.add(type)
+    }
+  }
+  return [...set].sort((a, b) => a - b)
+}
+
+/** 职位类型是否在用户勾选的白名单内。类型未知一律不通过。 */
+export function isSalaryTypeAllowed(type, allowedTypes) {
+  if (!Number.isInteger(type)) return false
+  return normalizeAllowedSalaryTypes(allowedTypes).includes(type)
+}
+
+/**
+ * 解析结果里的 `type` 优先；历史行没有 `type` 但有数值时按类型 1（K/月）处理。
+ * 「面议」这类类型为空且无数值的，返回 `null`，不猜测。
+ */
+export function resolveJobSalaryType(jobSalary) {
+  const rawType = Number(jobSalary?.type)
+  if (Number.isInteger(rawType) && rawType >= SalaryType.MONTH_K && rawType <= SalaryType.HOUR_YUAN) {
+    return rawType
+  }
+  if (jobSalary?.type !== null && jobSalary?.type !== undefined) {
+    return null
+  }
+  const hasLow = typeof jobSalary?.low === 'number'
+  const hasHigh = typeof jobSalary?.high === 'number'
+  if (hasLow || hasHigh) return SalaryType.MONTH_K
+  return null
+}
+
+/**
+ * 把 `boss.json` 里的扁平薪资字段整理成「按类型取区间」的映射。
+ *
+ * 类型 1 继续用 `expectSalaryLow/High` + `expectSalaryCalculateWay`；
+ * 类型 2-5 各自用 `expectSalary<Month|Week|Day|Hour>YuanLow/High`。
+ */
+export function buildSalaryTypeRanges(source = {}) {
+  return {
+    [SalaryType.MONTH_K]: {
+      low: source.expectSalaryLow,
+      high: source.expectSalaryHigh,
+      calculateWay: source.expectSalaryCalculateWay
+    },
+    [SalaryType.MONTH_YUAN]: {
+      low: source.expectSalaryMonthYuanLow,
+      high: source.expectSalaryMonthYuanHigh
+    },
+    [SalaryType.WEEK_YUAN]: {
+      low: source.expectSalaryWeekYuanLow,
+      high: source.expectSalaryWeekYuanHigh
+    },
+    [SalaryType.DAY_YUAN]: {
+      low: source.expectSalaryDayYuanLow,
+      high: source.expectSalaryDayYuanHigh
+    },
+    [SalaryType.HOUR_YUAN]: {
+      low: source.expectSalaryHourYuanLow,
+      high: source.expectSalaryHourYuanHigh
+    }
+  }
+}
+
+export function getSalaryTypeRange(type, source = {}, typeRanges) {
+  const ranges = typeRanges ?? buildSalaryTypeRanges(source)
+  return ranges?.[type] ?? { low: null, high: null }
+}
+
+/**
+ * 是否至少有一个「已勾选类型」配置了薪资区间。
+ *
+ * 这个口径只回答「用户有没有填薪资范围」，**不回答**「计薪方式白名单有没有限制」。
+ * 城市预筛用它判断薪资维度是否启用；类型门槛是另一条独立规则，不能把默认的
+ * `[1]` 白名单误当成「用户配置了薪资范围」。
+ */
+export function isAnySalaryRangeConfigured({
+  allowedTypes,
+  typeRanges,
+  ...source
+} = {}) {
+  const allowed = normalizeAllowedSalaryTypes(allowedTypes)
+  const ranges = typeRanges ?? buildSalaryTypeRanges(source)
+  return allowed.some((type) => {
+    const range = ranges?.[type]
+    return Boolean(range) && isSalaryFilterConfigured(range.low, range.high)
+  })
+}
+
+/**
+ * 薪资维度是否参与判定。
+ *
+ * 三种情况任一成立即参与：白名单为空（无效配置，交给调用方报错）、
+ * 白名单没有覆盖全部五种类型（类型门槛本身会拦职位）、或已勾选类型里
+ * 至少填了一个区间。五种全勾且都没填区间时，薪资维度没有任何约束。
+ */
+export function isSalaryFilterDimensionEnabled({
+  allowedTypes,
+  typeRanges,
+  ...source
+} = {}) {
+  const allowed = normalizeAllowedSalaryTypes(allowedTypes)
+  if (allowed.length === 0) return true
+  if (allowed.length < ALL_SALARY_TYPES.length) return true
+  return isAnySalaryRangeConfigured({ allowedTypes: allowed, typeRanges, ...source })
+}
 
 /**
  * 把用户填写的一侧边界归一为 `number | null`。
@@ -81,26 +212,54 @@ export function toJobInterval(jobSalary, calculateWay) {
 }
 
 /**
- * 岗位薪资是否落在用户期望内。
+ * 岗位薪资是否落在用户勾选/期望范围内。
+ *
+ * 先判类型门槛：类型未知或不在白名单内直接返回 false。
+ * 类型 1 继续按月薪 K / 年包比较；类型 2-5 各自用该类型的期望区间比较，
+ * 不跨单位换算。某类型两侧都没填时，该类型视为不设薪资限制。
  *
  * @param {object} params
- * @param {{ low: number | null, high: number | null, month: number | null }} params.jobSalary
- *   `parseSalary(salaryDesc)` 的结果
- * @param {unknown} params.expectLow 用户填的下限（可空）
- * @param {unknown} params.expectHigh 用户填的上限（可空）
- * @param {number} params.calculateWay 月薪 / 年包
+ * @param {{ low?: number | null, high?: number | null, month?: number | null, type?: number | null }} params.jobSalary
+ *   页面文案解析结果 / 岗位库行
+ * @param {unknown} [params.expectLow] 类型 1 的下限（可与 typeRanges 二选一）
+ * @param {unknown} [params.expectHigh] 类型 1 的上限
+ * @param {number} [params.calculateWay] 类型 1 的月薪/年包口径
+ * @param {unknown} [params.allowedTypes] 计薪方式白名单；缺省 `[1]`
+ * @param {Record<number, { low?: unknown, high?: unknown, calculateWay?: number }>} [params.typeRanges]
+ * @param {object} [params.typeRangeSource] 扁平薪资字段来源（boss.json 形状）
  * @returns {boolean}
  */
-export function isSalarySuit({ jobSalary, expectLow, expectHigh, calculateWay }) {
-  if (
-    calculateWay !== SalaryCalculateWay.MONTH_SALARY &&
-    calculateWay !== SalaryCalculateWay.ANNUAL_PACKAGE
-  ) {
-    // 未知的比较方式不做判断——宁可不拦，也不要按一个没定义的口径拦掉所有岗位
-    return true
+export function isSalarySuit({
+  jobSalary,
+  expectLow,
+  expectHigh,
+  calculateWay,
+  allowedTypes,
+  typeRanges,
+  typeRangeSource
+}) {
+  const type = resolveJobSalaryType(jobSalary)
+  if (type === null) return false
+  if (!isSalaryTypeAllowed(type, allowedTypes)) return false
+
+  if (type === SalaryType.MONTH_K) {
+    const range = typeRanges?.[SalaryType.MONTH_K]
+    const low = expectLow ?? range?.low
+    const high = expectHigh ?? range?.high
+    const way = calculateWay ?? range?.calculateWay ?? SalaryCalculateWay.MONTH_SALARY
+    if (way !== SalaryCalculateWay.MONTH_SALARY && way !== SalaryCalculateWay.ANNUAL_PACKAGE) {
+      // 未知的比较方式不做判断——宁可不拦，也不要按一个没定义的口径拦掉所有岗位
+      return true
+    }
+    return hasIntersection(toJobInterval(jobSalary, way), normalizeExpectInterval(low, high))
   }
+
+  const range = getSalaryTypeRange(type, typeRangeSource, typeRanges)
   return hasIntersection(
-    toJobInterval(jobSalary, calculateWay),
-    normalizeExpectInterval(expectLow, expectHigh)
+    [
+      typeof jobSalary?.low === 'number' ? jobSalary.low : null,
+      typeof jobSalary?.high === 'number' ? jobSalary.high : null
+    ],
+    normalizeExpectInterval(range.low, range.high)
   )
 }

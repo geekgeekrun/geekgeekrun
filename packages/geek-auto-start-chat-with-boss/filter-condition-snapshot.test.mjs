@@ -14,9 +14,18 @@ const baseInput = {
   expectCityList: ['上海', '北京'],
   expectCityNotMatchStrategy: 3,
   strategyScopeOptionWhenMarkJobCityNotMatch: 2,
+  expectSalaryTypeList: [4, 1],
   expectSalaryLow: 20,
   expectSalaryHigh: 35,
   expectSalaryCalculateWay: 1,
+  expectSalaryMonthYuanLow: 10000,
+  expectSalaryMonthYuanHigh: 15000,
+  expectSalaryWeekYuanLow: 1000,
+  expectSalaryWeekYuanHigh: 1200,
+  expectSalaryDayYuanLow: 1000,
+  expectSalaryDayYuanHigh: 1200,
+  expectSalaryHourYuanLow: 100,
+  expectSalaryHourYuanHigh: 500,
   isSalaryFilterEnabled: true,
   expectSalaryNotMatchStrategy: 3,
   strategyScopeOptionWhenMarkSalaryNotMatch: 2,
@@ -46,7 +55,7 @@ describe('buildFilterConditionSnapshot', () => {
 
   it('包含所有会参与筛选的字段，且不含易变值', () => {
     const snapshot = buildFilterConditionSnapshot(baseInput)
-    expect(snapshot.schemaVersion).toBe(2)
+    expect(snapshot.schemaVersion).toBe(3)
     expect(snapshot).not.toHaveProperty('fieldsForUseCommonConfig')
     expect(snapshot.llmFilter).toEqual({
       matchType: 'ai',
@@ -59,7 +68,16 @@ describe('buildFilterConditionSnapshot', () => {
       matchLogic: 1,
       notMatchStrategy: 1
     })
-    expect(snapshot.salary).toMatchObject({ low: 20, high: 35, enabled: true })
+    expect(snapshot.salary).toMatchObject({
+      allowedTypes: [1, 4],
+      low: 20,
+      high: 35,
+      enabled: true,
+      monthYuan: { low: 10000, high: 15000 },
+      weekYuan: { low: 1000, high: 1200 },
+      dayYuan: { low: 1000, high: 1200 },
+      hourYuan: { low: 100, high: 500 }
+    })
     expect(snapshot.active).toMatchObject({ rangeIndex: 7, rangeText: '本月活跃' })
     expect(snapshot.combine).toMatchObject({ type: 1, skipEmpty: true })
     // 易变值不应出现

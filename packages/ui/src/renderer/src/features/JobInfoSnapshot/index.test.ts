@@ -36,18 +36,32 @@ describe('JobInfoSnapshot', () => {
     expect(text).toContain('负责前端开发工作')
   })
 
-  it('薪资含月数时拼接“* N薪”', () => {
+  it('薪资含月数时拼接“· N薪”', () => {
     const wrapper = mountSnapshot({ jobInfo: baseJobInfo })
-    expect(wrapper.text()).toContain('20-35k* 14薪')
+    expect(wrapper.text()).toContain('20-35K·14薪')
   })
 
   it('薪资无月数时不拼接月薪', () => {
     const wrapper = mountSnapshot({
       jobInfo: { ...baseJobInfo, salaryMonth: 0 }
     })
-    expect(wrapper.text()).toContain('20-35k')
-    // 不应出现 “* N薪” 后缀
-    expect(wrapper.text()).not.toMatch(/\*\s*\d+薪/)
+    expect(wrapper.text()).toContain('20-35K')
+    // 不应出现 “· N薪” 后缀
+    expect(wrapper.text()).not.toMatch(/·\s*\d+薪/)
+  })
+
+  it('日薪按类型回显，不追加 k', () => {
+    const wrapper = mountSnapshot({
+      jobInfo: { ...baseJobInfo, salaryType: 4, salaryLow: 1000, salaryHigh: 1200, salaryMonth: null }
+    })
+    expect(wrapper.text()).toContain('1000-1200元/天')
+  })
+
+  it('无法解析的薪酬回退原文', () => {
+    const wrapper = mountSnapshot({
+      jobInfo: { ...baseJobInfo, salaryType: null, salaryLow: null, salaryHigh: null, salaryDesc: '面议' }
+    })
+    expect(wrapper.text()).toContain('面议')
   })
 
   it('BOSS 有 title 时拼接 “ - title”', () => {

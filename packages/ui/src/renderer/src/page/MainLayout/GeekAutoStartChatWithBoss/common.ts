@@ -47,25 +47,25 @@ export const expectSalaryCalculateWayOption = [
   }
 ]
 
-export function ensureSalaryRangeCorrect({ formContent }) {
-  if (!formContent.expectSalaryHigh || isNaN(parseFloat(formContent.expectSalaryHigh))) {
-    formContent.expectSalaryHigh = null
+export function ensureSalaryRangeCorrectForFields(target, lowKey, highKey) {
+  if (!target[highKey] || isNaN(parseFloat(target[highKey]))) {
+    target[highKey] = null
   } else {
-    formContent.expectSalaryHigh = parseFloat(formContent.expectSalaryHigh.toFixed(2))
+    target[highKey] = parseFloat(Number(target[highKey]).toFixed(2))
   }
-  if (!formContent.expectSalaryLow || isNaN(parseFloat(formContent.expectSalaryLow))) {
-    formContent.expectSalaryLow = null
+  if (!target[lowKey] || isNaN(parseFloat(target[lowKey]))) {
+    target[lowKey] = null
   } else {
-    formContent.expectSalaryLow = parseFloat(formContent.expectSalaryLow.toFixed(2))
+    target[lowKey] = parseFloat(Number(target[lowKey]).toFixed(2))
   }
 
-  if (
-    formContent.expectSalaryLow &&
-    formContent.expectSalaryHigh &&
-    formContent.expectSalaryLow > formContent.expectSalaryHigh
-  ) {
-    formContent.expectSalaryHigh = formContent.expectSalaryLow
+  if (target[lowKey] && target[highKey] && target[lowKey] > target[highKey]) {
+    target[highKey] = target[lowKey]
   }
+}
+
+export function ensureSalaryRangeCorrect({ formContent }) {
+  ensureSalaryRangeCorrectForFields(formContent.value, 'expectSalaryLow', 'expectSalaryHigh')
 }
 
 export function getRuleOfExpectJobNameRegExpStr({ gtagRenderer, jobDetailRegExpSectionEl }) {

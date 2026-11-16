@@ -59,14 +59,7 @@
             </template>
           </ElTableColumn>
           <ElTableColumn prop="experienceName" label="工作经验" />
-          <ElTableColumn
-            label="薪资"
-            :formatter="
-              (row, _col, _val) =>
-                `${row.salaryLow}-${row.salaryHigh}k` +
-                (row.salaryMonth ? `* ${row.salaryMonth}薪` : '')
-            "
-          />
+          <ElTableColumn label="薪资" :formatter="(row) => formatJobSalary(row)" />
           <ElTableColumn label="职位信息" fixed="right" :width="120">
             <template #default="{ row }">
               <ElButton
@@ -144,6 +137,7 @@ import FilterConditionViewer from '../../features/FilterConditionViewer/index.vu
 import { JobMatchMethod, MarkAsNotSuitReason } from '@geekgeekrun/sqlite-plugin/src/enums'
 import AiMatchInsight from '../../features/AiMatchInsight/index.vue'
 import { transformUtcDateToLocalDate } from '@geekgeekrun/utils/date.mjs'
+import { formatJobSalary } from '@geekgeekrun/utils/parser.mjs'
 import { getDaemonClient } from '@renderer/features/daemon-client'
 import { gtagRenderer } from '@renderer/utils/gtag'
 

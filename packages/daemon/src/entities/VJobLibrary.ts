@@ -32,6 +32,12 @@ export class VJobLibrary {
   salaryMonth: number | null;
 
   @ViewColumn()
+  salaryType: number | null;
+
+  @ViewColumn()
+  salaryDesc: string | null;
+
+  @ViewColumn()
   experienceName: number | null;
 
   @ViewColumn()

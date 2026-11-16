@@ -205,6 +205,7 @@ const noFilterMatches = previewOf(
     expectWorkExpList: [],
     expectSalaryLow: null,
     expectSalaryHigh: null,
+    expectSalaryTypeList: [1, 2, 3, 4, 5],
     expectCompanies: [],
     blockCompanyNameRegExpStr: ''
   })
@@ -220,6 +221,29 @@ assert.deepEqual(noFilterMatches, {
   companyBlock: null,
   active: null
 })
+
+// 多计薪方式：默认只勾月薪 K 时日薪职位不通过；勾选类型 4 后才按元/天比较
+const dayJob = {
+  ...job,
+  listItem: { ...job.listItem, salaryDesc: '1000-1200元/天' },
+  detail: {
+    ...job.detail,
+    jobInfo: { ...job.detail.jobInfo, salaryDesc: '1000-1200元/天' }
+  }
+}
+const dayDefault = buildFilterPreview([dayJob], config()).previews['mock-job-0001']
+assert.equal(dayDefault.fieldMatches.salary, false)
+assert.ok(dayDefault.reasons.some((reason) => reason.code === 'SALARY_MISMATCH'))
+
+const dayAllowed = buildFilterPreview(
+  [dayJob],
+  config({
+    expectSalaryTypeList: [4],
+    expectSalaryDayYuanLow: 1000,
+    expectSalaryDayYuanHigh: 1200
+  })
+).previews['mock-job-0001']
+assert.equal(dayAllowed.fieldMatches.salary, true)
 
 // 活跃状态：配置了筛选才判定；没给活跃文案时返回 null（没有文本可高亮）
 const activeSuit = previewOf(config({ markAsNotActiveSelectedTimeRange: 3 })).fieldMatches.active

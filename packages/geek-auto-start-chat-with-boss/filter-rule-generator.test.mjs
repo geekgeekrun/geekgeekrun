@@ -318,7 +318,8 @@ describe('filter-rule-generator', () => {
       const { fields } = normalizeRuleGenerationResult(first.输出)
       const config = {
         expectJobDescRegExpStr: fields.expectJobDescRegExpStr,
-        jobDetailRegExpMatchLogic: 1
+        jobDetailRegExpMatchLogic: 1,
+        expectSalaryTypeList: [1, 2, 3, 4, 5]
       }
       const clean = { description: '负责前端工程化，使用 Vue 与 TypeScript。' }
       const outsourced = { description: '负责前端开发，需要驻场办公。' }
@@ -339,7 +340,11 @@ describe('filter-rule-generator', () => {
       }
 
       // 反面教材：提示词明说“不能单独写 C|D”，这里钉住它为什么——干净的职位反而被拦掉
-      const wrongWay = { expectJobDescRegExpStr: '外包|驻场|出差', jobDetailRegExpMatchLogic: 1 }
+      const wrongWay = {
+        expectJobDescRegExpStr: '外包|驻场|出差',
+        jobDetailRegExpMatchLogic: 1,
+        expectSalaryTypeList: [1, 2, 3, 4, 5]
+      }
       expect(evaluateJobForRegexFilters({ job: clean, config: wrongWay }).matched).toBe(false)
       expect(evaluateJobForRegexFilters({ job: outsourced, config: wrongWay }).matched).toBe(true)
     })
@@ -357,7 +362,8 @@ describe('filter-rule-generator', () => {
 
       const config = {
         expectJobDescRegExpStr: fields.expectJobDescRegExpStr,
-        jobDetailRegExpMatchLogic: 1
+        jobDetailRegExpMatchLogic: 1,
+        expectSalaryTypeList: [1, 2, 3, 4, 5]
       }
       const run = (description) =>
         evaluateJobForRegexFilters({ job: { description }, config }).matched
@@ -391,8 +397,9 @@ describe('filter-rule-generator', () => {
   })
 
   describe('校验收敛到配置页的合法取值', () => {
-    it('工作经验可选项与配置页下拉一致（不含“不限”与被禁用的“在校生”）', () => {
+    it('工作经验可选项与配置页下拉一致（只不含“不限”）', () => {
       expect([...WORK_EXP_OPTIONS]).toEqual([
+        '在校生',
         '应届生',
         '经验不限',
         '1年以内',
@@ -411,14 +418,13 @@ describe('filter-rule-generator', () => {
       expect(errors).toEqual([])
     })
 
-    it('工作经验：“不限”表示不限制；“在校生”与自造说法被忽略并报告', () => {
+    it('工作经验：“不限”表示不限制；“在校生”可选，自造说法被忽略并报告', () => {
       const { fields, errors } = normalizeRuleGenerationResult({
         expectWorkExpList: ['不限', '在校生', '3年以上', '1-3年']
       })
-      expect(fields.expectWorkExpList).toEqual(['1-3年'])
-      expect(errors).toHaveLength(2)
-      expect(errors[0]).toContain('在校生')
-      expect(errors[1]).toContain('3年以上')
+      expect(fields.expectWorkExpList).toEqual(['在校生', '1-3年'])
+      expect(errors).toHaveLength(1)
+      expect(errors[0]).toContain('3年以上')
     })
 
     it('工作经验：全是不可识别的值 → 回落为不限制，而不是原样放行', () => {

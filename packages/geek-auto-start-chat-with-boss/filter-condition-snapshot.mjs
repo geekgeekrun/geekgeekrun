@@ -12,6 +12,10 @@ function sortStrings(values) {
   return Array.isArray(values) ? [...values].sort() : values
 }
 
+function sortNumbers(values) {
+  return Array.isArray(values) ? [...values].map(Number).sort((a, b) => a - b) : values
+}
+
 /**
  * @param {object} input 调用方传入的**已生效**变量（见 index.mjs 的调用点）
  * @returns {object}
@@ -21,7 +25,7 @@ export function buildFilterConditionSnapshot(input) {
     typeof input.jobFilterLlmPrompt === 'string' ? input.jobFilterLlmPrompt.trim() : ''
   const matchType = input.jobFilterMatchType === 'ai' ? 'ai' : 'regex'
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     llmFilter: {
       matchType,
       enabled: matchType === 'ai' && llmPrompt.length > 0,
@@ -42,9 +46,26 @@ export function buildFilterConditionSnapshot(input) {
       scope: input.strategyScopeOptionWhenMarkJobCityNotMatch ?? null
     },
     salary: {
+      allowedTypes: sortNumbers(input.expectSalaryTypeList),
       low: input.expectSalaryLow ?? null,
       high: input.expectSalaryHigh ?? null,
       calculateWay: input.expectSalaryCalculateWay ?? null,
+      monthYuan: {
+        low: input.expectSalaryMonthYuanLow ?? null,
+        high: input.expectSalaryMonthYuanHigh ?? null
+      },
+      weekYuan: {
+        low: input.expectSalaryWeekYuanLow ?? null,
+        high: input.expectSalaryWeekYuanHigh ?? null
+      },
+      dayYuan: {
+        low: input.expectSalaryDayYuanLow ?? null,
+        high: input.expectSalaryDayYuanHigh ?? null
+      },
+      hourYuan: {
+        low: input.expectSalaryHourYuanLow ?? null,
+        high: input.expectSalaryHourYuanHigh ?? null
+      },
       enabled: !!input.isSalaryFilterEnabled,
       notMatchStrategy: input.expectSalaryNotMatchStrategy ?? null,
       scope: input.strategyScopeOptionWhenMarkSalaryNotMatch ?? null

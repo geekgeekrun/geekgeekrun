@@ -510,189 +510,172 @@
               </div>
             </div>
             <div class="h-1px bg-#f0f0f0" mt16px mb16px />
-            <div mt16px>
-              <div font-size-14px mb8px>
-                薪资（仅支持按月计算薪资的职位；非按月计算薪资职位（例如兼职职位、实习职位）将直接跳过）
-              </div>
+            <div ref="salarySectionEl" mt16px>
+              <div font-size-14px mb8px>薪资</div>
               <div font-size-12px class="color-#999" mb8px>
-                切换月薪 / 年包时，已填金额会按 12 个月折算：月薪 K × 12 ÷ 10 = 年包万元；年包万元 × 10 ÷ 12 = 月薪 K。
+                按页面薪酬文案的计时方式分别设置；未勾选的计薪方式不会投递。每种方式独立比较，不跨单位换算。
               </div>
-              <div
-                :style="{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  gap: '10px'
-                }"
-              >
-                <div :style="{ flex: 1, minWidth: 0 }">
-                    <el-form-item prop="expectSalaryLow" mb10px>
-                      <div w-full>
-                        <div font-size-12px>薪资筛选方式</div>
-                        <el-select
-                          v-model="formContent.expectSalaryCalculateWay"
-                          style="width: 50%"
-                          @change="handleExpectSalaryCalculateWayChanged"
-                        >
-                          <el-option
-                            v-for="op in expectSalaryCalculateWayOption"
-                            :key="op.value"
-                            :label="op.name"
-                            :value="op.value"
-                            >{{ op.name }}</el-option
-                          >
-                        </el-select>
-                      </div>
-                    </el-form-item>
-                    <el-form-item prop="expectSalaryLow" mb10px>
-                      <div>
-                        <div font-size-12px>期望薪资范围</div>
-                        <div>
-                          <el-input-number
-                            v-model="formContent.expectSalaryLow"
-                            controls-position="right"
-                            :min="0"
-                            :step="0.25"
-                            placeholder="不设置"
-                            @change="
-                              () => {
-                                gtagRenderer('expect_salary_low_changed')
-                                ensureSalaryRangeCorrect({ formContent })
-                              }
-                            "
-                          >
-                            <template #prefix>下限</template>
-                            <template #suffix>
-                              <template v-if="formContent.expectSalaryLow">
-                                <template
-                                  v-if="
-                                    formContent.expectSalaryCalculateWay ===
-                                    SalaryCalculateWay.MONTH_SALARY
-                                  "
-                                  >k</template
-                                >
-                                <template
-                                  v-if="
-                                    formContent.expectSalaryCalculateWay ===
-                                    SalaryCalculateWay.ANNUAL_PACKAGE
-                                  "
-                                  >W</template
-                                >
-                              </template>
-                            </template>
-                          </el-input-number>
-                          -
-                          <el-input-number
-                            v-model="formContent.expectSalaryHigh"
-                            controls-position="right"
-                            :min="0"
-                            :step="0.25"
-                            placeholder="不设置"
-                            @change="
-                              () => {
-                                gtagRenderer('expect_salary_high_changed')
-                                ensureSalaryRangeCorrect({ formContent })
-                              }
-                            "
-                          >
-                            <template #prefix>上限</template>
-                            <template #suffix>
-                              <template v-if="formContent.expectSalaryHigh">
-                                <template
-                                  v-if="
-                                    formContent.expectSalaryCalculateWay ===
-                                    SalaryCalculateWay.MONTH_SALARY
-                                  "
-                                  >k</template
-                                >
-                                <template
-                                  v-if="
-                                    formContent.expectSalaryCalculateWay ===
-                                    SalaryCalculateWay.ANNUAL_PACKAGE
-                                  "
-                                  >W</template
-                                >
-                              </template>
-                            </template>
-                          </el-input-number>
-                        </div>
-                      </div>
-                    </el-form-item>
-                    <el-form-item
-                      v-if="
-                        formContent.expectSalaryCalculateWay ===
-                          SalaryCalculateWay.ANNUAL_PACKAGE &&
-                        (formContent.expectSalaryLow || formContent.expectSalaryHigh)
-                      "
-                      mb10px
+              <el-form-item prop="expectSalaryTypeList" mb10px>
+                <div w-full>
+                  <div font-size-12px mb6px>要投递的计薪方式（至少选择一项）</div>
+                  <el-checkbox-group
+                    v-model="formContent.expectSalaryTypeList"
+                    class="flex flex-col gap-6px"
+                  >
+                    <div
+                      v-for="group in salaryTypeGroups"
+                      :key="group.type"
+                      :data-salary-type="group.type"
+                      class="flex flex-col gap-6px"
                     >
-                      <div>
-                        <div font-size-12px>薪资范围满足以下条件的职位将会被匹配</div>
-                        <div>
-                          <div flex flex-nowrap flex-items-start>
-                            <template
-                              v-for="(mGroup, index) in [
-                                [12, 13, 14, 15, 16, 17, 18],
-                                [19, 20, 21, 22, 23, 24]
-                              ]"
-                              :key="index"
+                      <el-checkbox :value="group.type">
+                        {{ group.label }}
+                      </el-checkbox>
+                      <div
+                        class="ml-24px flex flex-wrap items-center gap-8px"
+                        :class="{ 'opacity-55': !formContent.expectSalaryTypeList.includes(group.type) }"
+                      >
+                        <template v-if="group.type === SalaryType.MONTH_K">
+                          <el-select
+                            v-model="formContent.expectSalaryCalculateWay"
+                            style="width: 180px"
+                            :disabled="!formContent.expectSalaryTypeList.includes(group.type)"
+                            @change="handleExpectSalaryCalculateWayChanged"
+                          >
+                            <el-option
+                              v-for="op in expectSalaryCalculateWayOption"
+                              :key="op.value"
+                              :label="op.name"
+                              :value="op.value"
+                              >{{ op.name }}</el-option
                             >
-                              <table
-                                :style="{
-                                  lineHeight: '1.25em'
-                                }"
-                              >
-                                <tr>
-                                  <th
-                                    v-for="(text, i) in ['月薪下限', '月薪上限', '']"
-                                    :key="i"
-                                    :style="{
-                                      borderBottom: '2px solid #f0f0f0'
-                                    }"
-                                  >
-                                    {{ text }}
-                                  </th>
-                                </tr>
-                                <tr v-for="m in mGroup" :key="m">
-                                  <td>
-                                    {{
-                                      formContent.expectSalaryLow
-                                        ? ((formContent.expectSalaryLow / m) * 10).toFixed(2)
-                                        : '无下限'
-                                    }}<small
-                                      v-if="formContent.expectSalaryLow"
-                                      class="color-#999 ml-2px"
-                                      >k</small
-                                    >
-                                  </td>
-                                  <td>
-                                    {{
-                                      formContent.expectSalaryHigh
-                                        ? ((formContent.expectSalaryHigh / m) * 10).toFixed(2)
-                                        : '无上限'
-                                    }}<small
-                                      v-if="formContent.expectSalaryHigh"
-                                      class="color-#999 ml-2px"
-                                      >k</small
-                                    >
-                                  </td>
-                                  <td>{{ m }}薪</td>
-                                </tr>
-                              </table>
-                              <div
-                                v-if="index !== 1"
-                                class="bg-#f0f0f0 w-2px flex-self-stretch"
-                              ></div>
-                            </template>
-                          </div>
-                        </div>
+                          </el-select>
+                        </template>
+                        <!-- Element Plus 2.8 的 aria-disabled 只在挂载时写入；勾选状态变化时重挂载，避免可编辑输入被误判为禁用 -->
+                        <el-input-number
+                          :key="`salary-low-${group.type}-${formContent.expectSalaryTypeList.includes(group.type)}`"
+                          v-model="formContent[group.lowKey]"
+                          controls-position="right"
+                          :min="0"
+                          :step="group.step"
+                          :disabled="!formContent.expectSalaryTypeList.includes(group.type)"
+                          placeholder="下限（不设置）"
+                          @change="
+                            () => {
+                              gtagRenderer('expect_salary_low_changed')
+                              ensureSalaryRangeGroupCorrect(group)
+                            }
+                          "
+                        >
+                          <template #prefix>下限</template>
+                          <template #suffix>
+                            <template v-if="formContent[group.lowKey]">{{
+                              salaryUnitForGroup(group)
+                            }}</template>
+                          </template>
+                        </el-input-number>
+                        -
+                        <el-input-number
+                          :key="`salary-high-${group.type}-${formContent.expectSalaryTypeList.includes(group.type)}`"
+                          v-model="formContent[group.highKey]"
+                          controls-position="right"
+                          :min="0"
+                          :step="group.step"
+                          :disabled="!formContent.expectSalaryTypeList.includes(group.type)"
+                          placeholder="上限（不设置）"
+                          @change="
+                            () => {
+                              gtagRenderer('expect_salary_high_changed')
+                              ensureSalaryRangeGroupCorrect(group)
+                            }
+                          "
+                        >
+                          <template #prefix>上限</template>
+                          <template #suffix>
+                            <template v-if="formContent[group.highKey]">{{
+                              salaryUnitForGroup(group)
+                            }}</template>
+                          </template>
+                        </el-input-number>
                       </div>
-                    </el-form-item>
+                    </div>
+                  </el-checkbox-group>
                 </div>
-              </div>
+              </el-form-item>
+              <el-form-item
+                v-if="
+                  formContent.expectSalaryTypeList.includes(SalaryType.MONTH_K) &&
+                  formContent.expectSalaryCalculateWay === SalaryCalculateWay.ANNUAL_PACKAGE &&
+                  (formContent.expectSalaryLow || formContent.expectSalaryHigh)
+                "
+                mb10px
+              >
+                <div>
+                  <div font-size-12px>薪资范围满足以下条件的职位将会被匹配</div>
+                  <div>
+                    <div flex flex-nowrap flex-items-start>
+                      <template
+                        v-for="(mGroup, index) in [
+                          [12, 13, 14, 15, 16, 17, 18],
+                          [19, 20, 21, 22, 23, 24]
+                        ]"
+                        :key="index"
+                      >
+                        <table
+                          :style="{
+                            lineHeight: '1.25em'
+                          }"
+                        >
+                          <tr>
+                            <th
+                              v-for="(text, i) in ['月薪下限', '月薪上限', '']"
+                              :key="i"
+                              :style="{
+                                borderBottom: '2px solid #f0f0f0'
+                              }"
+                            >
+                              {{ text }}
+                            </th>
+                          </tr>
+                          <tr v-for="m in mGroup" :key="m">
+                            <td>
+                              {{
+                                formContent.expectSalaryLow
+                                  ? ((formContent.expectSalaryLow / m) * 10).toFixed(2)
+                                  : '无下限'
+                              }}<small
+                                v-if="formContent.expectSalaryLow"
+                                class="color-#999 ml-2px"
+                                >k</small
+                              >
+                            </td>
+                            <td>
+                              {{
+                                formContent.expectSalaryHigh
+                                  ? ((formContent.expectSalaryHigh / m) * 10).toFixed(2)
+                                  : '无上限'
+                              }}<small
+                                v-if="formContent.expectSalaryHigh"
+                                class="color-#999 ml-2px"
+                                >k</small
+                              >
+                            </td>
+                            <td>{{ m }}薪</td>
+                          </tr>
+                        </table>
+                        <div
+                          v-if="index !== 1"
+                          class="bg-#f0f0f0 w-2px flex-self-stretch"
+                        ></div>
+                      </template>
+                    </div>
+                  </div>
+                </div>
+              </el-form-item>
             </div>
             <div class="h-1px bg-#f0f0f0" mt16px mb16px />
             <div mt16px>
-              <div font-size-14px mb8px>工作经验（暂不支持按日计算薪资的实习类职位）</div>
+              <div font-size-14px mb8px>工作经验</div>
               <div
                 :style="{
                   display: 'flex',
@@ -722,7 +705,6 @@
                           v-if="!!op.code"
                           :label="op.name"
                           :value="op.name"
-                          :disabled="op.code === 108 || op.name === '在校生'"
                         >
                           {{ op.name }}</el-option
                         >
@@ -1165,6 +1147,7 @@ import {
   MarkAsNotSuitOp,
   StrategyScopeOptionWhenMarkJobNotMatch,
   SalaryCalculateWay,
+  SalaryType,
   JobDetailRegExpMatchLogic
 } from '@geekgeekrun/sqlite-plugin/src/enums'
 import { debounce } from 'lodash'
@@ -1191,7 +1174,7 @@ import {
   getJobDetailRegExpMatchLogicConfig,
   isJobDetailRegExpEmpty,
   expectSalaryCalculateWayOption,
-  ensureSalaryRangeCorrect,
+  ensureSalaryRangeCorrectForFields,
   getRuleOfExpectJobNameRegExpStr,
   getRuleOfExpectJobDescRegExpStr,
   getRuleOfBlockCompanyNameRegExpStr,
@@ -1233,12 +1216,21 @@ const formContent = ref({
   strategyScopeOptionWhenMarkJobCityNotMatch:
     StrategyScopeOptionWhenMarkJobNotMatch.ONLY_COMPANY_MATCHED_JOB,
   // salary
+  expectSalaryTypeList: [SalaryType.MONTH_K] as number[],
   expectSalaryCalculateWay: SalaryCalculateWay.MONTH_SALARY,
   expectSalaryNotMatchStrategy: MarkAsNotSuitOp.NO_OP,
   strategyScopeOptionWhenMarkSalaryNotMatch:
     StrategyScopeOptionWhenMarkJobNotMatch.ONLY_COMPANY_MATCHED_JOB,
-  expectSalaryLow: null,
-  expectSalaryHigh: null,
+  expectSalaryLow: null as number | null,
+  expectSalaryHigh: null as number | null,
+  expectSalaryMonthYuanLow: null as number | null,
+  expectSalaryMonthYuanHigh: null as number | null,
+  expectSalaryWeekYuanLow: null as number | null,
+  expectSalaryWeekYuanHigh: null as number | null,
+  expectSalaryDayYuanLow: null as number | null,
+  expectSalaryDayYuanHigh: null as number | null,
+  expectSalaryHourYuanLow: null as number | null,
+  expectSalaryHourYuanHigh: null as number | null,
   // work exp
   expectWorkExpList: [],
   expectWorkExpNotMatchStrategy: MarkAsNotSuitOp.NO_OP,
@@ -1261,6 +1253,81 @@ const formContent = ref({
   jobFilterLlmPrompt: '',
   jobFilterMatchType: 'regex'
 })
+
+type SalaryRangeFieldKey =
+  | 'expectSalaryLow'
+  | 'expectSalaryHigh'
+  | 'expectSalaryMonthYuanLow'
+  | 'expectSalaryMonthYuanHigh'
+  | 'expectSalaryWeekYuanLow'
+  | 'expectSalaryWeekYuanHigh'
+  | 'expectSalaryDayYuanLow'
+  | 'expectSalaryDayYuanHigh'
+  | 'expectSalaryHourYuanLow'
+  | 'expectSalaryHourYuanHigh'
+
+const salaryTypeGroups: Array<{
+  type: SalaryType
+  label: string
+  lowKey: SalaryRangeFieldKey
+  highKey: SalaryRangeFieldKey
+  unit: string
+  step: number
+}> = [
+  {
+    type: SalaryType.MONTH_K,
+    label: '全职 / 月薪 K（如 15-20K）',
+    lowKey: 'expectSalaryLow',
+    highKey: 'expectSalaryHigh',
+    unit: 'K',
+    step: 0.25
+  },
+  {
+    type: SalaryType.MONTH_YUAN,
+    label: '兼职/实习 按月计薪（元/月）',
+    lowKey: 'expectSalaryMonthYuanLow',
+    highKey: 'expectSalaryMonthYuanHigh',
+    unit: '元/月',
+    step: 1
+  },
+  {
+    type: SalaryType.WEEK_YUAN,
+    label: '兼职 按周计薪（元/周）',
+    lowKey: 'expectSalaryWeekYuanLow',
+    highKey: 'expectSalaryWeekYuanHigh',
+    unit: '元/周',
+    step: 1
+  },
+  {
+    type: SalaryType.DAY_YUAN,
+    label: '兼职/实习 按日计薪（元/天）',
+    lowKey: 'expectSalaryDayYuanLow',
+    highKey: 'expectSalaryDayYuanHigh',
+    unit: '元/天',
+    step: 1
+  },
+  {
+    type: SalaryType.HOUR_YUAN,
+    label: '兼职 按小时计薪（元/时）',
+    lowKey: 'expectSalaryHourYuanLow',
+    highKey: 'expectSalaryHourYuanHigh',
+    unit: '元/时',
+    step: 1
+  }
+]
+
+const salarySectionEl = ref()
+
+function salaryUnitForGroup(group) {
+  if (group.type !== SalaryType.MONTH_K) return group.unit
+  return formContent.value.expectSalaryCalculateWay === SalaryCalculateWay.ANNUAL_PACKAGE
+    ? 'W'
+    : 'k'
+}
+
+function ensureSalaryRangeGroupCorrect(group) {
+  ensureSalaryRangeCorrectForFields(formContent.value, group.lowKey, group.highKey)
+}
 
 const anyCombineBossRecommendFilterHasCondition = computed(() => {
   return checkAnyCombineBossRecommendFilterHasCondition(
@@ -1379,6 +1446,15 @@ electron.ipcRenderer.invoke('fetch-config-file-content').then((res) => {
     StrategyScopeOptionWhenMarkJobNotMatch.ONLY_COMPANY_MATCHED_JOB
 
   // salary
+  const rawSalaryTypeList = res.config['boss.json'].expectSalaryTypeList
+  formContent.value.expectSalaryTypeList = Array.isArray(rawSalaryTypeList)
+    ? rawSalaryTypeList
+        .map(Number)
+        .filter(
+          (it) =>
+            Number.isInteger(it) && it >= SalaryType.MONTH_K && it <= SalaryType.HOUR_YUAN
+        )
+    : [SalaryType.MONTH_K]
   formContent.value.expectSalaryCalculateWay =
     res.config['boss.json'].expectSalaryCalculateWay ?? SalaryCalculateWay.MONTH_SALARY
   formContent.value.expectSalaryNotMatchStrategy =
@@ -1386,9 +1462,13 @@ electron.ipcRenderer.invoke('fetch-config-file-content').then((res) => {
   formContent.value.strategyScopeOptionWhenMarkSalaryNotMatch =
     res.config['boss.json'].strategyScopeOptionWhenMarkSalaryNotMatch ??
     StrategyScopeOptionWhenMarkJobNotMatch.ONLY_COMPANY_MATCHED_JOB
-  formContent.value.expectSalaryLow = parseFloat(res.config['boss.json'].expectSalaryLow) || null
-  formContent.value.expectSalaryHigh = parseFloat(res.config['boss.json'].expectSalaryHigh) || null
-  ensureSalaryRangeCorrect({ formContent })
+  for (const group of salaryTypeGroups) {
+    formContent.value[group.lowKey] =
+      parseFloat(res.config['boss.json'][group.lowKey]) || null
+    formContent.value[group.highKey] =
+      parseFloat(res.config['boss.json'][group.highKey]) || null
+    ensureSalaryRangeCorrectForFields(formContent.value, group.lowKey, group.highKey)
+  }
 
   // work exp
   formContent.value.expectWorkExpList =
@@ -1396,9 +1476,9 @@ electron.ipcRenderer.invoke('fetch-config-file-content').then((res) => {
     res.config['boss.json'].expectWorkExpList.length
       ? res.config['boss.json'].expectWorkExpList
       : []
-  const s = new Set([...(formContent.value?.expectWorkExpList ?? [])])
-  s.delete('在校生')
-  formContent.value.expectWorkExpList = [...s]
+  formContent.value.expectWorkExpList = [
+    ...new Set([...(formContent.value?.expectWorkExpList ?? [])])
+  ]
   formContent.value.expectWorkExpNotMatchStrategy =
     res.config['boss.json'].expectWorkExpNotMatchStrategy ?? MarkAsNotSuitOp.NO_OP
   formContent.value.strategyScopeOptionWhenMarkJobWorkExpNotMatch =
@@ -1436,6 +1516,17 @@ const jobSourceFormItemSectionEl = ref()
 const jobDetailRegExpSectionEl = ref()
 const blockCompanyNameRegExpSectionEl = ref()
 const formRules = {
+  expectSalaryTypeList: {
+    trigger: 'change',
+    validator(_, value, cb) {
+      if (Array.isArray(value) && value.length > 0) {
+        cb()
+        return
+      }
+      cb(new Error('至少选择一种计薪方式'))
+      salarySectionEl.value?.scrollIntoViewIfNeeded?.()
+    }
+  },
   expectJobNameRegExpStr: {
     trigger: 'blur',
     validator: getRuleOfExpectJobNameRegExpStr({ gtagRenderer, jobDetailRegExpSectionEl })

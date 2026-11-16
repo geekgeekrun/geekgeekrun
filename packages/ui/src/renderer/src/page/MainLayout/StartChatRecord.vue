@@ -22,14 +22,7 @@
             "
           />
           <ElTableColumn prop="experienceName" label="工作经验" />
-          <ElTableColumn
-            label="薪资"
-            :formatter="
-              (row, _col, _val) =>
-                `${row.salaryLow}-${row.salaryHigh}k` +
-                (row.salaryMonth ? `* ${row.salaryMonth}薪` : '')
-            "
-          />
+          <ElTableColumn label="薪资" :formatter="(row) => formatJobSalary(row)" />
           <ElTableColumn prop="bossName" label="BOSS" />
           <ElTableColumn prop="bossTitle" label="BOSS身份" />
           <ElTableColumn label="AI见解" width="150">
@@ -127,6 +120,7 @@ import { ElTable, ElTableColumn, ElButton, ElPagination, ElDrawer } from 'elemen
 import { type VChatStartupLog } from '@geekgeekrun/sqlite-plugin/src/entity/VChatStartupLog'
 import { JobMatchMethod } from '@geekgeekrun/sqlite-plugin/src/enums'
 import { transformUtcDateToLocalDate } from '@geekgeekrun/utils/date.mjs'
+import { formatJobSalary } from '@geekgeekrun/utils/parser.mjs'
 import { PageReq, PagedRes } from '../../../../common/types/pagination'
 import JobInfoSnapshot from '../../features/JobInfoSnapshot/index.vue'
 import AiMatchInsight from '../../features/AiMatchInsight/index.vue'

@@ -49,7 +49,11 @@ import {
 import { parseSalary } from "@geekgeekrun/sqlite-plugin/dist/utils/parser"
 import { waitForSageTimeOrJustContinue } from './sage-time.mjs'
 import cityGroupData from './cityGroup.mjs'
-import { isSalarySuit, isSalaryFilterConfigured } from './salary-filter.mjs'
+import {
+  isSalarySuit,
+  isSalaryFilterDimensionEnabled,
+  isAnySalaryRangeConfigured
+} from './salary-filter.mjs'
 import { isBossNotActive } from './boss-activeness.mjs'
 import { evaluateJobForRegexFilters } from './filter-evaluator.mjs'
 import { buildFilterConditionSnapshot } from './filter-condition-snapshot.mjs'
@@ -68,7 +72,10 @@ import {
   pickNotSuitMarkCondition,
   resolveNotSuitReasonCodes
 } from './not-suit-reasons.mjs'
-import { pickCityMismatchJobIds } from './job-prefilter.mjs'
+import {
+  pickCityMismatchJobIds,
+  pickSalaryTypeMismatchJobIds
+} from './job-prefilter.mjs'
 const flattedCityList = []
 ;(cityGroupData?.zpData?.cityGroup ?? []).forEach(it => {
   const firstChar = it.firstChar
@@ -232,15 +239,49 @@ const expectCityList = readConfigFile('boss.json').expectCityList ?? []
 const strategyScopeOptionWhenMarkJobCityNotMatch = readConfigFile('boss.json').strategyScopeOptionWhenMarkJobCityNotMatch ?? StrategyScopeOptionWhenMarkJobNotMatch.ONLY_COMPANY_MATCHED_JOB
 
 // salary
-const expectSalaryLow = parseFloat(readConfigFile('boss.json').expectSalaryLow) || null
-const expectSalaryHigh = parseFloat(readConfigFile('boss.json').expectSalaryHigh) || null
+const bossConfigForSalary = readConfigFile('boss.json')
+const expectSalaryTypeList = bossConfigForSalary.expectSalaryTypeList
+const expectSalaryLow = parseFloat(bossConfigForSalary.expectSalaryLow) || null
+const expectSalaryHigh = parseFloat(bossConfigForSalary.expectSalaryHigh) || null
 const expectSalaryCalculateWay =
-  readConfigFile('boss.json').expectSalaryCalculateWay ?? SalaryCalculateWay.MONTH_SALARY
-const expectSalaryNotMatchStrategy = readConfigFile('boss.json').expectSalaryNotMatchStrategy ?? MarkAsNotSuitOp.NO_OP
-const isSalaryFilterEnabled = isSalaryFilterConfigured(expectSalaryLow, expectSalaryHigh)
-const strategyScopeOptionWhenMarkSalaryNotMatch = readConfigFile('boss.json').strategyScopeOptionWhenMarkSalaryNotMatch ?? StrategyScopeOptionWhenMarkJobNotMatch.ONLY_COMPANY_MATCHED_JOB
+  bossConfigForSalary.expectSalaryCalculateWay ?? SalaryCalculateWay.MONTH_SALARY
+const expectSalaryMonthYuanLow = parseFloat(bossConfigForSalary.expectSalaryMonthYuanLow) || null
+const expectSalaryMonthYuanHigh = parseFloat(bossConfigForSalary.expectSalaryMonthYuanHigh) || null
+const expectSalaryWeekYuanLow = parseFloat(bossConfigForSalary.expectSalaryWeekYuanLow) || null
+const expectSalaryWeekYuanHigh = parseFloat(bossConfigForSalary.expectSalaryWeekYuanHigh) || null
+const expectSalaryDayYuanLow = parseFloat(bossConfigForSalary.expectSalaryDayYuanLow) || null
+const expectSalaryDayYuanHigh = parseFloat(bossConfigForSalary.expectSalaryDayYuanHigh) || null
+const expectSalaryHourYuanLow = parseFloat(bossConfigForSalary.expectSalaryHourYuanLow) || null
+const expectSalaryHourYuanHigh = parseFloat(bossConfigForSalary.expectSalaryHourYuanHigh) || null
+const expectSalaryNotMatchStrategy = bossConfigForSalary.expectSalaryNotMatchStrategy ?? MarkAsNotSuitOp.NO_OP
+const salaryFilterConfig = {
+  expectSalaryTypeList,
+  expectSalaryLow,
+  expectSalaryHigh,
+  expectSalaryCalculateWay,
+  expectSalaryMonthYuanLow,
+  expectSalaryMonthYuanHigh,
+  expectSalaryWeekYuanLow,
+  expectSalaryWeekYuanHigh,
+  expectSalaryDayYuanLow,
+  expectSalaryDayYuanHigh,
+  expectSalaryHourYuanLow,
+  expectSalaryHourYuanHigh
+}
+const isSalaryFilterEnabled = isSalaryFilterDimensionEnabled({
+  ...salaryFilterConfig,
+  allowedTypes: expectSalaryTypeList
+})
+/** 城市预筛的旧口径：只看「有没有填薪资范围」，不把默认的类型白名单算进来 */
+const isSalaryRangeFilterEnabled = isAnySalaryRangeConfigured({
+  ...salaryFilterConfig,
+  allowedTypes: expectSalaryTypeList
+})
+const strategyScopeOptionWhenMarkSalaryNotMatch = bossConfigForSalary.strategyScopeOptionWhenMarkSalaryNotMatch ?? StrategyScopeOptionWhenMarkJobNotMatch.ONLY_COMPANY_MATCHED_JOB
 
 // work exp
+// BOSS 列表的 jobExperience 常用「在校/应届」这一合并文案；配置页放开「在校生」
+// 只是让它可选，运行时仍把它与「应届生」一起归一到该文案，避免匹配不上。
 let expectWorkExpList = readConfigFile('boss.json').expectWorkExpList ?? []
 const expectWorkExpListSet = new Set(expectWorkExpList)
 if (
@@ -407,9 +448,18 @@ const filterConditionSnapshot = buildFilterConditionSnapshot({
   expectCityList,
   expectCityNotMatchStrategy,
   strategyScopeOptionWhenMarkJobCityNotMatch,
+  expectSalaryTypeList,
   expectSalaryLow,
   expectSalaryHigh,
   expectSalaryCalculateWay,
+  expectSalaryMonthYuanLow,
+  expectSalaryMonthYuanHigh,
+  expectSalaryWeekYuanLow,
+  expectSalaryWeekYuanHigh,
+  expectSalaryDayYuanLow,
+  expectSalaryDayYuanHigh,
+  expectSalaryHourYuanLow,
+  expectSalaryHourYuanHigh,
   isSalaryFilterEnabled,
   expectSalaryNotMatchStrategy,
   strategyScopeOptionWhenMarkSalaryNotMatch,
@@ -448,6 +498,11 @@ const llmListDecisionByJobId = new Map()
 const llmListAnalyzedJobIds = new Set()
 /** 已判定为跳过（unknown / 不标记）的岗位，避免每轮重复判定 */
 const llmListSkippedJobIds = new Set()
+/**
+ * AI 模式下「计薪方式不在白名单」但策略为标记类的职位。
+ * 它们不送模型，由详情流程直接按薪资不合适处理。
+ */
+const llmSalaryTypeMismatchJobIds = new Set()
 
 /**
  * 把一次 AI 判定落库，返回记录 id。
@@ -1169,28 +1224,56 @@ async function toRecommendPage (hooks) {
                 // so just set those job which city is not suit to blockJobNotSuit
                 // to skip view detail
 
-                // skip invalid salaryData (兼职、日结、实习 etc)
-                // AI 模式下薪资也交给模型判断（列表里有原始 salaryDesc），
-                // 不再用本地解析结果直接拉黑。
+                // 计薪方式白名单是确定性硬门槛；类型内的薪资范围仍由详情流程
+                // （正则模式）或模型（AI 模式）判定，避免在列表阶段抢走其它维度
+                // 的标记优先级（例如公司黑名单的 BOSS 标记）。
+                const salaryTypeMismatchIds = pickSalaryTypeMismatchJobIds(jobListData, {
+                  ...salaryFilterConfig,
+                  expectSalaryNotMatchStrategy
+                })
                 if (!isLlmJobFilterEnabled) {
-                  jobListData.forEach(it => {
-                    const salaryData = parseSalary(it.salaryDesc)
-                    if (!salaryData.high || !salaryData.low) {
-                      blockJobNotSuit.add(it.encryptJobId)
+                  if (expectSalaryNotMatchStrategy === MarkAsNotSuitOp.NO_OP) {
+                    for (const id of salaryTypeMismatchIds) {
+                      blockJobNotSuit.add(id)
                     }
-                  })
+                  }
                 }
                 if (isLlmJobFilterEnabled) {
-                  // AI 全权判定：城市/经验/薪资不再由本地预筛直接 block，
-                  // 否则 LLM 根本没机会看到这些职位。
-                  await classifyLlmListJobs(jobListData, hooks)
+                  // AI 全权判定城市/经验/薪资范围；但计薪方式白名单是硬门槛，
+                  // 未勾选类型的职位不送模型，标记类留给详情流程。
+                  for (const id of salaryTypeMismatchIds) {
+                    if (
+                      isMarkableNotSuitStrategy(expectSalaryNotMatchStrategy) &&
+                      (strategyScopeOptionWhenMarkSalaryNotMatch === StrategyScopeOptionWhenMarkJobNotMatch.ALL_JOB ||
+                        !enableCompanyAllowList ||
+                        jobListData.some(
+                          (it) =>
+                            it.encryptJobId === id &&
+                            [...expectCompanySet].some((name) =>
+                              it.brandName?.toLowerCase?.()?.includes(name.toLowerCase())
+                            )
+                        ))
+                    ) {
+                      llmSalaryTypeMismatchJobIds.add(id)
+                    } else {
+                      blockJobNotSuit.add(id)
+                    }
+                  }
+                  await classifyLlmListJobs(
+                    jobListData.filter(
+                      (it) =>
+                        !llmSalaryTypeMismatchJobIds.has(it.encryptJobId) &&
+                        !blockJobNotSuit.has(it.encryptJobId)
+                    ),
+                    hooks
+                  )
                 } else {
                   const cityMismatchIds = pickCityMismatchJobIds(jobListData, {
                     expectCityList,
                     expectCityNotMatchStrategy,
                     expectWorkExpList,
                     expectWorkExpNotMatchStrategy,
-                    isSalaryFilterEnabled,
+                    isSalaryFilterEnabled: isSalaryRangeFilterEnabled,
                     salaryNotMatchStrategyScope: strategyScopeOptionWhenMarkSalaryNotMatch
                   })
                   if (cityMismatchIds.length) {
@@ -1215,11 +1298,24 @@ async function toRecommendPage (hooks) {
                   jobSalary: parseSalary(salaryDesc),
                   expectLow: expectSalaryLow,
                   expectHigh: expectSalaryHigh,
-                  calculateWay: expectSalaryCalculateWay
+                  calculateWay: expectSalaryCalculateWay,
+                  allowedTypes: expectSalaryTypeList,
+                  typeRangeSource: salaryFilterConfig
                 })
               }
               function getTempTargetJobIndexToCheckDetail () {
                 if (isLlmJobFilterEnabled) {
+                  // 计薪方式硬门槛：未勾选类型且策略为标记类时，先进入详情执行标记。
+                  const salaryTypeMismatchIndex = jobListData.findIndex(
+                    (it) =>
+                      llmSalaryTypeMismatchJobIds.has(it.encryptJobId) &&
+                      !blockJobNotSuit.has(it.encryptJobId) &&
+                      !blockBossNotNewChat.has(it.encryptBossId) &&
+                      !blockBossNotActive.has(it.encryptBossId)
+                  )
+                  if (salaryTypeMismatchIndex >= 0) {
+                    return salaryTypeMismatchIndex
+                  }
                   return jobListData.findIndex(it => {
                     if (
                       llmListSkippedJobIds.has(it.encryptJobId) ||
@@ -1667,6 +1763,18 @@ async function toRecommendPage (hooks) {
                   }
 
                   if (isLlmJobFilterEnabled) {
+                    // 计薪方式硬门槛优先于模型判定：这些职位在列表阶段就被排除，
+                    // 进详情只是为了按薪资策略执行本地/BOSS 标记。
+                    if (llmSalaryTypeMismatchJobIds.has(targetJobData.jobInfo.encryptId)) {
+                      notSuitReasonCodes.push(MarkAsNotSuitReason.JOB_SALARY_NOT_SUIT)
+                      const previousMatchMethod = notSuitMarkContext.matchMethod
+                      notSuitMarkContext.matchMethod = JobMatchMethod.STRING_OR_REGEX
+                      await notSuitConditionHandleMap.salary()
+                      notSuitMarkContext.matchMethod = previousMatchMethod
+                      blockJobNotSuit.add(targetJobData.jobInfo.encryptId)
+                      continue continueFind
+                    }
+
                     const llmListDecision = llmListDecisionByJobId.get(
                       targetJobData.jobInfo.encryptId
                     )
@@ -1757,9 +1865,18 @@ async function toRecommendPage (hooks) {
                       blockCompanyNameRegExpStr,
                       expectCityList,
                       expectWorkExpList,
+                      expectSalaryTypeList,
                       expectSalaryLow,
                       expectSalaryHigh,
                       expectSalaryCalculateWay,
+                      expectSalaryMonthYuanLow,
+                      expectSalaryMonthYuanHigh,
+                      expectSalaryWeekYuanLow,
+                      expectSalaryWeekYuanHigh,
+                      expectSalaryDayYuanLow,
+                      expectSalaryDayYuanHigh,
+                      expectSalaryHourYuanLow,
+                      expectSalaryHourYuanHigh,
                       expectJobNameRegExpStr,
                       expectJobTypeRegExpStr,
                       expectJobDescRegExpStr,

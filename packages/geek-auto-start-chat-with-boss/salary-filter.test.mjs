@@ -3,18 +3,34 @@ import {
   parseSalaryBound,
   normalizeExpectInterval,
   isSalaryFilterConfigured,
+  isAnySalaryRangeConfigured,
+  normalizeAllowedSalaryTypes,
+  resolveJobSalaryType,
   toJobInterval,
   isSalarySuit
 } from './salary-filter.mjs'
 import { parseSalary } from '@geekgeekrun/utils/parser.mjs'
-import { SalaryCalculateWay } from '@geekgeekrun/sqlite-plugin/dist/enums.js'
+import { SalaryCalculateWay, SalaryType } from '@geekgeekrun/sqlite-plugin/dist/enums.js'
 
 const MONTH = SalaryCalculateWay.MONTH_SALARY
 const ANNUAL = SalaryCalculateWay.ANNUAL_PACKAGE
 
 /** 用页面上实际显示的文案驱动，避免手写 jobSalary 把 parseSalary 的行为一起假设掉 */
-const suit = (salaryDesc, expectLow, expectHigh, calculateWay = MONTH) =>
-  isSalarySuit({ jobSalary: parseSalary(salaryDesc), expectLow, expectHigh, calculateWay })
+const suit = (salaryDesc, expectLow, expectHigh, calculateWay = MONTH, allowedTypes) =>
+  isSalarySuit({
+    jobSalary: parseSalary(salaryDesc),
+    expectLow,
+    expectHigh,
+    calculateWay,
+    allowedTypes
+  })
+
+const suitType = (salaryDesc, allowedTypes, typeRanges) =>
+  isSalarySuit({
+    jobSalary: parseSalary(salaryDesc),
+    allowedTypes,
+    typeRanges
+  })
 
 describe('薪资匹配语义 = 区间有交集，端点闭合', () => {
   // ── 用户列出的六条 ──
@@ -61,9 +77,117 @@ describe('薪资匹配语义 = 区间有交集，端点闭合', () => {
     expect(suit('10.5-20K', null, 10.5)).toBe(true)
   })
 
-  it('页面是单点薪资（parseSalary 解不出区间）时不拦——信息不足不该当成不合适', () => {
-    expect(suit('面议', 50, 60)).toBe(true)
-    expect(suit('300-500元/天', 50, 60)).toBe(true)
+  it('类型未知（面议）不通过类型门槛——未勾选类型一律不投', () => {
+    expect(suit('面议', 50, 60)).toBe(false)
+    expect(suit('面议', 50, 60, MONTH, [1, 2, 3, 4, 5])).toBe(false)
+  })
+})
+
+describe('多计薪方式：先判类型，再按类型区间比较', () => {
+  it('日薪职位只在类型 4 被勾选时通过', () => {
+    expect(suit('1000-1200元/天', 1000, 1200, MONTH, [1])).toBe(false)
+    expect(
+      suitType('1000-1200元/天', [4], {
+        [SalaryType.DAY_YUAN]: { low: 1000, high: 1200 }
+      })
+    ).toBe(true)
+  })
+
+  it('未勾选类型无论区间是否相交都不投', () => {
+    expect(suit('300-500元/天', 50, 60, MONTH, [1])).toBe(false)
+  })
+
+  it('单值日薪按 low=high 比较', () => {
+    expect(
+      suitType('200元/天', [4], { [SalaryType.DAY_YUAN]: { low: 100, high: 300 } })
+    ).toBe(true)
+    expect(
+      suitType('200元/天', [4], { [SalaryType.DAY_YUAN]: { low: 201, high: 300 } })
+    ).toBe(false)
+  })
+
+  it('单边开放时薪按另一侧不设限比较', () => {
+    expect(
+      suitType('100元/时以上', [5], { [SalaryType.HOUR_YUAN]: { low: 80 } })
+    ).toBe(true)
+    expect(
+      suitType('100元/时以上', [5], { [SalaryType.HOUR_YUAN]: { high: 99 } })
+    ).toBe(false)
+  })
+
+  it('元/月与 K/月是两种类型，不混用区间', () => {
+    expect(
+      suitType('10000-15000元/月', [2], {
+        [SalaryType.MONTH_YUAN]: { low: 12000, high: 20000 }
+      })
+    ).toBe(true)
+    expect(suit('10000-15000元/月', 20, 35, MONTH, [1])).toBe(false)
+  })
+
+  it('已勾选类型但未填区间时不设限', () => {
+    expect(suitType('1000-1200元/天', [4], { [SalaryType.DAY_YUAN]: {} })).toBe(true)
+  })
+
+  it('按类型映射传区间', () => {
+    expect(
+      suitType('1000-1200元/天', [4], {
+        [SalaryType.DAY_YUAN]: { low: 1000, high: 1200 }
+      })
+    ).toBe(true)
+    expect(
+      suitType('1000-1200元/天', [4], {
+        [SalaryType.DAY_YUAN]: { low: 1201, high: null }
+      })
+    ).toBe(false)
+  })
+})
+
+describe('计薪方式白名单与历史数据兼容', () => {
+  it('缺省白名单为 [1]', () => {
+    expect(normalizeAllowedSalaryTypes(undefined)).toEqual([1])
+    expect(normalizeAllowedSalaryTypes(null)).toEqual([1])
+    expect(normalizeAllowedSalaryTypes('1')).toEqual([1])
+  })
+
+  it('显式空数组保留为空，不回落默认值', () => {
+    expect(normalizeAllowedSalaryTypes([])).toEqual([])
+  })
+
+  it('非法值被忽略并去重排序', () => {
+    expect(normalizeAllowedSalaryTypes([4, 1, 4, 9, 0, 2.5, '3'])).toEqual([1, 3, 4])
+  })
+
+  it('历史行没有类型但有数值时按类型 1 读取', () => {
+    expect(resolveJobSalaryType({ low: 20, high: 35, month: 14 })).toBe(1)
+  })
+
+  it('类型未知且无可用数值时返回 null', () => {
+    expect(resolveJobSalaryType({ low: null, high: null })).toBeNull()
+    expect(resolveJobSalaryType(parseSalary('面议'))).toBeNull()
+  })
+
+  it('isAnySalaryRangeConfigured 只看已勾选类型的区间', () => {
+    expect(
+      isAnySalaryRangeConfigured({
+        allowedTypes: [1],
+        expectSalaryLow: 20,
+        expectSalaryHigh: 35
+      })
+    ).toBe(true)
+    expect(
+      isAnySalaryRangeConfigured({
+        allowedTypes: [1],
+        expectSalaryDayYuanLow: 1000,
+        expectSalaryDayYuanHigh: 1200
+      })
+    ).toBe(false)
+    expect(
+      isAnySalaryRangeConfigured({
+        allowedTypes: [1, 4],
+        expectSalaryDayYuanLow: 1000,
+        expectSalaryDayYuanHigh: 1200
+      })
+    ).toBe(true)
   })
 })
 

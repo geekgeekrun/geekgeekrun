@@ -27,6 +27,18 @@ export class JobInfo {
   })
   salaryMonth?: number;
 
+  /** 页面薪酬文案的计时方式；null = 历史数据或无法归类 */
+  @Column({
+    nullable: true
+  })
+  salaryType?: number;
+
+  /** 页面原始薪酬文案，供无法解析时回显 */
+  @Column({
+    nullable: true
+  })
+  salaryDesc?: string;
+
   @Column()
   experienceName: string;
 

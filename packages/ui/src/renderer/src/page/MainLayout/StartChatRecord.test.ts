@@ -195,7 +195,7 @@ describe('StartChatRecord', () => {
     expect(wrapper.findAll('.el-table__body .el-table-row')).toHaveLength(1)
     const text = wrapper.text()
     expect(text).toContain('前端工程师')
-    expect(text).toContain('20-35k')
+    expect(text).toContain('20-35K')
     // 日期列被格式化为 YYYY-MM-DD HH:mm:ss
     expect(text).toMatch(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/)
   })
