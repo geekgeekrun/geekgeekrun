@@ -1,0 +1,56 @@
+## ADDED Requirements
+
+### Requirement: 薪酬计薪方式配置与数据页回显
+
+自动开聊配置页的薪资区 SHALL 展示五组计薪方式，每组一个复选框与该方式对应的期望薪资范围：
+
+- 类型 `1` 全职/月薪 K：保留「薪资筛选方式」（月薪/年包）与 `expectSalaryLow` / `expectSalaryHigh`；
+- 类型 `2` 兼职/实习 按月计薪：`expectSalaryMonthYuanLow` / `expectSalaryMonthYuanHigh`，单位为元/月；
+- 类型 `3` 兼职 按周计薪：`expectSalaryWeekYuanLow` / `expectSalaryWeekYuanHigh`，单位为元/周；
+- 类型 `4` 兼职/实习 按日计薪：`expectSalaryDayYuanLow` / `expectSalaryDayYuanHigh`，单位为元/天；
+- 类型 `5` 兼职 按小时计薪：`expectSalaryHourYuanLow` / `expectSalaryHourYuanHigh`，单位为元/时。
+
+复选框 SHALL 绑定 `expectSalaryTypeList`；默认 MUST 勾选类型 `1`。取消勾选某组时，该组的范围输入 MUST 置灰且不参与运行，但已填数值 MUST 保留，重新勾选后回显。类型 `1` 的「薪资筛选方式」在其复选框未勾选时 MUST 一并置灰。
+
+表单校验 MUST 要求 `expectSalaryTypeList` 至少包含一项：一个都不勾选时 MUST 在保存或开始运行前报错并阻止继续，MUST NOT 静默保存或运行。薪资区 MUST NOT 再显示「仅支持按月计算薪资的职位；非按月计算薪资职位（例如兼职职位、实习职位）将直接跳过」与「暂不支持按日计算薪资的实习类职位」两处文案。
+
+工作经验下拉中的「在校生」MUST 可选；加载配置时 MUST NOT 自动删除该项。
+
+岗位库、开聊记录、不合适记录与职位快照的薪资列 SHALL 按 `salaryType` 回显：类型 `1` 输出 `xx-xxK` 或 `xx-xxK·N薪`；类型 `2`-`5` 输出 `xx-xx元/<单位>`；类型未知时 MUST 优先显示原始 `salaryDesc`，MUST NOT 一律追加 `k`。
+
+#### Scenario: 默认只勾选全职
+
+- **WHEN** 用户首次打开配置页或旧配置没有 `expectSalaryTypeList`
+- **THEN** 薪资区 MUST 勾选类型 `1`，类型 `2`-`5` MUST 未勾选
+
+#### Scenario: 取消勾选后置灰但保留数值
+
+- **WHEN** 用户为类型 `4` 填写 `1000-1200元/天` 后取消勾选该组
+- **THEN** 该组输入 MUST 置灰
+- **AND** 数值 MUST 保留；重新勾选后 MUST 原样回显
+
+#### Scenario: 一个都不勾选无法继续
+
+- **WHEN** 用户取消全部五组计薪方式后点击保存或开始运行
+- **THEN** 表单 MUST 显示校验错误并阻止继续
+- **AND** MUST NOT 写入配置或启动任务
+
+#### Scenario: 五组同时勾选
+
+- **WHEN** 用户勾选类型 `1`-`5` 并分别填写范围
+- **THEN** 保存后的配置 MUST 同时包含五组范围，运行时 MUST 按各自类型比较
+
+#### Scenario: 在校生可选
+
+- **WHEN** 用户展开工作经验下拉
+- **THEN** 「在校生」MUST 不再置灰，MUST 可被选中并保存
+
+#### Scenario: 日薪职位在岗位库按日薪回显
+
+- **WHEN** 岗位库中某职位 `salaryType=4`、`salaryLow=1000`、`salaryHigh=1200`
+- **THEN** 薪资列 MUST 显示 `1000-1200元/天`，MUST NOT 显示 `1000-1200k`
+
+#### Scenario: 无法解析的薪酬显示原文
+
+- **WHEN** 某职位 `salaryType` 为空且 `salaryDesc='面议'`
+- **THEN** 薪资列 MUST 显示 `面议`
