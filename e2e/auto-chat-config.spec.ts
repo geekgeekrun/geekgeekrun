@@ -229,8 +229,19 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await launchWithBoss()
     await expect(page.getByRole('button', { name: '仅保存配置' })).toBeVisible()
 
-    for (const type of [1, 2, 3, 4, 5]) {
+    const expectedLabels = [
+      '全职 - 月薪（k / 千元）或 总包（万元）',
+      '兼职 - 按月计薪（元/月）',
+      '兼职 - 按周计薪（元/周）',
+      '实习 / 兼职 - 按日计薪（元/天）',
+      '兼职 - 按小时计薪（元/时）'
+    ]
+    for (const [index, label] of expectedLabels.entries()) {
+      const type = index + 1
       await expect(page.locator(`[data-salary-type="${type}"]`)).toBeVisible()
+      await expect(page.locator(`[data-salary-type="${type}"] .el-checkbox`)).toContainText(
+        label
+      )
     }
 
     const typeCheckbox = (type: number) =>
@@ -278,6 +289,24 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     ).toBeVisible()
     // 保存被拦住，落盘内容仍是上一次成功的 [4]
     expect(readSavedBoss().expectSalaryTypeList).toEqual([4])
+  })
+
+  test('多计薪方式：总包换算表紧跟在月薪输入框下方', async () => {
+    await launchWithBoss({
+      expectSalaryTypeList: [1],
+      expectSalaryCalculateWay: 2,
+      expectSalaryLow: 30,
+      expectSalaryHigh: 50
+    })
+    await expect(page.getByRole('button', { name: '仅保存配置' })).toBeVisible()
+
+    const monthKGroup = page.locator('[data-salary-type="1"]')
+    await expect(monthKGroup).toContainText('薪资范围满足以下条件的职位将会被匹配')
+    await expect(monthKGroup.locator('table').first()).toBeVisible()
+    // 表格不在另外的组里，而是紧跟在月薪 K 组的输入框下方
+    await expect(page.locator('[data-salary-type="2"]')).not.toContainText(
+      '薪资范围满足以下条件的职位将会被匹配'
+    )
   })
 
   test('多计薪方式：保存后回填勾选与日薪范围', async () => {

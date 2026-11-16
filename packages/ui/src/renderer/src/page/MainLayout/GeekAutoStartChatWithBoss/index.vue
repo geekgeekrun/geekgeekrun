@@ -600,19 +600,15 @@
                           </template>
                         </el-input-number>
                       </div>
-                    </div>
-                  </el-checkbox-group>
-                </div>
-              </el-form-item>
-              <el-form-item
-                v-if="
-                  formContent.expectSalaryTypeList.includes(SalaryType.MONTH_K) &&
-                  formContent.expectSalaryCalculateWay === SalaryCalculateWay.ANNUAL_PACKAGE &&
-                  (formContent.expectSalaryLow || formContent.expectSalaryHigh)
-                "
-                mb10px
-              >
-                <div>
+                      <div
+                        v-if="
+                          group.type === SalaryType.MONTH_K &&
+                          formContent.expectSalaryTypeList.includes(group.type) &&
+                          formContent.expectSalaryCalculateWay === SalaryCalculateWay.ANNUAL_PACKAGE &&
+                          (formContent.expectSalaryLow || formContent.expectSalaryHigh)
+                        "
+                        class="ml-24px mt8px"
+                      >
                   <div font-size-12px>薪资范围满足以下条件的职位将会被匹配</div>
                   <div>
                     <div flex flex-nowrap flex-items-start>
@@ -672,6 +668,9 @@
                       </template>
                     </div>
                   </div>
+                      </div>
+                    </div>
+                  </el-checkbox-group>
                 </div>
               </el-form-item>
             </div>
@@ -1278,7 +1277,7 @@ const salaryTypeGroups: Array<{
 }> = [
   {
     type: SalaryType.MONTH_K,
-    label: '全职 / 月薪 K（如 15-20K）',
+    label: '全职 - 月薪（k / 千元）或 总包（万元）',
     lowKey: 'expectSalaryLow',
     highKey: 'expectSalaryHigh',
     unit: 'K',
@@ -1286,7 +1285,7 @@ const salaryTypeGroups: Array<{
   },
   {
     type: SalaryType.MONTH_YUAN,
-    label: '兼职/实习 按月计薪（元/月）',
+    label: '兼职 - 按月计薪（元/月）',
     lowKey: 'expectSalaryMonthYuanLow',
     highKey: 'expectSalaryMonthYuanHigh',
     unit: '元/月',
@@ -1294,7 +1293,7 @@ const salaryTypeGroups: Array<{
   },
   {
     type: SalaryType.WEEK_YUAN,
-    label: '兼职 按周计薪（元/周）',
+    label: '兼职 - 按周计薪（元/周）',
     lowKey: 'expectSalaryWeekYuanLow',
     highKey: 'expectSalaryWeekYuanHigh',
     unit: '元/周',
@@ -1302,7 +1301,7 @@ const salaryTypeGroups: Array<{
   },
   {
     type: SalaryType.DAY_YUAN,
-    label: '兼职/实习 按日计薪（元/天）',
+    label: '实习 / 兼职 - 按日计薪（元/天）',
     lowKey: 'expectSalaryDayYuanLow',
     highKey: 'expectSalaryDayYuanHigh',
     unit: '元/天',
@@ -1310,7 +1309,7 @@ const salaryTypeGroups: Array<{
   },
   {
     type: SalaryType.HOUR_YUAN,
-    label: '兼职 按小时计薪（元/时）',
+    label: '兼职 - 按小时计薪（元/时）',
     lowKey: 'expectSalaryHourYuanLow',
     highKey: 'expectSalaryHourYuanHigh',
     unit: '元/时',

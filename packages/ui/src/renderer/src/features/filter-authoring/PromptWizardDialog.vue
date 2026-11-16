@@ -401,35 +401,35 @@ const SALARY_TYPE_GROUPS: Array<{
 }> = [
   {
     type: 1,
-    label: '全职 / 月薪 K',
+    label: '全职 - 月薪（k / 千元）或 总包（万元）',
     lowKey: 'salaryLow',
     highKey: 'salaryHigh',
     unit: 'K'
   },
   {
     type: 2,
-    label: '按月计薪（元/月）',
+    label: '兼职 - 按月计薪（元/月）',
     lowKey: 'salaryMonthYuanLow',
     highKey: 'salaryMonthYuanHigh',
     unit: '元/月'
   },
   {
     type: 3,
-    label: '按周计薪（元/周）',
+    label: '兼职 - 按周计薪（元/周）',
     lowKey: 'salaryWeekYuanLow',
     highKey: 'salaryWeekYuanHigh',
     unit: '元/周'
   },
   {
     type: 4,
-    label: '按日计薪（元/天）',
+    label: '实习 / 兼职 - 按日计薪（元/天）',
     lowKey: 'salaryDayYuanLow',
     highKey: 'salaryDayYuanHigh',
     unit: '元/天'
   },
   {
     type: 5,
-    label: '按小时计薪（元/时）',
+    label: '兼职 - 按小时计薪（元/时）',
     lowKey: 'salaryHourYuanLow',
     highKey: 'salaryHourYuanHigh',
     unit: '元/时'
