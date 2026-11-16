@@ -302,7 +302,14 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
 
     const monthKGroup = page.locator('[data-salary-type="1"]')
     await expect(monthKGroup).toContainText('薪资范围满足以下条件的职位将会被匹配')
-    await expect(monthKGroup.locator('table').first()).toBeVisible()
+    const table = monthKGroup.locator('table').first()
+    await expect(table).toBeVisible()
+    await expect(table).toContainText('月薪下限')
+    await expect(table).toContainText('12薪')
+    // 表格是 flex 子项，必须保持内容宽度/行高，不能被压成一条线
+    const tableBox = await table.boundingBox()
+    expect(tableBox?.width ?? 0).toBeGreaterThan(100)
+    expect(tableBox?.height ?? 0).toBeGreaterThan(100)
     // 表格不在另外的组里，而是紧跟在月薪 K 组的输入框下方
     await expect(page.locator('[data-salary-type="2"]')).not.toContainText(
       '薪资范围满足以下条件的职位将会被匹配'

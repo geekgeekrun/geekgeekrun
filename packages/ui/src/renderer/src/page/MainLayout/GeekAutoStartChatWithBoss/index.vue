@@ -610,66 +610,68 @@
                           (formContent.expectSalaryLow || formContent.expectSalaryHigh)
                         "
                         class="ml-24px mt8px"
+                        font-size-12px
                       >
-                  <div font-size-12px>薪资范围满足以下条件的职位将会被匹配</div>
-                  <div>
-                    <div flex flex-nowrap flex-items-start>
-                      <template
-                        v-for="(mGroup, index) in [
-                          [12, 13, 14, 15, 16, 17, 18],
-                          [19, 20, 21, 22, 23, 24]
-                        ]"
-                        :key="index"
-                      >
-                        <table
-                          :style="{
-                            lineHeight: '1.25em'
-                          }"
-                        >
-                          <tr>
-                            <th
-                              v-for="(text, i) in ['月薪下限', '月薪上限', '']"
-                              :key="i"
-                              :style="{
-                                borderBottom: '2px solid #f0f0f0'
-                              }"
+                        <div font-size-12px lh-1.5em>薪资范围满足以下条件的职位将会被匹配</div>
+                        <div>
+                          <div flex flex-nowrap flex-items-start text-left mt16px>
+                            <template
+                              v-for="(mGroup, index) in [
+                                [12, 13, 14, 15, 16, 17, 18],
+                                [19, 20, 21, 22, 23, 24]
+                              ]"
+                              :key="index"
                             >
-                              {{ text }}
-                            </th>
-                          </tr>
-                          <tr v-for="m in mGroup" :key="m">
-                            <td>
-                              {{
-                                formContent.expectSalaryLow
-                                  ? ((formContent.expectSalaryLow / m) * 10).toFixed(2)
-                                  : '无下限'
-                              }}<small
-                                v-if="formContent.expectSalaryLow"
-                                class="color-#999 ml-2px"
-                                >k</small
+                              <table
+                                class="flex-1"
+                                :style="{
+                                  lineHeight: '1.25em'
+                                }"
                               >
-                            </td>
-                            <td>
-                              {{
-                                formContent.expectSalaryHigh
-                                  ? ((formContent.expectSalaryHigh / m) * 10).toFixed(2)
-                                  : '无上限'
-                              }}<small
-                                v-if="formContent.expectSalaryHigh"
-                                class="color-#999 ml-2px"
-                                >k</small
-                              >
-                            </td>
-                            <td>{{ m }}薪</td>
-                          </tr>
-                        </table>
-                        <div
-                          v-if="index !== 1"
-                          class="bg-#f0f0f0 w-2px flex-self-stretch"
-                        ></div>
-                      </template>
-                    </div>
-                  </div>
+                                <tr>
+                                  <th
+                                    v-for="(text, i) in ['月薪下限', '月薪上限', '']"
+                                    :key="i"
+                                    :style="{
+                                      borderBottom: '2px solid #f0f0f0'
+                                    }"
+                                  >
+                                    {{ text }}
+                                  </th>
+                                </tr>
+                                <tr v-for="m in mGroup" :key="m">
+                                  <td>
+                                    {{
+                                      formContent.expectSalaryLow
+                                        ? ((formContent.expectSalaryLow / m) * 10).toFixed(2)
+                                        : '无下限'
+                                    }}<small
+                                      v-if="formContent.expectSalaryLow"
+                                      class="color-#999 ml-2px"
+                                      >k</small
+                                    >
+                                  </td>
+                                  <td>
+                                    {{
+                                      formContent.expectSalaryHigh
+                                        ? ((formContent.expectSalaryHigh / m) * 10).toFixed(2)
+                                        : '无上限'
+                                    }}<small
+                                      v-if="formContent.expectSalaryHigh"
+                                      class="color-#999 ml-2px"
+                                      >k</small
+                                    >
+                                  </td>
+                                  <td>{{ m }}薪</td>
+                                </tr>
+                              </table>
+                              <div
+                                v-if="index !== 1"
+                                class="bg-#f0f0f0 w-2px flex-self-stretch"
+                              ></div>
+                            </template>
+                          </div>
+                        </div>
                       </div>
                     </div>
                   </el-checkbox-group>
