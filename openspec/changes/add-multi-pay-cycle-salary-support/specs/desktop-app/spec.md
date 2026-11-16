@@ -16,6 +16,8 @@
 
 工作经验下拉中的「在校生」MUST 可选；加载配置时 MUST NOT 自动删除该项。
 
+AI 匹配模式下，这五组配置 SHALL 只作为 Prompt 素材（用于生成 Prompt），MUST NOT 在本地按类型或范围拦截职位；切回字符串/正则模式后恢复本地类型门槛与范围比较。
+
 岗位库、开聊记录、不合适记录与职位快照的薪资列 SHALL 按 `salaryType` 回显：类型 `1` 输出 `xx-xxK` 或 `xx-xxK·N薪`；类型 `2`-`5` 输出 `xx-xx元/<单位>`；类型未知时 MUST 优先显示原始 `salaryDesc`，MUST NOT 一律追加 `k`。
 
 #### Scenario: 默认只勾选全职
@@ -49,6 +51,12 @@
 
 - **WHEN** 岗位库中某职位 `salaryType=4`、`salaryLow=1000`、`salaryHigh=1200`
 - **THEN** 薪资列 MUST 显示 `1000-1200元/天`，MUST NOT 显示 `1000-1200k`
+
+#### Scenario: AI 模式不本地拦截薪资
+
+- **WHEN** 用户切到 AI 匹配模式，且只勾选类型 `1`
+- **THEN** 日薪或面议职位 MUST 仍被送给模型
+- **AND** MUST NOT 因本地类型门槛被跳过
 
 #### Scenario: 无法解析的薪酬显示原文
 

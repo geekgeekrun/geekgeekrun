@@ -1,8 +1,8 @@
 ## 1. 薪酬类型与解析
 
 - [x] 1.1 在 `packages/sqlite-plugin/src/enums.ts` 与 `packages/daemon/src/enums.ts` 新增 `SalaryType`（1=K/月、2=元/月、3=元/周、4=元/天、5=元/时），并在 `enums.test.ts` 断言数值；运行 `pnpm test:unit -- enums` 通过
-- [x] 1.2 扩展 `packages/utils/parser.mjs` 的 `parseSalary` 返回 `{ low, high, month, type }`，支持五种单位、单值、单边开放、全角斜杠与空白；同步 `parser.d.mts`；新增/更新 `packages/utils/parser.test.mjs` 覆盖五种格式与未知格式
-- [x] 1.3 新增 `formatJobSalary` 工具（`packages/utils/`，与 parser 同包），按类型输出 `K`、`元/月`、`元/周`、`元/天`、`元/时`，单边开放输出「以上/以下」，无法解析回退 `salaryDesc`；单测覆盖五种类型与空值
+- [x] 1.2 扩展 `packages/utils/parser.mjs` 的 `parseSalary` 返回 `{ low, high, month, type }`，支持五种单位、只接受双端区间、全角斜杠与空白；单值/单边开放返回未知；同步 `parser.d.mts`；更新 `packages/utils/parser.test.mjs`
+- [x] 1.3 新增 `formatJobSalary` 工具（`packages/utils/`，与 parser 同包），按类型输出 `K`、`元/月`、`元/周`、`元/天`、`元/时`，数值不完整或未知时回退 `salaryDesc`；单测覆盖五种类型与空值
 - [x] 1.4 更新 `packages/sqlite-plugin/src/utils/parser.ts` 的 re-export 与 `packages/daemon/src/utils/parser.ts`，确认既有导入路径仍可解析；运行 `pnpm verify:modules` 通过
 
 ## 2. 数据层
@@ -15,10 +15,10 @@
 ## 3. 比较与筛选核心
 
 - [x] 3.1 重构 `packages/geek-auto-start-chat-with-boss/salary-filter.mjs`：新增类型白名单与四组元区间入参，实现「类型门槛 → 类型 1 月薪/年包 → 类型 2-5 独立区间」；保留闭区间、单侧留空、0 视为未配置、上下限互换语义；更新 `salary-filter.test.mjs`，并把旧断言 `300-500元/天` 改为类型 4 比较
-- [x] 3.2 更新 `filter-evaluator.mjs`：薪资维度先判类型再判区间，类型未知/不在白名单登记 `SALARY_MISMATCH`；更新 `filter-evaluator.test.mjs`，增加日薪/时薪/元月样例
-- [x] 3.3 更新 `job-prefilter.mjs` 与 `mock-boss-site/server/filter-preview.mjs` 的薪资判定，确保预览与真实运行的列表阶段口径一致；更新 `job-prefilter.test.mjs`
-- [x] 3.4 更新 `index.mjs` 列表阶段：移除「解析不出 K 就无条件 block」，改为类型门槛；按 `NO_OP`/本地标记/BOSS 标记三种策略分流，并为 BOSS 标记补 `getTempTargetJobIndexToCheckDetail` 候选分支
-- [x] 3.5 更新 `index.mjs` AI 模式：在 `classifyLlmListJobs` 之前执行类型门槛，未勾选类型不送模型、按薪资策略处理；确认类型内区间仍由模型按 Prompt 判定
+- [x] 3.2 更新 `filter-evaluator.mjs`：已知类型不在白名单登记 `SALARY_MISMATCH`；类型未知在填写任一期望范围时登记 `SALARY_UNPARSABLE`，否则不登记；更新 `filter-evaluator.test.mjs`
+- [x] 3.3 更新 `job-prefilter.mjs` 与 `mock-boss-site/server/filter-preview.mjs`：已知类型门槛 + 未知类型仅在填写范围时跳过；更新 `job-prefilter.test.mjs`
+- [x] 3.4 更新 `index.mjs` 列表阶段：已知类型按 `NO_OP`/本地标记/BOSS 标记分流；类型未知且有期望范围时直接 block 且不标记，无范围时放行
+- [x] 3.5 更新 `index.mjs` AI 模式：移除本地薪资类型门槛，所有职位连同 `salaryDesc` 交给模型，由 Prompt 判断
 - [x] 3.6 更新 `filter-condition-snapshot.mjs`：薪资快照包含 `allowedTypes` 与四组元区间，`schemaVersion` 递增；更新 `filter-condition-snapshot.test.mjs` 与 `FilterConditionViewer` 展示
 
 ## 4. 配置与 UI
@@ -40,7 +40,7 @@
 
 - [x] 6.1 更新 `filter-prompt-builder.mjs`：把 `expectSalaryTypeList` 与各类型范围写入 Prompt，类型 1 用 K/万，类型 2-5 用元/月、元/周、元/天、元/时；更新 `filter-prompt-builder.test.mjs`
 - [x] 6.2 更新「解读当前筛选条件」的字段白名单与 `FilterConditionViewer`，加入新字段；更新相关单测
-- [x] 6.3 确认新字段**未**加入 `FILTER_RULE_FIELD_KEYS`/`RULE_FIELD_DEFAULTS`，Prompt→正则应用后不会重置计薪方式；补一条 `filter-assets` 单测锁定该行为
+- [x] 6.3 把新字段加入 `FILTER_RULE_FIELD_KEYS`/`RULE_FIELD_DEFAULTS`，并更新 `filter-assets` 单测为“生成结果包含并重置新字段”
 
 ## 7. Mock、E2E 与回归
 
@@ -56,10 +56,12 @@
 - [x] 8.3 涉及 UI 改动：`pnpm --filter geekgeekrun-ui build:unpack` 后运行 `env -u ELECTRON_RUN_AS_NODE pnpm exec playwright test auto-chat-config.spec.ts --workers=1` 通过
 - [ ] 8.4 在 Windows 上实跑一次真实 BOSS 流程（至少验证日薪/时薪职位不被误拉黑、未勾选类型按策略处理）；未实跑则在 tasks.md 标注「不具备合并条件」——**未实跑，标注「不具备合并条件」**
 
-## 实现备注（2026-11-16）
+## 实现备注（2026-11-17 修订）
 
-- 最终验收（Node ABI）：`pnpm test:coverage` → 181 文件 / 1883 通过 / 11 跳过，行覆盖率 **85.1%**（门槛 80%）；`verify:modules`、`verify:worker-clean`、`verify:typecheck-ratchet`（114/114）、daemon 构建、UI 构建全部通过。
-- 配置页 E2E：`build:unpack` 后 `auto-chat-config.spec.ts` **30/30 通过**（含新增的两条多计薪方式用例）。
-- 验收过程中顺带修复了几处 Windows 平台测试问题（与薪酬逻辑无关，建议单独提交）：`process-group.js` 的 PowerShell 查询会匹配到自身；daemon 关闭时未释放 better-sqlite3 连接导致临时目录 EBUSY；`task-exit-report` 的 ESM 导入用了 Windows 绝对路径；POSIX 信号相关用例在 Windows 上跳过；配置页 tooltip E2E 改用 `mouseenter` 事件；两处并行负载下的超时用例放宽到 20s。
-- 配置页的 `el-input-number` 在 Element Plus 2.8 中 `aria-disabled` 只在 `onMounted` 写入、勾选变化后不会更新；页面用 `:key` 在勾选状态变化时重挂载输入框，避免可编辑输入被辅助技术/Playwright 误判为禁用。
+- 未知薪酬：已知类型才走白名单；类型未知时，填写了任一期望范围才在列表阶段跳过，且固定 `salaryUnparsable → NO_OP`，永不标记；一个范围都没填时放行。
+- 解析与回显只接受双端区间；单值、`以上/以下` 已删除。
+- AI 模式移除本地薪资拦截：所有职位连同 `salaryDesc` 交给模型，由 Prompt 判断。
+- Prompt→正则生成器与 Prompt 向导同步五类计薪方式：新字段进入生成/重置集合，生成器提示词、示例、校验、预览与向导 UI 均已覆盖。
+- 最终验收：`pnpm test:coverage` → 181 文件 / 1893 通过 / 11 跳过，行覆盖率 85.17%；配置页 E2E 30/30；静态门槛与 daemon/UI 构建全部通过。
 - `8.4` 尚未在 Windows 上实跑真实 BOSS 流程，按项目约定**不具备合并条件**。
+- 配置页的 `el-input-number` 在 Element Plus 2.8 中 `aria-disabled` 只在 `onMounted` 写入；配置页与向导都用 `:key` 在勾选状态变化时重挂载输入框。

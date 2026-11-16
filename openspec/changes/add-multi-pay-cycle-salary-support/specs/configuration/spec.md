@@ -13,6 +13,8 @@
 
 类型 `1` 继续使用 `expectSalaryCalculateWay` / `expectSalaryLow` / `expectSalaryHigh`。`expectSalaryTypeList` 缺失或不是合法数组时 MUST 按 `[1]` 兜底；显式空数组 MUST 视为无效配置，运行前 MUST 提示并终止，MUST NOT 静默地一个职位都不投。四组元范围缺失时 MUST 视为该类型不设薪资限制。
 
+「薪资筛选已启用」SHALL 定义为**至少一个期望薪资范围非空**；只勾选计薪方式但所有范围都为空时，MUST NOT 因薪资拦截无法解析的薪酬。该口径用于决定 `面议` 等未知薪酬是放行还是跳过。
+
 本次变更 MUST NOT 递增 `configVersion`，也 MUST NOT 新增依赖版本号的迁移；旧配置只靠上述缺省规则兼容。
 
 #### Scenario: 旧版单一正则回退填充三分字段
@@ -24,6 +26,16 @@
 
 - **WHEN** 自动开聊核心读取 `expectSalaryLow` 等模板中不存在的键
 - **THEN** 系统以代码内的默认值兜底，不因键缺失而报错
+
+#### Scenario: 只勾类型未填范围不算启用薪资筛选
+
+- **WHEN** `expectSalaryTypeList` 为 `[1]`，所有五组期望范围都为空
+- **THEN** 无法解析薪酬的职位 MUST 按「没有薪资筛选」处理，不被薪资拦截
+
+#### Scenario: 填写任一范围即启用薪资筛选
+
+- **WHEN** `expectSalaryTypeList` 为 `[1]`，且 `expectSalaryDayYuanLow` 为 `1000`
+- **THEN** 无法解析薪酬的职位 MUST 在列表阶段跳过，且 MUST NOT 标记
 
 #### Scenario: 旧配置缺少计薪方式白名单
 

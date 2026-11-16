@@ -41,17 +41,17 @@ enum SalaryType {
 
 **备选**：在 `SalaryCalculateWay` 上加 3/4/5。放弃，因为年包与计时单位是正交的，且会让已有 `calculateWay === 2` 的代码分支全部需要重新解释。
 
-### D2：解析用「单位优先、区间宽松」的正则顺序
+### D2：解析只接受区间文案
 
 在 `utils/parser.mjs` 保持单一事实来源，`parseSalary` 返回 `{ low, high, month, type }`：
 
 1. 先匹配带单位的 `元/时`、`元/小时`、`元/天`、`元/周`、`元/月`（允许全角 `／`、数字与单位间空白）；
 2. 再匹配 `K`/`k`；
-3. 数字部分支持 `1000-1200`、单值 `200`、单边开放 `100以上`；
+3. 数字部分**只接受 `1000-1200` 这种双端区间**；单值、`以上/以下` 等不识别，返回 `type: null`；
 4. `month` 只在 K 格式里解析 `·N薪`；
 5. 无匹配返回 `type: null`，不猜测。
 
-单值按 `low=high` 处理，单边开放按另一侧 `null` 处理，这样区间相交函数不需要新增分支。`sqlite-plugin`/`daemon` 的 re-export 路径不变。
+BOSS 当前的薪酬文案都是范围，删掉单值/开放区间可以少两条歧义分支；`sqlite-plugin`/`daemon` 的 re-export 路径不变。
 
 **备选**：为每种类型写独立 parser。放弃，五种格式只差单位，统一正则更不容易漂移。
 
@@ -65,10 +65,11 @@ enum SalaryType {
 
 `isSalarySuit` 的新口径：
 
-1. `jobSalary.type` 不在 `expectSalaryTypeList` → 不匹配。类型 `null`（面议）只在白名单没有覆盖全部五种类型时不匹配；五种全选时类型门槛不生效，面议按信息不足处理，但若配置了范围则仍按「薪资无法解析」不匹配；
-2. 类型 `1` → 走现有 `calculateWay` 逻辑（月薪 K / 年包，`·N薪` 折算）；
-3. 类型 `2`-`5` → 用该类型的 `expectSalary*YuanLow/High` 做闭区间相交；
-4. 该类型两侧都未配置 → 不设限，直接匹配。
+1. `jobSalary.type` 是已知类型且不在 `expectSalaryTypeList` → 不匹配；
+2. `jobSalary.type` 为 `null`（面议/无法解析）**不参与类型门槛**：只有用户填写了任一期望薪资范围时，才按「无法解析薪资」处理并**直接跳过、不标记**；一个范围都没填时视为没有薪资筛选，允许继续开聊；
+3. 类型 `1` → 走现有 `calculateWay` 逻辑（月薪 K / 年包，`·N薪` 折算）；
+4. 类型 `2`-`5` → 用该类型的 `expectSalary*YuanLow/High` 做闭区间相交；
+5. 该类型两侧都未配置 → 不设限，直接匹配。
 
 保留下述既有语义：闭区间、单侧留空不设限、`0`/非数字/负数视为未配置、上下限填反按区间处理。类型 `2`-`5` 的 `month` 不参与计算。
 
@@ -98,36 +99,36 @@ expectSalaryHourYuanLow/High
 
 元/月、元/周、元/天、元/时的输入步长用 `1`；月薪 K 保持 `0.25`。
 
-### D7：运行时的类型门槛在列表阶段，正则与 AI 都生效
+### D7：运行时的类型门槛只在正则模式；未知薪酬单独处理
 
 `salary-not-match` 的处置继续走 `notSuitConditionHandleMap.salary`：
 
-- 正则模式：在 `updateJobListData` 里逐职位解析类型；不在白名单的职位：
-  - 策略 `NO_OP` → 立即 `blockJobNotSuit.add`；
-  - 策略本地标记 → 走本地标记路径后 block；
-  - 策略 BOSS 标记 → 不 block，让 `getTempTargetJobIndexToCheckDetail` 进入详情执行 BOSS 标记。
-- AI 模式：在 `classifyLlmListJobs` 之前做同样的类型门槛；未通过白名单的职位不进入 `pendingJobs`，按薪资策略处理。通过白名单的职位才送模型。
-- 详情阶段：`evaluateJobForRegexFilters` 仍做完整六维判定，包含类型与类型内区间；AI 模式下类型门槛已先行生效，类型内区间由模型按 Prompt 判定。
+- 正则模式：在 `updateJobListData` 里逐职位解析类型；
+  - **已知类型不在白名单**：按 `expectSalaryNotMatchStrategy` 处理（`NO_OP` 立即 block；本地标记走本地标记；BOSS 标记进详情）。
+  - **类型未知**：不参与类型门槛。若 `isAnySalaryRangeConfigured` 为真，直接 `blockJobNotSuit` 跳过，且**不执行任何标记**；若一个期望范围都没填，则不拦，允许继续开聊。
+- AI 模式：不做任何本地薪资拦截，所有职位都交给模型；模型拿原始 `salaryDesc` 与 Prompt 判断。
+- 详情阶段：`evaluateJobForRegexFilters` 仍做完整六维判定；`SALARY_UNPARSABLE` 映射到 `salaryUnparsable` 条件，策略固定 `NO_OP`，保证只跳过、不标记。
 
-这替换了旧代码「解析不出 K 就无条件 block」的行为，也让「解析不出薪资」不再是一个绕过策略的暗规则。
+这替换了旧代码「解析不出 K 就无条件 block」的暗规则，也避免把「面议」误当成某个已知类型标记。
 
-**风险点**：BOSS 标记需要详情页；列表阶段不能直接点「不合适」。因此 `getTempTargetJobIndexToCheckDetail` 需要新增一条「薪资类型不在白名单且策略为 BOSS 标记且作用域 ALL_JOB」的候选分支，与现有城市/经验/薪资分支同构。
+**风险点**：BOSS 标记需要详情页；列表阶段不能直接点「不合适」。已知类型不在白名单且策略为 BOSS 标记、作用域 ALL_JOB 时，仍需 `getTempTargetJobIndexToCheckDetail` 的候选分支；类型未知不走这条路径。
 
-### D8：AI 模式的类型内区间交给 Prompt，硬门槛留在本地
+### D8：AI 模式完全交给 Prompt
 
-AI 模式的既有约定是「AI 全权判定」，本地不再套用城市/经验/薪资范围。本次只把**类型白名单**提升为确定性硬门槛（因为这是用户明确勾选的「投/不投」），类型内区间仍由模型按 Prompt 判断。为此 `filter-prompt-builder` 必须把 `expectSalaryTypeList` 与各类型范围写进 Prompt，否则用户在 AI 模式下填的日薪范围不会生效。
+AI 模式的既有约定是「AI 全权判定」。本次不再把类型白名单做成本地硬门槛，而是把职位的原始 `salaryDesc` 与用户 Prompt 一起交给模型，由模型按自然语言判断。`filter-prompt-builder` 仍会把 `expectSalaryTypeList` 与各类型范围写进生成的 Prompt，作为模型的判断依据；但运行时不在本地拦截任何薪资。
 
-**备选**：AI 模式也本地执行类型内区间。放弃，这会与用户手写的 Prompt 产生两套判定，且与现有「AI 全权」语义冲突。
+**备选**：AI 模式也本地执行类型门槛。放弃，这与用户「AI 自己比较」的预期冲突，也会让未勾选类型的职位根本没机会被模型看到。
 
-### D9：Prompt→正则本次不动，避免误清空
+### D9：Prompt→正则与 Prompt 向导同步扩展
 
-`filter-rule-generator.mjs` 的既有不变式是「生成结果包含完整字段集合，应用时显式重置缺失项」。如果把新字段加进 `FILTER_RULE_FIELD_KEYS` 而不扩展生成器，用户手填的计薪方式会被下一次生成重置为默认值。因此本次：
+`filter-rule-generator.mjs` 的既有不变式是「生成结果包含完整字段集合，应用时显式重置缺失项」。本次把新字段纳入这套机制：
 
-- 不把新字段加入 `FILTER_RULE_FIELD_KEYS`；
-- 不扩展 `RULE_FIELD_DEFAULTS` / 系统提示词；
-- 在 `filter-prompt-builder` 与解读字段白名单里加入新字段（只读/描述用途）。
+- 新字段加入 `FILTER_RULE_FIELD_KEYS` / `RULE_FIELD_DEFAULTS`，生成结果始终包含 `expectSalaryTypeList` 与四组元区间；
+- 系统提示词与示例教模型把“日薪 200 以上”“时薪 50-80”写成对应类型与范围；
+- 预览表按计薪方式分组展示，单位随类型变；
+- `PromptWizardDialog` 增加五类勾选与范围，生成的 Prompt 明确写出允许的计薪方式与未勾选类型不投递。
 
-自然语言生成日/周/时薪条件作为后续变更。
+这意味着应用一次生成结果会重置用户手填的计薪方式——这是生成器的既有语义，用户确认后才会应用。
 
 ### D10：在校生只放开 UI，不改变运行时合并口径
 
@@ -141,17 +142,17 @@ AI 模式的既有约定是「AI 全权判定」，本地不再套用城市/经�
 
 新增 `formatJobSalary({ salaryType, salaryLow, salaryHigh, salaryMonth, salaryDesc })`（放 `utils`，与 parser 同包），四种页面复用：岗位库、开聊记录、不合适记录、职位快照。规则：
 
-- 类型 `1` 或 `null` 且有数值 → `xx-xxK` + `·N薪`；
-- 类型 `2`-`5` → `xx-xx元/月|周|天|时`；
-- 单边开放 → `xx元/天以上` / `xx元/天以下`；
-- 无类型且无可用数值 → 原文 `salaryDesc`，没有原文则空串。
+- 类型 `1` 或 `null` 且有双端数值 → `xx-xxK` + `·N薪`；
+- 类型 `2`-`5` 且有双端数值 → `xx-xx元/月|周|天|时`；
+- 数值不完整或类型未知 → 原文 `salaryDesc`，没有原文则空串。
 
 ## Risks / Trade-offs
 
-- **「面议」全职岗位会被排除**：类型未知不通过白名单，这是「未勾选一律不投」的直接推论。缓解：在配置页薪资区加一句说明；后续可加「允许薪资面议」选项。
-- **AI 模式类型内区间依赖 Prompt**：如果用户手写 Prompt 没提日薪范围，模型可能放过不合适的日薪。缓解：`filter-prompt-builder` 把类型与范围写进 Prompt，并在设计/任务里明确「AI 模式只看类型硬门槛 + Prompt」。
-- **旧测试断言会红**：`salary-filter.test.mjs` 明确断言 `300-500元/天` 解析为空且不拦截；语义变化后必须改为「类型 4，按类型 4 区间比较」。这是预期失败，不是回归。
-- **BOSS 列表阶段标记的复杂度**：类型门槛要在「跳过」与「进详情标记」之间分流，容易写成「全部跳过」或「全部进详情」。缓解：复用现有城市/经验/薪资的候选分支结构，并为三种策略各写一条单测/预览用例。
+- **「面议」职位的行为取决于是否填了范围**：填了任一期望范围才跳过，且只跳过、不标记；一个范围都没填时允许开聊。缓解：在配置页薪资区与规则说明里写清楚「有期望范围才会过滤无法解析的薪酬」。
+- **AI 模式完全依赖 Prompt**：模型可能放过不合适的日/周/时薪。缓解：`filter-prompt-builder` 与向导都把计薪方式与范围写进 Prompt；用户也能在 Prompt 里明确写“只要日薪”。
+- **旧测试断言会红**：`salary-filter.test.mjs` 明确断言 `300-500元/天` 解析为空且不拦截；语义变化后必须改为「类型 4，按类型 4 区间比较」；单值/开放区间用例要删除。
+- **BOSS 列表阶段标记的复杂度**：已知类型不在白名单且策略为 BOSS 标记时仍需进详情；类型未知则永远只跳过。缓解：复用现有城市/经验/薪资的候选分支结构，并为三种策略各写一条单测/预览用例。
+- **Prompt→正则重置新字段**：生成结果现在包含新字段，应用后会重置用户手填的计薪方式。缓解：这是生成器既有语义，且必须经用户确认才应用；预览明确展示将被重置的值。
 - **mock 数据没有新类型**：E2E 无法验证日/周/时/元月，必须补 `mock-boss-site/data/jobs.json` 样例；否则配置页 E2E 只能验证勾选/置灰，不能验证实际筛选。
 - **Windows 专项未验证**：本变更主要是纯逻辑与 UI，不涉及进程树清理；但 BOSS 标记路径仍依赖真实页面，Windows 上未实跑前不能宣称完成。
 
@@ -161,7 +162,7 @@ AI 模式的既有约定是「AI 全权判定」，本地不再套用城市/经�
 2. 加 `job_info.salaryType`/`salaryDesc` 迁移与视图重建；更新实体类型；更新落库函数。
 3. 改 `salary-filter.mjs` 与 `filter-evaluator.mjs`，跑旧测试并更新预期变化。
 4. 改 `index.mjs` 列表/详情/AI 模式与快照；改 `job-prefilter`/mock 预览。
-5. 改配置页、默认模板、`buildBossConfigFromPayload`、`FILTER_RULE_FIELD_KEYS`（不加新字段）、Prompt 构建器/解读白名单。
+5. 改配置页、默认模板、`buildBossConfigFromPayload`、`FILTER_RULE_FIELD_KEYS`（加新字段）、Prompt 构建器/解读白名单、Prompt→正则生成器与 Prompt 向导。
 6. 改四处回显与统一 formatter。
 7. 补 mock 数据、单测、配置页 E2E；跑 `verify:modules`、`verify:worker-clean`、`typecheck-ratchet`、`test:coverage`、`build`。
 
@@ -170,5 +171,5 @@ AI 模式的既有约定是「AI 全权判定」，本地不再套用城市/经�
 ## Open Questions
 
 - 元/月、元/周、元/天、元/时是否需要支持小数（如 `12.5元/时`）？实现上 parser 会保留小数，UI 步长先用 `1`；若实际岗位大量出现小数，再调步长。
-- 是否需要给「薪资面议」单独一个可选项？本次不做，等真实使用反馈。
 - `1-2万` 这类文案是否常见到需要专门支持？本次只保留原文回显。
+- 单值/开放区间已确认 BOSS 不存在，本次删除；如果以后出现，再单独加回。

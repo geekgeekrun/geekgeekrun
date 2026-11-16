@@ -4,7 +4,7 @@
 
 「从当前筛选条件生成 Prompt」与 AI 匹配 Prompt 构建器 SHALL 读取 `expectSalaryTypeList` 以及各类型对应的期望区间，并在 Prompt 中写明：只投递哪些计薪方式、每种计薪方式对应的薪资范围、未勾选的计薪方式不投递。类型 `1` 继续按「月薪 K / 年包」渲染；类型 `2`-`5` MUST 使用「元/月」「元/周」「元/天」「元/时」单位，MUST NOT 把元/天、元/时写成 K 或万。未勾选任何类型时 Prompt MUST 明确说明配置无效，而不是生成「不筛选薪资」。
 
-Prompt→正则生成器与 Prompt 生成向导本次 MUST NOT 增加新薪资字段；新字段 MUST NOT 进入生成结果的「显式重置」集合，避免用户手填的计薪方式被一次生成清空。自然语言生成日/周/时薪条件属于后续变更。
+Prompt→正则生成器与 Prompt 生成向导 SHALL 同步支持新薪资字段：生成结果 MUST 始终包含 `expectSalaryTypeList` 与四组元区间；模型从“日薪 200 以上”“时薪 50-80”等自然语言中提取对应类型与范围；新字段 MUST 进入「显式重置」集合，应用生成结果时按生成值覆盖。Prompt 生成向导 SHALL 提供五类计薪方式勾选与各自期望范围，并把允许的计薪方式与未勾选类型不投递写进生成的 Prompt。
 
 #### Scenario: Prompt 写明允许的计薪方式
 
@@ -17,11 +17,23 @@ Prompt→正则生成器与 Prompt 生成向导本次 MUST NOT 增加新薪资�
 - **WHEN** 用户填写类型 `5` 的期望范围为 `100-500元/时`
 - **THEN** Prompt MUST 写作元/时，MUST NOT 写作 `100-500K`
 
-#### Scenario: Prompt→正则不重置新字段
+#### Scenario: Prompt→正则生成并重置新字段
 
-- **WHEN** 用户已配置 `expectSalaryTypeList: [1, 4]` 与类型 `4` 的范围，随后使用 Prompt→正则生成并应用规则
-- **THEN** 生成结果 MUST NOT 包含或重置 `expectSalaryTypeList` 与四组元薪资范围
-- **AND** 已配置的计薪方式与范围 MUST 保持不变
+- **WHEN** 用户输入“只要日薪 1000-1200 的前端”，并使用 Prompt→正则生成并应用规则
+- **THEN** 生成结果 MUST 包含 `expectSalaryTypeList: [4]` 与 `expectSalaryDayYuanLow: 1000`、`expectSalaryDayYuanHigh: 1200`
+- **AND** 应用后表单里的计薪方式与四组元范围 MUST 被生成结果覆盖（包括未生成字段回落默认值）
+
+#### Scenario: Prompt→正则的计薪单位不混用
+
+- **WHEN** 模型从“时薪 50-80”生成规则
+- **THEN** MUST 写入 `expectSalaryTypeList` 包含 `5`，并写入 `expectSalaryHourYuanLow/High`
+- **AND** MUST NOT 写成 `expectSalaryLow/High` 的 K 值
+
+#### Scenario: Prompt 向导包含五类计薪方式
+
+- **WHEN** 用户打开 Prompt 生成向导并进入薪资步骤
+- **THEN** 向导 SHALL 提供月薪 K、元/月、元/周、元/天、元/时五组勾选与范围
+- **AND** 生成的 Prompt MUST 写明允许的计薪方式与未勾选类型不投递
 
 ## MODIFIED Requirements
 

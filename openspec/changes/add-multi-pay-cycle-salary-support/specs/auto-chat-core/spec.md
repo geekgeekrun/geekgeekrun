@@ -4,17 +4,17 @@
 
 系统 SHALL 用 `SalaryType` 区分职位页面薪酬文案的计薪方式：`1` = 月薪 K（`15-20K`、`15-20K·14薪`）；`2` = 元/月（`10000-15000元/月`）；`3` = 元/周（`1000-1200元/周`）；`4` = 元/天（`1000-1200元/天`）；`5` = 元/时（`100-500元/时`，兼容「元/小时」）。数据库中没有 `salaryType` 的历史行，若存在可用的 `salaryLow`/`salaryHigh`，读取时 SHALL 按类型 `1` 处理；页面文案无法归入五类时 MUST 返回类型未知，MUST NOT 猜测成某个已支持类型。
 
-薪酬解析 SHALL 同时返回数值区间、发薪月数与计薪类型：类型 `1` 解析 `xx-xxK` 与 `·N薪`；类型 `2`-`5` 解析 `xx-xx元/<单位>`。解析 SHALL 支持单值（如 `200元/天`，两侧取同一数值）与单边开放（如 `100元/时以上`，上界为空）；`元/小时` 与 `元/时` 等价；全角/半角斜杠、数字与单位之间的空白 SHALL 被容忍。`面议`、`1-2万` 等不在五类内的文案 MUST 返回类型未知。
+薪酬解析 SHALL 同时返回数值区间、发薪月数与计薪类型：类型 `1` 解析 `xx-xxK` 与 `·N薪`；类型 `2`-`5` 解析 `xx-xx元/<单位>`。解析 MUST 只接受双端区间；单值（`200元/天`）、单边开放（`100元/时以上`）MUST 返回类型未知。`元/小时` 与 `元/时` 等价；全角/半角斜杠、数字与单位之间的空白 SHALL 被容忍。`面议`、`1-2万` 等不在五类区间内的文案 MUST 返回类型未知。
 
 职位薪资是否匹配 SHALL 按以下顺序判定：
 
-- 职位类型不在 `expectSalaryTypeList` 内 MUST 判为薪资不合适；
+- 已知类型不在 `expectSalaryTypeList` 内 MUST 判为薪资不合适；
+- 类型未知 MUST NOT 参与类型白名单判定。若用户填写了任一期望薪资范围，类型未知的职位 MUST 在列表阶段直接跳过，且 MUST NOT 执行任何标记；若用户一个期望薪资范围都没填，类型未知的职位 MUST 视为没有薪资筛选，允许继续开聊；
 - 类型 `1` SHALL 继续按 `expectSalaryCalculateWay` 以月薪 K 或年包口径比较，年包口径按 `月薪 × 薪数 ÷ 10` 折算，缺 `salaryMonth` 时按 `12` 个月计算；
 - 类型 `2`-`5` SHALL 分别使用该类型的期望上下限做闭区间相交比较，MUST NOT 跨单位换算；
-- 某类型已在白名单内但该类型两侧期望值都未配置时，MUST 视为该类型不设薪资限制；
-- 类型未知的职位 MUST NOT 通过一个没有覆盖全部五种类型的白名单；五种类型全选时类型门槛不生效，类型未知按「信息不足」处理，但若用户同时配置了薪资范围，类型未知仍 MUST 按薪资无法解析处理。本变更不提供独立的「允许薪资面议」选项。
+- 某类型已在白名单内但该类型两侧期望值都未配置时，MUST 视为该类型不设薪资限制。
 
-类型不在白名单与类型内区间不匹配 MUST 都归入薪资维度不合适，并复用 `expectSalaryNotMatchStrategy` 与 `strategyScopeOptionWhenMarkSalaryNotMatch`；MUST NOT 新增标记原因枚举。
+已知类型不在白名单与类型内区间不匹配 MUST 都归入薪资维度不合适，并复用 `expectSalaryNotMatchStrategy` 与 `strategyScopeOptionWhenMarkSalaryNotMatch`；类型未知的跳过 MUST NOT 复用标记策略，也 MUST NOT 新增标记原因枚举。
 
 #### Scenario: 五种计薪方式分别解析
 
@@ -22,18 +22,29 @@
 - **THEN** 解析结果的类型 MUST 分别为 `1`、`2`、`3`、`4`、`5`，数值区间 MUST 与文案一致
 - **AND** 只有类型 `1` 的解析结果 MAY 带 `month`
 
-#### Scenario: 单值与单边开放
+#### Scenario: 单值与单边开放不识别
 
-- **WHEN** 页面薪酬文案为 `200元/天`
-- **THEN** 解析结果 SHALL 为类型 `4`、`low=200`、`high=200`
-- **WHEN** 页面薪酬文案为 `100元/时以上`
-- **THEN** 解析结果 SHALL 为类型 `5`、`low=100`、`high=null`
+- **WHEN** 页面薪酬文案为 `200元/天` 或 `100元/时以上`
+- **THEN** 解析结果的类型 MUST 为未知
+- **AND** 系统 MUST NOT 把它当作类型 `4` 或 `5`
 
 #### Scenario: 类型未知不猜测
 
 - **WHEN** 页面薪酬文案为 `面议` 或 `1-2万`
 - **THEN** 解析结果的类型 MUST 为未知
 - **AND** 系统 MUST NOT 把它当作类型 `1` 或任何其它已支持类型
+
+#### Scenario: 类型未知且没有期望范围时放行
+
+- **WHEN** 职位薪酬为 `面议`，且五组期望薪资范围都为空
+- **THEN** 系统 MUST NOT 因薪资登记不合适
+- **AND** 该职位 SHOULD 继续进入开聊判断
+
+#### Scenario: 类型未知且填写了期望范围时只跳过
+
+- **WHEN** 职位薪酬为 `面议`，且至少填写了一个期望薪资范围
+- **THEN** 系统 MUST 在列表阶段将该职位加入 `blockJobNotSuit`
+- **AND** MUST NOT 在该职位上执行 BOSS 标记或本地标记
 
 #### Scenario: 未勾选的计薪方式不通过
 
@@ -59,9 +70,11 @@
 
 ### Requirement: 列表阶段按计薪方式硬过滤
 
-系统 SHALL 在每次刷新职位列表数据后，对待处理职位先判计薪方式白名单，再决定是否进入详情或开聊。未勾选计薪方式的职位 MUST NOT 开聊；当薪资不匹配策略为 `NO_OP` 时 MUST 在列表阶段加入 `blockJobNotSuit` 并跳过，当策略为 BOSS/本地标记时 MUST 按该策略处理。类型未知的职位 MUST 与未勾选类型同等处理。
+系统 SHALL 在每次刷新职位列表数据后，对**已知计薪类型**的职位先判白名单，再决定是否进入详情或开聊。未勾选计薪方式的已知类型职位 MUST NOT 开聊；当薪资不匹配策略为 `NO_OP` 时 MUST 在列表阶段加入 `blockJobNotSuit` 并跳过，当策略为 BOSS/本地标记时 MUST 按该策略处理。
 
-该硬过滤 MUST 在 `regex` 与 `ai` 两种匹配模式下都生效。AI 模式下，未通过计薪方式白名单的职位 MUST NOT 送给大模型判定；类型在白名单内的职位仍由模型按 Prompt 判定其它维度与类型内薪资范围。
+类型未知的职位 MUST NOT 参与白名单判定：若用户填写了任一期望薪资范围，MUST 在列表阶段直接 `blockJobNotSuit` 并跳过，MUST NOT 执行任何标记；若一个期望范围都没填，MUST 放行。
+
+该硬过滤只在 `regex` 模式下生效。`ai` 模式 MUST NOT 在本地拦截任何薪资；所有职位连同原始 `salaryDesc` 一起交给模型，由模型按 Prompt 判断。
 
 #### Scenario: 未勾选类型在列表阶段跳过
 
@@ -73,11 +86,23 @@
 - **WHEN** `expectSalaryTypeList` 为 `[1]`、薪资不匹配策略为 `MARK_AS_NOT_SUIT_ON_LOCAL`，列表中出现 `200元/天` 的职位
 - **THEN** 系统 MUST 按本地标记策略记录该职位，MUST NOT 开聊
 
-#### Scenario: AI 模式同样不投未勾选类型
+#### Scenario: AI 模式把薪资交给模型
 
-- **WHEN** `jobFilterMatchType === 'ai'`，`expectSalaryTypeList` 为 `[1]`，列表中出现 `200元/天` 的职位
-- **THEN** 系统 MUST NOT 把该职位送给模型
-- **AND** MUST 按薪资不匹配策略跳过或标记
+- **WHEN** `jobFilterMatchType === 'ai'`，`expectSalaryTypeList` 为 `[1]`，列表中出现 `1000-1200元/天` 的职位
+- **THEN** 系统 MUST 把该职位连同 `salaryDesc` 一起送给模型
+- **AND** MUST NOT 在本地按类型白名单拦截
+
+#### Scenario: 类型未知且填写了范围时只跳过
+
+- **WHEN** 列表中某职位的 `salaryDesc` 为 `面议`，且至少填写了一个期望薪资范围
+- **THEN** 系统 MUST 将该职位加入 `blockJobNotSuit`
+- **AND** MUST NOT 执行 BOSS 标记或本地标记
+
+#### Scenario: 类型未知且没有范围时放行
+
+- **WHEN** 列表中某职位的 `salaryDesc` 为 `面议`，且五组期望范围都为空
+- **THEN** 系统 MUST NOT 因薪资拦截该职位
+- **AND** 该职位 SHALL 继续进入后续判定
 
 #### Scenario: 类型在白名单内仍进入后续判定
 
@@ -88,7 +113,7 @@
 
 ### Requirement: 职位列表级预筛
 
-系统 SHALL 在每次刷新职位列表数据后立即做列表级预筛，凡能在列表淘汰的职位 MUST 加入 `blockJobNotSuit` 而不进入详情。薪资维度 MUST 先按 `parseSalary` 的计薪类型与 `expectSalaryTypeList` 判定：类型不在白名单的职位 MUST NOT 开聊，并按薪资不匹配策略跳过或标记；类型在白名单内但当前类型期望区间不匹配的职位，同样按薪资不匹配策略处理。当城市/经验/薪资任一维度策略为 `NO_OP` 且该维度启用时，城市不在 `expectCityList` 的职位 MUST 被提前拉黑。当 `jobFilterLlmPrompt` 非空时，本条预筛中的城市/经验/薪资范围部分 MUST NOT 执行——这些维度改由 AI 判定负责；但计薪方式白名单 MUST 仍然生效。
+系统 SHALL 在每次刷新职位列表数据后立即做列表级预筛，凡能在列表淘汰的职位 MUST 加入 `blockJobNotSuit` 而不进入详情。薪资维度 MUST 先按 `parseSalary` 的计薪类型与 `expectSalaryTypeList` 判定：已知类型不在白名单的职位 MUST NOT 开聊，并按薪资不匹配策略跳过或标记；类型未知的职位 MUST NOT 参与类型白名单——若至少填写了一个期望薪资范围，MUST 直接加入 `blockJobNotSuit` 跳过且不标记；若一个范围都没填，MUST 放行。当城市/经验/薪资任一维度策略为 `NO_OP` 且该维度启用时，城市不在 `expectCityList` 的职位 MUST 被提前拉黑。当 `jobFilterLlmPrompt` 非空时，本条预筛中的薪资部分 MUST NOT 执行——薪资改由 AI 判定负责；城市/经验预筛也仍保持原有 AI 模式约定。
 
 **按城市提前拉黑的前提，是用户确实配置了城市清单**——无论触发它的是城市、经验还是薪资哪一个维度。`expectCityList` 为空时 MUST NOT 执行该动作：空清单下「城市不在清单内」对每个职位都成立，等于无条件拉黑整页，而用户并没有表达过任何城市偏好。
 
@@ -101,8 +126,15 @@
 
 #### Scenario: 无结构化薪资的职位被预淘汰
 
-- **WHEN** 列表中某职位的 `salaryDesc` 为 `面议`，无法归入任何计薪类型
-- **THEN** 系统 MUST 按未勾选类型处理，MUST NOT 默认放行
+- **WHEN** 列表中某职位的 `salaryDesc` 为 `面议`，且至少填写了一个期望薪资范围
+- **THEN** 系统 MUST 将该职位加入 `blockJobNotSuit`，不再进入详情
+- **AND** MUST NOT 执行任何标记
+
+#### Scenario: 没有期望范围时无结构化薪资的职位放行
+
+- **WHEN** 列表中某职位的 `salaryDesc` 为 `面议`，且五组期望范围都为空
+- **THEN** 系统 MUST NOT 因薪资把该职位加入 `blockJobNotSuit`
+- **AND** 该职位 SHALL 继续进入后续判定
 
 #### Scenario: 已勾选类型不因旧解析失败被拉黑
 
@@ -121,9 +153,9 @@
 
 ### Requirement: Prompt 驱动的 AI 职位筛选
 
-当 `boss.json.jobFilterMatchType === 'ai'` 且 `jobFilterLlmPrompt` 非空时，系统 SHALL 以该 Prompt 与配置的大语言模型判定职位，MUST NOT 同时套用本地城市/经验/薪资范围预筛或职位详情正则；切回 `regex` 即恢复原有规则。**计薪方式白名单是确定性硬门槛，MUST 在 AI 模式下同样生效**：不在 `expectSalaryTypeList` 内的职位 MUST NOT 送给模型，并按薪资不匹配策略跳过或标记。启动前系统 SHALL 校验 `llm.json` 至少有一条可用配置，没有时 MUST 引导用户打开大语言模型配置助手，用户仍未配置则 MUST 以 `LLM_UNAVAILABLE` 终止。
+当 `boss.json.jobFilterMatchType === 'ai'` 且 `jobFilterLlmPrompt` 非空时，系统 SHALL 以该 Prompt 与配置的大语言模型判定职位，MUST NOT 同时套用本地城市/经验/薪资预筛或职位详情正则；切回 `regex` 即恢复原有规则。**AI 模式不做任何本地薪资拦截**：职位原始 `salaryDesc` 与 Prompt 一起交给模型，由模型按自然语言判断是否投递。启动前系统 SHALL 校验 `llm.json` 至少有一条可用配置，没有时 MUST 引导用户打开大语言模型配置助手，用户仍未配置则 MUST 以 `LLM_UNAVAILABLE` 终止。
 
-列表阶段 SHALL 把通过计薪方式白名单的当前列表职位（公司、职位名称、经验、学历、薪资、工作地）交给模型，模型返回 `match` / `mismatch` / `unknown` 三态；`unknown` MUST 跳过、不进入详情、不标记。`mismatch` SHALL 携带原因类别（company/experience/education/salary/city/other）与 `shouldMarkNotSuit`：仅当 Prompt 要求标记且该原因对应策略为 BOSS/本地标记时，系统才进入详情执行标记；否则直接跳过。
+列表阶段 SHALL 把当前列表职位（公司、职位名称、经验、学历、薪资、工作地）交给模型，模型返回 `match` / `mismatch` / `unknown` 三态；`unknown` MUST 跳过、不进入详情、不标记。`mismatch` SHALL 携带原因类别（company/experience/education/salary/city/other）与 `shouldMarkNotSuit`：仅当 Prompt 要求标记且该原因对应策略为 BOSS/本地标记时，系统才进入详情执行标记；否则直接跳过。
 
 详情阶段 SHALL 把职位名称、类型、描述、BOSS 活跃度（并附公司/经验/学历/薪资/工作地）交给模型；`match` 才开聊，`mismatch` 且 Prompt 要求标记时按 `jobNotActiveStrategy`（活跃度原因）或 `jobNotMatchStrategy`（其余原因）执行，`unknown` MUST 跳过。
 
@@ -144,11 +176,11 @@
 - **WHEN** 列表阶段模型返回 `match`，详情阶段也返回 `match`
 - **THEN** 系统进入开聊流程，MUST NOT 因旧正则/城市/薪资范围条件再拦截
 
-#### Scenario: AI 模式未勾选计薪方式不投递
+#### Scenario: AI 模式把原始薪资文案交给模型
 
-- **WHEN** AI 模式下职位薪酬为 `200元/天`，而 `expectSalaryTypeList` 只包含 `1`
-- **THEN** 该职位 MUST NOT 被送给模型
-- **AND** MUST 按薪资不匹配策略跳过或标记
+- **WHEN** AI 模式下职位薪酬为 `1000-1200元/天` 或 `面议`
+- **THEN** 系统 MUST 把该职位连同 `salaryDesc` 一起送给模型
+- **AND** MUST NOT 在本地按类型白名单或薪资范围拦截
 
 #### Scenario: 列表不匹配但要求标记
 
@@ -172,7 +204,7 @@
 
 ### Requirement: 职位详情级六维判定
 
-系统 SHALL 对进入详情的候选职位按六个维度（公司名黑名单、BOSS 活跃度、工作地、工作经验、职位名/类型/描述、薪资）判定，并将每个命中的维度以「原因 → 策略」登记进 `notSuitReasonIdToStrategyMap`。当 `jobFilterLlmPrompt` 非空时，本条六维正则判定 MUST NOT 执行——详情阶段改由 AI 判定负责；但计薪方式白名单 MUST 已在列表阶段先行生效。职位名/类型/描述 MUST 用三条正则按 `matchLogic`（SOME 取或、EVERY 取与）合并，三条正则全空时 MUST 恒判为匹配（不误判为不合适）。薪资 MUST 先按 `SalaryType` 与 `expectSalaryTypeList` 判定类型是否允许：类型 `1` 继续按 `expectSalaryCalculateWay` 以月薪或年包口径比较，类型 `2`-`5` 分别使用该类型的期望上下限比较，类型不在白名单内 MUST 判为薪资不合适；类型未知在类型门槛生效时 MUST 判为薪资不合适，五种类型全选且未配置范围时按「信息不足」处理。活跃度 MUST 由页面文案映射到有序枚举后参与判定；**凡是解析不出活跃度的 MUST 一律按最不活跃处理**（「半年前活跃」一档），覆盖缺失（空、纯空白、`null`、`undefined`）与「取值不在枚举内」两类。
+系统 SHALL 对进入详情的候选职位按六个维度（公司名黑名单、BOSS 活跃度、工作地、工作经验、职位名/类型/描述、薪资）判定，并将每个命中的维度以「原因 → 策略」登记进 `notSuitReasonIdToStrategyMap`。当 `jobFilterLlmPrompt` 非空时，本条六维正则判定 MUST NOT 执行——详情阶段改由 AI 判定负责。职位名/类型/描述 MUST 用三条正则按 `matchLogic`（SOME 取或、EVERY 取与）合并，三条正则全空时 MUST 恒判为匹配（不误判为不合适）。薪资 MUST 先按 `SalaryType` 与 `expectSalaryTypeList` 判定：已知类型 `1` 继续按 `expectSalaryCalculateWay` 以月薪或年包口径比较，类型 `2`-`5` 分别使用该类型的期望上下限比较，已知类型不在白名单内 MUST 判为薪资不合适；类型未知 MUST NOT 参与类型白名单，只在至少填写了一个期望薪资范围时登记为「薪资无法解析」，并固定按跳过处理、MUST NOT 标记。活跃度 MUST 由页面文案映射到有序枚举后参与判定；**凡是解析不出活跃度的 MUST 一律按最不活跃处理**（「半年前活跃」一档），覆盖缺失（空、纯空白、`null`、`undefined`）与「取值不在枚举内」两类。
 
 薪资相交的边界语义 SHALL 明确为：
 
@@ -210,10 +242,16 @@
 - **WHEN** 职位薪资为 `1000-1200元/天`，而 `expectSalaryTypeList` 只包含 `1`
 - **THEN** 系统判定薪资维度不匹配，登记薪资不合适原因
 
-#### Scenario: 类型未知
+#### Scenario: 类型未知且没有期望范围
 
-- **WHEN** 职位薪资文案为 `面议`，无法归入五类
-- **THEN** 系统判定薪资维度不匹配，登记薪资不合适原因
+- **WHEN** 职位薪资文案为 `面议`，且五组期望薪资范围都为空
+- **THEN** 系统 MUST NOT 因薪资登记不合适原因
+
+#### Scenario: 类型未知且填写了期望范围
+
+- **WHEN** 职位薪资文案为 `面议`，且至少填写了一个期望薪资范围
+- **THEN** 系统判定薪资无法解析，登记为跳过
+- **AND** 该条件 MUST 固定按 `NO_OP` 处理，MUST NOT 触发 BOSS 或本地标记
 
 #### Scenario: 仅端点相碰也算相交
 
