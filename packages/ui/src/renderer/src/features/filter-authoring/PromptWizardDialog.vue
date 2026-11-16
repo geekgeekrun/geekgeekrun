@@ -40,37 +40,55 @@
         <section class="wizard-field">
           <div class="wizard-field__label">期望薪资</div>
           <div class="wizard-field__hint">{{ salaryHint }}</div>
-          <el-radio-group
-            v-model="state.salaryCalculateWay"
-            class="wizard-salary__way"
-            @change="handleSalaryWayChange"
-          >
-            <el-radio-button :value="1">月薪（K）</el-radio-button>
-            <el-radio-button :value="2">总包（万元/年）</el-radio-button>
-          </el-radio-group>
-          <div class="wizard-salary__range">
-            <el-input-number
-              v-model="state.salaryLow"
-              controls-position="right"
-              :min="0"
-              :step="salaryStep"
-              placeholder="不设置"
+          <el-checkbox-group v-model="state.salaryTypeList" class="wizard-salary__types">
+            <div
+              v-for="group in SALARY_TYPE_GROUPS"
+              :key="group.type"
+              class="wizard-salary__type"
             >
-              <template #prefix>下限</template>
-              <template #suffix>{{ salaryUnit }}</template>
-            </el-input-number>
-            <span>-</span>
-            <el-input-number
-              v-model="state.salaryHigh"
-              controls-position="right"
-              :min="0"
-              :step="salaryStep"
-              placeholder="不设置"
-            >
-              <template #prefix>上限</template>
-              <template #suffix>{{ salaryUnit }}</template>
-            </el-input-number>
-          </div>
+              <el-checkbox :value="group.type">{{ group.label }}</el-checkbox>
+              <div
+                class="wizard-salary__range"
+                :class="{ 'is-disabled': !state.salaryTypeList.includes(group.type) }"
+              >
+                <el-radio-group
+                  v-if="group.type === 1"
+                  v-model="state.salaryCalculateWay"
+                  class="wizard-salary__way"
+                  :disabled="!state.salaryTypeList.includes(group.type)"
+                  @change="handleSalaryWayChange"
+                >
+                  <el-radio-button :value="1">月薪（K）</el-radio-button>
+                  <el-radio-button :value="2">总包（万元/年）</el-radio-button>
+                </el-radio-group>
+                <el-input-number
+                  :key="`wizard-salary-low-${group.type}-${state.salaryTypeList.includes(group.type)}`"
+                  v-model="state[group.lowKey]"
+                  controls-position="right"
+                  :min="0"
+                  :step="group.type === 1 ? salaryStep : 1"
+                  :disabled="!state.salaryTypeList.includes(group.type)"
+                  placeholder="不设置"
+                >
+                  <template #prefix>下限</template>
+                  <template #suffix>{{ group.type === 1 ? salaryUnit : group.unit }}</template>
+                </el-input-number>
+                <span>-</span>
+                <el-input-number
+                  :key="`wizard-salary-high-${group.type}-${state.salaryTypeList.includes(group.type)}`"
+                  v-model="state[group.highKey]"
+                  controls-position="right"
+                  :min="0"
+                  :step="group.type === 1 ? salaryStep : 1"
+                  :disabled="!state.salaryTypeList.includes(group.type)"
+                  placeholder="不设置"
+                >
+                  <template #prefix>上限</template>
+                  <template #suffix>{{ group.type === 1 ? salaryUnit : group.unit }}</template>
+                </el-input-number>
+              </div>
+            </div>
+          </el-checkbox-group>
           <div v-if="salarySummary" class="wizard-field__summary">
             将描述为：{{ salarySummary }}
           </div>
@@ -278,9 +296,18 @@
 /** 向导完成时抛出的结构化条件，字段名与 filter-prompt-builder 的向导入参一致。 */
 export interface WizardConditions {
   cities: string[]
+  salaryTypeList?: number[]
   salaryLow: number | null
   salaryHigh: number | null
   salaryCalculateWay: number
+  salaryMonthYuanLow?: number | null
+  salaryMonthYuanHigh?: number | null
+  salaryWeekYuanLow?: number | null
+  salaryWeekYuanHigh?: number | null
+  salaryDayYuanLow?: number | null
+  salaryDayYuanHigh?: number | null
+  salaryHourYuanLow?: number | null
+  salaryHourYuanHigh?: number | null
   workExpYears: { min: number | null; max: number | null }
   companyDescription: string
   keywords: string[]
@@ -296,7 +323,7 @@ import { activeDescList } from '@geekgeekrun/geek-auto-start-chat-with-boss/cons
 import {
   buildPromptDraftFromWizard,
   formatActiveRangeText,
-  formatSalaryText,
+  formatSalaryTypesText,
   formatWorkExpYearsText
 } from '@geekgeekrun/geek-auto-start-chat-with-boss/filter-prompt-builder.mjs'
 import {
@@ -353,12 +380,77 @@ const COMPANY_EXAMPLES = [
   '不要人力资源 / 劳务派遣公司'
 ]
 
+type SalaryRangeKey =
+  | 'salaryLow'
+  | 'salaryHigh'
+  | 'salaryMonthYuanLow'
+  | 'salaryMonthYuanHigh'
+  | 'salaryWeekYuanLow'
+  | 'salaryWeekYuanHigh'
+  | 'salaryDayYuanLow'
+  | 'salaryDayYuanHigh'
+  | 'salaryHourYuanLow'
+  | 'salaryHourYuanHigh'
+
+const SALARY_TYPE_GROUPS: Array<{
+  type: number
+  label: string
+  lowKey: SalaryRangeKey
+  highKey: SalaryRangeKey
+  unit: string
+}> = [
+  {
+    type: 1,
+    label: '全职 / 月薪 K',
+    lowKey: 'salaryLow',
+    highKey: 'salaryHigh',
+    unit: 'K'
+  },
+  {
+    type: 2,
+    label: '按月计薪（元/月）',
+    lowKey: 'salaryMonthYuanLow',
+    highKey: 'salaryMonthYuanHigh',
+    unit: '元/月'
+  },
+  {
+    type: 3,
+    label: '按周计薪（元/周）',
+    lowKey: 'salaryWeekYuanLow',
+    highKey: 'salaryWeekYuanHigh',
+    unit: '元/周'
+  },
+  {
+    type: 4,
+    label: '按日计薪（元/天）',
+    lowKey: 'salaryDayYuanLow',
+    highKey: 'salaryDayYuanHigh',
+    unit: '元/天'
+  },
+  {
+    type: 5,
+    label: '按小时计薪（元/时）',
+    lowKey: 'salaryHourYuanLow',
+    highKey: 'salaryHourYuanHigh',
+    unit: '元/时'
+  }
+]
+
 const step = ref(0)
 const state = reactive({
   cities: [] as string[],
+  salaryTypeList: [] as number[],
   salaryCalculateWay: 1,
   salaryLow: undefined as number | undefined,
   salaryHigh: undefined as number | undefined,
+  salaryMonthYuanLow: undefined as number | undefined,
+  salaryMonthYuanHigh: undefined as number | undefined,
+  salaryWeekYuanLow: undefined as number | undefined,
+  salaryWeekYuanHigh: undefined as number | undefined,
+  salaryDayYuanLow: undefined as number | undefined,
+  salaryDayYuanHigh: undefined as number | undefined,
+  salaryHourYuanLow: undefined as number | undefined,
+  salaryHourYuanHigh: undefined as number | undefined,
   expMin: undefined as number | undefined,
   expMax: undefined as number | undefined,
   companyDescription: '',
@@ -372,12 +464,32 @@ const salaryUnit = computed(() => (state.salaryCalculateWay === 2 ? '万' : 'K')
 const salaryStep = computed(() => (state.salaryCalculateWay === 2 ? 0.5 : 1))
 const salaryHint = computed(() =>
   state.salaryCalculateWay === 2
-    ? '总包按「万元/年」填写，例如 30 表示 30 万/年。切换计算方式时，已填的数字会按 12 个月折算。'
-    : '月薪按「K（千元）」填写，例如 20 表示 20K。切换计算方式时，已填的数字会按 12 个月折算。'
+    ? '月薪类型按「万元/年」填写；元/月、元/周、元/天、元/时按各自单位填写。切换月薪计算方式时，已填数字会按 12 个月折算。'
+    : '月薪类型按「K（千元）」填写；元/月、元/周、元/天、元/时按各自单位填写。切换月薪计算方式时，已填数字会按 12 个月折算。'
 )
-const salarySummary = computed(() =>
-  formatSalaryText(state.salaryLow, state.salaryHigh, state.salaryCalculateWay)
-)
+const salaryPromptForm = computed(() => ({
+  expectSalaryTypeList: state.salaryTypeList,
+  expectSalaryLow: state.salaryLow,
+  expectSalaryHigh: state.salaryHigh,
+  expectSalaryCalculateWay: state.salaryCalculateWay,
+  expectSalaryMonthYuanLow: state.salaryMonthYuanLow,
+  expectSalaryMonthYuanHigh: state.salaryMonthYuanHigh,
+  expectSalaryWeekYuanLow: state.salaryWeekYuanLow,
+  expectSalaryWeekYuanHigh: state.salaryWeekYuanHigh,
+  expectSalaryDayYuanLow: state.salaryDayYuanLow,
+  expectSalaryDayYuanHigh: state.salaryDayYuanHigh,
+  expectSalaryHourYuanLow: state.salaryHourYuanLow,
+  expectSalaryHourYuanHigh: state.salaryHourYuanHigh
+}))
+
+const salarySummary = computed(() => {
+  // 向导允许完全不限制薪资：不勾选任何类型时摘要为空，不当成无效配置
+  if (!state.salaryTypeList.length) return ''
+  const info = formatSalaryTypesText(salaryPromptForm.value)
+  return info.allowedText
+    ? [`只投递：${info.allowedText}`, ...info.segments].join('；')
+    : ''
+})
 
 function convertSalary(value: number | undefined, toWay: number) {
   if (!value) return value
@@ -547,9 +659,18 @@ function next() {
 function collectConditions(): WizardConditions {
   return {
     cities: [...state.cities],
+    salaryTypeList: [...state.salaryTypeList],
     salaryLow: state.salaryLow ?? null,
     salaryHigh: state.salaryHigh ?? null,
     salaryCalculateWay: state.salaryCalculateWay,
+    salaryMonthYuanLow: state.salaryMonthYuanLow ?? null,
+    salaryMonthYuanHigh: state.salaryMonthYuanHigh ?? null,
+    salaryWeekYuanLow: state.salaryWeekYuanLow ?? null,
+    salaryWeekYuanHigh: state.salaryWeekYuanHigh ?? null,
+    salaryDayYuanLow: state.salaryDayYuanLow ?? null,
+    salaryDayYuanHigh: state.salaryDayYuanHigh ?? null,
+    salaryHourYuanLow: state.salaryHourYuanLow ?? null,
+    salaryHourYuanHigh: state.salaryHourYuanHigh ?? null,
     workExpYears: { min: state.expMin ?? null, max: state.expMax ?? null },
     companyDescription: props.showCompanyDescription ? state.companyDescription.trim() : '',
     keywords: [...keywordList.value],
@@ -624,10 +745,24 @@ defineExpose({ state, step, next, finish, reviewPrompt })
 .wizard-salary__way {
   margin-bottom: 10px;
 }
+.wizard-salary__types {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.wizard-salary__type {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.wizard-salary__range.is-disabled {
+  opacity: 0.55;
+}
 .wizard-salary__range,
 .wizard-exp__range {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 10px;
 }
 .wizard-exp__presets {

@@ -24,8 +24,11 @@ import {
   pickNotSuitMarkCondition
 } from '../../geek-auto-start-chat-with-boss/not-suit-reasons.mjs'
 import {
+  isAnySalaryRangeConfigured,
   isSalaryFilterDimensionEnabled,
-  isSalarySuit
+  isSalarySuit,
+  isSalaryTypeAllowed,
+  resolveJobSalaryType
 } from '../../geek-auto-start-chat-with-boss/salary-filter.mjs'
 import { isBossNotActive } from '../../geek-auto-start-chat-with-boss/boss-activeness.mjs'
 import { resolveRuntimeHome } from './job-source.mjs'
@@ -36,7 +39,8 @@ const MARK_CONDITION_LABELS = {
   city: '工作城市',
   workExp: '工作经验',
   jobDetail: '职位详情',
-  salary: '薪资'
+  salary: '薪资',
+  salaryUnparsable: '薪资无法解析'
 }
 
 const MARK_REASON_LABELS = {
@@ -129,12 +133,15 @@ function listMismatchCanOpenDetail(listItem, config, blockRegExp) {
     isAllJobScope(config.strategyScopeOptionWhenMarkJobWorkExpNotMatch) &&
     !expectWorkExpList.includes(listItem.jobExperience)
 
+  const salary = parseSalary(listItem.salaryDesc)
+  const salaryType = resolveJobSalaryType(salary)
   const salaryMismatch =
     salaryEnabled &&
+    salaryType !== null &&
     hasMarkStrategy(config.expectSalaryNotMatchStrategy) &&
     isAllJobScope(config.strategyScopeOptionWhenMarkSalaryNotMatch) &&
     !isSalarySuit({
-      jobSalary: parseSalary(listItem.salaryDesc),
+      jobSalary: salary,
       expectLow: config.expectSalaryLow,
       expectHigh: config.expectSalaryHigh,
       calculateWay: config.expectSalaryCalculateWay,
@@ -193,16 +200,29 @@ function computeFieldMatches(job, config, { enableCompanyAllowList, expectCompan
     experience: expectWorkExpList.length
       ? expectWorkExpList.includes(listItem.jobExperience)
       : null,
-    salary: salaryEnabled
-      ? isSalarySuit({
-          jobSalary: parseSalary(listItem.salaryDesc),
+    salary: (() => {
+      if (!salaryEnabled) return null
+      const jobSalary = parseSalary(listItem.salaryDesc)
+      const type = resolveJobSalaryType(jobSalary)
+      if (type === null) {
+        const rangesConfigured = isAnySalaryRangeConfigured({
+          ...config,
+          allowedTypes: config.expectSalaryTypeList
+        })
+        return rangesConfigured ? false : null
+      }
+      return (
+        isSalaryTypeAllowed(type, config.expectSalaryTypeList) &&
+        isSalarySuit({
+          jobSalary,
           expectLow: config.expectSalaryLow,
           expectHigh: config.expectSalaryHigh,
           calculateWay: config.expectSalaryCalculateWay,
           allowedTypes: config.expectSalaryTypeList,
           typeRangeSource: config
         })
-      : null,
+      )
+    })(),
     companyAllow: enableCompanyAllowList ? allowlistMatched : null,
     companyBlock: blockRegExp ? blockRegExp.test(listItem.brandName ?? '') : null,
     // 没配活跃度筛选、或页面没给活跃文案时不判定（没有文本可高亮）
@@ -281,7 +301,8 @@ function previewRegexJob(
       city: config.expectCityNotMatchStrategy,
       workExp: config.expectWorkExpNotMatchStrategy,
       jobDetail: config.jobNotMatchStrategy,
-      salary: config.expectSalaryNotMatchStrategy
+      salary: config.expectSalaryNotMatchStrategy,
+      salaryUnparsable: MarkAsNotSuitOp.NO_OP
     }
   )
   const markCondition = pickNotSuitMarkCondition(conditionMap)

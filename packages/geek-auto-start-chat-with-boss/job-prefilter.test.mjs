@@ -3,6 +3,7 @@ import {
   pickCityMismatchJobIds,
   pickSalaryMismatchJobIds,
   pickSalaryTypeMismatchJobIds,
+  pickSalaryUnparsableJobIds,
   shouldPreBlockByCity
 } from './job-prefilter.mjs'
 import { MarkAsNotSuitOp } from '@geekgeekrun/sqlite-plugin/dist/enums.js'
@@ -158,13 +159,21 @@ describe('pickSalaryMismatchJobIds', () => {
     ).toEqual([])
   })
 
+  it('类型未知且没有填写范围时放行', () => {
+    expect(
+      pickSalaryMismatchJobIds(jobs, {
+        expectSalaryTypeList: [1]
+      })
+    ).toEqual(['day'])
+  })
+
   it('缺失/空列表不抛错', () => {
     expect(pickSalaryMismatchJobIds(undefined, { expectSalaryTypeList: [1] })).toEqual([])
     expect(pickSalaryMismatchJobIds([], { expectSalaryTypeList: [1] })).toEqual([])
   })
 })
 
-describe('pickSalaryTypeMismatchJobIds（AI 模式只用类型门槛）', () => {
+describe('pickSalaryTypeMismatchJobIds（只处理已知类型）', () => {
   const jobs = [
     { encryptJobId: 'k', salaryDesc: '20-35K' },
     { encryptJobId: 'day-low', salaryDesc: '100元/天' },
@@ -172,21 +181,19 @@ describe('pickSalaryTypeMismatchJobIds（AI 模式只用类型门槛）', () => 
     { encryptJobId: 'negotiable', salaryDesc: '面议' }
   ]
 
-  it('只按类型过滤，不看类型内区间', () => {
+  it('不看类型内区间，也不把类型未知算作类型不匹配', () => {
     expect(
       pickSalaryTypeMismatchJobIds(jobs, {
         expectSalaryTypeList: [1, 4],
         expectSalaryDayYuanLow: 1000,
         expectSalaryDayYuanHigh: 1200
       })
-    ).toEqual(['negotiable'])
+    ).toEqual([])
   })
 
-  it('类型未知在类型门槛生效时不通过', () => {
+  it('已知类型不在白名单才算类型不匹配', () => {
     expect(pickSalaryTypeMismatchJobIds(jobs, { expectSalaryTypeList: [1] })).toEqual([
-      'day-low',
-      'day-ok',
-      'negotiable'
+      'day-ok'
     ])
   })
 
@@ -194,5 +201,27 @@ describe('pickSalaryTypeMismatchJobIds（AI 模式只用类型门槛）', () => 
     expect(
       pickSalaryTypeMismatchJobIds(jobs, { expectSalaryTypeList: [1, 2, 3, 4, 5] })
     ).toEqual([])
+  })
+})
+
+describe('pickSalaryUnparsableJobIds（只在填写范围时跳过）', () => {
+  const jobs = [
+    { encryptJobId: 'k', salaryDesc: '20-35K' },
+    { encryptJobId: 'day-low', salaryDesc: '100元/天' },
+    { encryptJobId: 'day-ok', salaryDesc: '1000-1200元/天' },
+    { encryptJobId: 'negotiable', salaryDesc: '面议' }
+  ]
+
+  it('填写了任一期望范围时，把无法解析的薪酬挑出来', () => {
+    expect(
+      pickSalaryUnparsableJobIds(jobs, {
+        expectSalaryTypeList: [1],
+        expectSalaryLow: 20
+      })
+    ).toEqual(['day-low', 'negotiable'])
+  })
+
+  it('一个范围都没填时不跳过', () => {
+    expect(pickSalaryUnparsableJobIds(jobs, { expectSalaryTypeList: [1] })).toEqual([])
   })
 })

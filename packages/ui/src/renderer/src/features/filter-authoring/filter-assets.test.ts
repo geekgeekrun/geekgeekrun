@@ -11,13 +11,17 @@ import {
 } from './filter-assets'
 
 describe('filter-assets 纯表单逻辑', () => {
-  it('不把计薪方式白名单与元制区间纳入 Prompt→正则的字段集合', () => {
+  it('把计薪方式白名单与元制区间纳入 Prompt→正则的字段集合', () => {
     const form = {
       expectSalaryTypeList: [1, 4],
       expectSalaryDayYuanLow: 1000,
       expectSalaryDayYuanHigh: 1200
     }
-    expect(pickFilterRuleFields(form)).toEqual({})
+    expect(pickFilterRuleFields(form)).toEqual({
+      expectSalaryTypeList: [1, 4],
+      expectSalaryDayYuanLow: 1000,
+      expectSalaryDayYuanHigh: 1200
+    })
 
     const target: Record<string, unknown> = {
       expectSalaryTypeList: [1, 4],
@@ -25,15 +29,19 @@ describe('filter-assets 纯表单逻辑', () => {
       expectSalaryDayYuanHigh: 1200
     }
     const applied = applyFilterRuleFields(target, {
-      expectSalaryTypeList: [],
+      expectSalaryTypeList: [5],
       expectSalaryDayYuanLow: null,
       expectSalaryDayYuanHigh: null
     })
-    expect(applied).toEqual([])
+    expect(applied).toEqual([
+      'expectSalaryTypeList',
+      'expectSalaryDayYuanLow',
+      'expectSalaryDayYuanHigh'
+    ])
     expect(target).toEqual({
-      expectSalaryTypeList: [1, 4],
-      expectSalaryDayYuanLow: 1000,
-      expectSalaryDayYuanHigh: 1200
+      expectSalaryTypeList: [5],
+      expectSalaryDayYuanLow: null,
+      expectSalaryDayYuanHigh: null
     })
   })
 

@@ -85,15 +85,9 @@ const RANGE_SEP = '\\s*[-~—–至]\\s*'
 const YUAN_UNIT = '(小时|时|天|周|月)'
 const YUAN_SLASH = '\\s*元\\s*[\\/／]\\s*'
 
-const YUAN_ABOVE_RE = new RegExp(`${NUMBER}\\s*元\\s*[\\/／]\\s*${YUAN_UNIT}\\s*以上`)
-const YUAN_BELOW_RE = new RegExp(`${NUMBER}\\s*元\\s*[\\/／]\\s*${YUAN_UNIT}\\s*以下`)
 const YUAN_RANGE_RE = new RegExp(`${NUMBER}${RANGE_SEP}${NUMBER}${YUAN_SLASH}${YUAN_UNIT}`)
-const YUAN_SINGLE_RE = new RegExp(`${NUMBER}${YUAN_SLASH}${YUAN_UNIT}`)
 
-const K_ABOVE_RE = new RegExp(`${NUMBER}\\s*[kK]\\s*以上`)
-const K_BELOW_RE = new RegExp(`${NUMBER}\\s*[kK]\\s*以下`)
 const K_RANGE_RE = new RegExp(`${NUMBER}\\s*[kK]?${RANGE_SEP}${NUMBER}\\s*[kK]`, 'i')
-const K_SINGLE_RE = new RegExp(`${NUMBER}\\s*[kK]`, 'i')
 const MONTH_COUNT_RE = new RegExp(`${NUMBER}\\s*薪`)
 
 function toNumber(value) {
@@ -106,99 +100,36 @@ function yuanType(unit) {
 }
 
 function matchYuanSalary(text) {
-  let matched = text.match(YUAN_ABOVE_RE)
-  if (matched) {
-    return {
-      low: toNumber(matched[1]),
-      high: null,
-      type: yuanType(matched[2])
-    }
+  const matched = text.match(YUAN_RANGE_RE)
+  if (!matched) return null
+  return {
+    low: toNumber(matched[1]),
+    high: toNumber(matched[2]),
+    type: yuanType(matched[3])
   }
-
-  matched = text.match(YUAN_BELOW_RE)
-  if (matched) {
-    return {
-      low: null,
-      high: toNumber(matched[1]),
-      type: yuanType(matched[2])
-    }
-  }
-
-  matched = text.match(YUAN_RANGE_RE)
-  if (matched) {
-    return {
-      low: toNumber(matched[1]),
-      high: toNumber(matched[2]),
-      type: yuanType(matched[3])
-    }
-  }
-
-  matched = text.match(YUAN_SINGLE_RE)
-  if (matched) {
-    const value = toNumber(matched[1])
-    return {
-      low: value,
-      high: value,
-      type: yuanType(matched[2])
-    }
-  }
-
-  return null
 }
 
 function matchKSalary(text) {
-  let matched = text.match(K_ABOVE_RE)
-  if (matched) {
-    return {
-      low: toNumber(matched[1]),
-      high: null,
-      type: SALARY_TYPE.MONTH_K
-    }
+  const matched = text.match(K_RANGE_RE)
+  if (!matched) return null
+  return {
+    low: toNumber(matched[1]),
+    high: toNumber(matched[2]),
+    type: SALARY_TYPE.MONTH_K
   }
-
-  matched = text.match(K_BELOW_RE)
-  if (matched) {
-    return {
-      low: null,
-      high: toNumber(matched[1]),
-      type: SALARY_TYPE.MONTH_K
-    }
-  }
-
-  matched = text.match(K_RANGE_RE)
-  if (matched) {
-    return {
-      low: toNumber(matched[1]),
-      high: toNumber(matched[2]),
-      type: SALARY_TYPE.MONTH_K
-    }
-  }
-
-  matched = text.match(K_SINGLE_RE)
-  if (matched) {
-    const value = toNumber(matched[1])
-    return {
-      low: value,
-      high: value,
-      type: SALARY_TYPE.MONTH_K
-    }
-  }
-
-  return null
 }
 
 /**
  * 页面薪酬文案 → `{ low, high, month, type }`。
  *
- * 支持五类：
+ * 支持五类，且**只接受双端区间**：
  * - 类型 1：`15-20K`、`15-20K·14薪`、`15K-20K`；
  * - 类型 2-5：`10000-15000元/月`、`1000-1200元/周`、`1000-1200元/天`、
  *   `100-500元/时`（`元/小时` 等价）；
- * - 单值：`200元/天` → `low=high=200`；
- * - 单边开放：`100元/时以上` → `high=null`，`100元/时以下` → `low=null`；
  * - `·N薪` 只在 K/月（或类型未知的裸 `15薪`）时解析。
  *
- * 无法归入五类的文案（`面议`、`1-2万` 等）返回 `type: null`，**不猜测**。
+ * 单值、`以上/以下`、`面议`、`1-2万` 等不在五类区间内的文案返回
+ * `type: null`，**不猜测**。
  */
 export const parseSalary = (str) => {
   const result = {
@@ -266,17 +197,12 @@ export function formatJobSalary({
       const base = `${low}-${high}K`
       return salaryMonth ? `${base}·${salaryMonth}薪` : base
     }
-    if (low !== null) return `${low}K以上`
-    if (high !== null) return `${high}K以下`
     return fallback
   }
 
   const unit = SALARY_TYPE_TO_YUAN_UNIT[type]
-  if (unit) {
-    if (low !== null && high !== null) return `${low}-${high}${unit}`
-    if (low !== null) return `${low}${unit}以上`
-    if (high !== null) return `${high}${unit}以下`
-    return fallback
+  if (unit && low !== null && high !== null) {
+    return `${low}-${high}${unit}`
   }
 
   return fallback

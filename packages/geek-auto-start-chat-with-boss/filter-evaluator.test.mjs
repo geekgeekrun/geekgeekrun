@@ -399,10 +399,26 @@ describe('多计薪方式薪资判定', () => {
     expect(reasonCodes(result)).toContain('SALARY_MISMATCH')
   })
 
-  it('类型未知（面议）登记薪资无法解析', () => {
+  it('类型未知（面议）且填写了期望范围时登记薪资无法解析', () => {
+    const result = evaluateJobForRegexFilters({
+      job: jobOf('面议'),
+      config: { expectSalaryTypeList: [1], expectSalaryLow: 10 }
+    })
+    expect(reasonCodes(result)).toContain('SALARY_UNPARSABLE')
+  })
+
+  it('类型未知且没有填写期望范围时不登记薪资原因', () => {
     const result = evaluateJobForRegexFilters({
       job: jobOf('面议'),
       config: { expectSalaryTypeList: [1] }
+    })
+    expect(result.matched).toBe(true)
+  })
+
+  it('单值薪酬被视为无法解析', () => {
+    const result = evaluateJobForRegexFilters({
+      job: jobOf('200元/天'),
+      config: { expectSalaryTypeList: [1], expectSalaryLow: 10 }
     })
     expect(reasonCodes(result)).toContain('SALARY_UNPARSABLE')
   })

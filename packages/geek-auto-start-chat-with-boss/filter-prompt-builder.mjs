@@ -109,7 +109,7 @@ export function formatSalaryTypesText(form = {}) {
     const range = SALARY_TYPE_RANGE_FIELDS[type]
     if (!range) continue
     const text = formatYuanSalaryText(form[range.low], form[range.high], range.unit)
-    if (text) segments.push(`${SALARY_TYPE_LABELS[type]} ${text}`)
+    if (text) segments.push(text)
   }
   // 真正的空表单（没有显式白名单、也没有任何范围）不应该因为默认白名单
   // 而生成一条「只投递月薪 K」，否则空态文案永远不会出现。
@@ -227,6 +227,27 @@ export function normalizeRegexFormToPromptConditions(form = {}) {
  * 向导的字段名与表单不同，但最终 Prompt 由同一个渲染器产出。
  */
 export function normalizeWizardToPromptConditions(conditions = {}) {
+  const salaryTypeInfo = formatSalaryTypesText({
+    // 向导允许完全不限制薪资：空数组表示“没填”，而不是配置页那种无效空选
+    expectSalaryTypeList:
+      Array.isArray(conditions.salaryTypeList) && conditions.salaryTypeList.length
+        ? conditions.salaryTypeList
+        : undefined,
+    expectSalaryLow: conditions.salaryLow,
+    expectSalaryHigh: conditions.salaryHigh,
+    expectSalaryCalculateWay: conditions.salaryCalculateWay,
+    expectSalaryMonthYuanLow: conditions.salaryMonthYuanLow,
+    expectSalaryMonthYuanHigh: conditions.salaryMonthYuanHigh,
+    expectSalaryWeekYuanLow: conditions.salaryWeekYuanLow,
+    expectSalaryWeekYuanHigh: conditions.salaryWeekYuanHigh,
+    expectSalaryDayYuanLow: conditions.salaryDayYuanLow,
+    expectSalaryDayYuanHigh: conditions.salaryDayYuanHigh,
+    expectSalaryHourYuanLow: conditions.salaryHourYuanLow,
+    expectSalaryHourYuanHigh: conditions.salaryHourYuanHigh
+  })
+  const salaryText = salaryTypeInfo.allowedText
+    ? [`只投递：${salaryTypeInfo.allowedText}`, ...salaryTypeInfo.segments].join('；')
+    : ''
   return {
     cities: compact(asArray(conditions.cities ?? conditions.expectCityList)),
     companies: compact(asArray(conditions.companies ?? conditions.expectCompanies)),
@@ -242,11 +263,7 @@ export function normalizeWizardToPromptConditions(conditions = {}) {
     blockCompanies: compact(
       asArray(conditions.blockCompanies ?? conditions.blockCompanyNameRegExpStr)
     ),
-    salaryText: formatSalaryText(
-      conditions.salaryLow,
-      conditions.salaryHigh,
-      conditions.salaryCalculateWay
-    ),
+    salaryText,
     activeRange: formatActiveRangeText(conditions.activeRange),
     regexLines: [
       formatRegex('职位名称', conditions.jobNameRegExp),

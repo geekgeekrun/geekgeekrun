@@ -125,12 +125,12 @@ describe('PromptWizardDialog', () => {
     it('月薪为 K、总包为万；单位提示与后缀同步', async () => {
       const wrapper = mountWizard()
       const vm = wrapper.vm as any
-      expect(wrapper.text()).toContain('月薪按「K（千元）」填写')
+      expect(wrapper.text()).toContain('月薪类型按「K（千元）」填写')
       expect(wrapper.text()).toContain('K')
 
       vm.state.salaryCalculateWay = 2
       await flushPromises()
-      expect(wrapper.text()).toContain('总包按「万元/年」填写')
+      expect(wrapper.text()).toContain('月薪类型按「万元/年」填写')
     })
 
     it('切换计算方式时已填的数字按 12 个月折算（与配置页一致）', async () => {
@@ -167,11 +167,30 @@ describe('PromptWizardDialog', () => {
     it('预览句带正确单位', async () => {
       const wrapper = mountWizard()
       const vm = wrapper.vm as any
+      vm.state.salaryTypeList = [1]
       vm.state.salaryLow = 30
       vm.state.salaryHigh = 50
       vm.state.salaryCalculateWay = 2
       await flushPromises()
-      expect(wrapper.text()).toContain('将描述为：年包 30万-50万')
+      expect(wrapper.text()).toContain('将描述为：只投递：月薪 K；年包 30万-50万')
+    })
+
+    it('支持日薪类型并写出对应单位', async () => {
+      const wrapper = mountWizard()
+      const vm = wrapper.vm as any
+      vm.state.salaryTypeList = [4]
+      vm.state.salaryDayYuanLow = 1000
+      vm.state.salaryDayYuanHigh = 1200
+      await flushPromises()
+      expect(wrapper.text()).toContain('将描述为：只投递：元/天；1000-1200元/天')
+    })
+
+    it('不勾选任何计薪方式时薪资摘要为空', async () => {
+      const wrapper = mountWizard()
+      const vm = wrapper.vm as any
+      vm.state.salaryLow = 20
+      await flushPromises()
+      expect(wrapper.text()).not.toContain('将描述为：')
     })
   })
 
@@ -421,9 +440,18 @@ describe('PromptWizardDialog', () => {
       expect(warn).not.toHaveBeenCalledWith('请至少填写一个条件')
       expect(wrapper.emitted('finish')?.[0]?.[0]).toEqual({
         cities: [],
+        salaryTypeList: [],
         salaryLow: null,
         salaryHigh: null,
         salaryCalculateWay: 1,
+        salaryMonthYuanLow: null,
+        salaryMonthYuanHigh: null,
+        salaryWeekYuanLow: null,
+        salaryWeekYuanHigh: null,
+        salaryDayYuanLow: null,
+        salaryDayYuanHigh: null,
+        salaryHourYuanLow: null,
+        salaryHourYuanHigh: null,
         workExpYears: { min: null, max: null },
         companyDescription: '',
         keywords: [],
@@ -436,6 +464,7 @@ describe('PromptWizardDialog', () => {
       const wrapper = mountWizard()
       const vm = wrapper.vm as any
       vm.state.cities = ['杭州']
+      vm.state.salaryTypeList = [1]
       vm.state.salaryCalculateWay = 2
       vm.state.salaryLow = 30
       vm.state.salaryHigh = 50
@@ -453,9 +482,18 @@ describe('PromptWizardDialog', () => {
 
       expect(wrapper.emitted('finish')?.[0]?.[0]).toEqual({
         cities: ['杭州'],
+        salaryTypeList: [1],
         salaryLow: 30,
         salaryHigh: 50,
         salaryCalculateWay: 2,
+        salaryMonthYuanLow: null,
+        salaryMonthYuanHigh: null,
+        salaryWeekYuanLow: null,
+        salaryWeekYuanHigh: null,
+        salaryDayYuanLow: null,
+        salaryDayYuanHigh: null,
+        salaryHourYuanLow: null,
+        salaryHourYuanHigh: null,
         workExpYears: { min: 3, max: 5 },
         companyDescription: '世界500强',
         keywords: ['前端', 'Vue'],

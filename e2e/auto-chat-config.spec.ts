@@ -748,18 +748,19 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await expect(wizard.locator('.el-tag', { hasText: '北京' })).toBeVisible()
     await expect(wizard.locator('.el-tag', { hasText: '上海' })).toBeVisible()
 
-    // 1 · 薪资：月薪 25~40K，切到总包后按 12 个月折算成 30~48 万
+    // 1 · 薪资：先勾选月薪 K，再填 25~40K；切到总包后按 12 个月折算成 30~48 万
+    await wizard.locator('.wizard-salary__type').first().locator('.el-checkbox').click()
     const salary = wizard.locator('.wizard-salary__range').getByRole('spinbutton')
     await salary.nth(0).fill('25')
     await salary.nth(0).press('Tab')
     await salary.nth(1).fill('40')
     await salary.nth(1).press('Tab')
-    await expect(wizard).toContainText('将描述为：月薪 25K-40K')
+    await expect(wizard).toContainText('将描述为：只投递：月薪 K；月薪 25K-40K')
     await wizard.getByText('总包（万元/年）').click()
-    await expect(wizard).toContainText('总包按「万元/年」填写')
+    await expect(wizard).toContainText('月薪类型按「万元/年」填写')
     await expect(salary.nth(0)).toHaveValue('30')
     await expect(salary.nth(1)).toHaveValue('48')
-    await expect(wizard).toContainText('将描述为：年包 30万-48万')
+    await expect(wizard).toContainText('将描述为：只投递：月薪 K；年包 30万-48万')
 
     // 2 · 工作经验：自己填年数
     await wizard.getByRole('button', { name: '下一步' }).click()

@@ -300,14 +300,14 @@ describe('多计薪方式 Prompt', () => {
   it('写明允许的计薪方式与各类型范围', () => {
     const { allowedText, segments } = formatSalaryTypesText(form)
     expect(allowedText).toBe('月薪 K、元/天')
-    expect(segments).toEqual(['月薪 20K-35K', '元/天 1000-1200元/天'])
+    expect(segments).toEqual(['月薪 20K-35K', '1000-1200元/天'])
   })
 
   it('Prompt 里明确只投递哪些计薪方式', () => {
     const prompt = buildPromptDraftFromRegexForm(form)
     expect(prompt).toContain('只投递：月薪 K、元/天')
     expect(prompt).toContain('月薪 20K-35K')
-    expect(prompt).toContain('元/天 1000-1200元/天')
+    expect(prompt).toContain('1000-1200元/天')
   })
 
   it('一个都不勾选时明确说明配置无效', () => {

@@ -245,6 +245,25 @@ const dayAllowed = buildFilterPreview(
 ).previews['mock-job-0001']
 assert.equal(dayAllowed.fieldMatches.salary, true)
 
+// 类型未知：没填范围时放行、不判定；填了范围时只跳过、不标记
+const negotiableJob = {
+  ...job,
+  listItem: { ...job.listItem, salaryDesc: '面议' },
+  detail: { ...job.detail, jobInfo: { ...job.detail.jobInfo, salaryDesc: '面议' } }
+}
+const negotiableNoRange = buildFilterPreview([negotiableJob], config()).previews['mock-job-0001']
+assert.equal(negotiableNoRange.fieldMatches.salary, null)
+assert.equal(negotiableNoRange.action, 'chat')
+
+const negotiableWithRange = buildFilterPreview(
+  [negotiableJob],
+  config({ expectSalaryLow: 20, expectSalaryHigh: 35 })
+).previews['mock-job-0001']
+assert.equal(negotiableWithRange.fieldMatches.salary, false)
+assert.equal(negotiableWithRange.action, 'skip')
+assert.equal(negotiableWithRange.markOp, 3)
+assert.ok(negotiableWithRange.reasons.some((reason) => reason.code === 'SALARY_UNPARSABLE'))
+
 // 活跃状态：配置了筛选才判定；没给活跃文案时返回 null（没有文本可高亮）
 const activeSuit = previewOf(config({ markAsNotActiveSelectedTimeRange: 3 })).fieldMatches.active
 assert.equal(activeSuit, true)

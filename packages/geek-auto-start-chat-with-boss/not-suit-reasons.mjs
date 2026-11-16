@@ -11,7 +11,9 @@ export const NOT_SUIT_CONDITION_REASON_MAP = {
   city: MarkAsNotSuitReason.JOB_CITY_NOT_SUIT,
   workExp: MarkAsNotSuitReason.JOB_WORK_EXP_NOT_SUIT,
   jobDetail: MarkAsNotSuitReason.JOB_NOT_SUIT,
-  salary: MarkAsNotSuitReason.JOB_SALARY_NOT_SUIT
+  salary: MarkAsNotSuitReason.JOB_SALARY_NOT_SUIT,
+  /** 薪资文案无法解析：只跳过、不标记 */
+  salaryUnparsable: MarkAsNotSuitReason.JOB_SALARY_NOT_SUIT
 }
 
 /**
@@ -39,7 +41,7 @@ const REASON_CODE_TO_CONDITION = Object.freeze({
   WORK_EXP_MISMATCH: 'workExp',
   JOB_DETAIL_MISMATCH: 'jobDetail',
   SALARY_MISMATCH: 'salary',
-  SALARY_UNPARSABLE: 'salary'
+  SALARY_UNPARSABLE: 'salaryUnparsable'
 })
 
 /**

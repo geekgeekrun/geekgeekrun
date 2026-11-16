@@ -54,9 +54,18 @@ describe('filter-rule-generator', () => {
       expectCompanies: '',
       blockCompanyNameRegExpStr: '',
       expectCityList: ['北京'],
+      expectSalaryTypeList: [1],
       expectSalaryLow: 20,
       expectSalaryHigh: 35,
       expectSalaryCalculateWay: 2,
+      expectSalaryMonthYuanLow: null,
+      expectSalaryMonthYuanHigh: null,
+      expectSalaryWeekYuanLow: null,
+      expectSalaryWeekYuanHigh: null,
+      expectSalaryDayYuanLow: null,
+      expectSalaryDayYuanHigh: null,
+      expectSalaryHourYuanLow: null,
+      expectSalaryHourYuanHigh: null,
       expectWorkExpList: ['3-5年'],
       jobDetailRegExpMatchLogic: 2,
       expectJobNameRegExpStr: '前端',
@@ -556,5 +565,51 @@ describe('filter-rule-generator', () => {
         normalizeJobTypeRegExpValue('前端开发工程师').pattern
       )
     })
+  })
+})
+
+describe('多计薪方式生成', () => {
+  it('规范化计薪方式与四组元区间', () => {
+    const { fields, errors } = normalizeRuleGenerationResult({
+      expectSalaryTypeList: ['4', 4, 9, 1],
+      expectSalaryDayYuanLow: '1000',
+      expectSalaryDayYuanHigh: 1200
+    })
+    expect(errors).toEqual([])
+    expect(fields.expectSalaryTypeList).toEqual([1, 4])
+    expect(fields.expectSalaryDayYuanLow).toBe(1000)
+    expect(fields.expectSalaryDayYuanHigh).toBe(1200)
+  })
+
+  it('计薪方式为空或非法时回落默认 [1] 并报告', () => {
+    const { fields, errors } = normalizeRuleGenerationResult({
+      expectSalaryTypeList: [0, 9, 'x']
+    })
+    expect(fields.expectSalaryTypeList).toEqual([1])
+    expect(errors.some((it) => it.includes('计薪方式'))).toBe(true)
+  })
+
+  it('元/天上下限颠倒时互换并提示单位', () => {
+    const { fields, errors } = normalizeRuleGenerationResult({
+      expectSalaryTypeList: [4],
+      expectSalaryDayYuanLow: 1200,
+      expectSalaryDayYuanHigh: 1000
+    })
+    expect(fields.expectSalaryDayYuanLow).toBe(1000)
+    expect(fields.expectSalaryDayYuanHigh).toBe(1200)
+    expect(errors).toEqual(['元/天 薪资下限大于上限，已互换'])
+  })
+
+  it('预览使用计薪方式与单位标签', () => {
+    const entries = describeRuleFields({
+      expectSalaryTypeList: [1, 4],
+      expectSalaryDayYuanLow: 1000,
+      expectSalaryDayYuanHigh: 1200
+    })
+    expect(entries.find((it) => it.key === 'expectSalaryTypeList')?.value).toBe('月薪 K、元/天')
+    expect(entries.find((it) => it.key === 'expectSalaryDayYuanLow')?.label).toBe(
+      '元/天薪资下限'
+    )
+    expect(entries.find((it) => it.key === 'expectSalaryDayYuanLow')?.value).toBe('1000')
   })
 })

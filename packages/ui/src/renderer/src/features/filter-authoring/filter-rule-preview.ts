@@ -13,9 +13,18 @@ export const RULE_PREVIEW_LABELS: Record<string, string> = {
   expectCompanies: '期望投递公司',
   blockCompanyNameRegExpStr: '不希望投递公司正则',
   expectCityList: '工作地',
+  expectSalaryTypeList: '计薪方式',
   expectSalaryLow: '薪资下限',
   expectSalaryHigh: '薪资上限',
   expectSalaryCalculateWay: '薪资计算方式',
+  expectSalaryMonthYuanLow: '元/月薪资下限',
+  expectSalaryMonthYuanHigh: '元/月薪资上限',
+  expectSalaryWeekYuanLow: '元/周薪资下限',
+  expectSalaryWeekYuanHigh: '元/周薪资上限',
+  expectSalaryDayYuanLow: '元/天薪资下限',
+  expectSalaryDayYuanHigh: '元/天薪资上限',
+  expectSalaryHourYuanLow: '元/时薪资下限',
+  expectSalaryHourYuanHigh: '元/时薪资上限',
   expectWorkExpList: '工作经验',
   jobDetailRegExpMatchLogic: '职位详情正则匹配逻辑',
   expectJobNameRegExpStr: '职位名称正则',
@@ -33,9 +42,18 @@ export const RULE_PREVIEW_ORDER = [
   'expectCompanies',
   'blockCompanyNameRegExpStr',
   'expectCityList',
+  'expectSalaryTypeList',
   'expectSalaryCalculateWay',
   'expectSalaryLow',
   'expectSalaryHigh',
+  'expectSalaryMonthYuanLow',
+  'expectSalaryMonthYuanHigh',
+  'expectSalaryWeekYuanLow',
+  'expectSalaryWeekYuanHigh',
+  'expectSalaryDayYuanLow',
+  'expectSalaryDayYuanHigh',
+  'expectSalaryHourYuanLow',
+  'expectSalaryHourYuanHigh',
   'expectWorkExpList',
   'jobDetailRegExpMatchLogic',
   'expectJobNameRegExpStr',
@@ -46,9 +64,18 @@ export const RULE_PREVIEW_ORDER = [
 
 /** 处理方式/标注范围两列需要纵向合并的字段组。 */
 export const RULE_PREVIEW_GROUP_KEYS: Record<string, string> = {
+  expectSalaryTypeList: 'salary',
   expectSalaryCalculateWay: 'salary',
   expectSalaryLow: 'salary',
   expectSalaryHigh: 'salary',
+  expectSalaryMonthYuanLow: 'salary',
+  expectSalaryMonthYuanHigh: 'salary',
+  expectSalaryWeekYuanLow: 'salary',
+  expectSalaryWeekYuanHigh: 'salary',
+  expectSalaryDayYuanLow: 'salary',
+  expectSalaryDayYuanHigh: 'salary',
+  expectSalaryHourYuanLow: 'salary',
+  expectSalaryHourYuanHigh: 'salary',
   jobDetailRegExpMatchLogic: 'job',
   expectJobNameRegExpStr: 'job',
   expectJobTypeRegExpStr: 'job',
@@ -82,6 +109,38 @@ function resolveSalaryUnit(fields: Record<string, unknown>): string {
   return Number(fields.expectSalaryCalculateWay) === 2 ? '万' : 'K'
 }
 
+const SALARY_TYPE_LABELS: Record<number, string> = {
+  1: '月薪 K',
+  2: '元/月',
+  3: '元/周',
+  4: '元/天',
+  5: '元/时'
+}
+
+const SALARY_RANGE_KEYS = [
+  'expectSalaryLow',
+  'expectSalaryHigh',
+  'expectSalaryMonthYuanLow',
+  'expectSalaryMonthYuanHigh',
+  'expectSalaryWeekYuanLow',
+  'expectSalaryWeekYuanHigh',
+  'expectSalaryDayYuanLow',
+  'expectSalaryDayYuanHigh',
+  'expectSalaryHourYuanLow',
+  'expectSalaryHourYuanHigh'
+] as const
+
+function hasSalaryRange(fields: Record<string, unknown>): boolean {
+  return SALARY_RANGE_KEYS.some((key) => Number(fields[key]) > 0)
+}
+
+function isSalaryHandlingApplicable(fields: Record<string, unknown>): boolean {
+  const allowed = Array.isArray(fields.expectSalaryTypeList)
+    ? fields.expectSalaryTypeList
+    : [1]
+  return allowed.length < 5 || hasSalaryRange(fields)
+}
+
 function hasText(value: unknown) {
   return typeof value === 'string' && value.trim().length > 0
 }
@@ -100,10 +159,19 @@ function isHandlingApplicable(key: string, fields: Record<string, unknown>) {
       return hasText(fields.blockCompanyNameRegExpStr)
     case 'expectCityList':
       return hasList(fields.expectCityList)
+    case 'expectSalaryTypeList':
     case 'expectSalaryCalculateWay':
     case 'expectSalaryLow':
     case 'expectSalaryHigh':
-      return Number(fields.expectSalaryLow) > 0 || Number(fields.expectSalaryHigh) > 0
+    case 'expectSalaryMonthYuanLow':
+    case 'expectSalaryMonthYuanHigh':
+    case 'expectSalaryWeekYuanLow':
+    case 'expectSalaryWeekYuanHigh':
+    case 'expectSalaryDayYuanLow':
+    case 'expectSalaryDayYuanHigh':
+    case 'expectSalaryHourYuanLow':
+    case 'expectSalaryHourYuanHigh':
+      return isSalaryHandlingApplicable(fields)
     case 'expectWorkExpList':
       return hasList(fields.expectWorkExpList)
     case 'jobDetailRegExpMatchLogic':
@@ -138,9 +206,18 @@ function resolveHandling(key: string, config: Record<string, number>) {
       return strategyText(config, 'blockCompanyNameRegMatchStrategy')
     case 'expectCityList':
       return strategyText(config, 'expectCityNotMatchStrategy')
+    case 'expectSalaryTypeList':
     case 'expectSalaryCalculateWay':
     case 'expectSalaryLow':
     case 'expectSalaryHigh':
+    case 'expectSalaryMonthYuanLow':
+    case 'expectSalaryMonthYuanHigh':
+    case 'expectSalaryWeekYuanLow':
+    case 'expectSalaryWeekYuanHigh':
+    case 'expectSalaryDayYuanLow':
+    case 'expectSalaryDayYuanHigh':
+    case 'expectSalaryHourYuanLow':
+    case 'expectSalaryHourYuanHigh':
       return strategyText(config, 'expectSalaryNotMatchStrategy')
     case 'expectWorkExpList':
       return strategyText(config, 'expectWorkExpNotMatchStrategy')
@@ -163,9 +240,18 @@ function resolveScope(key: string, config: Record<string, number>) {
         config.expectCityNotMatchStrategy,
         config.strategyScopeOptionWhenMarkJobCityNotMatch
       )
+    case 'expectSalaryTypeList':
     case 'expectSalaryCalculateWay':
     case 'expectSalaryLow':
     case 'expectSalaryHigh':
+    case 'expectSalaryMonthYuanLow':
+    case 'expectSalaryMonthYuanHigh':
+    case 'expectSalaryWeekYuanLow':
+    case 'expectSalaryWeekYuanHigh':
+    case 'expectSalaryDayYuanLow':
+    case 'expectSalaryDayYuanHigh':
+    case 'expectSalaryHourYuanLow':
+    case 'expectSalaryHourYuanHigh':
       return scopeText(
         config.expectSalaryNotMatchStrategy,
         config.strategyScopeOptionWhenMarkSalaryNotMatch
@@ -200,7 +286,10 @@ export function describeGeneratedRuleFields(
       display = unavailableReason ?? '未设置'
     } else if (Array.isArray(value)) {
       if (value.length) {
-        display = value.join('、')
+        display =
+          key === 'expectSalaryTypeList'
+            ? value.map((it) => SALARY_TYPE_LABELS[Number(it)] ?? String(it)).join('、')
+            : value.join('、')
       } else {
         unavailable = Boolean(unavailableReason)
         display = unavailableReason ?? '未设置'

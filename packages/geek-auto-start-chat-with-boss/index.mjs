@@ -52,7 +52,8 @@ import cityGroupData from './cityGroup.mjs'
 import {
   isSalarySuit,
   isSalaryFilterDimensionEnabled,
-  isAnySalaryRangeConfigured
+  isAnySalaryRangeConfigured,
+  resolveJobSalaryType
 } from './salary-filter.mjs'
 import { isBossNotActive } from './boss-activeness.mjs'
 import { evaluateJobForRegexFilters } from './filter-evaluator.mjs'
@@ -74,7 +75,8 @@ import {
 } from './not-suit-reasons.mjs'
 import {
   pickCityMismatchJobIds,
-  pickSalaryTypeMismatchJobIds
+  pickSalaryTypeMismatchJobIds,
+  pickSalaryUnparsableJobIds
 } from './job-prefilter.mjs'
 const flattedCityList = []
 ;(cityGroupData?.zpData?.cityGroup ?? []).forEach(it => {
@@ -498,11 +500,6 @@ const llmListDecisionByJobId = new Map()
 const llmListAnalyzedJobIds = new Set()
 /** 已判定为跳过（unknown / 不标记）的岗位，避免每轮重复判定 */
 const llmListSkippedJobIds = new Set()
-/**
- * AI 模式下「计薪方式不在白名单」但策略为标记类的职位。
- * 它们不送模型，由详情流程直接按薪资不合适处理。
- */
-const llmSalaryTypeMismatchJobIds = new Set()
 
 /**
  * 把一次 AI 判定落库，返回记录 id。
@@ -1224,14 +1221,21 @@ async function toRecommendPage (hooks) {
                 // so just set those job which city is not suit to blockJobNotSuit
                 // to skip view detail
 
-                // 计薪方式白名单是确定性硬门槛；类型内的薪资范围仍由详情流程
-                // （正则模式）或模型（AI 模式）判定，避免在列表阶段抢走其它维度
-                // 的标记优先级（例如公司黑名单的 BOSS 标记）。
+                // 正则模式：已知类型不在白名单时按薪资策略处理；类型未知只有在
+                // 用户填写了期望范围时才直接跳过，且永远不标记。
+                // AI 模式：不做任何本地薪资拦截，全部交给模型。
                 const salaryTypeMismatchIds = pickSalaryTypeMismatchJobIds(jobListData, {
                   ...salaryFilterConfig,
                   expectSalaryNotMatchStrategy
                 })
+                const salaryUnparsableIds = pickSalaryUnparsableJobIds(jobListData, {
+                  ...salaryFilterConfig,
+                  expectSalaryNotMatchStrategy
+                })
                 if (!isLlmJobFilterEnabled) {
+                  for (const id of salaryUnparsableIds) {
+                    blockJobNotSuit.add(id)
+                  }
                   if (expectSalaryNotMatchStrategy === MarkAsNotSuitOp.NO_OP) {
                     for (const id of salaryTypeMismatchIds) {
                       blockJobNotSuit.add(id)
@@ -1239,34 +1243,7 @@ async function toRecommendPage (hooks) {
                   }
                 }
                 if (isLlmJobFilterEnabled) {
-                  // AI 全权判定城市/经验/薪资范围；但计薪方式白名单是硬门槛，
-                  // 未勾选类型的职位不送模型，标记类留给详情流程。
-                  for (const id of salaryTypeMismatchIds) {
-                    if (
-                      isMarkableNotSuitStrategy(expectSalaryNotMatchStrategy) &&
-                      (strategyScopeOptionWhenMarkSalaryNotMatch === StrategyScopeOptionWhenMarkJobNotMatch.ALL_JOB ||
-                        !enableCompanyAllowList ||
-                        jobListData.some(
-                          (it) =>
-                            it.encryptJobId === id &&
-                            [...expectCompanySet].some((name) =>
-                              it.brandName?.toLowerCase?.()?.includes(name.toLowerCase())
-                            )
-                        ))
-                    ) {
-                      llmSalaryTypeMismatchJobIds.add(id)
-                    } else {
-                      blockJobNotSuit.add(id)
-                    }
-                  }
-                  await classifyLlmListJobs(
-                    jobListData.filter(
-                      (it) =>
-                        !llmSalaryTypeMismatchJobIds.has(it.encryptJobId) &&
-                        !blockJobNotSuit.has(it.encryptJobId)
-                    ),
-                    hooks
-                  )
+                  await classifyLlmListJobs(jobListData, hooks)
                 } else {
                   const cityMismatchIds = pickCityMismatchJobIds(jobListData, {
                     expectCityList,
@@ -1305,17 +1282,6 @@ async function toRecommendPage (hooks) {
               }
               function getTempTargetJobIndexToCheckDetail () {
                 if (isLlmJobFilterEnabled) {
-                  // 计薪方式硬门槛：未勾选类型且策略为标记类时，先进入详情执行标记。
-                  const salaryTypeMismatchIndex = jobListData.findIndex(
-                    (it) =>
-                      llmSalaryTypeMismatchJobIds.has(it.encryptJobId) &&
-                      !blockJobNotSuit.has(it.encryptJobId) &&
-                      !blockBossNotNewChat.has(it.encryptBossId) &&
-                      !blockBossNotActive.has(it.encryptBossId)
-                  )
-                  if (salaryTypeMismatchIndex >= 0) {
-                    return salaryTypeMismatchIndex
-                  }
                   return jobListData.findIndex(it => {
                     if (
                       llmListSkippedJobIds.has(it.encryptJobId) ||
@@ -1387,7 +1353,8 @@ async function toRecommendPage (hooks) {
                             MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_LOCAL
                           ].includes(expectSalaryNotMatchStrategy) &&
                           strategyScopeOptionWhenMarkSalaryNotMatch === StrategyScopeOptionWhenMarkJobNotMatch.ALL_JOB
-                        ) ? !checkIfSalarySuit(it.salaryDesc) : false
+                        ) ? resolveJobSalaryType(parseSalary(it.salaryDesc)) !== null &&
+                          !checkIfSalarySuit(it.salaryDesc) : false
                       ) || (
                         // enter job detail to mark as not suit for company name filter
                         !!blockCompanyNameRegExp &&
@@ -1716,6 +1683,10 @@ async function toRecommendPage (hooks) {
                         }
                       }
                     },
+                    async salaryUnparsable() {
+                      // 薪酬无法解析：只跳过，绝不标记
+                      blockJobNotSuit.add(targetJobData.jobInfo.encryptId)
+                    },
                     async salary() {
                       blockJobNotSuit.add(targetJobData.jobInfo.encryptId)
                       if (expectSalaryNotMatchStrategy === MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_LOCAL || !await page.$('.job-detail-box .job-detail-operate .not-suitable')) {
@@ -1763,18 +1734,6 @@ async function toRecommendPage (hooks) {
                   }
 
                   if (isLlmJobFilterEnabled) {
-                    // 计薪方式硬门槛优先于模型判定：这些职位在列表阶段就被排除，
-                    // 进详情只是为了按薪资策略执行本地/BOSS 标记。
-                    if (llmSalaryTypeMismatchJobIds.has(targetJobData.jobInfo.encryptId)) {
-                      notSuitReasonCodes.push(MarkAsNotSuitReason.JOB_SALARY_NOT_SUIT)
-                      const previousMatchMethod = notSuitMarkContext.matchMethod
-                      notSuitMarkContext.matchMethod = JobMatchMethod.STRING_OR_REGEX
-                      await notSuitConditionHandleMap.salary()
-                      notSuitMarkContext.matchMethod = previousMatchMethod
-                      blockJobNotSuit.add(targetJobData.jobInfo.encryptId)
-                      continue continueFind
-                    }
-
                     const llmListDecision = llmListDecisionByJobId.get(
                       targetJobData.jobInfo.encryptId
                     )
@@ -1894,7 +1853,8 @@ async function toRecommendPage (hooks) {
                         city: expectCityNotMatchStrategy,
                         workExp: expectWorkExpNotMatchStrategy,
                         jobDetail: jobNotMatchStrategy,
-                        salary: expectSalaryNotMatchStrategy
+                        salary: expectSalaryNotMatchStrategy,
+                        salaryUnparsable: MarkAsNotSuitOp.NO_OP
                       }
                     )
                   )

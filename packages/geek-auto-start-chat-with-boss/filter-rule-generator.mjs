@@ -26,9 +26,18 @@ export const RULE_FIELD_DEFAULTS = Object.freeze({
   expectCompanies: '',
   blockCompanyNameRegExpStr: '',
   expectCityList: [],
+  expectSalaryTypeList: [1],
   expectSalaryLow: null,
   expectSalaryHigh: null,
   expectSalaryCalculateWay: 1,
+  expectSalaryMonthYuanLow: null,
+  expectSalaryMonthYuanHigh: null,
+  expectSalaryWeekYuanLow: null,
+  expectSalaryWeekYuanHigh: null,
+  expectSalaryDayYuanLow: null,
+  expectSalaryDayYuanHigh: null,
+  expectSalaryHourYuanLow: null,
+  expectSalaryHourYuanHigh: null,
   expectWorkExpList: [],
   jobDetailRegExpMatchLogic: 1,
   expectJobNameRegExpStr: '',
@@ -56,9 +65,18 @@ export const RULE_FIELD_LABELS = {
   expectCompanies: '期望投递公司',
   blockCompanyNameRegExpStr: '不希望投递公司正则',
   expectCityList: '工作地',
+  expectSalaryTypeList: '计薪方式',
   expectSalaryLow: '薪资下限',
   expectSalaryHigh: '薪资上限',
   expectSalaryCalculateWay: '薪资计算方式',
+  expectSalaryMonthYuanLow: '元/月薪资下限',
+  expectSalaryMonthYuanHigh: '元/月薪资上限',
+  expectSalaryWeekYuanLow: '元/周薪资下限',
+  expectSalaryWeekYuanHigh: '元/周薪资上限',
+  expectSalaryDayYuanLow: '元/天薪资下限',
+  expectSalaryDayYuanHigh: '元/天薪资上限',
+  expectSalaryHourYuanLow: '元/时薪资下限',
+  expectSalaryHourYuanHigh: '元/时薪资上限',
   expectWorkExpList: '工作经验',
   jobDetailRegExpMatchLogic: '职位详情正则匹配逻辑',
   expectJobNameRegExpStr: '职位名称正则',
@@ -114,12 +132,24 @@ const REGEX_FIELDS = new Set([
 ])
 const ARRAY_FIELDS = new Set(['expectCityList', 'expectWorkExpList'])
 const NEGATION_AWARE_FIELDS = new Set(['expectJobNameRegExpStr', 'expectJobDescRegExpStr'])
-const NUMBER_FIELDS = new Set(['expectSalaryLow', 'expectSalaryHigh'])
+const NUMBER_FIELDS = new Set([
+  'expectSalaryLow',
+  'expectSalaryHigh',
+  'expectSalaryMonthYuanLow',
+  'expectSalaryMonthYuanHigh',
+  'expectSalaryWeekYuanLow',
+  'expectSalaryWeekYuanHigh',
+  'expectSalaryDayYuanLow',
+  'expectSalaryDayYuanHigh',
+  'expectSalaryHourYuanLow',
+  'expectSalaryHourYuanHigh'
+])
 
 function defaultFields() {
   return {
     ...RULE_FIELD_DEFAULTS,
     expectCityList: [...RULE_FIELD_DEFAULTS.expectCityList],
+    expectSalaryTypeList: [...RULE_FIELD_DEFAULTS.expectSalaryTypeList],
     expectWorkExpList: [...RULE_FIELD_DEFAULTS.expectWorkExpList]
   }
 }
@@ -363,6 +393,17 @@ export const RULE_GENERATION_EXAMPLES = Object.freeze([
       expectJobDescRegExpStr: '微服务',
       jobDetailRegExpMatchLogic: 1
     }
+  },
+  {
+    用户要求: '杭州的前端实习，日薪 1000-1200，在校生。',
+    输出: {
+      expectCityList: ['杭州'],
+      expectSalaryTypeList: [4],
+      expectSalaryDayYuanLow: 1000,
+      expectSalaryDayYuanHigh: 1200,
+      expectWorkExpList: ['在校生'],
+      expectJobTypeRegExpStr: '前端开发工程师'
+    }
   }
 ])
 
@@ -373,8 +414,11 @@ function buildRuleGenerationSystemPrompt() {
   ).join('\n')
   return [
     '你是职位筛选规则生成器。根据用户的自然语言要求，只输出严格 JSON 对象，不要 Markdown，不要解释。',
-    '只允许这些键：expectCompanies、blockCompanyNameRegExpStr、expectCityList、expectSalaryLow、' +
-      'expectSalaryHigh、expectSalaryCalculateWay、expectWorkExpList、jobDetailRegExpMatchLogic、' +
+    '只允许这些键：expectCompanies、blockCompanyNameRegExpStr、expectCityList、expectSalaryTypeList、' +
+      'expectSalaryLow、expectSalaryHigh、expectSalaryCalculateWay、expectSalaryMonthYuanLow、' +
+      'expectSalaryMonthYuanHigh、expectSalaryWeekYuanLow、expectSalaryWeekYuanHigh、' +
+      'expectSalaryDayYuanLow、expectSalaryDayYuanHigh、expectSalaryHourYuanLow、' +
+      'expectSalaryHourYuanHigh、expectWorkExpList、jobDetailRegExpMatchLogic、' +
       'expectJobNameRegExpStr、expectJobTypeRegExpStr、expectJobDescRegExpStr、' +
       'markAsNotActiveSelectedTimeRange。',
     '',
@@ -384,9 +428,15 @@ function buildRuleGenerationSystemPrompt() {
       '用户说“不要外包 / 不要某类公司”时忽略这项公司条件，不要编造公司名或外包关键词正则。',
     '- expectCityList：工作地，字符串数组。必须取自下面的「城市目录」，用不带“市”的简称（杭州，不是杭州市）。' +
       '用户没限定城市、或说“全国”，就省略。',
-    '- expectSalaryCalculateWay：1=月薪，2=年包（总包）。用户没说明且给的是 K 数就取 1。',
-    '- expectSalaryLow / expectSalaryHigh：数字，**单位随计算方式变**——月薪(1)是 K（千元）：“月薪 20K”写 20；' +
+    '- expectSalaryTypeList：要投递的计薪方式数组，1=月薪 K、2=元/月、3=元/周、4=元/天、5=元/时。' +
+      '用户说“日薪/周薪/时薪/元每月”时加入对应类型；没提薪资格式就写 [1]。至少一项。',
+    '- expectSalaryCalculateWay：1=月薪，2=年包（总包）。只作用于类型 1；用户没说明且给的是 K 数就取 1。',
+    '- expectSalaryLow / expectSalaryHigh：类型 1 的数字，**单位随计算方式变**——月薪(1)是 K（千元）：“月薪 20K”写 20；' +
       '年包(2)是万元：“年薪 30 万”写 30，不要写成 300。只给一侧就只写那一侧，另一侧省略；上限不得小于下限。',
+    '- expectSalaryMonthYuanLow/High、expectSalaryWeekYuanLow/High、expectSalaryDayYuanLow/High、' +
+      'expectSalaryHourYuanLow/High：类型 2-5 的期望范围，单位分别是元/月、元/周、元/天、元/时。' +
+      'BOSS 薪酬都是双端区间；用户说“日薪 1000-1200”就写 expectSalaryDayYuanLow=1000、High=1200，' +
+      '不要把元/天写成 K。单值或“以上/以下”也只填已知的一侧。',
     '- expectWorkExpList：只能从下面的「工作经验可选项」里原样挑选，不要写“3年以上”“应届”这类自己的说法。' +
       '用户说的是区间或“以上/以下”，就把被覆盖到的所有选项都列出来（“3 年以上”→ 3-5年、5-10年、10年以上）。' +
       '“经验不限”是岗位自己标注无经验要求，只有用户明确接受这类岗位时才选。不限制经验就省略。',
@@ -496,6 +546,26 @@ export function normalizeRuleGenerationResult(payload, options = {}) {
       continue
     }
 
+    if (key === 'expectSalaryTypeList') {
+      if (!Array.isArray(value)) {
+        errors.push(`${RULE_FIELD_LABELS[key]}必须是数组，已重置默认值`)
+        continue
+      }
+      const normalized = [
+        ...new Set(
+          value
+            .map(Number)
+            .filter((it) => Number.isInteger(it) && it >= 1 && it <= 5)
+        )
+      ].sort((a, b) => a - b)
+      if (!normalized.length) {
+        errors.push(`${RULE_FIELD_LABELS[key]}至少选择一项，已重置默认值`)
+        continue
+      }
+      fields[key] = normalized
+      continue
+    }
+
     if (ARRAY_FIELDS.has(key)) {
       if (!Array.isArray(value) || !value.every((it) => typeof it === 'string')) {
         errors.push(`${RULE_FIELD_LABELS[key]}必须是字符串数组，已重置默认值`)
@@ -595,31 +665,87 @@ export function parseAndNormalizeRuleGeneration(content, options = {}) {
  * 另外给“单位可能写错”报个警——月薪是 K、年包是万，模型最容易把年包按 K 写（30 万写成 300）。
  * 只报告、不改值：改了就等于替用户猜数字。
  */
-function normalizeSalaryRange(fields, errors) {
-  for (const key of ['expectSalaryLow', 'expectSalaryHigh']) {
-    if (typeof fields[key] === 'number') fields[key] = Math.round(fields[key] * 100) / 100
+const SALARY_RANGE_PAIRS = Object.freeze([
+  {
+    low: 'expectSalaryLow',
+    high: 'expectSalaryHigh',
+    unit: 'K/万',
+    limit: (fields) =>
+      fields.expectSalaryCalculateWay === 2
+        ? SALARY_SUSPICIOUS_ABOVE.annual
+        : SALARY_SUSPICIOUS_ABOVE.month
+  },
+  {
+    low: 'expectSalaryMonthYuanLow',
+    high: 'expectSalaryMonthYuanHigh',
+    unit: '元/月',
+    limit: () => SALARY_SUSPICIOUS_ABOVE.monthYuan
+  },
+  {
+    low: 'expectSalaryWeekYuanLow',
+    high: 'expectSalaryWeekYuanHigh',
+    unit: '元/周',
+    limit: () => SALARY_SUSPICIOUS_ABOVE.weekYuan
+  },
+  {
+    low: 'expectSalaryDayYuanLow',
+    high: 'expectSalaryDayYuanHigh',
+    unit: '元/天',
+    limit: () => SALARY_SUSPICIOUS_ABOVE.dayYuan
+  },
+  {
+    low: 'expectSalaryHourYuanLow',
+    high: 'expectSalaryHourYuanHigh',
+    unit: '元/时',
+    limit: () => SALARY_SUSPICIOUS_ABOVE.hourYuan
   }
-  const { expectSalaryLow: low, expectSalaryHigh: high } = fields
-  if (typeof low === 'number' && typeof high === 'number' && low > high) {
-    fields.expectSalaryLow = high
-    fields.expectSalaryHigh = low
-    errors.push('薪资下限大于上限，已互换')
-  }
+])
 
-  const isAnnual = fields.expectSalaryCalculateWay === 2
-  const limit = isAnnual ? SALARY_SUSPICIOUS_ABOVE.annual : SALARY_SUSPICIOUS_ABOVE.month
-  for (const key of ['expectSalaryLow', 'expectSalaryHigh']) {
-    const value = fields[key]
-    if (typeof value === 'number' && value > limit) {
+function normalizeSalaryRange(fields, errors) {
+  for (const pair of SALARY_RANGE_PAIRS) {
+    for (const key of [pair.low, pair.high]) {
+      if (typeof fields[key] === 'number') fields[key] = Math.round(fields[key] * 100) / 100
+    }
+    const low = fields[pair.low]
+    const high = fields[pair.high]
+    if (typeof low === 'number' && typeof high === 'number' && low > high) {
+      fields[pair.low] = high
+      fields[pair.high] = low
       errors.push(
-        `${RULE_FIELD_LABELS[key]} ${value} 偏大，请确认单位：${isAnnual ? '年包按万元(W)' : '月薪按 K'}填写`
+        pair.unit === 'K/万'
+          ? '薪资下限大于上限，已互换'
+          : `${pair.unit} 薪资下限大于上限，已互换`
       )
+    }
+    const limit = typeof pair.limit === 'function' ? pair.limit(fields) : pair.limit
+    for (const key of [pair.low, pair.high]) {
+      const value = fields[key]
+      if (typeof value === 'number' && value > limit) {
+        errors.push(
+          `${RULE_FIELD_LABELS[key]} ${value} 偏大，请确认单位：${pair.unit === 'K/万' ? (fields.expectSalaryCalculateWay === 2 ? '年包按万元(W)' : '月薪按 K') : `按 ${pair.unit}`}填写`
+        )
+      }
     }
   }
 }
 
 /** 现实里很少出现的量级；超过就提醒一下单位，不当成错误。 */
-const SALARY_SUSPICIOUS_ABOVE = Object.freeze({ month: 300, annual: 200 })
+const SALARY_SUSPICIOUS_ABOVE = Object.freeze({
+  month: 300,
+  annual: 200,
+  monthYuan: 200000,
+  weekYuan: 100000,
+  dayYuan: 100000,
+  hourYuan: 10000
+})
+
+const SALARY_TYPE_LABELS = {
+  1: '月薪 K',
+  2: '元/月',
+  3: '元/周',
+  4: '元/天',
+  5: '元/时'
+}
 
 /** 预览：把完整字段值转成可读文本，供 UI 展示。 */
 export function describeRuleFields(fields = {}) {
@@ -630,7 +756,11 @@ export function describeRuleFields(fields = {}) {
     if (value === null || value === undefined || value === '') {
       display = unavailableReason ?? '未设置'
     } else if (Array.isArray(value)) {
-      display = value.length ? value.join('、') : (unavailableReason ?? '未设置')
+      display = value.length
+        ? key === 'expectSalaryTypeList'
+          ? value.map((it) => SALARY_TYPE_LABELS[it] ?? String(it)).join('、')
+          : value.join('、')
+        : (unavailableReason ?? '未设置')
     } else if (key === 'expectSalaryCalculateWay') {
       display = Number(value) === 2 ? '年包' : '月薪'
     } else if (key === 'jobDetailRegExpMatchLogic') {
@@ -640,8 +770,8 @@ export function describeRuleFields(fields = {}) {
     } else {
       display = String(value)
     }
-    const isSalaryBound = key === 'expectSalaryLow' || key === 'expectSalaryHigh'
-    const label = isSalaryBound
+    const isLegacySalaryBound = key === 'expectSalaryLow' || key === 'expectSalaryHigh'
+    const label = isLegacySalaryBound
       ? `${RULE_FIELD_LABELS[key]}（${salaryUnit}）`
       : (RULE_FIELD_LABELS[key] ?? key)
     return { key, label, value: display }

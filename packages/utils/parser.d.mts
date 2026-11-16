@@ -7,7 +7,7 @@ export function formatCompanyScale(low: number | null, high: number | null): str
 /**
  * 「20-35k·14薪」→ { low: 20, high: 35, month: 14, type: 1 }
  * 「1000-1200元/天」→ { low: 1000, high: 1200, month: null, type: 4 }
- * 「面议」→ 所有字段为 null
+ * 只接受双端区间；「200元/天」「面议」→ 所有字段为 null
  */
 export function parseSalary(str: string): {
   low: number | null
@@ -17,7 +17,7 @@ export function parseSalary(str: string): {
   type: number | null
 }
 
-/** 按 `salaryType` 把职位薪资回显为 K / 元/月 / 元/周 / 元/天 / 元/时；无法解析时回退 `salaryDesc` */
+/** 按 `salaryType` 把职位薪资回显为 K / 元/月 / 元/周 / 元/天 / 元/时；数值不完整或无法解析时回退 `salaryDesc` */
 export function formatJobSalary(jobSalary?: {
   salaryType?: number | null
   salaryLow?: number | null

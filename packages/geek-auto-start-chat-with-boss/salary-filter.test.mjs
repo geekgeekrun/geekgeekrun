@@ -97,24 +97,6 @@ describe('多计薪方式：先判类型，再按类型区间比较', () => {
     expect(suit('300-500元/天', 50, 60, MONTH, [1])).toBe(false)
   })
 
-  it('单值日薪按 low=high 比较', () => {
-    expect(
-      suitType('200元/天', [4], { [SalaryType.DAY_YUAN]: { low: 100, high: 300 } })
-    ).toBe(true)
-    expect(
-      suitType('200元/天', [4], { [SalaryType.DAY_YUAN]: { low: 201, high: 300 } })
-    ).toBe(false)
-  })
-
-  it('单边开放时薪按另一侧不设限比较', () => {
-    expect(
-      suitType('100元/时以上', [5], { [SalaryType.HOUR_YUAN]: { low: 80 } })
-    ).toBe(true)
-    expect(
-      suitType('100元/时以上', [5], { [SalaryType.HOUR_YUAN]: { high: 99 } })
-    ).toBe(false)
-  })
-
   it('元/月与 K/月是两种类型，不混用区间', () => {
     expect(
       suitType('10000-15000元/月', [2], {

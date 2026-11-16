@@ -1,8 +1,10 @@
 import { parseSalary } from '@geekgeekrun/sqlite-plugin/dist/utils/parser.js'
 import { isBossNotActive } from './boss-activeness.mjs'
 import {
+  isAnySalaryRangeConfigured,
   isSalaryFilterDimensionEnabled,
   isSalarySuit,
+  isSalaryTypeAllowed,
   resolveJobSalaryType
 } from './salary-filter.mjs'
 
@@ -196,19 +198,21 @@ export function evaluateJobForRegexFilters({ job, config = {}, skipMissingFields
   }
 
   // 薪资
-  if (
-    isSalaryFilterDimensionEnabled({
-      ...config,
-      allowedTypes: config.expectSalaryTypeList
-    })
-  ) {
+  const salaryDimensionEnabled = isSalaryFilterDimensionEnabled({
+    ...config,
+    allowedTypes: config.expectSalaryTypeList
+  })
+  if (salaryDimensionEnabled) {
     const jobSalary = getJobSalary(normalized)
-    if (!jobSalary) {
-      if (skipMissingFields) addSkipped('SALARY_UNKNOWN')
-      else addReason('SALARY_UNPARSABLE', '职位未提供可解析薪资')
-    } else if (resolveJobSalaryType(jobSalary) === null) {
-      addReason('SALARY_UNPARSABLE', normalized.salaryDesc || '薪资为空')
+    const jobType = jobSalary ? resolveJobSalaryType(jobSalary) : null
+    if (jobType === null) {
+      // 类型未知不参与类型白名单；只有用户填了期望范围时才按“无法解析”处理
+      if (isAnySalaryRangeConfigured({ ...config, allowedTypes: config.expectSalaryTypeList })) {
+        if (skipMissingFields) addSkipped('SALARY_UNKNOWN')
+        else addReason('SALARY_UNPARSABLE', normalized.salaryDesc || '薪资为空')
+      }
     } else if (
+      !isSalaryTypeAllowed(jobType, config.expectSalaryTypeList) ||
       !isSalarySuit({
         jobSalary,
         expectLow: config.expectSalaryLow,

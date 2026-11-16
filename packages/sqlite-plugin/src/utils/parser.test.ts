@@ -113,38 +113,12 @@ describe('parseSalary', () => {
     expect(parseSalary(text)).toEqual({ low, high, month: null, type })
   })
 
-  it('parses single-value yuan salary', () => {
-    expect(parseSalary('200元/天')).toEqual({
-      low: 200,
-      high: 200,
-      month: null,
-      type: SalaryType.DAY_YUAN
-    })
-  })
-
-  it('parses open-ended yuan salary', () => {
-    expect(parseSalary('100元/时以上')).toEqual({
-      low: 100,
-      high: null,
-      month: null,
-      type: SalaryType.HOUR_YUAN
-    })
-    expect(parseSalary('200元/天以下')).toEqual({
-      low: null,
-      high: 200,
-      month: null,
-      type: SalaryType.DAY_YUAN
-    })
-  })
-
-  it('parses open-ended K salary', () => {
-    expect(parseSalary('100K以上')).toEqual({
-      low: 100,
-      high: null,
-      month: null,
-      type: SalaryType.MONTH_K
-    })
-  })
+  it.each(['200元/天', '100元/时以上', '200元/天以下', '100K以上'])(
+    'does not recognize single-value/open-ended salary %s',
+    (text) => {
+      expect(parseSalary(text)).toEqual({ low: null, high: null, month: null, type: null })
+    }
+  )
 
   it('does not parse "1-2万" as a known type', () => {
     expect(parseSalary('1-2万')).toEqual({ low: null, high: null, month: null, type: null })
@@ -172,9 +146,11 @@ describe('formatJobSalary', () => {
     expect(formatJobSalary({ salaryType, salaryLow, salaryHigh })).toBe(expected)
   })
 
-  it('formats open-ended ranges', () => {
-    expect(formatJobSalary({ salaryType: 4, salaryLow: 200 })).toBe('200元/天以上')
-    expect(formatJobSalary({ salaryType: 4, salaryHigh: 200 })).toBe('200元/天以下')
+  it('falls back when only one bound is present', () => {
+    expect(
+      formatJobSalary({ salaryType: 4, salaryLow: 200, salaryDesc: '200元/天' })
+    ).toBe('200元/天')
+    expect(formatJobSalary({ salaryType: 4, salaryHigh: 200 })).toBe('')
   })
 
   it('treats legacy null type with numbers as K', () => {
