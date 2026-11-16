@@ -2,7 +2,6 @@ import { describe, it, expect, afterEach } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { WebSocket } from 'ws'
 import { bootstrapDaemonService, type DaemonServiceHandle } from '../index.js'
 
@@ -19,7 +18,8 @@ import { bootstrapDaemonService, type DaemonServiceHandle } from '../index.js'
  * - 用户停止 ⇒ 结论仍是 USER_STOPPED，不重启——压过任务的任何上报。
  */
 
-const REPORT_MODULE = fileURLToPath(new URL('../../../utils/exit-report.mjs', import.meta.url))
+// ESM import() 只接受 URL；Windows 绝对路径（D:\...）会被当成协议，必须用 file://
+const REPORT_MODULE = new URL('../../../utils/exit-report.mjs', import.meta.url).href
 
 const started: DaemonServiceHandle[] = []
 const tempDirs: string[] = []
@@ -125,7 +125,11 @@ async function startPuppet(h: DaemonServiceHandle, dir: string, workerId: string
 }
 
 describe('被终止前先上报原因', () => {
-  it('**外部终止：结论是「被外部终止」（上报的），可重启，并确实重启**', async () => {
+  // Windows 的 process.kill 直接 TerminateProcess，不会触发傀儡的 SIGTERM 处理函数，
+  // 因此「先上报再退出」只能在 POSIX 上验证。
+  it.skipIf(process.platform === 'win32')(
+    '**外部终止：结论是「被外部终止」（上报的），可重启，并确实重启**',
+    async () => {
     const { handle, dir } = await boot()
     const { messages, ws } = collect(handle)
     await startPuppet(handle, dir, 'wreport')

@@ -236,7 +236,9 @@ export function findProcessesMatching(marker) {
       .map((line) => line.trim())
       .filter((line) => (isWindows ? line : line.includes(marker)))
       .map((line) => Number.parseInt(line, 10))
-      .filter((pid) => Number.isFinite(pid) && pid !== process.pid)
+      // Windows：marker 本身就在 PowerShell 的命令串里，PowerShell 会匹配到自己。
+      // 排除查询进程与当前进程，避免「marker 不存在」也返回一个 pid。
+      .filter((pid) => Number.isFinite(pid) && pid !== process.pid && pid !== result.pid)
   } catch {
     return []
   }

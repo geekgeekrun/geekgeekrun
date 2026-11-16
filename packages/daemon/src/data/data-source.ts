@@ -42,3 +42,24 @@ export async function getDataSource(): Promise<DataSource> {
 export function resetDataSourceForTest(): void {
   dataSourcePromise = null
 }
+
+/**
+ * 关闭数据库连接。
+ *
+ * 守护进程退出时必须调用：`better-sqlite3` 在 Windows 上会一直持有文件句柄，
+ * 不 destroy 的话删库/覆盖安装/临时目录清理都会 `EBUSY`。worker 都是经 HTTP
+ * 访问守护进程，不直接开库，所以守护进程关闭即可安全断开。
+ */
+export async function closeDataSource(): Promise<void> {
+  if (!dataSourcePromise) return
+  const pending = dataSourcePromise
+  dataSourcePromise = null
+  try {
+    const dataSource = await pending
+    if (dataSource.isInitialized) {
+      await dataSource.destroy()
+    }
+  } catch {
+    // 初始化失败/已关闭：没有可释放的连接
+  }
+}

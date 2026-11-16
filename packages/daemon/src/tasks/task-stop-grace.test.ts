@@ -78,7 +78,8 @@ describe('用户主动停止的宽限期', () => {
     expect(USER_STOP_GRACE_MS).toBeLessThan(STOP_GRACE_MS)
   })
 
-  it('先发 SIGTERM，4 秒内不补刀，到点才强杀', () => {
+  // Windows 的 killTree 走 process.kill / taskkill，不调用 child.kill；这条只适用于 POSIX。
+  it.skipIf(process.platform === 'win32')('先发 SIGTERM，4 秒内不补刀，到点才强杀', () => {
     const { kill } = seedWorker('wgrace')
     svc.stopTask('wgrace')
 

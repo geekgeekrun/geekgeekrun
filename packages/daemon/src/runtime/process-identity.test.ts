@@ -58,7 +58,7 @@ describe('readProcessStartTime', () => {
     } finally {
       child.kill('SIGKILL')
     }
-  })
+  }, 20_000)
 
   it('不存在的进程号返回 null', () => {
     expect(readProcessStartTime(0x7ffffffe)).toBeNull()

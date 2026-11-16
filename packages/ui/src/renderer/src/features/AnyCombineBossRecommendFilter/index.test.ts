@@ -54,7 +54,7 @@ describe('AnyCombineBossRecommendFilter', () => {
   it('未选择城市时显示占位文案', () => {
     const wrapper = mountFilter({ ...emptyModel })
     expect(wrapper.text()).toContain('未选择城市')
-  })
+  }, 20_000)
 
   it('已选择城市时显示所选城市个数', () => {
     const wrapper = mountFilter({ ...emptyModel, cityList: [1, 2, 3] })

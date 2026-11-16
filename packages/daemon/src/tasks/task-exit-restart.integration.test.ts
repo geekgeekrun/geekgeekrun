@@ -112,7 +112,9 @@ async function waitForRestart(workerId: string, oldPid: number) {
   }, 7000)
 }
 
-describe('外部终止任务进程（系统任务管理器 / kill）', () => {
+// Windows 的 process.kill 不是 POSIX 信号：TerminateProcess 不会执行 SIGTERM 处理函数，
+// 也拿不到 143 / SIGKILL 这类退出码。这条路径只能在 POSIX 上验证。
+describe.skipIf(process.platform === 'win32')('外部终止任务进程（系统任务管理器 / kill）', () => {
   it('**SIGTERM + 以 143 退出 → 异常退出，并自动重启**（修复后的 worker）', async () => {
     await start('w143', PUPPET_EXIT_143)
     const oldPid = pidOf('w143')!

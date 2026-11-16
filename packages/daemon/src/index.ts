@@ -27,6 +27,7 @@ import { startLivenessSupervisor } from './lifecycle/liveness-supervisor.js'
 import { acquireSingletonLock } from './runtime/singleton.js'
 import { readScheduleCount } from './lifecycle/schedules.js'
 import { sessionOwner } from './shared/task-model.js'
+import { closeDataSource } from './data/data-source.js'
 
 export { EVENTS_PATH }
 export { getLockFilePath, readLockFile, removeLockFile } from './runtime/lock-file.js'
@@ -236,6 +237,8 @@ export async function bootstrapDaemonService(
     removeLockFile(lockFilePath)
     await events.close()
     await app.close()
+    // 释放 better-sqlite3 文件句柄；Windows 上不释放会让临时目录删除/覆盖安装 EBUSY
+    await closeDataSource()
   }
 
   idleSupervisor = new IdleSupervisor({

@@ -70,7 +70,7 @@ describe('MainLayout/index', () => {
   it('渲染侧边栏结构与当前版本信息', async () => {
     const wrapper = await mountLayout()
     const text = wrapper.text()
-    expect(text).toContain('当前版本: 0.17.4(41)')
+    expect(text).toContain('当前版本: 0.17.5(42)')
     expect(text).toContain('项目首页')
     expect(text).toContain('反馈问题')
   })
