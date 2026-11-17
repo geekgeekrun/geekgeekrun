@@ -70,4 +70,5 @@
 - 2026-11-17 真实 mock 职位：从数据库按元/月、元/周、元/天、元/时各抽 3 条真实职位写入 `jobs.json`（共 12 条），保留真实职位名/公司/薪资/地址/描述，不使用「示例公司」假数据。
 - 2026-11-17 真实 mock 职位脱敏：职位/招聘者/公司/地址 id 换 `mock-*`，招聘者统一「招聘者」；**职位描述原样保留、经纬度保留**，公司名/地址/职位名保留；共 12 条。原文与经纬度从 `~/.geekgeekrun/storage/public.db` 的 `job_info_change_log` 最新快照恢复，`~/.geekgeekrun - 1` 与 `~/.geekgeekrun - 0` 未命中这 12 个 job id。
 - 2026-11-18 原有 50 条恢复：三个运行时库的 `job_info_change_log` 只能匹配 1 条原有职位；其余 49 条历史快照不存在，已用三个库的 154 条完整职位重填（30 前端 + 20 其他），保留指定 12 条；`job-source.mjs`/`generate-initial-jobs.mjs` 同步取消描述脱敏与经纬度丢弃。
+- 2026-11-18 mock 数据源回退：DB 不存在、读取失败或没有可用职位时，`auto` 回退 `jobs.json`，`db` 模式报错；`MOCK_JOBS_MIN_COUNT` 默认 1（只要有职位就用库），调高后才按最小条数回退；README 同步。
 - 配置页的 `el-input-number` 在 Element Plus 2.8 中 `aria-disabled` 只在 `onMounted` 写入；配置页与向导都用 `:key` 在勾选状态变化时重挂载输入框。
