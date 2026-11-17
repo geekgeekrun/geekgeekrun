@@ -60,28 +60,17 @@ function pickDistrict(address, cityName) {
   return district === cityName ? '' : district
 }
 
-/** 职位描述里可能夹带官网、邮箱、手机号，mock 数据统一抹掉 */
-function redactContactInfo(text) {
-  if (typeof text !== 'string') return text
-  return text
-    .replace(/https?:\/\/[^\s"'<>]+/g, '[链接已隐藏]')
-    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[邮箱已隐藏]')
-    .replace(/(?<!\d)1[3-9]\d{9}(?!\d)/g, '[手机号已隐藏]')
-}
-
 /** 只在 mock 里存在的地址 id，避免把真实 encryptAddressId 带出去 */
 function createMockAddressId(index) {
   return `mock-address-${String(index).padStart(4, '0')}`
 }
 
-/** 地图 URL、经纬度会精确定位到公司，页面用不到，直接不返回 */
+/** 地图图片 URL 页面用不到，直接不返回；经纬度保留 */
 const DROP_JOB_FIELDS = [
   'staticMapUrl',
   'pcStaticMapUrl',
   'baiduStaticMapUrl',
-  'baiduPcStaticMapUrl',
-  'longitude',
-  'latitude'
+  'baiduPcStaticMapUrl'
 ]
 
 export function runQuery(dbPath, sql) {
@@ -254,7 +243,7 @@ export function buildJobs(rows, jobCount) {
       encryptUserId,
       encryptAddressId: createMockAddressId(jobs.length + 1),
       invalidStatus: false,
-      postDescription: redactContactInfo(job.postDescription),
+      postDescription: job.postDescription,
       showSkills: skills
     }
     for (const key of DROP_JOB_FIELDS) delete jobInfoForMock[key]
