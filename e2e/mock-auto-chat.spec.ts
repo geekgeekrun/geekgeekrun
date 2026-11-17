@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test'
 import type { ElectronApplication, Page } from '@playwright/test'
 import fs from 'node:fs'
+import path from 'node:path'
 import { createIsolatedRuntimeDir, launchApp, closeApp } from './fixtures/electron-app'
 import {
   resolveTestChromiumPath,
@@ -16,13 +17,14 @@ import { startMockBossSite, seedBossConfig, type MockBossSite } from './fixtures
  * 与 auto-start-chat.spec.ts 的区别：那条只断言浏览器起停，这条真的让 worker
  * 打开 mock 职位页、筛选、点「立即沟通」，并由 mock 站点的 /mock/state 证明确实
  * 收到了 friend/add 请求。测试运行时目录是空的，所以 mock 站点固定使用仓库内置的
- * `data/jobs.json`（50 条脱敏职位，30 条前端 + 20 条其他）。
+ * `data/jobs.json`（当前 62 条，具体数量以文件为准）。
  */
 const chromiumPath = resolveTestChromiumPath()
+const bundledJobsCount = JSON.parse(
+  fs.readFileSync(path.resolve('packages/mock-boss-site/data/jobs.json'), 'utf8')
+).jobs.length
 
 const START_BUTTON = '保存配置，并开始求职！'
-const STOP_BUTTON = '结束任务'
-const RUNNING_TEXT = '正在运行中'
 
 test.describe('自动开聊：mock BOSS 站点投递', () => {
   test.skip(!chromiumPath, '需要 Playwright Chromium：npx playwright install chromium')
@@ -44,7 +46,7 @@ test.describe('自动开聊：mock BOSS 站点投递', () => {
   test.beforeEach(async () => {
     const state = await mockSite.state()
     expect(state.source).toBe('json')
-    expect(state.total).toBe(50)
+    expect(state.total).toBe(bundledJobsCount)
     expect(state.error).toBeNull()
     await mockSite.reset()
 
@@ -89,8 +91,9 @@ test.describe('自动开聊：mock BOSS 站点投递', () => {
 
   test('启动后会向 mock 职位发起一次开聊', async () => {
     await page.getByRole('button', { name: START_BUTTON, exact: false }).click()
-    await expect(page.getByText(RUNNING_TEXT)).toBeVisible({ timeout: 20_000 })
 
+    // 本用例只验证「真的投递到了 mock 站点」；运行遮罩与停止流程由
+    // run-stop-lifecycle.spec.ts 覆盖。
     await expect
       .poll(async () => (await mockSite.state()).chatRequests, {
         timeout: 120_000,
@@ -101,8 +104,5 @@ test.describe('自动开聊：mock BOSS 站点投递', () => {
 
     const state = await mockSite.state()
     expect(state.lastChatJobId).toMatch(/^mock-job-\d{4}$/)
-
-    await page.getByRole('button', { name: STOP_BUTTON, exact: false }).click()
-    await expect(page.getByText(RUNNING_TEXT)).toBeHidden({ timeout: 20_000 })
   })
 })

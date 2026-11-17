@@ -372,6 +372,51 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     ).toBeDisabled()
   })
 
+  test('多计薪方式：五种类型都能保存并回填', async () => {
+    const savedSalary = {
+      expectSalaryTypeList: [1, 2, 3, 4, 5],
+      expectSalaryLow: 20,
+      expectSalaryHigh: 35,
+      expectSalaryMonthYuanLow: 10000,
+      expectSalaryMonthYuanHigh: 15000,
+      expectSalaryWeekYuanLow: 1000,
+      expectSalaryWeekYuanHigh: 1200,
+      expectSalaryDayYuanLow: 1000,
+      expectSalaryDayYuanHigh: 1200,
+      expectSalaryHourYuanLow: 100,
+      expectSalaryHourYuanHigh: 500
+    }
+    await launchWithBoss(savedSalary)
+    await expect(page.getByRole('button', { name: '仅保存配置' })).toBeVisible()
+
+    const expectedValues = [
+      [1, '20', '35'],
+      [2, '10000', '15000'],
+      [3, '1000', '1200'],
+      [4, '1000', '1200'],
+      [5, '100', '500']
+    ] as const
+
+    for (const [type, low, high] of expectedValues) {
+      await expect(
+        page.locator(`[data-salary-type="${type}"] input[type="checkbox"]`)
+      ).toBeChecked()
+      const inputs = page.locator(`[data-salary-type="${type}"] .el-input-number input`)
+      await expect(inputs.nth(0)).toHaveValue(low)
+      await expect(inputs.nth(1)).toHaveValue(high)
+    }
+
+    await page.getByRole('button', { name: '仅保存配置' }).click()
+    await expect(page.locator('.el-message', { hasText: '配置保存成功' })).toBeVisible({
+      timeout: 10_000
+    })
+
+    const saved = readSavedBoss()
+    for (const [key, value] of Object.entries(savedSalary)) {
+      expect(saved[key]).toEqual(value)
+    }
+  })
+
   test('旧公司名单文件迁移进 boss.json 并写入配置版本', async () => {
     await launchWithBoss(
       { configVersion: 0 },
