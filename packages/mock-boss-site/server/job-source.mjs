@@ -1,8 +1,9 @@
 /**
  * Mock 页面的职位数据源。
  *
- * 默认直接只读查询本程序的运行时职位库；库不存在或没有可用记录时，
- * 回退到 `data/jobs.json`（随仓库提交的脱敏初始数据）。E2E 用
+ * 默认直接只读查询本程序的运行时职位库；库不存在、读取失败或没有可用
+ * 职位时回退到 `data/jobs.json`（随仓库提交的初始数据）。只要库里有
+ * 可用职位就用库；`MOCK_JOBS_MIN_COUNT`（默认 1）可调高这个下限。E2E 用
  * `MOCK_JOBS_SOURCE=json` 强制走内置数据，保证空运行时目录也能跑。
  *
  * 每次请求命中缓存就复用，过期（默认 5s）后重新读取。
@@ -24,6 +25,7 @@ const BUNDLED_JOBS_PATH = path.join(
 )
 
 const DEFAULT_JOB_COUNT = 300
+const DEFAULT_MIN_JOBS = 1
 const DEFAULT_CACHE_MS = 5000
 
 let cache = null
@@ -349,9 +351,13 @@ export function loadMockJobs() {
 
   try {
     const jobCount = Math.max(10, Number(process.env.MOCK_JOBS_COUNT) || DEFAULT_JOB_COUNT)
+    const minJobs = Math.max(1, Number(process.env.MOCK_JOBS_MIN_COUNT) || DEFAULT_MIN_JOBS)
     const jobs = buildJobs(readRows(dbPath, jobCount), jobCount)
-    if (jobs.length === 0) {
-      throw new Error('职位库里没有可用的完整职位记录（需要职位、招聘者、公司三份数据齐全）')
+    if (jobs.length < minJobs) {
+      throw new Error(
+        `职位库里可用职位不足：需要至少 ${minJobs} 条，只有 ${jobs.length} 条` +
+          '（可调小 MOCK_JOBS_MIN_COUNT，或用 MOCK_JOBS_SOURCE=json）'
+      )
     }
     return cacheAndReturn(buildDataset(jobs, { source: 'db', dbPath }))
   } catch (err) {

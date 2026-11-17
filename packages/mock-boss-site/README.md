@@ -5,12 +5,12 @@
 
 职位数据默认由 dev server **直接只读查询本程序的运行时职位库**
 （`server/job-source.mjs`）；库不存在或没有可用记录时，回退到仓库内置的
-`data/jobs.json`（50 条脱敏初始职位，E2E 的空库场景就靠它）。不写数据库；
+`data/jobs.json`（当前 62 条初始职位，E2E 的空库场景就靠它）。不写数据库；
 库里有新职位，刷新页面即可看到（默认 5 秒缓存）。
 
 脱敏在读取 / 生成时完成：招聘者姓名统一成「招聘者」，头像与公司 logo 丢弃，
-职位 / 招聘者 / 公司 / 地址 id 换成 `mock-*`，地图 URL、经纬度、公司介绍、
-职位描述里的邮箱 / 手机号 / 外链移除。
+职位 / 招聘者 / 公司 / 地址 id 换成 `mock-*`；职位描述、经纬度、公司名、
+地址、职位名保留；地图 URL、公司介绍移除。
 
 详情里的 BOSS 活跃度取自 `boss_active_status_record` 的 `lastActiveStatus`
 （同一 BOSS 取最新一条）；没有记录或值为空时返回 `null`，页面不展示，
@@ -36,6 +36,7 @@ pnpm --filter mock-boss-site dev
 | `MOCK_JOBS_DB` | `$GEEKGEEKRUN_HOME/storage/public.db` | 直接指定要读的 `.db` 文件 |
 | `MOCK_BOSS_CONFIG` | 空 | 筛选预览使用的配置路径；配置页「测试筛选条件」会指向临时配置文件 |
 | `MOCK_JOBS_COUNT` | `300` | 读库时最多取多少个职位（JSON 模式不截断）；配置页「测试筛选条件」拉起的预览实例固定取 500 |
+| `MOCK_JOBS_MIN_COUNT` | `1` | 读库时至少要有多少条可用职位；默认 1 表示只要有职位就用库，低于该值时 `auto` 回退 JSON、`db` 模式报错 |
 | `MOCK_JOBS_CACHE_MS` | `5000` | 数据缓存时长；设为 `0` 则每次请求都重读 |
 
 > 读库依赖本机的 `sqlite3` 命令行工具；没有的话先安装（macOS 自带）。
@@ -43,8 +44,9 @@ pnpm --filter mock-boss-site dev
 
 ### 内置初始数据
 
-`data/jobs.json` 由 `scripts/generate-initial-jobs.mjs` 从本机职位库随机抽取
+`data/jobs.json` 默认由 `scripts/generate-initial-jobs.mjs` 从本机职位库随机抽取
 50 条（默认 30 条前端开发工程师 + 20 条其他职位），再复用同一套构建逻辑脱敏。
+当前仓库内的文件为 62 条（50 条生成 + 12 条指定真实职位）；重新生成会覆盖为 50 条。
 需要重新生成时：
 
 ```bash
