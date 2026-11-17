@@ -61,5 +61,5 @@ BOSS 直聘上的兼职/实习岗位常用 `10000-15000元/月`、`1000-1200元/
 - **utils / sqlite-plugin / daemon**：`utils/parser.mjs` 与 `d.mts`；`sqlite-plugin` 与 `daemon` 的枚举、`JobInfo` 实体、`V*` 视图类型、迁移与新列；落库函数 `saveJobInfoFromRecommendPage`。
 - **geek-auto-start-chat-with-boss**：`salary-filter.mjs`（比较口径）、`filter-evaluator.mjs`、`job-prefilter.mjs`、`index.mjs`（列表/详情/AI 模式）、`filter-condition-snapshot.mjs`、`filter-rule-generator.mjs`、`filter-prompt-builder.mjs`、默认配置模板。
 - **ui**：职位筛选配置页、`NotSuitStrategyCard`、`PromptWizardDialog`/`PromptAuthoringPanel`、`JobLibrary`/`StartChatRecord`/`MarkAsNotSuitRecord`/`JobInfoSnapshot`、`buildBossConfigFromPayload` 与 `FILTER_RULE_FIELD_KEYS`。
-- **mock / 测试**：`mock-boss-site` 增加日/周/时/元月样例岗位与预览判定；`salary-filter.test.mjs`、`filter-evaluator.test.mjs`、`filter-rule-generator.test.mjs`、`filter-condition-snapshot.test.mjs`、配置页 E2E。
+- **mock / 测试**：`mock-boss-site` 的预览契约覆盖日/周/时/元月判定，但 `jobs.json` **不加入**这些示例岗位（它们会出现在测试筛选/模拟运行页面）；格式解析与筛选由单测、配置页 E2E 覆盖。`salary-filter.test.mjs`、`filter-evaluator.test.mjs`、`filter-rule-generator.test.mjs`、`filter-condition-snapshot.test.mjs`、配置页 E2E。
 - **兼容性**：旧 `boss.json` 缺省按 `[1]`；旧 `job_info` 行 `salaryType=null` 按类型 1 读取；`configVersion` 保持 `1`。
