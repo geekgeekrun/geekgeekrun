@@ -245,6 +245,85 @@ const dayAllowed = buildFilterPreview(
 ).previews['mock-job-0001']
 assert.equal(dayAllowed.fieldMatches.salary, true)
 
+// 五种计薪方式：区间相交 → 开聊；区间不相交 → 按策略跳过；未勾选 → 薪资不合适
+const salaryCases = [
+  {
+    type: 1,
+    desc: '20-35K',
+    range: { expectSalaryLow: 30, expectSalaryHigh: 40 },
+    miss: { expectSalaryLow: 36, expectSalaryHigh: 50 }
+  },
+  {
+    type: 2,
+    desc: '10000-15000元/月',
+    range: { expectSalaryMonthYuanLow: 12000, expectSalaryMonthYuanHigh: 20000 },
+    miss: { expectSalaryMonthYuanLow: 15001, expectSalaryMonthYuanHigh: 30000 }
+  },
+  {
+    type: 3,
+    desc: '1000-1200元/周',
+    range: { expectSalaryWeekYuanLow: 1100, expectSalaryWeekYuanHigh: 1500 },
+    miss: { expectSalaryWeekYuanLow: 1201, expectSalaryWeekYuanHigh: 2000 }
+  },
+  {
+    type: 4,
+    desc: '1000-1200元/天',
+    range: { expectSalaryDayYuanLow: 1100, expectSalaryDayYuanHigh: 1500 },
+    miss: { expectSalaryDayYuanLow: 1201, expectSalaryDayYuanHigh: 2000 }
+  },
+  {
+    type: 5,
+    desc: '100-500元/时',
+    range: { expectSalaryHourYuanLow: 300, expectSalaryHourYuanHigh: 800 },
+    miss: { expectSalaryHourYuanLow: 501, expectSalaryHourYuanHigh: 1000 }
+  }
+]
+
+for (const { type, desc, range, miss } of salaryCases) {
+  const typedJob = {
+    ...job,
+    listItem: { ...job.listItem, salaryDesc: desc },
+    detail: {
+      ...job.detail,
+      jobInfo: { ...job.detail.jobInfo, salaryDesc: desc }
+    }
+  }
+  const matched = buildFilterPreview(
+    [typedJob],
+    config({
+      expectSalaryTypeList: [type],
+      expectSalaryNotMatchStrategy: 3,
+      ...range
+    })
+  ).previews['mock-job-0001']
+  assert.equal(matched.fieldMatches.salary, true, `${desc} should match salary`)
+  assert.equal(matched.action, 'chat', `${desc} should chat`)
+
+  const mismatched = buildFilterPreview(
+    [typedJob],
+    config({
+      expectSalaryTypeList: [type],
+      expectSalaryNotMatchStrategy: 3,
+      ...miss
+    })
+  ).previews['mock-job-0001']
+  assert.equal(mismatched.fieldMatches.salary, false, `${desc} should not match salary`)
+  assert.equal(mismatched.action, 'skip', `${desc} should skip on salary mismatch`)
+  assert.ok(
+    mismatched.reasons.some((reason) => reason.code === 'SALARY_MISMATCH'),
+    `${desc} should report SALARY_MISMATCH`
+  )
+
+  if (type !== 1) {
+    const notAllowed = buildFilterPreview([typedJob], config()).previews['mock-job-0001']
+    assert.equal(notAllowed.fieldMatches.salary, false, `${desc} should fail default [1]`)
+    assert.ok(
+      notAllowed.reasons.some((reason) => reason.code === 'SALARY_MISMATCH'),
+      `${desc} should report SALARY_MISMATCH under default [1]`
+    )
+  }
+}
+
 // 类型未知：没填范围时放行、不判定；填了范围时只跳过、不标记
 const negotiableJob = {
   ...job,
