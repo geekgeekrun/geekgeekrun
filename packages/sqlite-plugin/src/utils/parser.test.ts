@@ -113,6 +113,26 @@ describe('parseSalary', () => {
     expect(parseSalary(text)).toEqual({ low, high, month: null, type })
   })
 
+  it.each([
+    { text: '10000 - 15000 元 / 月', type: SalaryType.MONTH_YUAN, low: 10000, high: 15000 },
+    { text: '10000 至 15000 元／月', type: SalaryType.MONTH_YUAN, low: 10000, high: 15000 },
+    { text: '1000 - 1200 元 / 周', type: SalaryType.WEEK_YUAN, low: 1000, high: 1200 },
+    { text: '1000- 1200元/ 天', type: SalaryType.DAY_YUAN, low: 1000, high: 1200 },
+    { text: '100 - 500 元 / 时', type: SalaryType.HOUR_YUAN, low: 100, high: 500 },
+    { text: '100 - 500 元 / 小时', type: SalaryType.HOUR_YUAN, low: 100, high: 500 },
+    { text: '15 K - 20 K', type: SalaryType.MONTH_K, low: 15, high: 20 }
+  ])('accepts spaces around range separators and units: $text', ({ text, type, low, high }) => {
+    expect(parseSalary(text)).toEqual({ low, high, month: null, type })
+  })
+
+  it.each([
+    '10,000-15,000元/月',
+    '10 000-15 000元/月',
+    '10000－15000元/月'
+  ])('does not normalize thousands separators or full-width hyphens: %s', (text) => {
+    expect(parseSalary(text)).toEqual({ low: null, high: null, month: null, type: null })
+  })
+
   it.each(['200元/天', '100元/时以上', '200元/天以下', '100K以上'])(
     'does not recognize single-value/open-ended salary %s',
     (text) => {

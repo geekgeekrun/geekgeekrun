@@ -225,3 +225,82 @@ describe('pickSalaryUnparsableJobIds（只在填写范围时跳过）', () => {
     expect(pickSalaryUnparsableJobIds(jobs, { expectSalaryTypeList: [1] })).toEqual([])
   })
 })
+
+describe('五种计薪方式的列表预筛', () => {
+  const jobs = [
+    { encryptJobId: 'k', salaryDesc: '20-35K' },
+    { encryptJobId: 'month', salaryDesc: '10000-15000元/月' },
+    { encryptJobId: 'week', salaryDesc: '1000-1200元/周' },
+    { encryptJobId: 'day', salaryDesc: '1000-1200元/天' },
+    { encryptJobId: 'hour', salaryDesc: '100-500元/时' },
+    { encryptJobId: 'single', salaryDesc: '200元/天' },
+    { encryptJobId: 'negotiable', salaryDesc: '面议' }
+  ]
+  const allTypes = [1, 2, 3, 4, 5]
+  const matchingRanges = {
+    expectSalaryLow: 30,
+    expectSalaryHigh: 40,
+    expectSalaryMonthYuanLow: 12000,
+    expectSalaryMonthYuanHigh: 20000,
+    expectSalaryWeekYuanLow: 1100,
+    expectSalaryWeekYuanHigh: 1500,
+    expectSalaryDayYuanLow: 1100,
+    expectSalaryDayYuanHigh: 1500,
+    expectSalaryHourYuanLow: 300,
+    expectSalaryHourYuanHigh: 800
+  }
+
+  it('全部类型且区间都相交时，只挑出无法解析的薪酬', () => {
+    expect(
+      pickSalaryMismatchJobIds(jobs, {
+        expectSalaryTypeList: allTypes,
+        ...matchingRanges
+      })
+    ).toEqual(['single', 'negotiable'])
+  })
+
+  it('全部类型且不填区间时，薪资维度不参与', () => {
+    expect(pickSalaryMismatchJobIds(jobs, { expectSalaryTypeList: allTypes })).toEqual([])
+  })
+
+  it('类型白名单只挑已知类型，不把无法解析的薪酬算进去', () => {
+    expect(
+      pickSalaryTypeMismatchJobIds(jobs, {
+        expectSalaryTypeList: [1],
+        ...matchingRanges
+      })
+    ).toEqual(['month', 'week', 'day', 'hour'])
+  })
+
+  it.each([
+    ['月薪 K', 'k', { expectSalaryLow: 36, expectSalaryHigh: 50 }],
+    [
+      '元/月',
+      'month',
+      { expectSalaryMonthYuanLow: 15001, expectSalaryMonthYuanHigh: 30000 }
+    ],
+    ['元/周', 'week', { expectSalaryWeekYuanLow: 1201, expectSalaryWeekYuanHigh: 2000 }],
+    ['元/天', 'day', { expectSalaryDayYuanLow: 1201, expectSalaryDayYuanHigh: 2000 }],
+    ['元/时', 'hour', { expectSalaryHourYuanLow: 501, expectSalaryHourYuanHigh: 1000 }]
+  ])('%s 的区间不相交时只挑出该类型（以及无法解析的薪酬）', (_label, id, miss) => {
+    expect(
+      pickSalaryMismatchJobIds(jobs, {
+        expectSalaryTypeList: allTypes,
+        ...matchingRanges,
+        ...miss
+      })
+    ).toEqual([id, 'single', 'negotiable'])
+  })
+
+  it('无法解析的薪酬只在任一已选区间存在时挑出', () => {
+    expect(
+      pickSalaryUnparsableJobIds(jobs, {
+        expectSalaryTypeList: [5],
+        expectSalaryHourYuanLow: 300
+      })
+    ).toEqual(['single', 'negotiable'])
+    expect(
+      pickSalaryUnparsableJobIds(jobs, { expectSalaryTypeList: [5] })
+    ).toEqual([])
+  })
+})

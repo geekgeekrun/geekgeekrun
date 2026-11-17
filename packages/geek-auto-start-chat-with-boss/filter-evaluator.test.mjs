@@ -431,3 +431,89 @@ describe('多计薪方式薪资判定', () => {
     expect(result.matched).toBe(true)
   })
 })
+
+describe('五种计薪方式在详情判定里的投递结果', () => {
+  const CASES = [
+    {
+      type: 1,
+      desc: '20-35K',
+      range: { expectSalaryLow: 30, expectSalaryHigh: 40 },
+      miss: { expectSalaryLow: 36, expectSalaryHigh: 50 }
+    },
+    {
+      type: 2,
+      desc: '10000-15000元/月',
+      range: { expectSalaryMonthYuanLow: 12000, expectSalaryMonthYuanHigh: 20000 },
+      miss: { expectSalaryMonthYuanLow: 15001, expectSalaryMonthYuanHigh: 30000 }
+    },
+    {
+      type: 3,
+      desc: '1000-1200元/周',
+      range: { expectSalaryWeekYuanLow: 1100, expectSalaryWeekYuanHigh: 1500 },
+      miss: { expectSalaryWeekYuanLow: 1201, expectSalaryWeekYuanHigh: 2000 }
+    },
+    {
+      type: 4,
+      desc: '1000-1200元/天',
+      range: { expectSalaryDayYuanLow: 1100, expectSalaryDayYuanHigh: 1500 },
+      miss: { expectSalaryDayYuanLow: 1201, expectSalaryDayYuanHigh: 2000 }
+    },
+    {
+      type: 5,
+      desc: '100-500元/时',
+      range: { expectSalaryHourYuanLow: 300, expectSalaryHourYuanHigh: 800 },
+      miss: { expectSalaryHourYuanLow: 501, expectSalaryHourYuanHigh: 1000 }
+    }
+  ]
+  const jobOf = (salaryDesc) => ({
+    jobName: '前端',
+    positionName: '前端',
+    postDescription: 'Vue',
+    salaryDesc
+  })
+
+  it.each(CASES)('$desc：区间相交投递', ({ type, desc, range }) => {
+    const result = evaluateJobForRegexFilters({
+      job: jobOf(desc),
+      config: { expectSalaryTypeList: [type], ...range }
+    })
+    expect(result.matched).toBe(true)
+    expect(reasonCodes(result)).not.toContain('SALARY_MISMATCH')
+  })
+
+  it.each(CASES)('$desc：区间不相交不投并登记薪资不合适', ({ type, desc, miss }) => {
+    const result = evaluateJobForRegexFilters({
+      job: jobOf(desc),
+      config: { expectSalaryTypeList: [type], ...miss }
+    })
+    expect(result.matched).toBe(false)
+    expect(reasonCodes(result)).toContain('SALARY_MISMATCH')
+  })
+
+  it.each(CASES)('$desc：类型未勾选不投', ({ type, desc, range }) => {
+    const otherType = type === 1 ? 2 : 1
+    const result = evaluateJobForRegexFilters({
+      job: jobOf(desc),
+      config: { expectSalaryTypeList: [otherType], ...range }
+    })
+    expect(result.matched).toBe(false)
+    expect(reasonCodes(result)).toContain('SALARY_MISMATCH')
+  })
+
+  it.each(CASES)('$desc：勾选但未填区间不设限', ({ type, desc }) => {
+    const result = evaluateJobForRegexFilters({
+      job: jobOf(desc),
+      config: { expectSalaryTypeList: [type] }
+    })
+    expect(result.matched).toBe(true)
+  })
+
+  it('类型未知时，任一所选类型的区间都算已配置薪资筛选', () => {
+    const result = evaluateJobForRegexFilters({
+      job: jobOf('面议'),
+      config: { expectSalaryTypeList: [5], expectSalaryHourYuanLow: 100 }
+    })
+    expect(result.matched).toBe(false)
+    expect(reasonCodes(result)).toContain('SALARY_UNPARSABLE')
+  })
+})

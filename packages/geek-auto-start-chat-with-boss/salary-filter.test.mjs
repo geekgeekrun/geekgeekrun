@@ -7,7 +7,8 @@ import {
   normalizeAllowedSalaryTypes,
   resolveJobSalaryType,
   toJobInterval,
-  isSalarySuit
+  isSalarySuit,
+  buildSalaryTypeRanges
 } from './salary-filter.mjs'
 import { parseSalary } from '@geekgeekrun/utils/parser.mjs'
 import { SalaryCalculateWay, SalaryType } from '@geekgeekrun/sqlite-plugin/dist/enums.js'
@@ -121,6 +122,114 @@ describe('多计薪方式：先判类型，再按类型区间比较', () => {
         [SalaryType.DAY_YUAN]: { low: 1201, high: null }
       })
     ).toBe(false)
+  })
+})
+
+describe('四种元计薪方式逐一类比较', () => {
+  const TYPE_CASES = [
+    {
+      type: SalaryType.MONTH_YUAN,
+      desc: '10000-15000元/月',
+      lowField: 'expectSalaryMonthYuanLow',
+      highField: 'expectSalaryMonthYuanHigh',
+      jobHigh: 15000,
+      range: { low: 12000, high: 20000 },
+      disjoint: { low: 15001, high: null }
+    },
+    {
+      type: SalaryType.WEEK_YUAN,
+      desc: '1000-1200元/周',
+      lowField: 'expectSalaryWeekYuanLow',
+      highField: 'expectSalaryWeekYuanHigh',
+      jobHigh: 1200,
+      range: { low: 1100, high: 1500 },
+      disjoint: { low: 1201, high: null }
+    },
+    {
+      type: SalaryType.DAY_YUAN,
+      desc: '1000-1200元/天',
+      lowField: 'expectSalaryDayYuanLow',
+      highField: 'expectSalaryDayYuanHigh',
+      jobHigh: 1200,
+      range: { low: 1100, high: 1500 },
+      disjoint: { low: 1201, high: null }
+    },
+    {
+      type: SalaryType.HOUR_YUAN,
+      desc: '100-500元/时',
+      lowField: 'expectSalaryHourYuanLow',
+      highField: 'expectSalaryHourYuanHigh',
+      jobHigh: 500,
+      range: { low: 300, high: 800 },
+      disjoint: { low: 501, high: null }
+    }
+  ]
+
+  it.each(TYPE_CASES)(
+    '$desc：区间相交投递、不相交不投、端点相碰投递、未填区间不设限',
+    ({ type, desc, jobHigh, range, disjoint }) => {
+      expect(suitType(desc, [type], { [type]: range })).toBe(true)
+      expect(suitType(desc, [type], { [type]: disjoint })).toBe(false)
+      expect(suitType(desc, [type], { [type]: { low: null, high: null } })).toBe(true)
+      expect(suitType(desc, [type], { [type]: { low: jobHigh, high: null } })).toBe(true)
+      expect(suitType(desc, [type], { [type]: { low: disjoint.low, high: null } })).toBe(false)
+    }
+  )
+
+  it.each(TYPE_CASES)('$desc：类型未勾选时无论区间都投不出去', ({ type, desc, range }) => {
+    expect(suitType(desc, [1], { [type]: range })).toBe(false)
+  })
+
+  it.each(TYPE_CASES)('$desc：只使用本类型的区间，不串用其它类型', ({ type, desc }) => {
+    expect(
+      suitType(desc, [type, SalaryType.MONTH_K], {
+        [SalaryType.MONTH_K]: { low: 1, high: 2 }
+      })
+    ).toBe(true)
+  })
+
+  it.each(TYPE_CASES)(
+    '$desc：isAnySalaryRangeConfigured 只统计已勾选类型的区间',
+    ({ type, lowField, highField }) => {
+      expect(
+        isAnySalaryRangeConfigured({
+          allowedTypes: [type],
+          [lowField]: 1,
+          [highField]: 2
+        })
+      ).toBe(true)
+      expect(
+        isAnySalaryRangeConfigured({
+          allowedTypes: [SalaryType.MONTH_K],
+          [lowField]: 1,
+          [highField]: 2
+        })
+      ).toBe(false)
+    }
+  )
+
+  it('buildSalaryTypeRanges 映射五种类型的扁平字段', () => {
+    expect(
+      buildSalaryTypeRanges({
+        expectSalaryLow: 20,
+        expectSalaryHigh: 35,
+        expectSalaryCalculateWay: MONTH,
+        expectSalaryMonthYuanLow: 10000,
+        expectSalaryMonthYuanHigh: 15000,
+        expectSalaryWeekYuanLow: 1000,
+        expectSalaryWeekYuanHigh: 1200,
+        expectSalaryDayYuanLow: 1000,
+        expectSalaryDayYuanHigh: 1200,
+        expectSalaryHourYuanLow: 100,
+        expectSalaryHourYuanHigh: 500
+      })
+    ).toEqual({
+      [SalaryType.MONTH_K]: { low: 20, high: 35, calculateWay: MONTH },
+      [SalaryType.MONTH_YUAN]: { low: 10000, high: 15000 },
+      [SalaryType.WEEK_YUAN]: { low: 1000, high: 1200 },
+      [SalaryType.DAY_YUAN]: { low: 1000, high: 1200 },
+      [SalaryType.HOUR_YUAN]: { low: 100, high: 500 }
+    })
   })
 })
 
