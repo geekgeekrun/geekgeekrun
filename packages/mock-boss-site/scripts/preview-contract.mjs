@@ -484,6 +484,36 @@ assert.equal(ai.mode, 'ai')
 assert.equal(ai.previews['mock-job-0001'].action, 'unknown')
 assert.equal(ai.previews['mock-job-0001'].willOpenDetail, null)
 
+// 工作经验特殊文案：在校生 -> x天/周 x个月，应届生 -> 在校/应届
+const withExperience = (experienceName) => ({
+  ...job,
+  listItem: { ...job.listItem, jobExperience: experienceName },
+  detail: {
+    ...job.detail,
+    jobInfo: { ...job.detail.jobInfo, experienceName }
+  }
+})
+const inSchool = buildFilterPreview(
+  [withExperience('4天/周 3个月')],
+  config({ expectWorkExpList: ['在校生'] })
+).previews['mock-job-0001']
+assert.equal(inSchool.fieldMatches.experience, true)
+assert.equal(inSchool.action, 'chat')
+
+const inSchoolUnderFresh = buildFilterPreview(
+  [withExperience('4天/周 3个月')],
+  config({ expectWorkExpList: ['应届生'] })
+).previews['mock-job-0001']
+assert.equal(inSchoolUnderFresh.fieldMatches.experience, false)
+assert.ok(inSchoolUnderFresh.reasons.some((reason) => reason.code === 'WORK_EXP_MISMATCH'))
+
+const fresh = buildFilterPreview(
+  [withExperience('在校/应届')],
+  config({ expectWorkExpList: ['应届生'] })
+).previews['mock-job-0001']
+assert.equal(fresh.fieldMatches.experience, true)
+assert.equal(fresh.action, 'chat')
+
 // AI 模式对五种薪资类型都不做本地判定：全部返回 unknown，不标记、不跳过
 for (const desc of [
   '20-35K',

@@ -53,6 +53,8 @@ test.describe('自动开聊：负向与薪资标记策略', () => {
   let kJobId = ''
   let outsideJobId = ''
   let monthJobId = ''
+  let inSchoolJobId = ''
+  let freshJobId = ''
   let kJobCity = ''
 
   test.beforeAll(async () => {
@@ -99,6 +101,52 @@ test.describe('自动开聊：负向与薪资标记策略', () => {
     }
     outsideJobId = 'mock-job-9001'
 
+    const inSchoolJob = JSON.parse(JSON.stringify(kJob))
+    inSchoolJob.listItem = {
+      ...inSchoolJob.listItem,
+      encryptJobId: 'mock-job-9002',
+      encryptBossId: 'mock-boss-9002',
+      encryptBrandId: 'mock-brand-9002',
+      jobName: '在校实习岗位',
+      jobExperience: '4天/周 3个月'
+    }
+    inSchoolJob.detail.jobInfo = {
+      ...inSchoolJob.detail.jobInfo,
+      encryptId: 'mock-job-9002',
+      encryptUserId: 'mock-boss-9002',
+      encryptAddressId: 'mock-address-9002',
+      jobName: '在校实习岗位',
+      experienceName: '4天/周 3个月'
+    }
+    inSchoolJob.detail.brandComInfo = {
+      ...inSchoolJob.detail.brandComInfo,
+      encryptBrandId: 'mock-brand-9002'
+    }
+    inSchoolJobId = 'mock-job-9002'
+
+    const freshJob = JSON.parse(JSON.stringify(kJob))
+    freshJob.listItem = {
+      ...freshJob.listItem,
+      encryptJobId: 'mock-job-9003',
+      encryptBossId: 'mock-boss-9003',
+      encryptBrandId: 'mock-brand-9003',
+      jobName: '应届岗位',
+      jobExperience: '在校/应届'
+    }
+    freshJob.detail.jobInfo = {
+      ...freshJob.detail.jobInfo,
+      encryptId: 'mock-job-9003',
+      encryptUserId: 'mock-boss-9003',
+      encryptAddressId: 'mock-address-9003',
+      jobName: '应届岗位',
+      experienceName: '在校/应届'
+    }
+    freshJob.detail.brandComInfo = {
+      ...freshJob.detail.brandComInfo,
+      encryptBrandId: 'mock-brand-9003'
+    }
+    freshJobId = 'mock-job-9003'
+
     const negotiableJob = JSON.parse(JSON.stringify(kJob))
     negotiableJob.listItem = {
       ...negotiableJob.listItem,
@@ -129,7 +177,7 @@ test.describe('自动开聊：负向与薪资标记策略', () => {
       JSON.stringify({
         seed: 0,
         counts: { other: 5 },
-        jobs: [negotiableJob, outsideJob, kJob, monthJob, dayJob]
+        jobs: [negotiableJob, outsideJob, kJob, monthJob, dayJob, inSchoolJob, freshJob]
       })
     )
     mockSite = await startMockBossSite({ jobsPath })
@@ -143,7 +191,7 @@ test.describe('自动开聊：负向与薪资标记策略', () => {
   test.beforeEach(async () => {
     const state = await mockSite.state()
     expect(state.source).toBe('json')
-    expect(state.total).toBe(5)
+    expect(state.total).toBe(7)
     expect(state.error).toBeNull()
     await mockSite.reset()
   })
@@ -180,6 +228,8 @@ test.describe('自动开聊：负向与薪资标记策略', () => {
     state: Awaited<ReturnType<MockBossSite['state']>>
   }> {
     await launchForConfig(overrides)
+    // 上一条用例的 worker 可能还有在途请求，启动前再清一次，避免读到陈旧开聊
+    await mockSite.reset()
     await page.getByRole('button', { name: START_BUTTON, exact: false }).click()
     await expect(page.getByRole('button', { name: STOP_BUTTON, exact: false })).toBeVisible({
       timeout: 60_000
@@ -281,6 +331,37 @@ test.describe('自动开聊：负向与薪资标记策略', () => {
     })
     expect(state.lastChatJobId).toBe(kJobId)
     expect(salaryDesc).toMatch(/K/i)
+  })
+
+  test('在校生匹配 x天/周 x个月 的职位', async () => {
+    const { salaryDesc, state } = await chatOnce({
+      expectSalaryTypeList: [1],
+      expectSalaryLow: 20,
+      expectSalaryHigh: 35,
+      expectWorkExpList: ['在校生']
+    })
+    expect(state.lastChatJobId).toBe(inSchoolJobId)
+    expect(salaryDesc).toMatch(/K/i)
+    const detailResponse = await fetch(
+      `${mockSite.baseUrl}/wapi/zpgeek/job/detail.json?jobId=${encodeURIComponent(inSchoolJobId)}`
+    )
+    const detail = await detailResponse.json()
+    expect(detail.zpData.jobInfo.experienceName).toBe('4天/周 3个月')
+  })
+
+  test('应届生匹配在校/应届的职位', async () => {
+    const { state } = await chatOnce({
+      expectSalaryTypeList: [1],
+      expectSalaryLow: 20,
+      expectSalaryHigh: 35,
+      expectWorkExpList: ['应届生']
+    })
+    expect(state.lastChatJobId).toBe(freshJobId)
+    const detailResponse = await fetch(
+      `${mockSite.baseUrl}/wapi/zpgeek/job/detail.json?jobId=${encodeURIComponent(freshJobId)}`
+    )
+    const detail = await detailResponse.json()
+    expect(detail.zpData.jobInfo.experienceName).toBe('在校/应届')
   })
 
   test('空白名单：worker 弹出提示并终止，不投递任何职位', async () => {

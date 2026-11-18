@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import presetJobs from './filter-test-preset-jobs.json' assert { type: 'json' }
 import { evaluateJobForRegexFilters } from './filter-evaluator.mjs'
 import { isBossNotActive } from './boss-activeness.mjs'
+import { matchesWorkExperience } from './work-exp-filter.mjs'
 import { isSalarySuit } from './salary-filter.mjs'
 import { parseSalary } from '@geekgeekrun/sqlite-plugin/dist/utils/parser'
 
@@ -44,7 +45,7 @@ function legacyReasonCodes(job, config) {
   if (config.expectCityList?.length && !config.expectCityList.includes(job.cityName)) {
     codes.push('CITY_MISMATCH')
   }
-  if (config.expectWorkExpList?.length && !config.expectWorkExpList.includes(job.jobExperience)) {
+  if (config.expectWorkExpList?.length && !matchesWorkExperience(job.jobExperience, config.expectWorkExpList)) {
     codes.push('WORK_EXP_MISMATCH')
   }
   if (config.expectDegreeList?.length && !config.expectDegreeList.includes(job.degreeName)) {
@@ -429,6 +430,49 @@ describe('多计薪方式薪资判定', () => {
       config: { expectSalaryTypeList: [1, 2, 3, 4, 5] }
     })
     expect(result.matched).toBe(true)
+  })
+})
+
+describe('工作经验特殊文案', () => {
+  const jobOf = (jobExperience) => ({
+    jobName: '前端',
+    positionName: '前端',
+    postDescription: 'Vue',
+    jobExperience
+  })
+  const config = (expectWorkExpList) => ({
+    expectWorkExpList,
+    expectSalaryTypeList: [1, 2, 3, 4, 5]
+  })
+
+  it('在校生匹配 x天/周 x个月，不匹配在校/应届', () => {
+    const inSchool = evaluateJobForRegexFilters({
+      job: jobOf('4天/周 3个月'),
+      config: config(['在校生'])
+    })
+    expect(inSchool.matched).toBe(true)
+
+    const fresh = evaluateJobForRegexFilters({
+      job: jobOf('在校/应届'),
+      config: config(['在校生'])
+    })
+    expect(fresh.matched).toBe(false)
+    expect(reasonCodes(fresh)).toContain('WORK_EXP_MISMATCH')
+  })
+
+  it('应届生匹配在校/应届，不匹配 x天/周 x个月', () => {
+    const fresh = evaluateJobForRegexFilters({
+      job: jobOf('在校/应届'),
+      config: config(['应届生'])
+    })
+    expect(fresh.matched).toBe(true)
+
+    const inSchool = evaluateJobForRegexFilters({
+      job: jobOf('4天/周 3个月'),
+      config: config(['应届生'])
+    })
+    expect(inSchool.matched).toBe(false)
+    expect(reasonCodes(inSchool)).toContain('WORK_EXP_MISMATCH')
   })
 })
 
