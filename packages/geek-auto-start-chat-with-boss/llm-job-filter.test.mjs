@@ -95,6 +95,38 @@ describe('prompt 构造与解析', () => {
     expect(userPayload.职位列表[0]).not.toHaveProperty('activeTimeDesc')
   })
 
+  it.each([
+    '20-35K',
+    '10000-15000元/月',
+    '1000-1200元/周',
+    '1000-1200元/天',
+    '100-500元/时',
+    '面议'
+  ])('列表 prompt 原样带出薪资文案：%s', (salaryDesc) => {
+    const messages = buildListFilterMessages({
+      prompt: '按薪资判断',
+      jobs: [{ encryptJobId: 'job-salary', brandName: '公司A', salaryDesc }]
+    })
+    const payload = JSON.parse(messages[1].content)
+    expect(payload.职位列表[0].salary).toBe(salaryDesc)
+  })
+
+  it.each([
+    '20-35K',
+    '10000-15000元/月',
+    '1000-1200元/周',
+    '1000-1200元/天',
+    '100-500元/时',
+    '面议'
+  ])('详情 prompt 原样带出薪资文案：%s', (salaryDesc) => {
+    const messages = buildDetailFilterMessages({
+      prompt: '按薪资判断',
+      job: { jobName: '前端', positionName: '研发', salaryDesc }
+    })
+    const payload = JSON.parse(messages[1].content)
+    expect(payload.职位详情.salaryDesc).toBe(salaryDesc)
+  })
+
   it('列表视图带职位 id，索引按本次发送数组计算', () => {
     expect(toListJobView({ encryptJobId: 'job-1', __index: 3 })).toMatchObject({
       index: 3,
@@ -288,6 +320,50 @@ describe('请求与重试', () => {
       reasonType: 'jobDetail',
       shouldMarkNotSuit: true
     })
+  })
+
+  it('AI 列表不按薪资类型本地过滤，五种原文都交给模型', async () => {
+    const salaryDescs = [
+      '20-35K',
+      '10000-15000元/月',
+      '1000-1200元/周',
+      '1000-1200元/天',
+      '100-500元/时'
+    ]
+    const jobs = salaryDescs.map((salaryDesc, index) => ({
+      encryptJobId: `job-${index}`,
+      brandName: `公司${index}`,
+      salaryDesc
+    }))
+    const request = vi.fn().mockResolvedValue(
+      completionOf({ match: jobs.map((_, index) => ({ index })) })
+    )
+    const decisions = await classifyJobListWithLlm({
+      llmConfig: validConfig,
+      // 用户只提时薪，本地也绝不能替模型筛掉其它四种类型
+      prompt: '只投递元/时 100-500',
+      jobs,
+      request
+    })
+    expect(decisions).toHaveLength(salaryDescs.length)
+    expect(decisions.every((decision) => decision.status === 'match')).toBe(true)
+    expect(request).toHaveBeenCalledTimes(1)
+    const messages = request.mock.calls[0][1]
+    const payload = JSON.parse(messages[1].content)
+    expect(payload.职位列表.map((it) => it.salary)).toEqual(salaryDescs)
+  })
+
+  it('AI 详情把原始薪资文案交给模型', async () => {
+    const request = vi.fn().mockResolvedValue(completionOf({ match: true }))
+    await classifyJobDetailWithLlm({
+      llmConfig: validConfig,
+      prompt: '只投递日薪 1000-1200',
+      job: { jobName: '前端', salaryDesc: '1000-1200元/天' },
+      request
+    })
+    const messages = request.mock.calls[0][1]
+    const payload = JSON.parse(messages[1].content)
+    expect(payload.职位详情.salaryDesc).toBe('1000-1200元/天')
   })
 
   it('列表判定把模型原始响应交给 onResponse，回调抛错不影响结果', async () => {
