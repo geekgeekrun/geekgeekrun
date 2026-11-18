@@ -324,6 +324,62 @@ for (const { type, desc, range, miss } of salaryCases) {
   }
 }
 
+// 薪资不匹配的三种策略与标注范围
+const salaryMismatchConfig = (overrides = {}) =>
+  config({
+    expectSalaryTypeList: [1],
+    expectSalaryLow: 20,
+    expectSalaryHigh: 35,
+    ...overrides
+  })
+const salaryBossMark = buildFilterPreview(
+  [dayJob],
+  salaryMismatchConfig({
+    expectSalaryNotMatchStrategy: 1,
+    strategyScopeOptionWhenMarkSalaryNotMatch: 1
+  })
+).previews['mock-job-0001']
+assert.equal(salaryBossMark.action, 'mark')
+assert.equal(salaryBossMark.markOp, 1)
+assert.equal(salaryBossMark.markCondition, 'salary')
+assert.equal(salaryBossMark.markConditionLabel, '薪资')
+assert.equal(salaryBossMark.markReasonCode, 6)
+assert.equal(salaryBossMark.markReasonLabel, '薪资不合适')
+
+const salaryLocalMark = buildFilterPreview(
+  [dayJob],
+  salaryMismatchConfig({
+    expectSalaryNotMatchStrategy: 2,
+    strategyScopeOptionWhenMarkSalaryNotMatch: 1
+  })
+).previews['mock-job-0001']
+assert.equal(salaryLocalMark.action, 'mark')
+assert.equal(salaryLocalMark.markOp, 2)
+
+const salaryNoop = buildFilterPreview(
+  [dayJob],
+  salaryMismatchConfig({
+    expectSalaryNotMatchStrategy: 3,
+    strategyScopeOptionWhenMarkSalaryNotMatch: 1
+  })
+).previews['mock-job-0001']
+assert.equal(salaryNoop.action, 'skip')
+assert.equal(salaryNoop.markOp, 3)
+
+// 薪资标记只在 ALL_JOB 范围下能从列表阶段进入详情；公司未命中白名单时也不能进详情
+const salaryScopeSkipped = buildFilterPreview(
+  [dayJob],
+  salaryMismatchConfig({
+    expectCompanies: ['腾讯'],
+    expectSalaryNotMatchStrategy: 1,
+    strategyScopeOptionWhenMarkSalaryNotMatch: 2
+  })
+).previews['mock-job-0001']
+assert.equal(salaryScopeSkipped.action, 'skip')
+assert.equal(salaryScopeSkipped.willOpenDetail, false)
+assert.equal(salaryScopeSkipped.markOp, null)
+assert.ok(salaryScopeSkipped.reasons.some((reason) => reason.code === 'SALARY_MISMATCH'))
+
 // 类型未知：没填范围时放行、不判定；填了范围时只跳过、不标记
 const negotiableJob = {
   ...job,
