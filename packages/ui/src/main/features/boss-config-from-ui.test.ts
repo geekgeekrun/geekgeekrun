@@ -7,6 +7,7 @@ vi.mock('@geekgeekrun/geek-auto-start-chat-with-boss/runtime-file-utils.mjs', ()
 }))
 
 import { buildBossConfigFromPayload } from './boss-config-from-ui'
+import { normalizeAllowedSalaryTypes } from '@geekgeekrun/geek-auto-start-chat-with-boss/salary-filter.mjs'
 
 describe('buildBossConfigFromPayload · 多计薪方式', () => {
   it('保存计薪方式白名单与四组元区间，且不递增 configVersion', () => {
@@ -35,6 +36,13 @@ describe('buildBossConfigFromPayload · 多计薪方式', () => {
     expect(result.expectSalaryHourYuanLow).toBe(100)
     expect(result.expectSalaryHourYuanHigh).toBe(500)
     expect(result.configVersion).toBe(1)
+  })
+
+  it('旧配置缺少新字段时不写默认值，由读取层按 [1] 兼容', () => {
+    const result = buildBossConfigFromPayload({ expectCityList: ['北京'] })
+    expect(result).not.toHaveProperty('expectSalaryTypeList')
+    expect(result).not.toHaveProperty('expectSalaryMonthYuanLow')
+    expect(normalizeAllowedSalaryTypes(result.expectSalaryTypeList)).toEqual([1])
   })
 
   it('显式空白名单会被保存，交给运行前校验拦截', () => {

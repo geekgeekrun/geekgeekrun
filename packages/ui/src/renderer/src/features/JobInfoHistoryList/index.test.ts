@@ -171,6 +171,22 @@ describe('JobInfoHistoryList', () => {
     expect(html).toContain('<del')
   })
 
+  it.each(['10000-15000元/月', '1000-1200元/周', '100-500元/时'])(
+    '元制薪资历史仍以原文展示：%s',
+    (salaryDesc) => {
+      const typedList = [
+        { ...historyList[0], salaryDesc },
+        {
+          ...historyList[1],
+          __ggr_updateTime: '2024-03-01T00:00:00.000Z',
+          salaryDesc
+        }
+      ]
+      const wrapper = mountList({ jobInfo, jobInfoHistoryList: typedList })
+      expect(wrapper.text()).toContain(salaryDesc)
+    }
+  )
+
   it('日薪历史仍以原文 diff，不被转成 K', () => {
     const dayList = [
       { ...historyList[0], salaryDesc: '1000-1200元/天' },

@@ -200,6 +200,21 @@ describe('StartChatRecord', () => {
     expect(text).toMatch(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/)
   })
 
+  it('元/月、元/周、元/时按对应单位展示薪资', async () => {
+    const typedRows = [
+      { ...rows[0], encryptJobId: 'month', salaryType: 2, salaryLow: 10000, salaryHigh: 15000, salaryMonth: null },
+      { ...rows[0], encryptJobId: 'week', salaryType: 3, salaryLow: 1000, salaryHigh: 1200, salaryMonth: null },
+      { ...rows[0], encryptJobId: 'hour', salaryType: 5, salaryLow: 100, salaryHigh: 500, salaryMonth: null }
+    ]
+    fetchMock.mockResolvedValue(daemonJson(paged(typedRows)))
+    const wrapper = mountLib()
+    await flushPromises()
+    const text = wrapper.text()
+    expect(text).toContain('10000-15000元/月')
+    expect(text).toContain('1000-1200元/周')
+    expect(text).toContain('100-500元/时')
+  })
+
   it('AI 匹配的记录展示匹配度入口与悬浮详情，非 AI 记录单元格为空', async () => {
     const aiRow = {
       ...rows[0],

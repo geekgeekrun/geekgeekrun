@@ -69,6 +69,27 @@ describe('FilterConditionViewer', () => {
     expect(text).not.toContain('匹配方式')
   })
 
+  it('字符串模式展示五种计薪方式与各自范围', () => {
+    const allTypesContent = JSON.stringify({
+      ...JSON.parse(regexContent),
+      salary: {
+        ...JSON.parse(regexContent).salary,
+        allowedTypes: [1, 2, 3, 4, 5],
+        monthYuan: { low: 10000, high: 15000 },
+        weekYuan: { low: 1000, high: 1200 },
+        dayYuan: { low: 1000, high: 1200 },
+        hourYuan: { low: 100, high: 500 }
+      }
+    })
+    const wrapper = mount(FilterConditionViewer, { props: { content: allTypesContent } })
+    const text = wrapper.text()
+    expect(text).toContain('月薪 K、元/月、元/周、元/天、元/时')
+    expect(text).toContain('10000-15000元/月')
+    expect(text).toContain('1000-1200元/周')
+    expect(text).toContain('1000-1200元/天')
+    expect(text).toContain('100-500元/时')
+  })
+
   it('内容不是合法 JSON 时原样展示，不崩溃', () => {
     const wrapper = mount(FilterConditionViewer, { props: { content: '{not-json' } })
     expect(wrapper.text()).toContain('{not-json')
