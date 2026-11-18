@@ -131,6 +131,28 @@
 - **WHEN** `expectSalaryTypeList` 为 `[1, 4]`，职位薪酬为 `1000-1200元/天`
 - **THEN** 系统 MUST 允许该职位进入详情或 AI 判定，MUST NOT 因类型门槛直接拉黑
 
+### Requirement: 工作经验文案匹配
+
+`expectWorkExpList` 的匹配 SHALL 使用统一规则：配置为「在校生」时匹配页面文案 `x天/周 x个月`（如 `4天/周 3个月`），配置为「应届生」时匹配 `在校/应届`；其它配置项 MUST 按页面文案精确匹配。该规则 MUST 同时用于列表候选、详情六维判定与 mock 预览，MUST NOT 把「在校生」和「应届生」都归一到 `在校/应届`。
+
+#### Scenario: 在校生匹配实习排班
+
+- **WHEN** `expectWorkExpList` 包含「在校生」，职位经验文案为 `4天/周 3个月`
+- **THEN** 工作经验维度 MUST 匹配
+- **AND** 不能因文案不是字面「在校生」而判定不合适
+
+#### Scenario: 应届生匹配合并文案
+
+- **WHEN** `expectWorkExpList` 包含「应届生」，职位经验文案为 `在校/应届`
+- **THEN** 工作经验维度 MUST 匹配
+- **AND** `4天/周 3个月` MUST NOT 因「应届生」而匹配
+
+#### Scenario: 其它经验按字面匹配
+
+- **WHEN** `expectWorkExpList` 包含 `3-5年`，职位经验文案为 `5-10年`
+- **THEN** 工作经验维度 MUST 判为不匹配
+- **AND** 只有 `3-5年` 等相同文案才匹配
+
 ## MODIFIED Requirements
 
 ### Requirement: 职位列表级预筛
