@@ -612,4 +612,79 @@ describe('多计薪方式生成', () => {
     )
     expect(entries.find((it) => it.key === 'expectSalaryDayYuanLow')?.value).toBe('1000')
   })
+
+  const yuanRangeCases = [
+    {
+      type: 2,
+      unit: '元/月',
+      lowKey: 'expectSalaryMonthYuanLow',
+      highKey: 'expectSalaryMonthYuanHigh'
+    },
+    {
+      type: 3,
+      unit: '元/周',
+      lowKey: 'expectSalaryWeekYuanLow',
+      highKey: 'expectSalaryWeekYuanHigh'
+    },
+    {
+      type: 4,
+      unit: '元/天',
+      lowKey: 'expectSalaryDayYuanLow',
+      highKey: 'expectSalaryDayYuanHigh'
+    },
+    {
+      type: 5,
+      unit: '元/时',
+      lowKey: 'expectSalaryHourYuanLow',
+      highKey: 'expectSalaryHourYuanHigh'
+    }
+  ]
+
+  it.each(yuanRangeCases)('规范化 $unit 的类型与范围', ({ type, lowKey, highKey }) => {
+    const { fields, errors } = normalizeRuleGenerationResult({
+      expectSalaryTypeList: [type],
+      [lowKey]: '1000',
+      [highKey]: 1200
+    })
+    expect(errors).toEqual([])
+    expect(fields.expectSalaryTypeList).toEqual([type])
+    expect(fields[lowKey]).toBe(1000)
+    expect(fields[highKey]).toBe(1200)
+    for (const caseItem of yuanRangeCases) {
+      if (caseItem.lowKey !== lowKey) expect(fields[caseItem.lowKey]).toBeNull()
+      if (caseItem.highKey !== highKey) expect(fields[caseItem.highKey]).toBeNull()
+    }
+  })
+
+  it.each(yuanRangeCases)('$unit 上下限颠倒时互换并提示单位', ({ type, unit, lowKey, highKey }) => {
+    const { fields, errors } = normalizeRuleGenerationResult({
+      expectSalaryTypeList: [type],
+      [lowKey]: 1200,
+      [highKey]: 1000
+    })
+    expect(fields[lowKey]).toBe(1000)
+    expect(fields[highKey]).toBe(1200)
+    expect(errors).toEqual([`${unit} 薪资下限大于上限，已互换`])
+  })
+
+  it.each(yuanRangeCases)('$unit 预览使用对应字段标签', ({ lowKey, highKey, unit }) => {
+    const entries = describeRuleFields({ [lowKey]: 1000, [highKey]: 1200 })
+    expect(entries.find((it) => it.key === lowKey)).toMatchObject({
+      label: `${unit}薪资下限`,
+      value: '1000'
+    })
+    expect(entries.find((it) => it.key === highKey)).toMatchObject({
+      label: `${unit}薪资上限`,
+      value: '1200'
+    })
+  })
+
+  it('预览把五种计薪方式按固定顺序展示', () => {
+    const entries = describeRuleFields({
+      expectSalaryTypeList: [1, 2, 3, 4, 5]
+    })
+    expect(entries.find((it) => it.key === 'expectSalaryTypeList')?.value).toBe(
+      '月薪 K、元/月、元/周、元/天、元/时'
+    )
+  })
 })
