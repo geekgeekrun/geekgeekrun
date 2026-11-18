@@ -45,6 +45,24 @@ describe('filter-assets 纯表单逻辑', () => {
     })
   })
 
+  it('五种计薪方式字段都能被 Prompt→正则收集与回填', () => {
+    const form = {
+      expectSalaryTypeList: [1, 2, 3, 4, 5],
+      expectSalaryMonthYuanLow: 10000,
+      expectSalaryMonthYuanHigh: 15000,
+      expectSalaryWeekYuanLow: 1000,
+      expectSalaryWeekYuanHigh: 1200,
+      expectSalaryDayYuanLow: 1000,
+      expectSalaryDayYuanHigh: 1200,
+      expectSalaryHourYuanLow: 100,
+      expectSalaryHourYuanHigh: 500
+    }
+    expect(pickFilterRuleFields(form)).toEqual(form)
+    const target: Record<string, unknown> = {}
+    expect(applyFilterRuleFields(target, form).sort()).toEqual(Object.keys(form).sort())
+    expect(target).toEqual(form)
+  })
+
   it('只收集非空字段', () => {
     expect(
       pickFilterRuleFields({

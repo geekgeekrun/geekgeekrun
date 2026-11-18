@@ -30,6 +30,26 @@ describe('describeGeneratedRuleFields', () => {
     expect(valueOf({ expectSalaryLow: 20 }, 'expectSalaryLow')).toBe('20K')
   })
 
+  it.each([
+    ['expectSalaryMonthYuanLow', '元/月薪资下限', 10000],
+    ['expectSalaryMonthYuanHigh', '元/月薪资上限', 15000],
+    ['expectSalaryWeekYuanLow', '元/周薪资下限', 1000],
+    ['expectSalaryWeekYuanHigh', '元/周薪资上限', 1200],
+    ['expectSalaryDayYuanLow', '元/天薪资下限', 1000],
+    ['expectSalaryDayYuanHigh', '元/天薪资上限', 1200],
+    ['expectSalaryHourYuanLow', '元/时薪资下限', 100],
+    ['expectSalaryHourYuanHigh', '元/时薪资上限', 500]
+  ])('元制薪资字段 %s 使用 %s 标签', (key, label, value) => {
+    const entry = describeGeneratedRuleFields({ [key]: value }).find((it) => it.key === key)
+    expect(entry).toMatchObject({ label, value: String(value) })
+  })
+
+  it('计薪方式字段按固定顺序展示五种标签', () => {
+    expect(
+      valueOf({ expectSalaryTypeList: [1, 2, 3, 4, 5] }, 'expectSalaryTypeList')
+    ).toBe('月薪 K、元/月、元/周、元/天、元/时')
+  })
+
   it('公司字段为空时说明无法生成的原因，并标记为提示行', () => {
     const entries = describeGeneratedRuleFields({
       expectCompanies: '',
