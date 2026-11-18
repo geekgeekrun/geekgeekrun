@@ -94,8 +94,9 @@ test.describe('自动开聊：mock BOSS 站点投递', () => {
     }
   })
 
-  test('启动后会向 mock 职位发起一次开聊', async () => {
-    await launchForConfig()
+  /** 启动、等到第一次开聊、回查该职位薪资文案，然后停止。 */
+  async function chatOnce(overrides: Record<string, unknown> = {}): Promise<string> {
+    await launchForConfig(overrides)
     await page.getByRole('button', { name: START_BUTTON, exact: false }).click()
 
     // 遮罩内没有「正在运行中」文案，用运行态的「结束任务」按钮证明遮罩已出现。
@@ -105,56 +106,77 @@ test.describe('自动开聊：mock BOSS 站点投递', () => {
 
     await expect
       .poll(async () => (await mockSite.state()).chatRequests, {
-        timeout: 120_000,
+        timeout: 180_000,
         intervals: [1_000],
         message: '等待 worker 在 mock 页面上完成一次开聊'
       })
       .toBeGreaterThan(0)
 
     const state = await mockSite.state()
-    expect(state.lastChatJobId).toMatch(/^mock-job-\d{4}$/)
-
-    await page.getByRole('button', { name: STOP_BUTTON, exact: false }).click()
-    await expect(page.getByRole('button', { name: STOP_BUTTON, exact: false })).toBeHidden({
-      timeout: 20_000
-    })
-  })
-
-  test('按元/天筛选时只向元/天职位开聊', async () => {
-    // 不按职位名筛选，只靠计薪方式门槛；前 50 条是月薪 K，日薪职位在数据尾部。
-    await launchForConfig({
-      expectJobNameRegExpStr: '',
-      expectSalaryTypeList: [4],
-      expectSalaryDayYuanLow: 100,
-      expectSalaryDayYuanHigh: 10000,
-      expectSalaryNotMatchStrategy: 3,
-      strategyScopeOptionWhenMarkSalaryNotMatch: 2
-    })
-    await page.getByRole('button', { name: START_BUTTON, exact: false }).click()
-    await expect(page.getByRole('button', { name: STOP_BUTTON, exact: false })).toBeVisible({
-      timeout: 60_000
-    })
-
-    await expect
-      .poll(async () => (await mockSite.state()).chatRequests, {
-        timeout: 180_000,
-        intervals: [1_000],
-        message: '等待 worker 在 mock 页面上开聊元/天职位'
-      })
-      .toBeGreaterThan(0)
-
-    const state = await mockSite.state()
     expect(state.lastChatJobId).toBeTruthy()
+    expect(state.lastChatJobId).toMatch(/^mock-job-\d{4}$/)
     const detailResponse = await fetch(
       `${mockSite.baseUrl}/wapi/zpgeek/job/detail.json?jobId=${encodeURIComponent(state.lastChatJobId!)}`
     )
     expect(detailResponse.ok).toBe(true)
     const detail = await detailResponse.json()
-    expect(detail.zpData.jobInfo.salaryDesc).toMatch(/元\s*[\/／]\s*天/)
+    const salaryDesc = detail.zpData.jobInfo.salaryDesc as string
 
     await page.getByRole('button', { name: STOP_BUTTON, exact: false }).click()
     await expect(page.getByRole('button', { name: STOP_BUTTON, exact: false })).toBeHidden({
       timeout: 20_000
     })
+    return salaryDesc
+  }
+
+  test('默认配置向月薪 K 职位发起开聊', async () => {
+    const salaryDesc = await chatOnce()
+    expect(salaryDesc).toMatch(/K/i)
   })
+
+  const SALARY_UNIT_CASES = [
+    {
+      type: 2,
+      label: '元/月',
+      lowKey: 'expectSalaryMonthYuanLow',
+      highKey: 'expectSalaryMonthYuanHigh',
+      pattern: /元\s*[\/／]\s*月/
+    },
+    {
+      type: 3,
+      label: '元/周',
+      lowKey: 'expectSalaryWeekYuanLow',
+      highKey: 'expectSalaryWeekYuanHigh',
+      pattern: /元\s*[\/／]\s*周/
+    },
+    {
+      type: 4,
+      label: '元/天',
+      lowKey: 'expectSalaryDayYuanLow',
+      highKey: 'expectSalaryDayYuanHigh',
+      pattern: /元\s*[\/／]\s*天/
+    },
+    {
+      type: 5,
+      label: '元/时',
+      lowKey: 'expectSalaryHourYuanLow',
+      highKey: 'expectSalaryHourYuanHigh',
+      pattern: /元\s*[\/／]\s*时/
+    }
+  ]
+
+  for (const { type, label, lowKey, highKey, pattern } of SALARY_UNIT_CASES) {
+    test(`按${label}筛选时只向${label}职位开聊`, async () => {
+      const salaryDesc = await chatOnce({
+        // 不按职位名筛选，只靠计薪方式门槛。
+        expectJobNameRegExpStr: '',
+        expectSalaryTypeList: [type],
+        [lowKey]: 1,
+        [highKey]: 100000,
+        expectSalaryNotMatchStrategy: 3,
+        strategyScopeOptionWhenMarkSalaryNotMatch: 2
+      })
+      expect(salaryDesc).toMatch(pattern)
+    })
+  }
 })
