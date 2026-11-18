@@ -356,6 +356,54 @@ const salaryLocalMark = buildFilterPreview(
 assert.equal(salaryLocalMark.action, 'mark')
 assert.equal(salaryLocalMark.markOp, 2)
 
+const salaryBossMarkInRecommend = buildFilterPreview(
+  [dayJob],
+  salaryMismatchConfig({
+    expectSalaryNotMatchStrategy: 1,
+    strategyScopeOptionWhenMarkSalaryNotMatch: 1
+  }),
+  'recommend'
+).previews['mock-job-0001']
+assert.equal(salaryBossMarkInRecommend.action, 'mark')
+assert.equal(salaryBossMarkInRecommend.configuredMarkOp, 1)
+assert.equal(salaryBossMarkInRecommend.markOp, 2)
+assert.ok(salaryBossMarkInRecommend.markOpFallbackNote)
+
+// 类型 1 年包：30-50K·16薪 = 48-80 万/年
+const annualJob = {
+  ...job,
+  listItem: { ...job.listItem, salaryDesc: '30-50K·16薪' },
+  detail: {
+    ...job.detail,
+    jobInfo: { ...job.detail.jobInfo, salaryDesc: '30-50K·16薪' }
+  }
+}
+const annualMatched = buildFilterPreview(
+  [annualJob],
+  config({
+    expectSalaryTypeList: [1],
+    expectSalaryCalculateWay: 2,
+    expectSalaryLow: 48,
+    expectSalaryHigh: 80,
+    expectSalaryNotMatchStrategy: 3
+  })
+).previews['mock-job-0001']
+assert.equal(annualMatched.fieldMatches.salary, true)
+assert.equal(annualMatched.action, 'chat')
+
+const annualMissed = buildFilterPreview(
+  [annualJob],
+  config({
+    expectSalaryTypeList: [1],
+    expectSalaryCalculateWay: 2,
+    expectSalaryLow: 81,
+    expectSalaryHigh: 90,
+    expectSalaryNotMatchStrategy: 3
+  })
+).previews['mock-job-0001']
+assert.equal(annualMissed.fieldMatches.salary, false)
+assert.ok(annualMissed.reasons.some((reason) => reason.code === 'SALARY_MISMATCH'))
+
 const salaryNoop = buildFilterPreview(
   [dayJob],
   salaryMismatchConfig({
