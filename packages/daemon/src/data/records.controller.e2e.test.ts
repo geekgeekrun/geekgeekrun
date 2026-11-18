@@ -19,6 +19,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express'
 import { AppModule } from '../app.module.js'
 import { DaemonContext } from '../runtime/daemon-context.js'
 import { getDataSource, resetDataSourceForTest } from './data-source.js'
+import { SalaryType } from '../enums.js'
 
 const TOKEN = 'test-token'
 let port = 0
@@ -146,6 +147,121 @@ describe('POST /api/records/hire-status → GET /api/records/hire-status/:encryp
     const { status, json } = await http('GET', '/api/records/hire-status/does-not-exist')
     expect(status).toBe(200)
     expect(json).toBeNull()
+  })
+})
+
+// ─── jobs 写入 → jobLibrary 视图查询（五种计薪方式） ────────────────
+
+describe('POST /api/records/jobs → GET /api/records/jobLibrary', () => {
+  const cases = [
+    {
+      suffix: 'month-k',
+      salaryDesc: '20-35K',
+      type: SalaryType.MONTH_K,
+      low: 20,
+      high: 35,
+      month: null
+    },
+    {
+      suffix: 'month-k-14',
+      salaryDesc: '20-35K·14薪',
+      type: SalaryType.MONTH_K,
+      low: 20,
+      high: 35,
+      month: 14
+    },
+    {
+      suffix: 'month-yuan',
+      salaryDesc: '10000-15000元/月',
+      type: SalaryType.MONTH_YUAN,
+      low: 10000,
+      high: 15000,
+      month: null
+    },
+    {
+      suffix: 'week-yuan',
+      salaryDesc: '1000-1200元/周',
+      type: SalaryType.WEEK_YUAN,
+      low: 1000,
+      high: 1200,
+      month: null
+    },
+    {
+      suffix: 'day-yuan',
+      salaryDesc: '1000-1200元/天',
+      type: SalaryType.DAY_YUAN,
+      low: 1000,
+      high: 1200,
+      month: null
+    },
+    {
+      suffix: 'hour-yuan',
+      salaryDesc: '100-500元/时',
+      type: SalaryType.HOUR_YUAN,
+      low: 100,
+      high: 500,
+      month: null
+    }
+  ]
+
+  it('写入五种计薪方式的职位后，jobLibrary 返回类型、区间、月数与原文', async () => {
+    const runId = `${Date.now()}`
+    const jobIds: string[] = []
+
+    for (const item of cases) {
+      const id = `${item.suffix}-${runId}`
+      jobIds.push(`job-${id}`)
+      const { status } = await http('POST', '/api/records/jobs', {
+        _jobInfo: {
+          bossInfo: {
+            name: '王五',
+            title: 'HR',
+            activeTimeDesc: '今日活跃',
+            __ggr_encryptBrandId: `brand-${id}`
+          },
+          brandComInfo: {
+            encryptBrandId: `brand-${id}`,
+            brandName: `公司-${id}`,
+            customerBrandName: `公司-${id}`,
+            industryName: '互联网',
+            stageName: '不需要融资',
+            scaleName: '100-499人',
+            labels: []
+          },
+          jobInfo: {
+            encryptId: `job-${id}`,
+            encryptUserId: `boss-${id}`,
+            jobName: '前端工程师',
+            positionName: '前端开发',
+            salaryDesc: item.salaryDesc,
+            experienceName: '1-3年',
+            degreeName: '本科',
+            address: '杭州',
+            postDescription: '负责前端开发'
+          }
+        }
+      })
+      expect([200, 201], item.suffix).toContain(status)
+    }
+
+    const { status, json } = await http(
+      'GET',
+      '/api/records/jobLibrary?pageNo=1&pageSize=100'
+    )
+    expect(status).toBe(200)
+    const rows = (json.data as any[]).filter((row) => jobIds.includes(row.encryptJobId))
+    expect(rows).toHaveLength(cases.length)
+
+    for (const item of cases) {
+      const jobId = `job-${item.suffix}-${runId}`
+      const row = rows.find((it) => it.encryptJobId === jobId)
+      expect(row, jobId).toBeTruthy()
+      expect(row.salaryType).toBe(item.type)
+      expect(row.salaryLow).toBe(item.low)
+      expect(row.salaryHigh).toBe(item.high)
+      expect(row.salaryMonth).toBe(item.month)
+      expect(row.salaryDesc).toBe(item.salaryDesc)
+    }
   })
 })
 
