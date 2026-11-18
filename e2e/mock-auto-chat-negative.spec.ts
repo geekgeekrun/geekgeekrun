@@ -155,7 +155,9 @@ test.describe('自动开聊：负向与薪资标记策略', () => {
     seedBossCookies(runtimeDir, PROVIDED_BOSS_COOKIES)
     app = await launchApp(runtimeDir, {
       CHROMIUM_EXECUTABLE_PATH: chromiumPath!,
-      GEEKGEEKRUN_MOCK_BOSS_URL: mockSite.baseUrl
+      GEEKGEEKRUN_MOCK_BOSS_URL: mockSite.baseUrl,
+      // 空白名单会弹独立 messageBox；测试里自动选「确定」
+      GEEKGEEKRUN_E2E_MESSAGE_BOX_AUTO_SELECT_MS: '1500'
     })
     page = await app.firstWindow()
     await page
@@ -279,6 +281,21 @@ test.describe('自动开聊：负向与薪资标记策略', () => {
     })
     expect(state.lastChatJobId).toBe(kJobId)
     expect(salaryDesc).toMatch(/K/i)
+  })
+
+  test('空白名单：worker 弹出提示并终止，不投递任何职位', async () => {
+    // UI 表单会拦住空白名单，这里直接调启动 IPC，验证 worker 自身的保护
+    await launchForConfig({ expectSalaryTypeList: [] })
+    await page.evaluate(() =>
+      (window as any).electron.ipcRenderer.invoke('run-geek-auto-start-chat-with-boss')
+    )
+
+    // 提示框在独立 messageBox 进程里，测试通过自动选择环境变量关闭；
+    // 这里只等 worker 终止后的结果：没有任何开聊或标记。
+    await page.waitForTimeout(5_000)
+    const state = await mockSite.state()
+    expect(state.chatRequests).toBe(0)
+    expect(state.notSuitRequests).toBe(0)
   })
 
   test('本地标记策略：薪资不匹配只写本地记录，不在 mock BOSS 标记', async () => {
