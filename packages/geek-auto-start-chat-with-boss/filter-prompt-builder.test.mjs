@@ -13,6 +13,7 @@ import {
   formatSalaryTypesText,
   formatWorkExpYearsText,
   normalizeRegexFormToPromptConditions,
+  normalizeWizardToPromptConditions,
   pickPolishMaxTokens,
   renderPromptFromConditions
 } from './filter-prompt-builder.mjs'
@@ -316,5 +317,57 @@ describe('多计薪方式 Prompt', () => {
     expect(buildPromptDraftFromRegexForm({ expectSalaryTypeList: [] })).toContain(
       '只投递：无（配置无效）'
     )
+  })
+
+  it('五种类型与各自范围按固定顺序写入 Prompt', () => {
+    const allTypes = {
+      expectSalaryTypeList: [1, 2, 3, 4, 5],
+      expectSalaryLow: 20,
+      expectSalaryHigh: 35,
+      expectSalaryCalculateWay: 1,
+      expectSalaryMonthYuanLow: 10000,
+      expectSalaryMonthYuanHigh: 15000,
+      expectSalaryWeekYuanLow: 1000,
+      expectSalaryWeekYuanHigh: 1200,
+      expectSalaryDayYuanLow: 1000,
+      expectSalaryDayYuanHigh: 1200,
+      expectSalaryHourYuanLow: 100,
+      expectSalaryHourYuanHigh: 500
+    }
+    const { allowedText, segments } = formatSalaryTypesText(allTypes)
+    expect(allowedText).toBe('月薪 K、元/月、元/周、元/天、元/时')
+    expect(segments).toEqual([
+      '月薪 20K-35K',
+      '10000-15000元/月',
+      '1000-1200元/周',
+      '1000-1200元/天',
+      '100-500元/时'
+    ])
+    expect(buildPromptDraftFromRegexForm(allTypes)).toContain(
+      '只投递：月薪 K、元/月、元/周、元/天、元/时'
+    )
+  })
+
+  it('向导的五种计薪方式也进入结构化 Prompt', () => {
+    const conditions = normalizeWizardToPromptConditions({
+      salaryTypeList: [1, 2, 3, 4, 5],
+      salaryLow: 20,
+      salaryHigh: 35,
+      salaryCalculateWay: 1,
+      salaryMonthYuanLow: 10000,
+      salaryMonthYuanHigh: 15000,
+      salaryWeekYuanLow: 1000,
+      salaryWeekYuanHigh: 1200,
+      salaryDayYuanLow: 1000,
+      salaryDayYuanHigh: 1200,
+      salaryHourYuanLow: 100,
+      salaryHourYuanHigh: 500
+    })
+    expect(conditions.salaryText).toBe(
+      '只投递：月薪 K、元/月、元/周、元/天、元/时；' +
+        '月薪 20K-35K；10000-15000元/月；1000-1200元/周；' +
+        '1000-1200元/天；100-500元/时'
+    )
+    expect(renderPromptFromConditions(conditions)).toContain('100-500元/时')
   })
 })

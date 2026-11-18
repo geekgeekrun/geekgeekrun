@@ -185,6 +185,75 @@ describe('PromptWizardDialog', () => {
       expect(wrapper.text()).toContain('将描述为：只投递：元/天；1000-1200元/天')
     })
 
+    it.each([
+      {
+        type: 2,
+        label: '元/月',
+        lowKey: 'salaryMonthYuanLow',
+        highKey: 'salaryMonthYuanHigh',
+        low: 10000,
+        high: 15000
+      },
+      {
+        type: 3,
+        label: '元/周',
+        lowKey: 'salaryWeekYuanLow',
+        highKey: 'salaryWeekYuanHigh',
+        low: 1000,
+        high: 1200
+      },
+      {
+        type: 5,
+        label: '元/时',
+        lowKey: 'salaryHourYuanLow',
+        highKey: 'salaryHourYuanHigh',
+        low: 100,
+        high: 500
+      }
+    ])('支持$label类型并写出对应单位', async ({ type, label, lowKey, highKey, low, high }) => {
+      const wrapper = mountWizard()
+      const vm = wrapper.vm as any
+      vm.state.salaryTypeList = [type]
+      vm.state[lowKey] = low
+      vm.state[highKey] = high
+      await flushPromises()
+      expect(wrapper.text()).toContain(`将描述为：只投递：${label}；${low}-${high}${label}`)
+    })
+
+    it('多选五种类型时按固定顺序拼接完整范围', async () => {
+      const wrapper = mountWizard()
+      const vm = wrapper.vm as any
+      vm.state.salaryTypeList = [1, 2, 3, 4, 5]
+      vm.state.salaryLow = 20
+      vm.state.salaryHigh = 35
+      vm.state.salaryMonthYuanLow = 10000
+      vm.state.salaryMonthYuanHigh = 15000
+      vm.state.salaryWeekYuanLow = 1000
+      vm.state.salaryWeekYuanHigh = 1200
+      vm.state.salaryDayYuanLow = 1000
+      vm.state.salaryDayYuanHigh = 1200
+      vm.state.salaryHourYuanLow = 100
+      vm.state.salaryHourYuanHigh = 500
+      await flushPromises()
+      expect(wrapper.text()).toContain(
+        '将描述为：只投递：月薪 K、元/月、元/周、元/天、元/时；' +
+          '月薪 20K-35K；10000-15000元/月；1000-1200元/周；' +
+          '1000-1200元/天；100-500元/时'
+      )
+    })
+
+    it('只选元/周并填范围也算有筛选条件，不合适处理步骤可见', async () => {
+      const wrapper = mountWizard()
+      const vm = wrapper.vm as any
+      vm.state.salaryTypeList = [3]
+      vm.state.salaryWeekYuanLow = 1000
+      vm.state.salaryWeekYuanHigh = 1200
+      vm.step = 4
+      await flushPromises()
+      expect(wrapper.text()).toContain('不合适处理')
+      expect(wrapper.text()).toContain('当前职位薪资与期望薪资不匹配时')
+    })
+
     it('不勾选任何计薪方式时薪资摘要为空', async () => {
       const wrapper = mountWizard()
       const vm = wrapper.vm as any
@@ -327,6 +396,7 @@ describe('PromptWizardDialog', () => {
     const wrapper = mountWizard()
     const vm = wrapper.vm as any
     vm.state.cities = ['杭州']
+    vm.state.salaryTypeList = [1]
     vm.state.salaryLow = 20
     vm.state.expMin = 3
     vm.state.keywordsText = '前端'
@@ -505,6 +575,41 @@ describe('PromptWizardDialog', () => {
         'markNotSuitStrategy'
       )
       expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([false])
+    })
+
+    it('五种计薪方式及其范围都进入 finish 条件', async () => {
+      const wrapper = mountWizard()
+      const vm = wrapper.vm as any
+      vm.state.salaryTypeList = [1, 2, 3, 4, 5]
+      vm.state.salaryLow = 20
+      vm.state.salaryHigh = 35
+      vm.state.salaryCalculateWay = 2
+      vm.state.salaryMonthYuanLow = 10000
+      vm.state.salaryMonthYuanHigh = 15000
+      vm.state.salaryWeekYuanLow = 1000
+      vm.state.salaryWeekYuanHigh = 1200
+      vm.state.salaryDayYuanLow = 1000
+      vm.state.salaryDayYuanHigh = 1200
+      vm.state.salaryHourYuanLow = 100
+      vm.state.salaryHourYuanHigh = 500
+      vm.step = 5
+      await flushPromises()
+      await button(wrapper, '完成').trigger('click')
+
+      expect(wrapper.emitted('finish')?.[0]?.[0]).toMatchObject({
+        salaryTypeList: [1, 2, 3, 4, 5],
+        salaryLow: 20,
+        salaryHigh: 35,
+        salaryCalculateWay: 2,
+        salaryMonthYuanLow: 10000,
+        salaryMonthYuanHigh: 15000,
+        salaryWeekYuanLow: 1000,
+        salaryWeekYuanHigh: 1200,
+        salaryDayYuanLow: 1000,
+        salaryDayYuanHigh: 1200,
+        salaryHourYuanLow: 100,
+        salaryHourYuanHigh: 500
+      })
     })
 
     it('取消：只关闭，不抛出条件', async () => {
