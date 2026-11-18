@@ -796,6 +796,26 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await expect(section).not.toBeVisible()
   })
 
+  test('工作经验：在校生可选并保存', async () => {
+    await launchWithBoss()
+    await expect(page.getByRole('button', { name: '仅保存配置' })).toBeVisible()
+    const workExpSelect = page
+      .locator('.el-form-item', { hasText: '认为匹配的工作经验' })
+      .locator('.el-select')
+      .first()
+    await workExpSelect.click()
+    const option = page.locator('.el-select-dropdown__item:visible', { hasText: '在校生' }).first()
+    await expect(option).not.toHaveClass(/is-disabled/)
+    await option.click()
+    await page.keyboard.press('Escape')
+
+    await page.getByRole('button', { name: '仅保存配置' }).click()
+    await expect(page.locator('.el-message', { hasText: '配置保存成功' })).toBeVisible({
+      timeout: 10_000
+    })
+    expect(readSavedBoss().expectWorkExpList).toContain('在校生')
+  })
+
   test('未设置条件时策略行仍展示，下拉禁用', async () => {
     await launchWithBoss()
     const section = page.locator('.not-suit-strategy-section')
