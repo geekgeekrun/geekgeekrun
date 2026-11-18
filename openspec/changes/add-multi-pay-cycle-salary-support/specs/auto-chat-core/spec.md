@@ -68,6 +68,28 @@
 - **WHEN** 数据库中的历史职位行 `salaryType` 为 `null`，但 `salaryLow=20`、`salaryHigh=35`
 - **THEN** 读取时 SHALL 按类型 `1` 处理
 
+#### Scenario: 年包区间按发薪月数折算
+
+- **WHEN** 职位薪酬为 `10-20K·13薪`（13-26 万/年），`expectSalaryCalculateWay=2`，期望总包为 `26-30 万`
+- **THEN** 26 万端点 MUST 匹配
+- **AND** 期望下限定为 27 万时 MUST 不匹配
+
+#### Scenario: 多个计薪方式同时勾选
+
+- **WHEN** `expectSalaryTypeList` 为 `[2, 4]`，元/月与元/天各自填写了范围
+- **THEN** 系统 MUST 分别用各自类型的区间比较，MUST NOT 跨单位换算
+- **AND** 任一已勾选类型命中时该职位 MAY 进入后续判定
+
+#### Scenario: 薪资区间外的职位不匹配
+
+- **WHEN** 职位薪酬为 `10-15K`，期望月薪范围为 `20-35K`
+- **THEN** 系统 MUST 判为薪资不匹配
+
+#### Scenario: 薪资与城市、职位名同时匹配
+
+- **WHEN** 职位同时满足薪资区间、期望城市与职位名称正则
+- **THEN** 系统才 SHOULD 开聊；任一维度不满足时 MUST NOT 开聊
+
 ### Requirement: 列表阶段按计薪方式硬过滤
 
 系统 SHALL 在每次刷新职位列表数据后，对**已知计薪类型**的职位先判白名单，再决定是否进入详情或开聊。未勾选计薪方式的已知类型职位 MUST NOT 开聊；当薪资不匹配策略为 `NO_OP` 时 MUST 在列表阶段加入 `blockJobNotSuit` 并跳过，当策略为 BOSS/本地标记时 MUST 按该策略处理。
@@ -151,6 +173,11 @@
 - **WHEN** `expectCityList` 为空，而薪资或经验维度启用且其策略为 `NO_OP`
 - **THEN** 系统 MUST NOT 因城市不符而拉黑任何职位，列表中的职位 SHALL 照常进入后续判定
 
+#### Scenario: 未勾选类型按 BOSS 标记策略处理
+
+- **WHEN** `expectSalaryTypeList` 为 `[1]`、薪资不匹配策略为 BOSS 标记，列表中出现已知的元/天职位
+- **THEN** 系统 MUST 按 BOSS 标记策略处理该职位，MUST NOT 直接开聊
+
 ### Requirement: Prompt 驱动的 AI 职位筛选
 
 当 `boss.json.jobFilterMatchType === 'ai'` 且 `jobFilterLlmPrompt` 非空时，系统 SHALL 以该 Prompt 与配置的大语言模型判定职位，MUST NOT 同时套用本地城市/经验/薪资预筛或职位详情正则；切回 `regex` 即恢复原有规则。**AI 模式不做任何本地薪资拦截**：职位原始 `salaryDesc` 与 Prompt 一起交给模型，由模型按自然语言判断是否投递。启动前系统 SHALL 校验 `llm.json` 至少有一条可用配置，没有时 MUST 引导用户打开大语言模型配置助手，用户仍未配置则 MUST 以 `LLM_UNAVAILABLE` 终止。
@@ -181,6 +208,12 @@
 - **WHEN** AI 模式下职位薪酬为 `1000-1200元/天` 或 `面议`
 - **THEN** 系统 MUST 把该职位连同 `salaryDesc` 一起送给模型
 - **AND** MUST NOT 在本地按类型白名单或薪资范围拦截
+
+#### Scenario: AI 模式把五种薪资与面议交给模型
+
+- **WHEN** AI 模式列表同时包含 K、元/月、元/周、元/天、元/时与面议职位
+- **THEN** 系统 MUST 把这些职位的原始 `salaryDesc` 全部交给模型
+- **AND** MUST NOT 因本地类型门槛或无法解析而跳过
 
 #### Scenario: 列表不匹配但要求标记
 

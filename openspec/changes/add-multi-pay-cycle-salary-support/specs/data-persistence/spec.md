@@ -32,6 +32,17 @@
 - **THEN** 迁移 MUST 先删除全部 `V*` 视图、再为 `job_info` 加列、最后重建视图
 - **AND** 升级后既有的岗位库、开聊记录与不合适记录查询 MUST 不因视图缺列而失败
 
+#### Scenario: 旧库已有历史行与旧视图升级
+
+- **WHEN** 旧库已存在 `job_info` 历史行与 `SELECT job_info.*` 的旧视图
+- **THEN** 迁移加列后旧行 MUST 保留原有数值，`salaryType`/`salaryDesc` MAY 为 `null`
+- **AND** 重建后的视图 MUST 暴露 `salaryType`/`salaryDesc`
+
+#### Scenario: 开聊与标记记录带出薪资字段
+
+- **WHEN** 一条元/周职位产生开聊记录与不合适记录
+- **THEN** `v_chat_startup_log` 与 `v_mark_as_not_suit_log` 查询结果 MUST 带出 `salaryType=3` 与原始 `salaryDesc`
+
 ## MODIFIED Requirements
 
 ### Requirement: 实体与表结构

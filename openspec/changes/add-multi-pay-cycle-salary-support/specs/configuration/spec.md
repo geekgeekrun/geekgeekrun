@@ -46,7 +46,8 @@
 #### Scenario: 显式空白名单阻止运行
 
 - **WHEN** `boss.json.expectSalaryTypeList` 为 `[]`
-- **THEN** 系统 MUST 在运行前提示配置无效并终止，MUST NOT 静默运行
+- **THEN** 系统 MUST 在运行前弹出「至少选择一种计薪方式」提示并终止
+- **AND** MUST NOT 启动职位浏览，MUST NOT 产生任何开聊或标记
 
 #### Scenario: 计薪方式配置随保存落盘
 
