@@ -66,7 +66,6 @@ const DEFAULT_BOSS = {
   blockCompanyNameRegExpStr: ''
 }
 
-const RUNNING_TEXT = '正在运行中'
 const STOP_BUTTON = '结束任务'
 // 守护重启间隔默认 5s，停止后至少等这么久再确认没有自动重启
 const NO_RESTART_SETTLE_MS = 8000
@@ -124,21 +123,27 @@ test.describe('运行/停止生命周期', () => {
       await launchAtFlow(flow)
       await page.getByRole('button', { name: flow.runBtn }).click()
       // 运行浮层出现即“立即”停止（浏览器可能尚未起来）
-      await expect(page.getByText(RUNNING_TEXT)).toBeVisible({ timeout: 20_000 })
+      await expect(page.getByRole('button', { name: STOP_BUTTON })).toBeVisible({
+        timeout: 20_000
+      })
       await page.getByRole('button', { name: STOP_BUTTON }).click()
 
       // 浮层关闭
-      await expect(page.getByText(RUNNING_TEXT)).toBeHidden({ timeout: 15_000 })
+      await expect(page.getByRole('button', { name: STOP_BUTTON })).toBeHidden({
+        timeout: 15_000
+      })
       // 等待 > 重启间隔：确认已停止且未自动重启（无该 Chromium 进程、浮层仍关闭）
       await page.waitForTimeout(NO_RESTART_SETTLE_MS)
       expect(countProcessesByExe(chromiumPath!)).toBe(0)
-      await expect(page.getByText(RUNNING_TEXT)).toBeHidden()
+      await expect(page.getByRole('button', { name: STOP_BUTTON })).toBeHidden()
     })
 
     test(`${flow.name}：运行中停止 → 浏览器退出且不自动重启`, async () => {
       await launchAtFlow(flow)
       await page.getByRole('button', { name: flow.runBtn }).click()
-      await expect(page.getByText(RUNNING_TEXT)).toBeVisible({ timeout: 20_000 })
+      await expect(page.getByRole('button', { name: STOP_BUTTON })).toBeVisible({
+        timeout: 20_000
+      })
       // 等浏览器起来
       await expect
         .poll(() => countProcessesByExe(chromiumPath!), {
@@ -160,7 +165,7 @@ test.describe('运行/停止生命周期', () => {
       // 等待 > 重启间隔：确认未自动重启
       await page.waitForTimeout(NO_RESTART_SETTLE_MS)
       expect(countProcessesByExe(chromiumPath!)).toBe(0)
-      await expect(page.getByText(RUNNING_TEXT)).toBeHidden()
+      await expect(page.getByRole('button', { name: STOP_BUTTON })).toBeHidden()
     })
   }
 })

@@ -14,7 +14,7 @@ import {
  * 自动开聊「开聊 / 停止」生命周期 E2E（稳健范围）。
  *
  * 只断言生命周期与 UI 反馈，不依赖真实 BOSS 登录：
- *  - 开聊：点击“保存配置，并开始求职！”→ 运行浮层显示“正在运行中” + puppeteer
+ *  - 开聊：点击“保存配置，并开始求职！”→ 运行浮层出现“结束任务”按钮 + puppeteer
  *    启动的 Chromium 进程出现。
  *  - 停止：点击“结束任务”→ 该 Chromium 进程退出 + 浮层关闭。
  *
@@ -31,7 +31,6 @@ const chromiumPath = resolveTestChromiumPath()
 
 const START_BUTTON = '保存配置，并开始求职！'
 const STOP_BUTTON = '结束任务'
-const RUNNING_TEXT = '正在运行中'
 
 test.describe('自动开聊：开聊/停止生命周期', () => {
   test.skip(!chromiumPath, '需要 Playwright Chromium：npx playwright install chromium')
@@ -68,8 +67,10 @@ test.describe('自动开聊：开聊/停止生命周期', () => {
     expect(countProcessesByExe(chromiumPath!)).toBe(0) // 基线：无该 Chromium 进程
     await page.getByRole('button', { name: START_BUTTON, exact: false }).click()
 
-    // UI 反馈：运行浮层出现“正在运行中”
-    await expect(page.getByText(RUNNING_TEXT)).toBeVisible({ timeout: 20_000 })
+    // UI 反馈：运行浮层出现运行态的「结束任务」按钮
+    await expect(page.getByRole('button', { name: STOP_BUTTON, exact: false })).toBeVisible({
+      timeout: 20_000
+    })
 
     // 浏览器进程起来（Chrome 会派生多个进程，>0 即证明已启动）
     await expect
@@ -82,7 +83,9 @@ test.describe('自动开聊：开聊/停止生命周期', () => {
 
   test('点击结束任务后浏览器进程退出且界面反馈停止', async () => {
     await page.getByRole('button', { name: START_BUTTON, exact: false }).click()
-    await expect(page.getByText(RUNNING_TEXT)).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByRole('button', { name: STOP_BUTTON, exact: false })).toBeVisible({
+      timeout: 20_000
+    })
     await expect
       .poll(() => countProcessesByExe(chromiumPath!), { timeout: 30_000 })
       .toBeGreaterThan(0)
@@ -99,6 +102,8 @@ test.describe('自动开聊：开聊/停止生命周期', () => {
       .toBe(0)
 
     // UI 反馈：运行浮层关闭
-    await expect(page.getByText(RUNNING_TEXT)).toBeHidden({ timeout: 10_000 })
+    await expect(page.getByRole('button', { name: STOP_BUTTON, exact: false })).toBeHidden({
+      timeout: 10_000
+    })
   })
 })

@@ -25,6 +25,7 @@ const bundledJobsCount = JSON.parse(
 ).jobs.length
 
 const START_BUTTON = '保存配置，并开始求职！'
+const STOP_BUTTON = '结束任务'
 
 test.describe('自动开聊：mock BOSS 站点投递', () => {
   test.skip(!chromiumPath, '需要 Playwright Chromium：npx playwright install chromium')
@@ -92,8 +93,11 @@ test.describe('自动开聊：mock BOSS 站点投递', () => {
   test('启动后会向 mock 职位发起一次开聊', async () => {
     await page.getByRole('button', { name: START_BUTTON, exact: false }).click()
 
-    // 本用例只验证「真的投递到了 mock 站点」；运行遮罩与停止流程由
-    // run-stop-lifecycle.spec.ts 覆盖。
+    // 遮罩内没有「正在运行中」文案，用运行态的「结束任务」按钮证明遮罩已出现。
+    await expect(page.getByRole('button', { name: STOP_BUTTON, exact: false })).toBeVisible({
+      timeout: 60_000
+    })
+
     await expect
       .poll(async () => (await mockSite.state()).chatRequests, {
         timeout: 120_000,
@@ -104,5 +108,10 @@ test.describe('自动开聊：mock BOSS 站点投递', () => {
 
     const state = await mockSite.state()
     expect(state.lastChatJobId).toMatch(/^mock-job-\d{4}$/)
+
+    await page.getByRole('button', { name: STOP_BUTTON, exact: false }).click()
+    await expect(page.getByRole('button', { name: STOP_BUTTON, exact: false })).toBeHidden({
+      timeout: 20_000
+    })
   })
 })
