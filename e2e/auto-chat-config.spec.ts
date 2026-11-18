@@ -856,12 +856,25 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     }
 
     const weekType = types.nth(2)
-    await weekType.locator('.el-checkbox').click()
     const range = weekType.locator('.wizard-salary__range').getByRole('spinbutton')
+    // 未勾选时范围禁用，勾选后启用；其它未勾选类型保持禁用
+    await expect(range.nth(0)).toBeDisabled()
+    await expect(types.nth(1).locator('.el-input-number input').nth(0)).toBeDisabled()
+    await weekType.locator('.el-checkbox').click()
+    await expect(range.nth(0)).toBeEnabled()
+    await expect(range.nth(1)).toBeEnabled()
     await range.nth(0).fill('1000')
     await range.nth(0).press('Tab')
     await range.nth(1).fill('1200')
     await range.nth(1).press('Tab')
+    await expect(wizard).toContainText('将描述为：只投递：元/周；1000-1200元/周')
+
+    // 取消勾选后范围重新禁用、摘要消失；重新勾选恢复
+    await weekType.locator('.el-checkbox').click()
+    await expect(range.nth(0)).toBeDisabled()
+    await expect(wizard).not.toContainText('将描述为：只投递：元/周')
+    await weekType.locator('.el-checkbox').click()
+    await expect(range.nth(0)).toBeEnabled()
     await expect(wizard).toContainText('将描述为：只投递：元/周；1000-1200元/周')
 
     for (let i = 0; i < 5; i += 1) {
