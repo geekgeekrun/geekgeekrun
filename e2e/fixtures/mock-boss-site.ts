@@ -16,6 +16,7 @@ export type MockBossState = {
   total: number
   error: string | null
   chatRequests: number
+  notSuitRequests: number
   lastChatJobId: string | null
 }
 
@@ -92,7 +93,9 @@ async function stopProcess(child: ChildProcess): Promise<void> {
  * 固定 `MOCK_JOBS_SOURCE=json`：E2E 使用隔离运行时目录，数据库是空的，
  * 必须走仓库内置的 `data/jobs.json`（50 条脱敏职位）。
  */
-export async function startMockBossSite(): Promise<MockBossSite> {
+export async function startMockBossSite(
+  options: { jobsPath?: string } = {}
+): Promise<MockBossSite> {
   const port = await getFreePort()
   const baseUrl = `http://127.0.0.1:${port}`
   const logs: string[] = []
@@ -113,6 +116,7 @@ export async function startMockBossSite(): Promise<MockBossSite> {
       env: {
         ...process.env,
         MOCK_JOBS_SOURCE: 'json',
+        ...(options.jobsPath ? { MOCK_JOBS_JSON_PATH: options.jobsPath } : {}),
         // 即使有人改了 MOCK_JOBS_SOURCE，也不要读到开发者的真实职位库
         GEEKGEEKRUN_HOME: path.join(os.tmpdir(), `ggr-mock-e2e-empty-${process.pid}`)
       },

@@ -16,7 +16,8 @@ const DEFAULT_PAGE_SIZE = 10
 const RESPONSE_DELAY_MS = 120
 
 const runtimeState = {
-  chatRequests: []
+  chatRequests: [],
+  notSuitRequests: 0
 }
 
 function getDataset() {
@@ -96,6 +97,7 @@ export function mockBossApiPlugin() {
             total: dataset.jobs?.length ?? 0,
             error: dataset.error ?? null,
             chatRequests: runtimeState.chatRequests.length,
+            notSuitRequests: runtimeState.notSuitRequests,
             lastChatJobId:
               runtimeState.chatRequests[runtimeState.chatRequests.length - 1]?.jobId ?? null
           })
@@ -103,6 +105,7 @@ export function mockBossApiPlugin() {
         }
         if (pathname === '/mock/reset') {
           runtimeState.chatRequests = []
+          runtimeState.notSuitRequests = 0
           sendJson(res, 200, { code: 0, message: 'Success', zpData: {} })
           return
         }
@@ -224,6 +227,7 @@ export function mockBossApiPlugin() {
         }
 
         if (pathname === '/wapi/zpgeek/negativefeedback/save.json') {
+          runtimeState.notSuitRequests += 1
           withDelay(() => sendJson(res, 200, { code: 0, message: 'Success', zpData: {} }))
           return
         }

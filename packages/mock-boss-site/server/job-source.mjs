@@ -297,10 +297,11 @@ function buildDataset(jobs, { source, dbPath = null } = {}) {
 }
 
 function readBundledJobs() {
-  const parsed = JSON.parse(fs.readFileSync(BUNDLED_JOBS_PATH, 'utf8'))
+  const jobsPath = process.env.MOCK_JOBS_JSON_PATH?.trim() || BUNDLED_JOBS_PATH
+  const parsed = JSON.parse(fs.readFileSync(jobsPath, 'utf8'))
   const jobs = Array.isArray(parsed?.jobs) ? parsed.jobs : []
   if (!jobs.length) {
-    throw new Error(`内置 mock 职位数据为空：${BUNDLED_JOBS_PATH}`)
+    throw new Error(`内置 mock 职位数据为空：${jobsPath}`)
   }
   return jobs
 }
