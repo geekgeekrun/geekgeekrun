@@ -50,6 +50,10 @@ test.describe('自动开聊：负向与薪资标记策略', () => {
   let runtimeDir: string
   let app: ElectronApplication | undefined
   let page: Page
+  let kJobId = ''
+  let outsideJobId = ''
+  let monthJobId = ''
+  let kJobCity = ''
 
   test.beforeAll(async () => {
     jobsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ggr-negative-jobs-'))
@@ -60,7 +64,40 @@ test.describe('自动开聊：负向与薪资标记策略', () => {
     const dayJob = bundled.jobs.find((job: any) =>
       /元\s*[\/／]\s*天/.test(job.listItem.salaryDesc)
     )
-    if (!dayJob) throw new Error('bundled jobs 缺少元/天职位')
+    const monthJob = bundled.jobs.find((job: any) =>
+      /元\s*[\/／]\s*月/.test(job.listItem.salaryDesc)
+    )
+    if (!dayJob || !monthJob) throw new Error('bundled jobs 缺少元/月或元/天职位')
+    kJobId = kJob.listItem.encryptJobId
+    kJobCity = kJob.listItem.cityName
+    monthJobId = monthJob.listItem.encryptJobId
+
+    const outsideJob = JSON.parse(JSON.stringify(kJob))
+    outsideJob.listItem = {
+      ...outsideJob.listItem,
+      encryptJobId: 'mock-job-9001',
+      encryptBossId: 'mock-boss-9001',
+      encryptBrandId: 'mock-brand-9001',
+      jobName: '后端开发工程师',
+      positionName: '后端开发工程师',
+      salaryDesc: '10-15K',
+      cityName: '上海'
+    }
+    outsideJob.detail.jobInfo = {
+      ...outsideJob.detail.jobInfo,
+      encryptId: 'mock-job-9001',
+      encryptUserId: 'mock-boss-9001',
+      encryptAddressId: 'mock-address-9001',
+      jobName: '后端开发工程师',
+      positionName: '后端开发工程师',
+      salaryDesc: '10-15K',
+      locationName: '上海'
+    }
+    outsideJob.detail.brandComInfo = {
+      ...outsideJob.detail.brandComInfo,
+      encryptBrandId: 'mock-brand-9001'
+    }
+    outsideJobId = 'mock-job-9001'
 
     const negotiableJob = JSON.parse(JSON.stringify(kJob))
     negotiableJob.listItem = {
@@ -89,7 +126,11 @@ test.describe('自动开聊：负向与薪资标记策略', () => {
     const jobsPath = path.join(jobsDir, 'jobs.json')
     fs.writeFileSync(
       jobsPath,
-      JSON.stringify({ seed: 0, counts: { other: 3 }, jobs: [negotiableJob, kJob, dayJob] })
+      JSON.stringify({
+        seed: 0,
+        counts: { other: 5 },
+        jobs: [negotiableJob, outsideJob, kJob, monthJob, dayJob]
+      })
     )
     mockSite = await startMockBossSite({ jobsPath })
   })
@@ -102,7 +143,7 @@ test.describe('自动开聊：负向与薪资标记策略', () => {
   test.beforeEach(async () => {
     const state = await mockSite.state()
     expect(state.source).toBe('json')
-    expect(state.total).toBe(3)
+    expect(state.total).toBe(5)
     expect(state.error).toBeNull()
     await mockSite.reset()
   })
@@ -194,5 +235,78 @@ test.describe('自动开聊：负向与薪资标记策略', () => {
     expect(salaryDesc).toMatch(/元\s*[\/／]\s*天/)
     expect((await mockSite.state()).notSuitRequests).toBeGreaterThan(0)
     expect(state.lastChatJobId).not.toBe(NEGOTIABLE_JOB_ID)
+  })
+
+  test('负向区间：低薪职位被跳过，只开聊区间内职位', async () => {
+    const { salaryDesc, state } = await chatOnce({
+      expectSalaryTypeList: [1],
+      expectSalaryLow: 20,
+      expectSalaryHigh: 35
+    })
+    expect(state.lastChatJobId).toBe(kJobId)
+    expect(salaryDesc).not.toBe('10-15K')
+  })
+
+  test('薪资 + 职位名 + 城市同时匹配才开聊', async () => {
+    const { salaryDesc, state } = await chatOnce({
+      expectSalaryTypeList: [1],
+      expectSalaryLow: 20,
+      expectSalaryHigh: 35,
+      expectJobNameRegExpStr: '前端',
+      expectCityList: [kJobCity]
+    })
+    expect(state.lastChatJobId).toBe(kJobId)
+    expect(salaryDesc).not.toBe('10-15K')
+  })
+
+  test('同时勾选元/月与元/天时按各自区间开聊', async () => {
+    const { salaryDesc, state } = await chatOnce({
+      expectSalaryTypeList: [2, 4],
+      expectSalaryMonthYuanLow: 1,
+      expectSalaryMonthYuanHigh: 1000000,
+      expectSalaryDayYuanLow: 1,
+      expectSalaryDayYuanHigh: 1000000
+    })
+    expect(salaryDesc).toMatch(/元\s*[\/／]\s*月/)
+    expect(state.lastChatJobId).toBe(monthJobId)
+  })
+
+  test('未知薪资比较口径不按薪资拦截', async () => {
+    const { salaryDesc, state } = await chatOnce({
+      expectJobNameRegExpStr: '前端',
+      expectSalaryTypeList: [1],
+      expectSalaryCalculateWay: 999
+    })
+    expect(state.lastChatJobId).toBe(kJobId)
+    expect(salaryDesc).toMatch(/K/i)
+  })
+
+  test('本地标记策略：薪资不匹配只写本地记录，不在 mock BOSS 标记', async () => {
+    const { salaryDesc } = await chatOnce({
+      expectSalaryTypeList: [4],
+      expectSalaryDayYuanLow: 1,
+      expectSalaryDayYuanHigh: 10000,
+      expectSalaryNotMatchStrategy: 2,
+      strategyScopeOptionWhenMarkSalaryNotMatch: 1
+    })
+    expect(salaryDesc).toMatch(/元\s*[\/／]\s*天/)
+    expect((await mockSite.state()).notSuitRequests).toBe(0)
+
+    const lock = JSON.parse(
+      fs.readFileSync(path.join(runtimeDir, 'run', 'daemon.lock'), 'utf8')
+    ) as { port: number; token: string }
+    await expect
+      .poll(
+        async () => {
+          const response = await fetch(
+            `http://127.0.0.1:${lock.port}/api/records/markAsNotSuitRecord?pageNo=1&pageSize=100`,
+            { headers: { authorization: `Bearer ${lock.token}` } }
+          )
+          const body = await response.json()
+          return (body.data as any[]).map((row) => row.encryptJobId)
+        },
+        { timeout: 20_000, intervals: [500], message: '等待本地标记记录写入' }
+      )
+      .toEqual(expect.arrayContaining([expect.stringMatching(new RegExp(`${outsideJobId}|${kJobId}`))]))
   })
 })

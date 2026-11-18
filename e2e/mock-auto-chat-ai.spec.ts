@@ -72,6 +72,10 @@ test.describe('自动开聊：AI 模式薪资原文与投递', () => {
       findSalary(/元\s*[\/／]\s*时/)
     ]
     if (picks.some((job) => !job)) throw new Error('bundled jobs 缺少某种薪资类型')
+    const negotiable = JSON.parse(JSON.stringify(picks[0]))
+    negotiable.listItem.salaryDesc = '面议'
+    negotiable.detail.jobInfo.salaryDesc = '面议'
+    picks.push(negotiable)
 
     const retag = (job: any, index: number) => {
       const clone = JSON.parse(JSON.stringify(job))
@@ -150,7 +154,7 @@ test.describe('自动开聊：AI 模式薪资原文与投递', () => {
     listPayloads.length = 0
     const state = await mockSite.state()
     expect(state.source).toBe('json')
-    expect(state.total).toBe(5)
+    expect(state.total).toBe(6)
     expect(state.error).toBeNull()
     await mockSite.reset()
   })
@@ -214,6 +218,7 @@ test.describe('自动开聊：AI 模式薪资原文与投递', () => {
     expect([...salaries].join(' | ')).toContain('元/周')
     expect([...salaries].join(' | ')).toContain('元/天')
     expect([...salaries].join(' | ')).toContain('元/时')
+    expect([...salaries].join(' | ')).toContain('面议')
 
     await page.getByRole('button', { name: STOP_BUTTON, exact: false }).click()
     await expect(page.getByRole('button', { name: STOP_BUTTON, exact: false })).toBeHidden({

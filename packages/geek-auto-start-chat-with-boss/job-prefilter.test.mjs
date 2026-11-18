@@ -226,6 +226,21 @@ describe('pickSalaryUnparsableJobIds（只在填写范围时跳过）', () => {
   })
 })
 
+describe('显式空白名单的预筛行为', () => {
+  const jobs = [
+    { encryptJobId: 'k', salaryDesc: '20-35K' },
+    { encryptJobId: 'day', salaryDesc: '1000-1200元/天' },
+    { encryptJobId: 'negotiable', salaryDesc: '面议' }
+  ]
+
+  it('已知类型全部判为类型不匹配；未知类型在无区间时放行', () => {
+    expect(
+      pickSalaryTypeMismatchJobIds(jobs, { expectSalaryTypeList: [] })
+    ).toEqual(['k', 'day'])
+    expect(pickSalaryMismatchJobIds(jobs, { expectSalaryTypeList: [] })).toEqual(['k', 'day'])
+  })
+})
+
 describe('五种计薪方式的列表预筛', () => {
   const jobs = [
     { encryptJobId: 'k', salaryDesc: '20-35K' },
@@ -290,6 +305,26 @@ describe('五种计薪方式的列表预筛', () => {
         ...miss
       })
     ).toEqual([id, 'single', 'negotiable'])
+  })
+
+  it('类型 1 年包区间按发薪月数折算后判断', () => {
+    const annualJobs = [{ encryptJobId: 'annual', salaryDesc: '10-20K·13薪' }]
+    expect(
+      pickSalaryMismatchJobIds(annualJobs, {
+        expectSalaryTypeList: [1],
+        expectSalaryCalculateWay: 2,
+        expectSalaryLow: 26,
+        expectSalaryHigh: 30
+      })
+    ).toEqual([])
+    expect(
+      pickSalaryMismatchJobIds(annualJobs, {
+        expectSalaryTypeList: [1],
+        expectSalaryCalculateWay: 2,
+        expectSalaryLow: 27,
+        expectSalaryHigh: 30
+      })
+    ).toEqual(['annual'])
   })
 
   it('无法解析的薪酬只在任一已选区间存在时挑出', () => {

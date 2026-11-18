@@ -8,7 +8,8 @@ import {
   resolveJobSalaryType,
   toJobInterval,
   isSalarySuit,
-  buildSalaryTypeRanges
+  buildSalaryTypeRanges,
+  isSalaryFilterDimensionEnabled
 } from './salary-filter.mjs'
 import { parseSalary } from '@geekgeekrun/utils/parser.mjs'
 import { SalaryCalculateWay, SalaryType } from '@geekgeekrun/sqlite-plugin/dist/enums.js'
@@ -277,6 +278,30 @@ describe('计薪方式白名单与历史数据兼容', () => {
         allowedTypes: [1, 4],
         expectSalaryDayYuanLow: 1000,
         expectSalaryDayYuanHigh: 1200
+      })
+    ).toBe(true)
+  })
+})
+
+describe('薪资维度是否参与判定', () => {
+  it('五种全选且未填区间 → 不参与', () => {
+    expect(isSalaryFilterDimensionEnabled({ allowedTypes: [1, 2, 3, 4, 5] })).toBe(false)
+  })
+
+  it('只勾选部分类型 → 即使没填区间也参与（类型门槛）', () => {
+    expect(isSalaryFilterDimensionEnabled({ allowedTypes: [1] })).toBe(true)
+    expect(isSalaryFilterDimensionEnabled({ allowedTypes: [2, 5] })).toBe(true)
+  })
+
+  it('显式空白名单视为无效配置，参与判定', () => {
+    expect(isSalaryFilterDimensionEnabled({ allowedTypes: [] })).toBe(true)
+  })
+
+  it('五种全选但任一类型有区间 → 参与', () => {
+    expect(
+      isSalaryFilterDimensionEnabled({
+        allowedTypes: [1, 2, 3, 4, 5],
+        expectSalaryDayYuanLow: 1000
       })
     ).toBe(true)
   })

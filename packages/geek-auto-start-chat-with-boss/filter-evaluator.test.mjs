@@ -508,6 +508,31 @@ describe('五种计薪方式在详情判定里的投递结果', () => {
     expect(result.matched).toBe(true)
   })
 
+  it('类型 1 年包口径按发薪月数折算后比较', () => {
+    const matched = evaluateJobForRegexFilters({
+      job: jobOf('10-20K·13薪'),
+      config: {
+        expectSalaryTypeList: [1],
+        expectSalaryCalculateWay: 2,
+        expectSalaryLow: 26,
+        expectSalaryHigh: 30
+      }
+    })
+    expect(matched.matched).toBe(true)
+
+    const mismatched = evaluateJobForRegexFilters({
+      job: jobOf('10-20K·13薪'),
+      config: {
+        expectSalaryTypeList: [1],
+        expectSalaryCalculateWay: 2,
+        expectSalaryLow: 27,
+        expectSalaryHigh: 30
+      }
+    })
+    expect(mismatched.matched).toBe(false)
+    expect(reasonCodes(mismatched)).toContain('SALARY_MISMATCH')
+  })
+
   it('类型未知时，任一所选类型的区间都算已配置薪资筛选', () => {
     const result = evaluateJobForRegexFilters({
       job: jobOf('面议'),
