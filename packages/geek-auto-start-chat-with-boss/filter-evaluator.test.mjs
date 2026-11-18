@@ -554,3 +554,81 @@ describe('五种计薪方式在详情判定里的投递结果', () => {
   })
 
 })
+
+describe('正则模式：多维度配置组合', () => {
+  const baseJob = {
+    companyName: '目标科技',
+    jobName: '前端工程师',
+    positionName: '前端开发工程师',
+    postDescription: 'Vue3 微服务',
+    cityName: '杭州',
+    jobExperience: '3-5年',
+    degreeName: '本科',
+    salaryDesc: '20-35K',
+    activeTimeDesc: '今日活跃'
+  }
+  const baseConfig = {
+    expectCityList: ['杭州'],
+    expectWorkExpList: ['3-5年'],
+    expectCompanies: ['目标'],
+    enableCompanyAllowList: true,
+    blockCompanyNameRegExpStr: '外包',
+    expectSalaryTypeList: [1],
+    expectSalaryCalculateWay: 1,
+    expectSalaryLow: 20,
+    expectSalaryHigh: 35,
+    expectJobNameRegExpStr: '前端',
+    expectJobTypeRegExpStr: '前端开发',
+    expectJobDescRegExpStr: 'Vue',
+    jobDetailRegExpMatchLogic: 1,
+    markAsNotActiveSelectedTimeRange: 5
+  }
+
+  it.each([
+    ['全部命中', {}, {}, []],
+    ['城市不匹配', { cityName: '北京' }, {}, ['CITY_MISMATCH']],
+    ['经验不匹配', { jobExperience: '5-10年' }, {}, ['WORK_EXP_MISMATCH']],
+    ['薪资区间不匹配', { salaryDesc: '10-15K' }, {}, ['SALARY_MISMATCH']],
+    ['计薪类型不匹配', { salaryDesc: '1000-1200元/天' }, {}, ['SALARY_MISMATCH']],
+    [
+      '公司白名单+黑名单同时不匹配',
+      { companyName: '外包公司' },
+      {},
+      ['COMPANY_BLOCKED', 'COMPANY_NOT_ALLOWED']
+    ],
+    ['职位名称不匹配（AND）', { jobName: 'Java工程师' }, {}, ['JOB_DETAIL_MISMATCH']],
+    ['职位描述不匹配（AND）', { postDescription: 'Spring' }, {}, ['JOB_DETAIL_MISMATCH']],
+    ['活跃度不匹配', { activeTimeDesc: '半年前活跃' }, {}, ['BOSS_INACTIVE']],
+    [
+      '城市+薪资+经验同时不匹配',
+      { cityName: '北京', jobExperience: '5-10年', salaryDesc: '10-15K' },
+      {},
+      ['CITY_MISMATCH', 'SALARY_MISMATCH', 'WORK_EXP_MISMATCH']
+    ],
+    [
+      'AND 改 OR：描述命中即可',
+      { jobName: 'Java工程师', positionName: '后端开发工程师', postDescription: 'Vue3' },
+      { jobDetailRegExpMatchLogic: 2 },
+      []
+    ],
+    [
+      'OR 仍全部不命中',
+      { jobName: 'Java工程师', positionName: '后端开发工程师', postDescription: 'Spring' },
+      { jobDetailRegExpMatchLogic: 2 },
+      ['JOB_DETAIL_MISMATCH']
+    ],
+    [
+      '关闭公司白名单后不因公司名拦截',
+      { companyName: '其他公司' },
+      { enableCompanyAllowList: false },
+      []
+    ]
+  ])('%s', (_name, jobOverrides, configOverrides, expectedCodes) => {
+    const result = evaluateJobForRegexFilters({
+      job: { ...baseJob, ...jobOverrides },
+      config: { ...baseConfig, ...configOverrides }
+    })
+    expect(reasonCodes(result).sort()).toEqual([...expectedCodes].sort())
+    expect(result.matched).toBe(expectedCodes.length === 0)
+  })
+})
