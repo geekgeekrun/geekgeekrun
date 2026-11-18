@@ -61,7 +61,7 @@ export function isSalaryTypeAllowed(type, allowedTypes) {
 
 /**
  * 解析结果里的 `type` 优先；历史行没有 `type` 但有数值时按类型 1（K/月）处理。
- * 「面议」这类类型为空且无数值的，返回 `null`，不猜测。
+ * 类型为空且无数值的异常行返回 `null`，不猜测。
  */
 export function resolveJobSalaryType(jobSalary) {
   const rawType = Number(jobSalary?.type)

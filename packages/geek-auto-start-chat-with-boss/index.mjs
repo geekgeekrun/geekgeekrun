@@ -77,7 +77,6 @@ import {
 import {
   pickCityMismatchJobIds,
   pickSalaryTypeMismatchJobIds,
-  pickSalaryUnparsableJobIds
 } from './job-prefilter.mjs'
 const flattedCityList = []
 ;(cityGroupData?.zpData?.cityGroup ?? []).forEach(it => {
@@ -1211,21 +1210,13 @@ async function toRecommendPage (hooks) {
                 // so just set those job which city is not suit to blockJobNotSuit
                 // to skip view detail
 
-                // 正则模式：已知类型不在白名单时按薪资策略处理；类型未知只有在
-                // 用户填写了期望范围时才直接跳过，且永远不标记。
+                // 正则模式：已知类型不在白名单时按薪资策略处理。
                 // AI 模式：不做任何本地薪资拦截，全部交给模型。
                 const salaryTypeMismatchIds = pickSalaryTypeMismatchJobIds(jobListData, {
                   ...salaryFilterConfig,
                   expectSalaryNotMatchStrategy
                 })
-                const salaryUnparsableIds = pickSalaryUnparsableJobIds(jobListData, {
-                  ...salaryFilterConfig,
-                  expectSalaryNotMatchStrategy
-                })
                 if (!isLlmJobFilterEnabled) {
-                  for (const id of salaryUnparsableIds) {
-                    blockJobNotSuit.add(id)
-                  }
                   if (expectSalaryNotMatchStrategy === MarkAsNotSuitOp.NO_OP) {
                     for (const id of salaryTypeMismatchIds) {
                       blockJobNotSuit.add(id)
@@ -1673,10 +1664,6 @@ async function toRecommendPage (hooks) {
                         }
                       }
                     },
-                    async salaryUnparsable() {
-                      // 薪酬无法解析：只跳过，绝不标记
-                      blockJobNotSuit.add(targetJobData.jobInfo.encryptId)
-                    },
                     async salary() {
                       blockJobNotSuit.add(targetJobData.jobInfo.encryptId)
                       if (expectSalaryNotMatchStrategy === MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_LOCAL || !await page.$('.job-detail-box .job-detail-operate .not-suitable')) {
@@ -1843,8 +1830,7 @@ async function toRecommendPage (hooks) {
                         city: expectCityNotMatchStrategy,
                         workExp: expectWorkExpNotMatchStrategy,
                         jobDetail: jobNotMatchStrategy,
-                        salary: expectSalaryNotMatchStrategy,
-                        salaryUnparsable: MarkAsNotSuitOp.NO_OP
+                        salary: expectSalaryNotMatchStrategy
                       }
                     )
                   )

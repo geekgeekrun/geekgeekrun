@@ -7,7 +7,7 @@ export function formatCompanyScale(low: number | null, high: number | null): str
 /**
  * 「20-35k·14薪」→ { low: 20, high: 35, month: 14, type: 1 }
  * 「1000-1200元/天」→ { low: 1000, high: 1200, month: null, type: 4 }
- * 只接受双端区间；「200元/天」「面议」→ 所有字段为 null
+ * 只接受双端区间；单值/开放区间 → 所有字段为 null
  */
 export function parseSalary(str: string): {
   low: number | null

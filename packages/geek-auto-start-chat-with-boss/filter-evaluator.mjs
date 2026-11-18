@@ -2,7 +2,6 @@ import { parseSalary } from '@geekgeekrun/sqlite-plugin/dist/utils/parser.js'
 import { matchesWorkExperience } from './work-exp-filter.mjs'
 import { isBossNotActive } from './boss-activeness.mjs'
 import {
-  isAnySalaryRangeConfigured,
   isSalaryFilterDimensionEnabled,
   isSalarySuit,
   isSalaryTypeAllowed,
@@ -29,7 +28,6 @@ export const FILTER_REASON_LABELS = {
   WORK_EXP_MISMATCH: '工作经验不在期望范围',
   DEGREE_MISMATCH: '学历不在期望范围',
   SALARY_MISMATCH: '薪资不在期望范围',
-  SALARY_UNPARSABLE: '薪资文案无法解析',
   JOB_DETAIL_MISMATCH: '职位名称/类型/描述不匹配',
   BOSS_INACTIVE: 'BOSS 活跃度不足'
 }
@@ -206,12 +204,9 @@ export function evaluateJobForRegexFilters({ job, config = {}, skipMissingFields
   if (salaryDimensionEnabled) {
     const jobSalary = getJobSalary(normalized)
     const jobType = jobSalary ? resolveJobSalaryType(jobSalary) : null
-    if (jobType === null) {
-      // 类型未知不参与类型白名单；只有用户填了期望范围时才按“无法解析”处理
-      if (isAnySalaryRangeConfigured({ ...config, allowedTypes: config.expectSalaryTypeList })) {
-        if (skipMissingFields) addSkipped('SALARY_UNKNOWN')
-        else addReason('SALARY_UNPARSABLE', normalized.salaryDesc || '薪资为空')
-      }
+    if (!jobSalary) {
+      if (skipMissingFields) addSkipped('SALARY_UNKNOWN')
+      else addReason('SALARY_MISMATCH', '职位未提供薪资')
     } else if (
       !isSalaryTypeAllowed(jobType, config.expectSalaryTypeList) ||
       !isSalarySuit({
@@ -223,7 +218,7 @@ export function evaluateJobForRegexFilters({ job, config = {}, skipMissingFields
         typeRangeSource: config
       })
     ) {
-      addReason('SALARY_MISMATCH', normalized.salaryDesc || `${jobSalary.low}-${jobSalary.high}K`)
+      addReason('SALARY_MISMATCH', normalized.salaryDesc || `${jobSalary?.low}-${jobSalary?.high}K`)
     }
   }
 

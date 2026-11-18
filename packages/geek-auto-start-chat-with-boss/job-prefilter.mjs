@@ -2,7 +2,6 @@ import { MarkAsNotSuitOp } from '@geekgeekrun/sqlite-plugin/dist/enums.js'
 import { parseSalary } from '@geekgeekrun/sqlite-plugin/dist/utils/parser.js'
 import {
   ALL_SALARY_TYPES,
-  isAnySalaryRangeConfigured,
   isSalaryFilterDimensionEnabled,
   isSalarySuit,
   isSalaryTypeAllowed,
@@ -57,10 +56,7 @@ export function pickCityMismatchJobIds(jobList, config) {
 }
 
 /**
- * 列表阶段只按**已知计薪方式**判定不合适的职位 id。
- *
- * 类型未知不在这里处理：它不参与类型白名单，由 `pickSalaryUnparsableJobIds`
- * 根据“有没有填期望范围”决定放行还是跳过。
+ * 列表阶段按计薪方式判定不合适的职位 id。
  */
 export function pickSalaryTypeMismatchJobIds(jobList, config = {}) {
   const allowed = normalizeAllowedSalaryTypes(config.expectSalaryTypeList)
@@ -75,27 +71,9 @@ export function pickSalaryTypeMismatchJobIds(jobList, config = {}) {
 }
 
 /**
- * 列表阶段应直接跳过的「薪酬无法解析」职位 id。
- *
- * 只有用户填写了任一期望薪资范围才返回；一个范围都没填时视为没有薪资筛选，
- * 这些职位必须放行。调用方对这些 id 只做 `blockJobNotSuit`，**不得执行标记**。
- */
-export function pickSalaryUnparsableJobIds(jobList, config = {}) {
-  if (!isAnySalaryRangeConfigured({ ...config, allowedTypes: config.expectSalaryTypeList })) {
-    return []
-  }
-  return (jobList ?? [])
-    .filter((it) => resolveJobSalaryType(parseSalary(it?.salaryDesc)) === null)
-    .map((it) => it?.encryptJobId)
-    .filter((id) => typeof id === 'string' && id !== '')
-}
-
-/**
  * 列表阶段能直接判定「薪资不合适」的职位 id。
  *
- * 已知类型不在白名单/区间不匹配算不合适；类型未知只在填写了期望范围时算不合适。
- * 调用方按 `expectSalaryNotMatchStrategy` 决定已知类型是直接 block 还是进详情标记；
- * 类型未知只能跳过，不能标记。
+ * 无有效计薪类型、类型不在白名单或区间不匹配都算不合适。
  */
 export function pickSalaryMismatchJobIds(jobList, config = {}) {
   if (
@@ -106,15 +84,10 @@ export function pickSalaryMismatchJobIds(jobList, config = {}) {
   ) {
     return []
   }
-  const rangesConfigured = isAnySalaryRangeConfigured({
-    ...config,
-    allowedTypes: config.expectSalaryTypeList
-  })
   return (jobList ?? [])
     .filter((it) => {
       const jobSalary = parseSalary(it?.salaryDesc)
       const type = resolveJobSalaryType(jobSalary)
-      if (type === null) return rangesConfigured
       return (
         !isSalaryTypeAllowed(type, config.expectSalaryTypeList) ||
         !isSalarySuit({

@@ -33,7 +33,7 @@ export class JobInfo {
   })
   salaryType?: number;
 
-  /** 页面原始薪酬文案，供无法解析时回显 */
+  /** 页面原始薪酬文案，供原样回显 */
   @Column({
     nullable: true
   })

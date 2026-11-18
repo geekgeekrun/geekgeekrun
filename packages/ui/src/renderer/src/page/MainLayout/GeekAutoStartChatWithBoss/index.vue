@@ -514,7 +514,6 @@
               <div font-size-14px mb8px>薪资</div>
               <div font-size-12px class="color-#999" mb8px>
                 按页面薪酬文案的计时方式分别设置；未勾选的计薪方式不会投递。每种方式独立比较，不跨单位换算。
-                填写任一期望范围后，薪酬无法解析的职位会被跳过；一个范围都不填时不受影响。
                 AI 匹配模式下这些设置只作为生成 Prompt 的素材，运行时交给模型判断。
               </div>
               <el-form-item prop="expectSalaryTypeList" mb10px>

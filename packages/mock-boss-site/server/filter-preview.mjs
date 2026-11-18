@@ -25,7 +25,6 @@ import {
   pickNotSuitMarkCondition
 } from '../../geek-auto-start-chat-with-boss/not-suit-reasons.mjs'
 import {
-  isAnySalaryRangeConfigured,
   isSalaryFilterDimensionEnabled,
   isSalarySuit,
   isSalaryTypeAllowed,
@@ -40,8 +39,7 @@ const MARK_CONDITION_LABELS = {
   city: '工作城市',
   workExp: '工作经验',
   jobDetail: '职位详情',
-  salary: '薪资',
-  salaryUnparsable: '薪资无法解析'
+  salary: '薪资'
 }
 
 const MARK_REASON_LABELS = {
@@ -205,13 +203,6 @@ function computeFieldMatches(job, config, { enableCompanyAllowList, expectCompan
       if (!salaryEnabled) return null
       const jobSalary = parseSalary(listItem.salaryDesc)
       const type = resolveJobSalaryType(jobSalary)
-      if (type === null) {
-        const rangesConfigured = isAnySalaryRangeConfigured({
-          ...config,
-          allowedTypes: config.expectSalaryTypeList
-        })
-        return rangesConfigured ? false : null
-      }
       return (
         isSalaryTypeAllowed(type, config.expectSalaryTypeList) &&
         isSalarySuit({
@@ -303,7 +294,6 @@ function previewRegexJob(
       workExp: config.expectWorkExpNotMatchStrategy,
       jobDetail: config.jobNotMatchStrategy,
       salary: config.expectSalaryNotMatchStrategy,
-      salaryUnparsable: MarkAsNotSuitOp.NO_OP
     }
   )
   const markCondition = pickNotSuitMarkCondition(conditionMap)
