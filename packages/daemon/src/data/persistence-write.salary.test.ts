@@ -54,22 +54,81 @@ afterAll(async () => {
 })
 
 describe('saveJobInfoFromRecommendPage · 薪酬类型', () => {
-  it('保存日薪职位的类型、数值与原始文案', async () => {
-    await saveJobInfoFromRecommendPage(payload('1000-1200元/天', 'day'), dataSource)
+  it.each([
+    {
+      name: '月薪 K',
+      suffix: 'month-k',
+      salaryDesc: '20-35K',
+      type: SalaryType.MONTH_K,
+      low: 20,
+      high: 35,
+      month: null
+    },
+    {
+      name: '月薪 K + 发薪月数',
+      suffix: 'month-k-14',
+      salaryDesc: '20-35K·14薪',
+      type: SalaryType.MONTH_K,
+      low: 20,
+      high: 35,
+      month: 14
+    },
+    {
+      name: '元/月',
+      suffix: 'month-yuan',
+      salaryDesc: '10000-15000元/月',
+      type: SalaryType.MONTH_YUAN,
+      low: 10000,
+      high: 15000,
+      month: null
+    },
+    {
+      name: '元/周',
+      suffix: 'week-yuan',
+      salaryDesc: '1000-1200元/周',
+      type: SalaryType.WEEK_YUAN,
+      low: 1000,
+      high: 1200,
+      month: null
+    },
+    {
+      name: '元/天',
+      suffix: 'day-yuan',
+      salaryDesc: '1000-1200元/天',
+      type: SalaryType.DAY_YUAN,
+      low: 1000,
+      high: 1200,
+      month: null
+    },
+    {
+      name: '元/时',
+      suffix: 'hour-yuan',
+      salaryDesc: '100-500元/时',
+      type: SalaryType.HOUR_YUAN,
+      low: 100,
+      high: 500,
+      month: null
+    }
+  ])('保存$name的类型、数值与原始文案', async ({ suffix, salaryDesc, type, low, high, month }) => {
+    await saveJobInfoFromRecommendPage(payload(salaryDesc, suffix), dataSource)
 
     const job = await dataSource.getRepository(JobInfo).findOneByOrFail({
-      encryptJobId: 'job-day'
+      encryptJobId: `job-${suffix}`
     })
-    expect(job.salaryType).toBe(SalaryType.DAY_YUAN)
-    expect(job.salaryLow).toBe(1000)
-    expect(job.salaryHigh).toBe(1200)
-    expect(job.salaryDesc).toBe('1000-1200元/天')
+    expect(job.salaryType).toBe(type)
+    expect(job.salaryLow).toBe(low)
+    expect(job.salaryHigh).toBe(high)
+    expect(job.salaryMonth).toBe(month)
+    expect(job.salaryDesc).toBe(salaryDesc)
 
     const view = await dataSource.getRepository(VJobLibrary).findOneByOrFail({
-      encryptJobId: 'job-day'
+      encryptJobId: `job-${suffix}`
     })
-    expect(view.salaryType).toBe(SalaryType.DAY_YUAN)
-    expect(view.salaryDesc).toBe('1000-1200元/天')
+    expect(view.salaryType).toBe(type)
+    expect(view.salaryLow).toBe(low)
+    expect(view.salaryHigh).toBe(high)
+    expect(view.salaryMonth).toBe(month)
+    expect(view.salaryDesc).toBe(salaryDesc)
   })
 
   it('无法解析的文案保留原文且类型为空', async () => {
@@ -82,5 +141,21 @@ describe('saveJobInfoFromRecommendPage · 薪酬类型', () => {
     expect(job.salaryLow).toBeNull()
     expect(job.salaryHigh).toBeNull()
     expect(job.salaryDesc).toBe('面议')
+
+    const view = await dataSource.getRepository(VJobLibrary).findOneByOrFail({
+      encryptJobId: 'job-negotiable'
+    })
+    expect(view.salaryType).toBeNull()
+    expect(view.salaryDesc).toBe('面议')
+  })
+
+  it('三个工资相关视图都暴露 salaryType/salaryDesc', async () => {
+    for (const view of ['v_job_library', 'v_chat_startup_log', 'v_mark_as_not_suit_log']) {
+      const columns = (await dataSource.query(`PRAGMA table_info(${view})`)) as Array<{
+        name: string
+      }>
+      const names = columns.map((column) => column.name)
+      expect(names, view).toEqual(expect.arrayContaining(['salaryType', 'salaryDesc']))
+    }
   })
 })
