@@ -535,8 +535,14 @@ const keywordList = computed(() => [
 ])
 
 // ---- 条件是否已填写：决定「不合适处理」步骤是否出现 ----
-const hasSalaryCondition = computed(
-  () => Number(state.salaryLow) > 0 || Number(state.salaryHigh) > 0
+// 五种计薪方式都算薪资条件；只看月薪 K 会让只选元/月、元/周、元/天、元/时
+// 的向导误判成「没有任何筛选条件」。
+const hasSalaryCondition = computed(() =>
+  SALARY_TYPE_GROUPS.some(
+    ({ type, lowKey, highKey }) =>
+      state.salaryTypeList.includes(type) &&
+      (Number(state[lowKey]) > 0 || Number(state[highKey]) > 0)
+  )
 )
 const hasWorkExpCondition = computed(() => state.expMin != null || state.expMax != null)
 const hasAnyFilterCondition = computed(
