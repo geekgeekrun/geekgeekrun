@@ -134,6 +134,21 @@ test.describe('自动开聊：mock BOSS 站点投递', () => {
     expect(salaryDesc).toMatch(/K/i)
   })
 
+  test('按总包筛选时使用年包换算并开聊对应职位', async () => {
+    // 30-50K·19薪 = 57-95 万/年，只有按年包换算才会与 60-95 万相交；
+    // 若误把 60-95 当月薪 K 比较，这条职位会被跳过。
+    const salaryDesc = await chatOnce({
+      expectJobNameRegExpStr: '',
+      expectSalaryTypeList: [1],
+      expectSalaryCalculateWay: 2,
+      expectSalaryLow: 60,
+      expectSalaryHigh: 95,
+      expectSalaryNotMatchStrategy: 3,
+      strategyScopeOptionWhenMarkSalaryNotMatch: 2
+    })
+    expect(salaryDesc).toBe('30-50K·19薪')
+  })
+
   const SALARY_UNIT_CASES = [
     {
       type: 2,
