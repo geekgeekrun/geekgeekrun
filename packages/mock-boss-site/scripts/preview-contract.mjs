@@ -380,6 +380,38 @@ assert.equal(ai.mode, 'ai')
 assert.equal(ai.previews['mock-job-0001'].action, 'unknown')
 assert.equal(ai.previews['mock-job-0001'].willOpenDetail, null)
 
+// AI 模式对五种薪资类型都不做本地判定：全部返回 unknown，不标记、不跳过
+for (const desc of [
+  '20-35K',
+  '10000-15000元/月',
+  '1000-1200元/周',
+  '1000-1200元/天',
+  '100-500元/时',
+  '面议'
+]) {
+  const typedJob = {
+    ...job,
+    listItem: { ...job.listItem, salaryDesc: desc },
+    detail: {
+      ...job.detail,
+      jobInfo: { ...job.detail.jobInfo, salaryDesc: desc }
+    }
+  }
+  const preview = buildFilterPreview(
+    [typedJob],
+    config({
+      jobFilterMatchType: 'ai',
+      expectSalaryTypeList: [4],
+      expectSalaryDayYuanLow: 1000,
+      expectSalaryDayYuanHigh: 1200
+    })
+  ).previews['mock-job-0001']
+  assert.equal(preview.action, 'unknown', `${desc} should be AI-unknown`)
+  assert.equal(preview.willOpenDetail, null, `${desc} should not decide detail`)
+  assert.equal(preview.markOp, null, `${desc} should not mark locally`)
+  assert.deepEqual(preview.reasons, [], `${desc} should not produce local reasons`)
+}
+
 const highlighted = highlightCompanyName('字节跳动', {
   expectCompanies: ['字节'],
   blockCompanyNameRegExpStr: '跳动'
