@@ -132,7 +132,7 @@ const currentRunningStatus = ref(RUNNING_STATUS_ENUM.RUNNING)
  */
 const exitReasonText = ref('')
 
-/** 回到「刚开始运行」的状态：状态文案回到「正在运行中」，红色的退出原因行隐藏 */
+/** 回到「刚开始运行」的状态：运行状态回到 RUNNING，红色的退出原因行隐藏 */
 function resetRunState() {
   currentRunningStatus.value = RUNNING_STATUS_ENUM.RUNNING
   exitReasonText.value = ''
@@ -250,7 +250,7 @@ ipcRenderer.on('worker-exited', (ev, payload) => {
   // 旧数字码只用于区分正常/异常，不再作为面向用户的展示内容。
   //
   // 只有**异常**退出才显示：红色文本表示「出了问题」。用户主动停止、正常退出都不是问题——
-  // 此前「用户主动停止」也被写进来，于是下一次开始运行时它还挂在「正在运行中」下面。
+  // 此前「用户主动停止」也被写进来，于是下一次开始运行时它还挂在运行浮层里。
   if (!isNormalExit && reason?.message) {
     exitReasonText.value = reason.detail
       ? `${reason.message}（${typeof reason.detail === 'string' ? reason.detail : JSON.stringify(reason.detail)}）`

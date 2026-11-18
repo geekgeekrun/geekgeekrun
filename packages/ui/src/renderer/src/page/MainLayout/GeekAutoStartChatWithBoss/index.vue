@@ -1830,7 +1830,7 @@ const handleSubmit = async () => {
     runRecordId.value = rrId
     if (isAlreadyRunning) {
       // 本次点击**什么也没启动**——已有一个同名任务在跑。必须说出来：
-      // 否则界面只是弹出「正在运行中」而步骤停在第一步，看上去就是卡死。
+      // 否则界面只是弹出运行浮层而步骤停在第一步，看上去就是卡死。
       // 典型成因是上一轮任务卡住了却没退出（例如休眠后 Puppeteer 一直超时）。
       gtagRenderer('gascwb_already_running')
       ElMessage.warning({
@@ -1849,7 +1849,7 @@ const handleSubmit = async () => {
       return
     }
     // 启动失败必须可见。此前这里只 console.error + 埋点，而遮罩仍停在
-    // 「正在运行中」——任何一种启动失败都表现为同一个「卡住」的画面。
+    // 运行浮层——任何一种启动失败都表现为同一个「卡住」的画面。
     gtagRenderer('gascwb_cannot_run_for_unknown_error', { err })
     runningOverlayRef.value?.hide()
     ElMessage.error({ message: failure.message, duration: 8000 })
