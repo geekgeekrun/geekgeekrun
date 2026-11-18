@@ -57,6 +57,17 @@ describe('JobInfoSnapshot', () => {
     expect(wrapper.text()).toContain('1000-1200元/天')
   })
 
+  it.each([
+    [2, 10000, 15000, '10000-15000元/月'],
+    [3, 1000, 1200, '1000-1200元/周'],
+    [5, 100, 500, '100-500元/时']
+  ])('类型 %s 按对应单位回显', (salaryType, salaryLow, salaryHigh, expected) => {
+    const wrapper = mountSnapshot({
+      jobInfo: { ...baseJobInfo, salaryType, salaryLow, salaryHigh, salaryMonth: null }
+    })
+    expect(wrapper.text()).toContain(expected)
+  })
+
   it('无法解析的薪酬回退原文', () => {
     const wrapper = mountSnapshot({
       jobInfo: { ...baseJobInfo, salaryType: null, salaryLow: null, salaryHigh: null, salaryDesc: '面议' }

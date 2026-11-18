@@ -210,6 +210,33 @@ describe('JobLibrary', () => {
             salaryHigh: null,
             salaryMonth: null,
             salaryDesc: '面议'
+          },
+          {
+            ...rows[0],
+            encryptJobId: 'j-month',
+            salaryType: 2,
+            salaryLow: 10000,
+            salaryHigh: 15000,
+            salaryMonth: null,
+            salaryDesc: null
+          },
+          {
+            ...rows[0],
+            encryptJobId: 'j-week',
+            salaryType: 3,
+            salaryLow: 1000,
+            salaryHigh: 1200,
+            salaryMonth: null,
+            salaryDesc: null
+          },
+          {
+            ...rows[0],
+            encryptJobId: 'j-hour',
+            salaryType: 5,
+            salaryLow: 100,
+            salaryHigh: 500,
+            salaryMonth: null,
+            salaryDesc: null
           }
         ])
       )
@@ -218,6 +245,9 @@ describe('JobLibrary', () => {
     await flushPromises()
     const text = wrapper.text()
     expect(text).toContain('1000-1200元/天')
+    expect(text).toContain('10000-15000元/月')
+    expect(text).toContain('1000-1200元/周')
+    expect(text).toContain('100-500元/时')
     expect(text).toContain('面议')
     expect(text).not.toContain('1000-1200k')
   })
