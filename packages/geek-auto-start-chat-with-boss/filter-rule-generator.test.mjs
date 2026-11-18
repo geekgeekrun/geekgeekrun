@@ -502,6 +502,22 @@ describe('filter-rule-generator', () => {
       expect(errors).toEqual([])
     })
 
+    it.each([
+      { label: '元/月', type: 2, key: 'expectSalaryMonthYuanLow', value: 200001 },
+      { label: '元/周', type: 3, key: 'expectSalaryWeekYuanLow', value: 100001 },
+      { label: '元/天', type: 4, key: 'expectSalaryDayYuanLow', value: 100001 },
+      { label: '元/时', type: 5, key: 'expectSalaryHourYuanLow', value: 10001 }
+    ])('薪资：$label 数值偏大时提示单位，但不改值', ({ label, type, key, value }) => {
+      const { fields, errors } = normalizeRuleGenerationResult({
+        expectSalaryTypeList: [type],
+        [key]: value
+      })
+      expect(fields[key]).toBe(value)
+      expect(errors).toHaveLength(1)
+      expect(errors[0]).toContain('偏大')
+      expect(errors[0]).toContain(label)
+    })
+
     it('预览：薪资标签的单位跟着计算方式走', () => {
       const month = describeRuleFields({ expectSalaryCalculateWay: 1, expectSalaryLow: 20 })
       const annual = describeRuleFields({ expectSalaryCalculateWay: 2, expectSalaryLow: 30 })

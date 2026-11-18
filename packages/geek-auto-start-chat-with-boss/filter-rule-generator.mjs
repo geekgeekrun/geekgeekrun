@@ -404,6 +404,33 @@ export const RULE_GENERATION_EXAMPLES = Object.freeze([
       expectWorkExpList: ['在校生'],
       expectJobTypeRegExpStr: '前端开发工程师'
     }
+  },
+  {
+    用户要求: '杭州的兼职，月薪 10000-15000 元/月。',
+    输出: {
+      expectCityList: ['杭州'],
+      expectSalaryTypeList: [2],
+      expectSalaryMonthYuanLow: 10000,
+      expectSalaryMonthYuanHigh: 15000
+    }
+  },
+  {
+    用户要求: '深圳的兼职，周薪 1000-1200 元/周。',
+    输出: {
+      expectCityList: ['深圳'],
+      expectSalaryTypeList: [3],
+      expectSalaryWeekYuanLow: 1000,
+      expectSalaryWeekYuanHigh: 1200
+    }
+  },
+  {
+    用户要求: '上海的兼职，时薪 100-500 元/时。',
+    输出: {
+      expectCityList: ['上海'],
+      expectSalaryTypeList: [5],
+      expectSalaryHourYuanLow: 100,
+      expectSalaryHourYuanHigh: 500
+    }
   }
 ])
 
