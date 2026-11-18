@@ -3,7 +3,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 const readDaemonEndpoint = vi.hoisted(() => vi.fn())
 vi.mock('./daemon-endpoint', () => ({ readDaemonEndpoint }))
 
-import { confirmBrowserLaunchRetry, requestLlmConfig } from './ui-request-client'
+import {
+  confirmBrowserLaunchRetry,
+  requestLlmConfig,
+  requestMessageBox
+} from './ui-request-client'
 
 /**
  * 「浏览器反复启动失败，还要继续吗？」的征询。
@@ -85,6 +89,30 @@ describe('confirmBrowserLaunchRetry', () => {
     fetchMock.mockResolvedValue(okResponse(0))
     await confirmBrowserLaunchRetry({ attempts: 6, elapsedMs: 200, nextDelayMs: 60_000 })
     expect(requestBodyOfLastCall().params.message).toContain('在 1 秒内重启了 6 次')
+  })
+})
+
+describe('requestMessageBox E2E 自动选择', () => {
+  const envKey = 'GEEKGEEKRUN_E2E_MESSAGE_BOX_AUTO_SELECT_MS'
+  afterEach(() => {
+    delete process.env[envKey]
+  })
+
+  it('显式测试环境变量会为未指定倒计时的提示框补上 autoSelectMs', async () => {
+    process.env[envKey] = '1500'
+    fetchMock.mockResolvedValue(okResponse(0))
+    await requestMessageBox({ message: '至少选择一种计薪方式' })
+    expect(requestBodyOfLastCall().params).toMatchObject({
+      message: '至少选择一种计薪方式',
+      autoSelectMs: 1500
+    })
+  })
+
+  it('调用方自己的 autoSelectMs 优先，不被测试环境变量覆盖', async () => {
+    process.env[envKey] = '1500'
+    fetchMock.mockResolvedValue(okResponse(0))
+    await requestMessageBox({ message: 'x', autoSelectMs: 60_000 })
+    expect(requestBodyOfLastCall().params.autoSelectMs).toBe(60_000)
   })
 })
 

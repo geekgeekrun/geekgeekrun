@@ -77,7 +77,18 @@ export async function requestMessageBox(
   params: UiRequestParams,
   ownerTaskId?: string
 ): Promise<{ exitCode: number | null; signal: string | null }> {
-  return requestUi('messageBox', params as unknown as Record<string, unknown>, ownerTaskId)
+  // E2E 里部分配置会弹阻塞式提示框，但 messageBox 是独立 UI 进程，
+  // Playwright 无法直接点它。仅在显式设置测试环境变量时自动选第一个按钮。
+  const e2eAutoSelectMs = Number(
+    process.env.GEEKGEEKRUN_E2E_MESSAGE_BOX_AUTO_SELECT_MS
+  )
+  const resolvedParams: UiRequestParams = {
+    ...params,
+    ...(params.autoSelectMs == null && Number.isFinite(e2eAutoSelectMs) && e2eAutoSelectMs > 0
+      ? { autoSelectMs: e2eAutoSelectMs }
+      : {})
+  }
+  return requestUi('messageBox', resolvedParams as unknown as Record<string, unknown>, ownerTaskId)
 }
 
 /**
