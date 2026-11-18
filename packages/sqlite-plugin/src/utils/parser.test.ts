@@ -125,6 +125,37 @@ describe('parseSalary', () => {
     expect(parseSalary(text)).toEqual({ low, high, month: null, type })
   })
 
+  it('keeps month null for yuan-unit salaries even if ·N薪 follows', () => {
+    expect(parseSalary('10000-15000元/月·13薪')).toEqual({
+      low: 10000,
+      high: 15000,
+      month: null,
+      type: SalaryType.MONTH_YUAN
+    })
+  })
+
+  it('parses decimals for yuan-unit salaries', () => {
+    expect(parseSalary('100.5-200.5元/小时')).toEqual({
+      low: 100.5,
+      high: 200.5,
+      month: null,
+      type: SalaryType.HOUR_YUAN
+    })
+  })
+
+  it.each([
+    '10000\t-\t15000\t元\t/\t月',
+    '10000\n-\n15000\n元\n/\n月',
+    '月薪范围：10000-15000元/月，另有补贴'
+  ])('accepts tabs/newlines or finds salary inside longer text: %s', (text) => {
+    expect(parseSalary(text)).toEqual({
+      low: 10000,
+      high: 15000,
+      month: null,
+      type: SalaryType.MONTH_YUAN
+    })
+  })
+
   it.each([
     '10,000-15,000元/月',
     '10 000-15 000元/月',
