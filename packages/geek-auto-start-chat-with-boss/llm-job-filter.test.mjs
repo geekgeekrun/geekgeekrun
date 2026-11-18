@@ -101,7 +101,6 @@ describe('prompt 构造与解析', () => {
     '1000-1200元/周',
     '1000-1200元/天',
     '100-500元/时',
-    '面议'
   ])('列表 prompt 原样带出薪资文案：%s', (salaryDesc) => {
     const messages = buildListFilterMessages({
       prompt: '按薪资判断',
@@ -117,7 +116,6 @@ describe('prompt 构造与解析', () => {
     '1000-1200元/周',
     '1000-1200元/天',
     '100-500元/时',
-    '面议'
   ])('详情 prompt 原样带出薪资文案：%s', (salaryDesc) => {
     const messages = buildDetailFilterMessages({
       prompt: '按薪资判断',

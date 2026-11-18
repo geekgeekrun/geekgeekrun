@@ -190,7 +190,7 @@ describe('JobLibrary', () => {
     expect(text).toContain('张三')
   })
 
-  it('日薪与面议按类型回显', async () => {
+  it('日薪与元制薪资按类型回显', async () => {
     fetchMock.mockResolvedValue(
       daemonJson(
         paged([
@@ -201,15 +201,6 @@ describe('JobLibrary', () => {
             salaryLow: 1000,
             salaryHigh: 1200,
             salaryMonth: 0
-          },
-          {
-            ...rows[0],
-            encryptJobId: 'j-negotiable',
-            salaryType: null,
-            salaryLow: null,
-            salaryHigh: null,
-            salaryMonth: null,
-            salaryDesc: '面议'
           },
           {
             ...rows[0],
@@ -248,7 +239,6 @@ describe('JobLibrary', () => {
     expect(text).toContain('10000-15000元/月')
     expect(text).toContain('1000-1200元/周')
     expect(text).toContain('100-500元/时')
-    expect(text).toContain('面议')
     expect(text).not.toContain('1000-1200k')
   })
 

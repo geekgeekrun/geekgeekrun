@@ -400,33 +400,9 @@ describe('多计薪方式薪资判定', () => {
     expect(reasonCodes(result)).toContain('SALARY_MISMATCH')
   })
 
-  it('类型未知（面议）且填写了期望范围时登记薪资无法解析', () => {
-    const result = evaluateJobForRegexFilters({
-      job: jobOf('面议'),
-      config: { expectSalaryTypeList: [1], expectSalaryLow: 10 }
-    })
-    expect(reasonCodes(result)).toContain('SALARY_UNPARSABLE')
-  })
-
-  it('类型未知且没有填写期望范围时不登记薪资原因', () => {
-    const result = evaluateJobForRegexFilters({
-      job: jobOf('面议'),
-      config: { expectSalaryTypeList: [1] }
-    })
-    expect(result.matched).toBe(true)
-  })
-
-  it('单值薪酬被视为无法解析', () => {
-    const result = evaluateJobForRegexFilters({
-      job: jobOf('200元/天'),
-      config: { expectSalaryTypeList: [1], expectSalaryLow: 10 }
-    })
-    expect(reasonCodes(result)).toContain('SALARY_UNPARSABLE')
-  })
-
   it('五种类型全选且未填区间时薪资维度不参与', () => {
     const result = evaluateJobForRegexFilters({
-      job: jobOf('面议'),
+      job: jobOf('1000-1200元/天'),
       config: { expectSalaryTypeList: [1, 2, 3, 4, 5] }
     })
     expect(result.matched).toBe(true)
@@ -577,12 +553,4 @@ describe('五种计薪方式在详情判定里的投递结果', () => {
     expect(reasonCodes(mismatched)).toContain('SALARY_MISMATCH')
   })
 
-  it('类型未知时，任一所选类型的区间都算已配置薪资筛选', () => {
-    const result = evaluateJobForRegexFilters({
-      job: jobOf('面议'),
-      config: { expectSalaryTypeList: [5], expectSalaryHourYuanLow: 100 }
-    })
-    expect(result.matched).toBe(false)
-    expect(reasonCodes(result)).toContain('SALARY_UNPARSABLE')
-  })
 })

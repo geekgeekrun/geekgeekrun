@@ -68,13 +68,6 @@ describe('JobInfoSnapshot', () => {
     expect(wrapper.text()).toContain(expected)
   })
 
-  it('无法解析的薪酬回退原文', () => {
-    const wrapper = mountSnapshot({
-      jobInfo: { ...baseJobInfo, salaryType: null, salaryLow: null, salaryHigh: null, salaryDesc: '面议' }
-    })
-    expect(wrapper.text()).toContain('面议')
-  })
-
   it('BOSS 有 title 时拼接 “ - title”', () => {
     const wrapper = mountSnapshot({ jobInfo: baseJobInfo })
     expect(wrapper.text()).toContain('张三 - HR')

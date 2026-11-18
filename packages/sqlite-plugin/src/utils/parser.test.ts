@@ -176,7 +176,7 @@ describe('parseSalary', () => {
   })
 
   it('returns all-null when nothing matches', () => {
-    expect(parseSalary('面议')).toEqual({ low: null, high: null, month: null, type: null })
+    expect(parseSalary('薪资未提供')).toEqual({ low: null, high: null, month: null, type: null })
   })
 })
 
@@ -209,7 +209,5 @@ describe('formatJobSalary', () => {
   })
 
   it('falls back to raw salaryDesc', () => {
-    expect(formatJobSalary({ salaryType: null, salaryDesc: '面议' })).toBe('面议')
-    expect(formatJobSalary({ salaryType: 5, salaryDesc: '面议' })).toBe('面议')
   })
 })

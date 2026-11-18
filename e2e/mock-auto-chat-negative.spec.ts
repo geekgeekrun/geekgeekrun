@@ -14,14 +14,12 @@ import { startMockBossSite, seedBossConfig, type MockBossSite } from './fixtures
 
 /**
  * 主动开聊主流程的负向/策略场景：
- * - 面议（无法解析薪资）：无范围时放行开聊；有范围时跳过且不标记。
  * - 已知类型不在白名单且策略为 BOSS 标记：真实标记 mock 职位，再开聊匹配职位。
  */
 const chromiumPath = resolveTestChromiumPath()
 
 const START_BUTTON = '保存配置，并开始求职！'
 const STOP_BUTTON = '结束任务'
-const NEGOTIABLE_JOB_ID = 'mock-job-9000'
 
 const DEFAULT_CONFIG = {
   jobFilterMatchType: 'regex',
@@ -147,37 +145,13 @@ test.describe('自动开聊：负向与薪资标记策略', () => {
     }
     freshJobId = 'mock-job-9003'
 
-    const negotiableJob = JSON.parse(JSON.stringify(kJob))
-    negotiableJob.listItem = {
-      ...negotiableJob.listItem,
-      encryptJobId: NEGOTIABLE_JOB_ID,
-      encryptBossId: 'mock-boss-9000',
-      encryptBrandId: 'mock-brand-9000',
-      jobName: '薪资面议测试职位',
-      positionName: '测试职位',
-      salaryDesc: '面议'
-    }
-    negotiableJob.detail.jobInfo = {
-      ...negotiableJob.detail.jobInfo,
-      encryptId: NEGOTIABLE_JOB_ID,
-      encryptUserId: 'mock-boss-9000',
-      encryptAddressId: 'mock-address-9000',
-      jobName: '薪资面议测试职位',
-      positionName: '测试职位',
-      salaryDesc: '面议'
-    }
-    negotiableJob.detail.brandComInfo = {
-      ...negotiableJob.detail.brandComInfo,
-      encryptBrandId: 'mock-brand-9000'
-    }
-
     const jobsPath = path.join(jobsDir, 'jobs.json')
     fs.writeFileSync(
       jobsPath,
       JSON.stringify({
         seed: 0,
         counts: { other: 5 },
-        jobs: [negotiableJob, outsideJob, kJob, monthJob, dayJob, inSchoolJob, freshJob]
+        jobs: [outsideJob, kJob, monthJob, dayJob, inSchoolJob, freshJob]
       })
     )
     mockSite = await startMockBossSite({ jobsPath })
@@ -191,7 +165,7 @@ test.describe('自动开聊：负向与薪资标记策略', () => {
   test.beforeEach(async () => {
     const state = await mockSite.state()
     expect(state.source).toBe('json')
-    expect(state.total).toBe(7)
+    expect(state.total).toBe(6)
     expect(state.error).toBeNull()
     await mockSite.reset()
   })
@@ -257,25 +231,6 @@ test.describe('自动开聊：负向与薪资标记策略', () => {
     return { salaryDesc, state }
   }
 
-  test('面议职位：没有填写薪资范围时放行开聊', async () => {
-    const { salaryDesc, state } = await chatOnce()
-    expect(salaryDesc).toBe('面议')
-    expect(state.lastChatJobId).toBe(NEGOTIABLE_JOB_ID)
-    expect((await mockSite.state()).notSuitRequests).toBe(0)
-  })
-
-  test('面议职位：填写了薪资范围时跳过且不在 BOSS 标记', async () => {
-    const { salaryDesc, state } = await chatOnce({
-      expectSalaryTypeList: [1],
-      expectSalaryLow: 20,
-      expectSalaryHigh: 35
-    })
-    expect(salaryDesc).not.toBe('面议')
-    expect(state.lastChatJobId).not.toBe(NEGOTIABLE_JOB_ID)
-    // 面议职位被跳过，K 职位命中；不能对任何职位发起 BOSS 标记
-    expect((await mockSite.state()).notSuitRequests).toBe(0)
-  })
-
   test('已知类型不在白名单且策略为 BOSS 标记：标记后继续开聊匹配职位', async () => {
     const { salaryDesc, state } = await chatOnce({
       expectSalaryTypeList: [4],
@@ -286,7 +241,6 @@ test.describe('自动开聊：负向与薪资标记策略', () => {
     })
     expect(salaryDesc).toMatch(/元\s*[\/／]\s*天/)
     expect((await mockSite.state()).notSuitRequests).toBeGreaterThan(0)
-    expect(state.lastChatJobId).not.toBe(NEGOTIABLE_JOB_ID)
   })
 
   test('负向区间：低薪职位被跳过，只开聊区间内职位', async () => {

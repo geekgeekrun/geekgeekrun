@@ -10,7 +10,7 @@ import {
 describe('不合适原因收集', () => {
   it('覆盖全部条件 key', () => {
     expect(Object.keys(NOT_SUIT_CONDITION_REASON_MAP).sort()).toEqual(
-      ['active', 'city', 'companyName', 'jobDetail', 'salary', 'salaryUnparsable', 'workExp'].sort()
+      ['active', 'city', 'companyName', 'jobDetail', 'salary', 'workExp'].sort()
     )
   })
 
@@ -21,8 +21,7 @@ describe('不合适原因收集', () => {
       'city',
       'workExp',
       'jobDetail',
-      'salary',
-      'salaryUnparsable'
+      'salary'
     ])
   })
 
@@ -54,17 +53,14 @@ describe('不合适原因收集', () => {
 describe('正则模式的标记条件', () => {
   it('按旧实现的固定顺序排列，不受原因码传入顺序影响', () => {
     const map = buildNotSuitConditionMap(
-      ['SALARY_UNPARSABLE', 'CITY_MISMATCH', 'BOSS_INACTIVE'],
-      { salaryUnparsable: 3, city: 2, active: 1 }
+      ['SALARY_MISMATCH', 'CITY_MISMATCH', 'BOSS_INACTIVE'],
+      { salary: 3, city: 2, active: 1 }
     )
-    expect(Object.keys(map)).toEqual(['active', 'city', 'salaryUnparsable'])
+    expect(Object.keys(map)).toEqual(['active', 'city', 'salary'])
   })
 
-  it('可解析的薪资不匹配走 salary，无法解析走 salaryUnparsable', () => {
+  it('可解析的薪资不匹配走 salary', () => {
     expect(buildNotSuitConditionMap(['SALARY_MISMATCH'], { salary: 1 })).toEqual({ salary: 1 })
-    expect(
-      buildNotSuitConditionMap(['SALARY_UNPARSABLE'], { salary: 1, salaryUnparsable: 3 })
-    ).toEqual({ salaryUnparsable: 3 })
   })
 
   it('未配置策略的条件也保留，原因仍会记录', () => {
@@ -131,8 +127,7 @@ const ALL_REASON_CODES = [
   'CITY_MISMATCH',
   'WORK_EXP_MISMATCH',
   'JOB_DETAIL_MISMATCH',
-  'SALARY_MISMATCH',
-  'SALARY_UNPARSABLE'
+  'SALARY_MISMATCH'
 ]
 
 function legacyBuildConditionMap(codes, strategies) {
@@ -144,9 +139,6 @@ function legacyBuildConditionMap(codes, strategies) {
   if (codes.includes('JOB_DETAIL_MISMATCH')) map.jobDetail = strategies.jobDetail
   if (codes.includes('SALARY_MISMATCH')) {
     map.salary = strategies.salary
-  }
-  if (codes.includes('SALARY_UNPARSABLE')) {
-    map.salaryUnparsable = strategies.salaryUnparsable
   }
   return map
 }
@@ -170,10 +162,10 @@ describe('与旧实现等价', () => {
     const local = MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_LOCAL
     const noop = MarkAsNotSuitOp.NO_OP
     const strategySets = [
-      { companyName: boss, active: boss, city: boss, workExp: boss, jobDetail: boss, salary: boss, salaryUnparsable: noop },
-      { companyName: local, active: local, city: local, workExp: local, jobDetail: local, salary: local, salaryUnparsable: noop },
-      { companyName: noop, active: noop, city: noop, workExp: noop, jobDetail: noop, salary: noop, salaryUnparsable: noop },
-      { companyName: noop, active: local, city: boss, workExp: noop, jobDetail: boss, salary: local, salaryUnparsable: noop }
+      { companyName: boss, active: boss, city: boss, workExp: boss, jobDetail: boss, salary: boss },
+      { companyName: local, active: local, city: local, workExp: local, jobDetail: local, salary: local },
+      { companyName: noop, active: noop, city: noop, workExp: noop, jobDetail: noop, salary: noop },
+      { companyName: noop, active: local, city: boss, workExp: noop, jobDetail: boss, salary: local }
     ]
 
     for (let mask = 0; mask < 1 << ALL_REASON_CODES.length; mask += 1) {

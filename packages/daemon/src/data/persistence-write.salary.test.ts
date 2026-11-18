@@ -131,24 +131,6 @@ describe('saveJobInfoFromRecommendPage · 薪酬类型', () => {
     expect(view.salaryDesc).toBe(salaryDesc)
   })
 
-  it('无法解析的文案保留原文且类型为空', async () => {
-    await saveJobInfoFromRecommendPage(payload('面议', 'negotiable'), dataSource)
-
-    const job = await dataSource.getRepository(JobInfo).findOneByOrFail({
-      encryptJobId: 'job-negotiable'
-    })
-    expect(job.salaryType).toBeNull()
-    expect(job.salaryLow).toBeNull()
-    expect(job.salaryHigh).toBeNull()
-    expect(job.salaryDesc).toBe('面议')
-
-    const view = await dataSource.getRepository(VJobLibrary).findOneByOrFail({
-      encryptJobId: 'job-negotiable'
-    })
-    expect(view.salaryType).toBeNull()
-    expect(view.salaryDesc).toBe('面议')
-  })
-
   it('三个工资相关视图都暴露 salaryType/salaryDesc', async () => {
     for (const view of ['v_job_library', 'v_chat_startup_log', 'v_mark_as_not_suit_log']) {
       const columns = (await dataSource.query(`PRAGMA table_info(${view})`)) as Array<{

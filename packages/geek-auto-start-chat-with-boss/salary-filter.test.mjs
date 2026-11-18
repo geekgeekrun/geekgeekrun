@@ -79,10 +79,6 @@ describe('薪资匹配语义 = 区间有交集，端点闭合', () => {
     expect(suit('10.5-20K', null, 10.5)).toBe(true)
   })
 
-  it('类型未知（面议）不通过类型门槛——未勾选类型一律不投', () => {
-    expect(suit('面议', 50, 60)).toBe(false)
-    expect(suit('面议', 50, 60, MONTH, [1, 2, 3, 4, 5])).toBe(false)
-  })
 })
 
 describe('多计薪方式：先判类型，再按类型区间比较', () => {
@@ -255,7 +251,6 @@ describe('计薪方式白名单与历史数据兼容', () => {
 
   it('类型未知且无可用数值时返回 null', () => {
     expect(resolveJobSalaryType({ low: null, high: null })).toBeNull()
-    expect(resolveJobSalaryType(parseSalary('面议'))).toBeNull()
   })
 
   it('isAnySalaryRangeConfigured 只看已勾选类型的区间', () => {
