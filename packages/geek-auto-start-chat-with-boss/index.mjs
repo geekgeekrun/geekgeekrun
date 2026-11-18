@@ -21,6 +21,7 @@ import { getRuntimeFolderPath } from '@geekgeekrun/utils/runtime-dir.mjs'
 
 import { readConfigFile, writeStorageFile, ensureConfigFileExist, readStorageFile, ensureStorageFileExist } from './runtime-file-utils.mjs'
 import { resolveBossSite } from './mock-site.mjs'
+import { matchesWorkExperience } from './work-exp-filter.mjs'
 import {
   calculateTotalCombinations,
   combineFiltersWithConstraintsGenerator,
@@ -282,19 +283,8 @@ const isSalaryRangeFilterEnabled = isAnySalaryRangeConfigured({
 const strategyScopeOptionWhenMarkSalaryNotMatch = bossConfigForSalary.strategyScopeOptionWhenMarkSalaryNotMatch ?? StrategyScopeOptionWhenMarkJobNotMatch.ONLY_COMPANY_MATCHED_JOB
 
 // work exp
-// BOSS 列表的 jobExperience 常用「在校/应届」这一合并文案；配置页放开「在校生」
-// 只是让它可选，运行时仍把它与「应届生」一起归一到该文案，避免匹配不上。
-let expectWorkExpList = readConfigFile('boss.json').expectWorkExpList ?? []
-const expectWorkExpListSet = new Set(expectWorkExpList)
-if (
-  expectWorkExpListSet.has('应届生') ||
-  expectWorkExpListSet.has('在校生')
-) {
-  expectWorkExpListSet.delete('应届生')
-  expectWorkExpListSet.delete('在校生')
-  expectWorkExpListSet.add('在校/应届')
-}
-expectWorkExpList = Array.from(expectWorkExpListSet)
+// 在校生 -> x天/周 x个月，应届生 -> 在校/应届，其余按文案精确匹配。
+const expectWorkExpList = readConfigFile('boss.json').expectWorkExpList ?? []
 
 const expectWorkExpNotMatchStrategy = readConfigFile('boss.json').expectWorkExpNotMatchStrategy ?? MarkAsNotSuitOp.NO_OP
 const strategyScopeOptionWhenMarkJobWorkExpNotMatch = readConfigFile('boss.json').strategyScopeOptionWhenMarkJobWorkExpNotMatch ?? StrategyScopeOptionWhenMarkJobNotMatch.ONLY_COMPANY_MATCHED_JOB
@@ -1343,7 +1333,7 @@ async function toRecommendPage (hooks) {
                             MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_LOCAL
                           ].includes(expectWorkExpNotMatchStrategy) &&
                           strategyScopeOptionWhenMarkJobWorkExpNotMatch === StrategyScopeOptionWhenMarkJobNotMatch.ALL_JOB
-                        ) ? !expectWorkExpList.includes(it.jobExperience) : false
+                        ) ? !matchesWorkExperience(it.jobExperience, expectWorkExpList) : false
                       ) || (
                         // enter job detail to mark as not suit for salary filter
                         (

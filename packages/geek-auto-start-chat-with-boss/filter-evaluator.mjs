@@ -1,4 +1,5 @@
 import { parseSalary } from '@geekgeekrun/sqlite-plugin/dist/utils/parser.js'
+import { matchesWorkExperience } from './work-exp-filter.mjs'
 import { isBossNotActive } from './boss-activeness.mjs'
 import {
   isAnySalaryRangeConfigured,
@@ -176,7 +177,7 @@ export function evaluateJobForRegexFilters({ job, config = {}, skipMissingFields
     if (!normalized.workExp) {
       if (skipMissingFields) addSkipped('WORK_EXP_UNKNOWN')
       else addReason('WORK_EXP_MISMATCH', '职位未提供工作经验')
-    } else if (!expectWorkExp.includes(normalized.workExp)) {
+    } else if (!matchesWorkExperience(normalized.workExp, expectWorkExp)) {
       addReason('WORK_EXP_MISMATCH', `经验「${normalized.workExp}」`)
     }
   }

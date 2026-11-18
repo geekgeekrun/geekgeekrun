@@ -18,6 +18,7 @@ import {
   StrategyScopeOptionWhenMarkJobNotMatch
 } from '@geekgeekrun/sqlite-plugin/dist/enums.js'
 import { evaluateJobForRegexFilters } from '../../geek-auto-start-chat-with-boss/filter-evaluator.mjs'
+import { matchesWorkExperience } from '../../geek-auto-start-chat-with-boss/work-exp-filter.mjs'
 import {
   NOT_SUIT_CONDITION_REASON_MAP,
   buildNotSuitConditionMap,
@@ -131,7 +132,7 @@ function listMismatchCanOpenDetail(listItem, config, blockRegExp) {
     expectWorkExpList.length > 0 &&
     hasMarkStrategy(config.expectWorkExpNotMatchStrategy) &&
     isAllJobScope(config.strategyScopeOptionWhenMarkJobWorkExpNotMatch) &&
-    !expectWorkExpList.includes(listItem.jobExperience)
+    !matchesWorkExperience(listItem.jobExperience, expectWorkExpList)
 
   const salary = parseSalary(listItem.salaryDesc)
   const salaryType = resolveJobSalaryType(salary)
@@ -198,7 +199,7 @@ function computeFieldMatches(job, config, { enableCompanyAllowList, expectCompan
     jobDesc: matchesPattern(detail.jobInfo.postDescription, config.expectJobDescRegExpStr),
     city: expectCityList.length ? expectCityList.includes(listItem.cityName) : null,
     experience: expectWorkExpList.length
-      ? expectWorkExpList.includes(listItem.jobExperience)
+      ? matchesWorkExperience(listItem.jobExperience, expectWorkExpList)
       : null,
     salary: (() => {
       if (!salaryEnabled) return null
