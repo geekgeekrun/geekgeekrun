@@ -10,12 +10,12 @@
 - [x] 2.1 在 `packages/daemon/src/entities/JobInfo.ts` 新增可空 `salaryType`（整数）与 `salaryDesc`（文本）列；同步 `packages/sqlite-plugin/src/entity/JobInfo.ts` 的类型字段
 - [x] 2.2 新增迁移（时间戳晚于 `1794300000000`）：`DROP VIEW IF EXISTS` 全部 `V*` → 为 `job_info` 加 `salaryType`/`salaryDesc` → 从视图实体 `expression` 重建视图；在 `init-db.ts` 注册迁移；在迁移测试中断言新列存在且视图可查
 - [x] 2.3 更新 `VJobLibrary`/`VChatStartupLog`/`VMarkAsNotSuitLog`（daemon 与 sqlite-plugin 两侧）的类型字段，暴露 `salaryType`/`salaryDesc`；运行 `pnpm --filter @geekgeekrun/daemon build` 与类型检查通过
-- [x] 2.4 更新 `persistence-write.service.ts` 的 `saveJobInfoFromRecommendPage`：同时写入 `salaryType`、`salaryDesc`、`salaryLow/High/Month`；补单测覆盖 `1000-1200元/天` 与 `面议` 两条路径
+- [x] 2.4 更新 `persistence-write.service.ts` 的 `saveJobInfoFromRecommendPage`：同时写入 `salaryType`、`salaryDesc`、`salaryLow/High/Month`；补单测覆盖 `1000-1200元/天` 路径
 
 ## 3. 比较与筛选核心
 
 - [x] 3.1 重构 `packages/geek-auto-start-chat-with-boss/salary-filter.mjs`：新增类型白名单与四组元区间入参，实现「类型门槛 → 类型 1 月薪/年包 → 类型 2-5 独立区间」；保留闭区间、单侧留空、0 视为未配置、上下限互换语义；更新 `salary-filter.test.mjs`，并把旧断言 `300-500元/天` 改为类型 4 比较
-- [x] 3.2 更新 `filter-evaluator.mjs`：已知类型不在白名单登记 `SALARY_MISMATCH`；类型未知在填写任一期望范围时登记 `SALARY_UNPARSABLE`，否则不登记；更新 `filter-evaluator.test.mjs`
+- [x] 3.2 更新 `filter-evaluator.mjs`：已知类型不在白名单登记 `SALARY_MISMATCH`；更新 `filter-evaluator.test.mjs`
 - [x] 3.3 更新 `job-prefilter.mjs` 与 `mock-boss-site/server/filter-preview.mjs`：已知类型门槛 + 未知类型仅在填写范围时跳过；更新 `job-prefilter.test.mjs`
 - [x] 3.4 更新 `index.mjs` 列表阶段：已知类型按 `NO_OP`/本地标记/BOSS 标记分流；类型未知且有期望范围时直接 block 且不标记，无范围时放行
 - [x] 3.5 更新 `index.mjs` AI 模式：移除本地薪资类型门槛，所有职位连同 `salaryDesc` 交给模型，由 Prompt 判断
@@ -33,7 +33,7 @@
 
 ## 5. 回显
 
-- [x] 5.1 用 `formatJobSalary` 替换 `JobLibrary.vue`、`StartChatRecord.vue`、`MarkAsNotSuitRecord.vue`、`JobInfoSnapshot.vue` 中硬编码的 `${low}-${high}k`；更新对应组件单测，覆盖日薪与 `面议`
+- [x] 5.1 用 `formatJobSalary` 替换 `JobLibrary.vue`、`StartChatRecord.vue`、`MarkAsNotSuitRecord.vue`、`JobInfoSnapshot.vue` 中硬编码的 `${low}-${high}k`；更新对应组件单测，覆盖日薪与元制薪资
 - [x] 5.2 确认 `JobInfoHistoryList` 仍以原始 `salaryDesc` diff，不受本次改动影响；补一条日薪历史记录断言
 
 ## 6. Prompt 构建与解读
@@ -44,7 +44,7 @@
 
 ## 7. Mock、E2E 与回归
 
-- [x] 7.1 `mock-boss-site` 的预览契约覆盖 `10000-15000元/月`、`1000-1200元/周`、`1000-1200元/天`、`100-500元/时`、`面议`；`data/jobs.json` 不加入合成示例，改为从真实数据库随机抽取 12 条真实职位；运行 `pnpm --filter @geekgeekrun/mock-boss-site` 相关脚本通过
+- [x] 7.1 `mock-boss-site` 的预览契约覆盖 `10000-15000元/月`、`1000-1200元/周`、`1000-1200元/天`、`100-500元/时`；`data/jobs.json` 不加入合成示例，改为从真实数据库随机抽取 12 条真实职位；运行 `pnpm --filter @geekgeekrun/mock-boss-site` 相关脚本通过
 - [x] 7.2 更新配置页 E2E `auto-chat-config.spec.ts`：五组可见、默认只勾类型 1、取消勾选置灰、全不选报错、保存后回填、日薪职位在岗位库按日薪回显
 - [x] 7.3 更新 AI 模式与 mock 预览用例：未勾选类型不送模型、按薪资策略跳过/标记；运行 `pnpm test:unit` 全绿
 - [x] 7.4 运行 `pnpm test:coverage`，确认不跌破门槛；更新因语义变化而失效的旧断言（尤其是 `salary-filter.test.mjs` 的 `300-500元/天`）
@@ -58,7 +58,7 @@
 
 ## 实现备注（2026-11-17 修订）
 
-- 未知薪酬：已知类型才走白名单；类型未知时，填写了任一期望范围才在列表阶段跳过，且固定 `salaryUnparsable → NO_OP`，永不标记；一个范围都没填时放行。
+- BOSS 薪酬没有面议；已删除未知薪酬的列表跳过与标记语义。
 - 解析与回显只接受双端区间；单值、`以上/以下` 已删除。
 - AI 模式移除本地薪资拦截：所有职位连同 `salaryDesc` 交给模型，由 Prompt 判断。
 - Prompt→正则生成器与 Prompt 向导同步五类计薪方式：新字段进入生成/重置集合，生成器提示词、示例、校验、预览与向导 UI 均已覆盖。
@@ -71,6 +71,7 @@
 - 2026-11-17 真实 mock 职位脱敏：职位/招聘者/公司/地址 id 换 `mock-*`，招聘者统一「招聘者」；**职位描述原样保留、经纬度保留**，公司名/地址/职位名保留；共 12 条。原文与经纬度从 `~/.geekgeekrun/storage/public.db` 的 `job_info_change_log` 最新快照恢复，`~/.geekgeekrun - 1` 与 `~/.geekgeekrun - 0` 未命中这 12 个 job id。
 - 2026-11-18 原有 50 条恢复：三个运行时库的 `job_info_change_log` 只能匹配 1 条原有职位；其余 49 条历史快照不存在，已用三个库的 154 条完整职位重填（30 前端 + 20 其他），保留指定 12 条；`job-source.mjs`/`generate-initial-jobs.mjs` 同步取消描述脱敏与经纬度丢弃。
 - 2026-11-18 mock 数据源回退：DB 不存在、读取失败或没有可用职位时，`auto` 回退 `jobs.json`，`db` 模式报错；`MOCK_JOBS_MIN_COUNT` 默认 1（只要有职位就用库），调高后才按最小条数回退；README 同步。
-- 2026-11-18 回写测试场景：主流程多类型/负向区间/组合条件/本地与 BOSS 标记、年包调用层、AI 五种薪资与面议、旧库旧视图迁移、chat/mark 视图行、配置页总包换算、数据页类型 2/3/5、向导多类型与禁用交互、生成器五类、在校生可选 E2E。
+- 2026-11-18 回写测试场景：主流程多类型/负向区间/组合条件/本地与 BOSS 标记、年包调用层、AI 五种薪资、旧库旧视图迁移、chat/mark 视图行、配置页总包换算、数据页类型 2/3/5、向导多类型与禁用交互、生成器五类、在校生可选 E2E。
 - 2026-11-18 工作经验特殊匹配：在校生 -> `x天/周 x个月`，应届生 -> `在校/应届`，其它按字面；统一用于 evaluator、worker、预览，并补单测/预览契约/E2E。
+- 2026-11-18 修正：BOSS 薪酬没有面议；已删除面议/薪资无法解析的专用分支、原因码、测试数据与 mock 案例，并在 CLAUDE.md 与 specs 记录该结论。
 - 配置页的 `el-input-number` 在 Element Plus 2.8 中 `aria-disabled` 只在 `onMounted` 写入；配置页与向导都用 `:key` 在勾选状态变化时重挂载输入框。

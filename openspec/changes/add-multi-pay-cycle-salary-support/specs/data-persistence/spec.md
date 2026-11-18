@@ -5,7 +5,7 @@
 `job_info` SHALL 在既有 `salaryLow`/`salaryHigh`/`salaryMonth` 之外新增：
 
 - `salaryType`（可空整数）：按 `SalaryType` 记录该职位页面薪酬文案的计薪方式，`1`-`5` 见 `auto-chat-core`；历史行与无法归类的文案为 `null`；
-- `salaryDesc`（可空文本）：保存页面原始薪酬文案，供无法解析或未来新格式回显。
+- `salaryDesc`（可空文本）：保存页面原始薪酬文案，供原样回显。
 
 落库时 MUST 同时写入解析后的数值列、`salaryType` 与原始 `salaryDesc`；MUST NOT 只保存其中一部分。依赖 `job_info` 的只读视图（`v_job_library`、`v_chat_startup_log`、`v_mark_as_not_suit_log`）SHALL 暴露 `salaryType` 与 `salaryDesc`，使 UI 能按类型回显。
 
@@ -15,11 +15,6 @@
 
 - **WHEN** 一条 `1000-1200元/天` 的职位快照落库
 - **THEN** `job_info` 行 MUST 写入 `salaryType=4`、`salaryLow=1000`、`salaryHigh=1200`、`salaryDesc='1000-1200元/天'`
-
-#### Scenario: 无法解析的文案保留原文
-
-- **WHEN** 一条 `面议` 的职位快照落库
-- **THEN** `job_info` 行 MUST 写入 `salaryDesc='面议'`，`salaryType` 与数值列 MAY 为 `null`
 
 #### Scenario: 视图暴露新列
 

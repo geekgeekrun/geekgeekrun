@@ -50,15 +50,11 @@ TBD - created by archiving change baseline-project-state. Update Purpose after a
 
 ### Requirement: 职位列表级预筛
 
-系统 SHALL 在每次刷新职位列表数据后立即做列表级预筛，凡能在列表淘汰的职位 MUST 加入 `blockJobNotSuit` 而不进入详情。薪资文案 `parseSalary` 解析不出 `low` 或 `high`（如面议/日结/兼职/实习）的职位 MUST 被拉黑；当城市/经验/薪资任一维度策略为 `NO_OP` 且该维度启用时，城市不在 `expectCityList` 的职位 MUST 被提前拉黑。当 `jobFilterLlmPrompt` 非空时，本条列表预筛 MUST NOT 执行——列表淘汰改由 AI 判定负责。
+系统 SHALL 在每次刷新职位列表数据后立即做列表级预筛，凡能在列表淘汰的职位 MUST 加入 `blockJobNotSuit` 而不进入详情。当城市/经验/薪资任一维度策略为 `NO_OP` 且该维度启用时，城市不在 `expectCityList` 的职位 MUST 被提前拉黑。当 `jobFilterLlmPrompt` 非空时，本条列表预筛 MUST NOT 执行——列表淘汰改由 AI 判定负责。
 
 **按城市提前拉黑的前提，是用户确实配置了城市清单**——无论触发它的是城市、经验还是薪资哪一个维度。`expectCityList` 为空时 MUST NOT 执行该动作：空清单下「城市不在清单内」对每个职位都成立，等于无条件拉黑整页，而用户并没有表达过任何城市偏好。
 
 该约束不是边角情形：模板中 `expectCityList` 默认为空、薪资不匹配策略默认为 `NO_OP`，因此「只配置了薪资下限、未配置城市」是**默认可达**的组合。缺少该约束时其表现为一轮下来一个职位都投不出去，且与「当前筛选条件下确实没有职位」无法区分。
-
-#### Scenario: 无结构化薪资的职位被预淘汰
-- **WHEN** 列表中某职位的 `salaryDesc` 无法解析出薪资区间
-- **THEN** 系统将其 `encryptJobId` 加入 `blockJobNotSuit`，该职位不再进入详情
 
 #### Scenario: NO_OP 策略下城市不符预淘汰
 - **WHEN** 城市维度策略为 `NO_OP`、`expectCityList` 非空，且列表职位城市不在 `expectCityList`

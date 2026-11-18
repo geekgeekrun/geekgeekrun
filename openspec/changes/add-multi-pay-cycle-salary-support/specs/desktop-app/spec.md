@@ -90,10 +90,6 @@ AI 匹配模式下，这五组配置 SHALL 只作为 Prompt 素材（用于生�
 #### Scenario: AI 模式不本地拦截薪资
 
 - **WHEN** 用户切到 AI 匹配模式，且只勾选类型 `1`
-- **THEN** 日薪或面议职位 MUST 仍被送给模型
+- **THEN** 日薪职位 MUST 仍被送给模型
 - **AND** MUST NOT 因本地类型门槛被跳过
 
-#### Scenario: 无法解析的薪酬显示原文
-
-- **WHEN** 某职位 `salaryType` 为空且 `salaryDesc='面议'`
-- **THEN** 薪资列 MUST 显示 `面议`

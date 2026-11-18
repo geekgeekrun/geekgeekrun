@@ -172,6 +172,7 @@ pnpm verify:typecheck-ratchet  # 类型错误棘轮：不得超过 scripts/typec
 
 ## 约定与注意事项
 
+- **BOSS 直聘薪酬没有「面议」**：所有职位薪酬都属于五类双端区间（月薪 K/年包、元/月、元/周、元/天、元/时）。不要为「面议」或「薪资无法解析」新增筛选、跳过、标记、展示或测试数据分支；遇到非五类文案按异常数据对待，不把它当成产品场景。
 - **一律 ESM**：新文件用 `.mjs`（sqlite-plugin / ui 部分为 `.ts`）；JSON import 用 `assert { type: 'json' }`
 - **workspace 内部依赖**用 `workspace:*`，跨包引用走包名（如 `@geekgeekrun/utils/sleep.mjs`）
 - **只用 pnpm**，不要用 npm / yarn 装依赖（会破坏 workspace 与 lockfile）
