@@ -404,6 +404,8 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
       const inputs = page.locator(`[data-salary-type="${type}"] .el-input-number input`)
       await expect(inputs.nth(0)).toHaveValue(low)
       await expect(inputs.nth(1)).toHaveValue(high)
+      await expect(inputs.nth(0)).toHaveAttribute('placeholder', '不限')
+      await expect(inputs.nth(1)).toHaveAttribute('placeholder', '不限')
     }
 
     await page.getByRole('button', { name: '仅保存配置' }).click()
@@ -415,6 +417,22 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     for (const [key, value] of Object.entries(savedSalary)) {
       expect(saved[key]).toEqual(value)
     }
+  })
+
+  test('多计薪方式：配置页月薪切总包按 12 个月换算', async () => {
+    await launchWithBoss({
+      expectSalaryTypeList: [1],
+      expectSalaryCalculateWay: 1,
+      expectSalaryLow: 20,
+      expectSalaryHigh: 35
+    })
+    await expect(page.getByRole('button', { name: '仅保存配置' })).toBeVisible()
+    const group = page.locator('[data-salary-type="1"]')
+    const inputs = group.locator('.el-input-number input')
+    await group.locator('.el-select').first().click()
+    await page.locator('.el-select-dropdown__item:visible', { hasText: '总包' }).first().click()
+    await expect(inputs.nth(0)).toHaveValue('24')
+    await expect(inputs.nth(1)).toHaveValue('42')
   })
 
   test('旧公司名单文件迁移进 boss.json 并写入配置版本', async () => {
@@ -869,6 +887,20 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await range.nth(1).press('Tab')
     await expect(wizard).toContainText('将描述为：只投递：元/周；1000-1200元/周')
 
+    // 多选：再勾选元/月，摘要按固定顺序拼接两类范围；取消后回到只投元/周
+    const monthType = types.nth(1)
+    const monthRange = monthType.locator('.wizard-salary__range').getByRole('spinbutton')
+    await monthType.locator('.el-checkbox').click()
+    await monthRange.nth(0).fill('10000')
+    await monthRange.nth(0).press('Tab')
+    await monthRange.nth(1).fill('15000')
+    await monthRange.nth(1).press('Tab')
+    await expect(wizard).toContainText(
+      '将描述为：只投递：元/月、元/周；10000-15000元/月；1000-1200元/周'
+    )
+    await monthType.locator('.el-checkbox').click()
+    await expect(wizard).toContainText('将描述为：只投递：元/周；1000-1200元/周')
+
     // 取消勾选后范围重新禁用、摘要消失；重新勾选恢复
     await weekType.locator('.el-checkbox').click()
     await expect(range.nth(0)).toBeDisabled()
@@ -1291,6 +1323,77 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     expect(saved.expectSalaryTypeList).toEqual([3])
     expect(saved.expectSalaryWeekYuanLow).toBe(1000)
     expect(saved.expectSalaryWeekYuanHigh).toBe(1200)
+  })
+
+  test('使用大模型生成筛选条件：五种计薪方式可预览并回填', async () => {
+    await launchWithBoss()
+    await app.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler('filter-authoring:generate-rules')
+      ipcMain.handle('filter-authoring:generate-rules', async () => ({
+        fields: {
+          expectCompanies: '',
+          blockCompanyNameRegExpStr: '',
+          expectCityList: [],
+          expectSalaryTypeList: [1, 2, 3, 4, 5],
+          expectSalaryLow: 20,
+          expectSalaryHigh: 35,
+          expectSalaryCalculateWay: 1,
+          expectSalaryMonthYuanLow: 10000,
+          expectSalaryMonthYuanHigh: 15000,
+          expectSalaryWeekYuanLow: 1000,
+          expectSalaryWeekYuanHigh: 1200,
+          expectSalaryDayYuanLow: 1000,
+          expectSalaryDayYuanHigh: 1200,
+          expectSalaryHourYuanLow: 100,
+          expectSalaryHourYuanHigh: 500,
+          expectWorkExpList: [],
+          jobDetailRegExpMatchLogic: 1,
+          expectJobNameRegExpStr: '',
+          expectJobTypeRegExpStr: '',
+          expectJobDescRegExpStr: '',
+          markAsNotActiveSelectedTimeRange: 0
+        },
+        errors: [],
+        reasoning: '五种计薪方式全部生成'
+      }))
+    })
+
+    await page.getByRole('tab', { name: '字符串/正则匹配' }).click()
+    await page.getByRole('button', { name: '使用大模型生成筛选条件' }).click()
+    const manual = page.getByRole('dialog', { name: '输入 Prompt 生成正则' })
+    await manual.locator('textarea').fill('五种计薪方式都要')
+    await manual.getByRole('button', { name: '生成规则' }).click()
+
+    const rules = page.getByRole('dialog', { name: '生成的正则/字符串预览' })
+    await expect(rules).toBeVisible()
+    await expect(rules).toContainText('月薪 K、元/月、元/周、元/天、元/时')
+    for (const label of ['元/月薪资下限', '元/周薪资下限', '元/天薪资下限', '元/时薪资下限']) {
+      await expect(rules.locator('.el-table__body tr', { hasText: label })).toBeVisible()
+    }
+    await rules.getByRole('button', { name: '应用到表单' }).click()
+
+    for (const type of [1, 2, 3, 4, 5]) {
+      await expect(
+        page.locator(`[data-salary-type="${type}"] input[type="checkbox"]`)
+      ).toBeChecked()
+    }
+    await expect(
+      page.locator('[data-salary-type="2"] .el-input-number input').nth(0)
+    ).toHaveValue('10000')
+    await expect(
+      page.locator('[data-salary-type="3"] .el-input-number input').nth(1)
+    ).toHaveValue('1200')
+    await expect(
+      page.locator('[data-salary-type="5"] .el-input-number input').nth(1)
+    ).toHaveValue('500')
+
+    await page.getByRole('button', { name: '仅保存配置' }).click()
+    await expect(page.locator('.el-message', { hasText: '配置保存成功' })).toBeVisible({
+      timeout: 10_000
+    })
+    const saved = readSavedBoss()
+    expect(saved.expectSalaryTypeList).toEqual([1, 2, 3, 4, 5])
+    expect(saved.expectSalaryHourYuanHigh).toBe(500)
   })
 
   test('使用大模型生成筛选条件：对话框内用向导生成 Prompt', async () => {
