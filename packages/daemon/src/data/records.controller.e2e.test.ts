@@ -265,6 +265,65 @@ describe('POST /api/records/jobs → GET /api/records/jobLibrary', () => {
   })
 })
 
+// ─── chat/mark 视图实际行带出薪资字段 ──────────────────────────────
+describe('开聊/标记记录视图含计薪类型与原文', () => {
+  it('写入元/周职位后，两个记录视图都返回 salaryType/salaryDesc', async () => {
+    const id = `job-view-salary-${Date.now()}`
+    const brand = `brand-${id}`
+    const { status } = await http('POST', '/api/records/jobs', {
+      _jobInfo: {
+        bossInfo: {
+          name: '王五',
+          title: 'HR',
+          activeTimeDesc: '今日活跃',
+          __ggr_encryptBrandId: brand
+        },
+        brandComInfo: {
+          encryptBrandId: brand,
+          brandName: '视图测试公司',
+          customerBrandName: '视图测试公司',
+          industryName: '互联网',
+          stageName: '不需要融资',
+          scaleName: '100-499人',
+          labels: []
+        },
+        jobInfo: {
+          encryptId: id,
+          encryptUserId: `boss-${id}`,
+          jobName: '前端工程师',
+          positionName: '前端开发',
+          salaryDesc: '1000-1200元/周',
+          experienceName: '1-3年',
+          degreeName: '本科',
+          address: '杭州',
+          postDescription: '视图薪资字段测试'
+        }
+      }
+    })
+    expect([200, 201]).toContain(status)
+
+    const chat = await http('POST', '/api/records/chat-startup', {
+      _jobInfo: { jobInfo: { encryptId: id } },
+      ctx: { encryptUserId: 'user-view-salary' },
+      opts: {}
+    })
+    expect([200, 201]).toContain(chat.status)
+    const mark = await http('POST', '/api/records/not-suit', {
+      _jobInfo: { jobInfo: { encryptId: id } },
+      ctx: { encryptUserId: 'user-view-salary' },
+      opts: { markReason: 1 }
+    })
+    expect([200, 201]).toContain(mark.status)
+
+    const chatRows = await http('GET', '/api/records/autoStartChatRecord?pageNo=1&pageSize=100')
+    const markRows = await http('GET', '/api/records/markAsNotSuitRecord?pageNo=1&pageSize=100')
+    const chatRow = (chatRows.json.data as any[]).find((row) => row.encryptJobId === id)
+    const markRow = (markRows.json.data as any[]).find((row) => row.encryptJobId === id)
+    expect(chatRow).toMatchObject({ salaryType: 3, salaryDesc: '1000-1200元/周' })
+    expect(markRow).toMatchObject({ salaryType: 3, salaryDesc: '1000-1200元/周' })
+  })
+})
+
 // ─── chat-messages 批量写入 ────────────────────────────────────────
 
 describe('POST /api/records/chat-messages', () => {
