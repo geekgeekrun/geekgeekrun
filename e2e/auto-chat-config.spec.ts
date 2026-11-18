@@ -835,6 +835,43 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     expect(reg.test('前端开发，外包项目，需要驻场。')).toBe(false)
   })
 
+  test('Prompt 生成向导：五种计薪方式可选，元/周范围进入 Prompt', async () => {
+    await launchWithBoss()
+    await page.getByRole('tab', { name: 'AI匹配' }).click()
+    await page.getByRole('button', { name: '用向导生成 Prompt' }).click()
+    const wizard = page.getByRole('dialog', { name: 'Prompt 生成向导' })
+    await expect(wizard).toBeVisible()
+
+    const types = wizard.locator('.wizard-salary__type')
+    await expect(types).toHaveCount(5)
+    const labels = [
+      '全职 - 月薪（k / 千元）或 总包（万元）',
+      '兼职 - 按月计薪（元/月）',
+      '兼职 - 按周计薪（元/周）',
+      '实习 / 兼职 - 按日计薪（元/天）',
+      '兼职 - 按小时计薪（元/时）'
+    ]
+    for (const [index, label] of labels.entries()) {
+      await expect(types.nth(index)).toContainText(label)
+    }
+
+    const weekType = types.nth(2)
+    await weekType.locator('.el-checkbox').click()
+    const range = weekType.locator('.wizard-salary__range').getByRole('spinbutton')
+    await range.nth(0).fill('1000')
+    await range.nth(0).press('Tab')
+    await range.nth(1).fill('1200')
+    await range.nth(1).press('Tab')
+    await expect(wizard).toContainText('将描述为：只投递：元/周；1000-1200元/周')
+
+    for (let i = 0; i < 5; i += 1) {
+      await wizard.getByRole('button', { name: '下一步' }).click()
+    }
+    const review = wizard.locator('.wizard-review textarea')
+    await expect(review).toHaveValue(/元\/周/)
+    await expect(review).toHaveValue(/1000-1200元\/周/)
+  })
+
   test('Prompt 生成向导：六步走完，含不合适处理与结果页确认', async () => {
     // 预置正则表单的城市条件，应用后才能在“不合适职位处理方式”里看到工作地策略
     await launchWithBoss({ expectCityList: ['北京'] })
