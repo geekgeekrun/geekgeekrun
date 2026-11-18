@@ -1213,6 +1213,73 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     ).toHaveValue('Java 后端')
   })
 
+  test('使用大模型生成筛选条件：元/周类型可预览并回填', async () => {
+    await launchWithBoss()
+    await app.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler('filter-authoring:generate-rules')
+      ipcMain.handle('filter-authoring:generate-rules', async () => ({
+        fields: {
+          expectCompanies: '',
+          blockCompanyNameRegExpStr: '',
+          expectCityList: [],
+          expectSalaryTypeList: [3],
+          expectSalaryLow: null,
+          expectSalaryHigh: null,
+          expectSalaryCalculateWay: 1,
+          expectSalaryMonthYuanLow: null,
+          expectSalaryMonthYuanHigh: null,
+          expectSalaryWeekYuanLow: 1000,
+          expectSalaryWeekYuanHigh: 1200,
+          expectSalaryDayYuanLow: null,
+          expectSalaryDayYuanHigh: null,
+          expectSalaryHourYuanLow: null,
+          expectSalaryHourYuanHigh: null,
+          expectWorkExpList: [],
+          jobDetailRegExpMatchLogic: 1,
+          expectJobNameRegExpStr: '',
+          expectJobTypeRegExpStr: '',
+          expectJobDescRegExpStr: '',
+          markAsNotActiveSelectedTimeRange: 0
+        },
+        errors: [],
+        reasoning: '按元/周计薪方式生成范围'
+      }))
+    })
+
+    await page.getByRole('tab', { name: '字符串/正则匹配' }).click()
+    await page.getByRole('button', { name: '使用大模型生成筛选条件' }).click()
+    const manual = page.getByRole('dialog', { name: '输入 Prompt 生成正则' })
+    await manual.locator('textarea').fill('找元/周的兼职，1000-1200元/周')
+    await manual.getByRole('button', { name: '生成规则' }).click()
+
+    const rules = page.getByRole('dialog', { name: '生成的正则/字符串预览' })
+    await expect(rules).toBeVisible()
+    await expect(rules).toContainText('元/周')
+    const weekLowRow = rules.locator('.el-table__body tr', { hasText: '元/周薪资下限' })
+    const weekHighRow = rules.locator('.el-table__body tr', { hasText: '元/周薪资上限' })
+    await expect(weekLowRow).toContainText('1000')
+    await expect(weekHighRow).toContainText('1200')
+
+    await rules.getByRole('button', { name: '应用到表单' }).click()
+    await expect(page.locator('[data-salary-type="3"] input[type="checkbox"]')).toBeChecked()
+    await expect(page.locator('[data-salary-type="1"] input[type="checkbox"]')).not.toBeChecked()
+    await expect(
+      page.locator('[data-salary-type="3"] .el-input-number input').nth(0)
+    ).toHaveValue('1000')
+    await expect(
+      page.locator('[data-salary-type="3"] .el-input-number input').nth(1)
+    ).toHaveValue('1200')
+
+    await page.getByRole('button', { name: '仅保存配置' }).click()
+    await expect(page.locator('.el-message', { hasText: '配置保存成功' })).toBeVisible({
+      timeout: 10_000
+    })
+    const saved = readSavedBoss()
+    expect(saved.expectSalaryTypeList).toEqual([3])
+    expect(saved.expectSalaryWeekYuanLow).toBe(1000)
+    expect(saved.expectSalaryWeekYuanHigh).toBe(1200)
+  })
+
   test('使用大模型生成筛选条件：对话框内用向导生成 Prompt', async () => {
     await launchWithBoss()
     await page.getByRole('tab', { name: '字符串/正则匹配' }).click()
