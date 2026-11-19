@@ -1,7 +1,9 @@
 # desktop-app Specification
 
 ## Purpose
-TBD - created by archiving change baseline-project-state. Update Purpose after archive.
+Electron 桌面外壳本身：主进程按 `--mode` 分发的窗口体系与单例策略、主窗口与应用菜单
+的编排、首次启动的条款门槛、自动更新检查、开机自启，以及渲染进程的启动链路、
+页面路由映射与它同主进程之间的通信桥。
 
 ## Requirements
 

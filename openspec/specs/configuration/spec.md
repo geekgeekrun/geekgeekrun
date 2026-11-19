@@ -1,7 +1,10 @@
 # configuration Specification
 
 ## Purpose
-TBD - created by archiving change baseline-project-state. Update Purpose after archive.
+运行时状态的所有权与生命周期：运行时根目录的单一解析入口与进程树内继承，配置/存储
+文件"缺则补、存则不动"的首次初始化与自愈式读写，`boss.json`、`llm.json`、
+`dingtalk.json`、`runtime.json` 等文件的字段语义，以及历次配置结构调整（共享配置退役、
+公司名单并入）留下的迁移规则。仓库里只保留模板，用户数据一律落在运行时目录。
 
 ## Requirements
 

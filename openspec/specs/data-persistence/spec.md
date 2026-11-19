@@ -1,7 +1,9 @@
 # data-persistence Specification
 
 ## Purpose
-TBD - created by archiving change baseline-project-state. Update Purpose after archive.
+本地 SQLite 数据面：由守护进程独占打开的 TypeORM DataSource、实体与迁移驱动的
+schema 演进、通过 puppeteer hooks 被动落库的开聊/不合适/变更日志、不合适记录的
+原因与条件快照，以及跨轮次回灌屏蔽集合——它决定下一轮哪些 boss 与职位不再重复处理。
 
 ## Requirements
 

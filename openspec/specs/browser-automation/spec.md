@@ -1,7 +1,10 @@
 # browser-automation Specification
 
 ## Purpose
-TBD - created by archiving change baseline-project-state. Update Purpose after archive.
+浏览器侧的公共基座：统一装配 puppeteer-extra 与反检测插件栈，提供导航拦截、
+localStorage 注入与等待等页面工具，负责浏览器可执行文件的解析与下载、扩展预加载
+以及进程启动失败的重试。登录与站点注入已迁到 Playwright 基座，自动开聊核心脚本
+仍走 Puppeteer，两个引擎共用本能力提供的供给与工具。
 
 ## Requirements
 

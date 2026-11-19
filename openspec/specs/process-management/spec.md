@@ -1,7 +1,9 @@
 # process-management Specification
 
 ## Purpose
-TBD - created by archiving change baseline-project-state. Update Purpose after archive.
+Electron 形态下的进程编排：同一可执行文件按 `--mode` 自我 spawn 出 UI、守护与 worker
+三种角色，守护负责 worker 的拉起、心跳与基于退出原因的重启，并处理停止/重启竞态与
+孤儿进程自清理；UI 主进程则把守护广播转发给渲染进程。
 
 ## Requirements
 

@@ -1,7 +1,9 @@
 # read-no-reply-reminder Specification
 
 ## Purpose
-TBD - created by archiving change baseline-project-state. Update Purpose after archive.
+已读不回自动复聊：作为 worker 子进程无限轮询聊天列表，粗筛出超时未回的会话并进入
+细判，按跟进时限与间隔节流（含发送闸门）后生成开场或复聊内容——优先用表情与模板，
+失败时回退到 LLM——再发送并落库。
 ## Requirements
 ### Requirement: 作为 worker 子进程运行并驱动无限重试外循环
 

@@ -1,7 +1,10 @@
 # auto-chat-core Specification
 
 ## Purpose
-TBD - created by archiving change baseline-project-state. Update Purpose after archive.
+自动开聊的判定主干：把职位来源与筛选条件归一化为可遍历的取值，在列表级先做能判定
+的预筛，进入详情后按城市、薪资、工作经验、正则/Prompt、活跃度逐项判定，再按三级
+策略决定"标记不合适"的作用范围，最后触发开聊并用摸鱼节流控制节奏。所有判定都经
+`mainLoop` 的 hook 契约对外暴露，核心流程本身不依赖具体页面实现。
 
 ## Requirements
 

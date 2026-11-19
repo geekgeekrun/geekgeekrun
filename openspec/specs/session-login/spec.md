@@ -1,7 +1,9 @@
 # session-login Specification
 
 ## Purpose
-TBD - created by archiving change baseline-project-state. Update Purpose after archive.
+BOSS直聘登录身份的全链路：cookie 与 localStorage 快照的存储格式和双层校验、登录助手
+窗口与子进程的编排、预加载扩展的落地与端到端登录时序，以及把凭据注入真实浏览器供
+自动化复用；cookie 失效时由被动补救插件兜底。
 ## Requirements
 ### Requirement: 登录凭据的组成与存储
 

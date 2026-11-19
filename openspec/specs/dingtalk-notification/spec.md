@@ -1,7 +1,8 @@
 # dingtalk-notification Specification
 
 ## Purpose
-TBD - created by archiving change baseline-project-state. Update Purpose after archive.
+把自动开聊过程中的成功与错误事件攒批成一条消息，按 2 分钟合并推送到用户配置的钉钉
+群机器人。插件只订阅自动开聊流程；未配置 access token 时保持无害空操作。
 ## Requirements
 ### Requirement: 钉钉群机器人通知插件挂载到核心 hooks
 

@@ -1,7 +1,9 @@
 # llm-integration Specification
 
 ## Purpose
-TBD - created by archiving change baseline-project-state. Update Purpose after archive.
+大模型接入的统一出口：`completes()` 封装请求与推理模型参数适配，按权重在多模型间
+选择并在失败时回退，记录用量日志；同时定义 `llm.json` 的字段、配置/模拟窗口，以及
+调用方需要的结构化 JSON 解析、推理内容提取与流式补全。
 
 ## Requirements
 
