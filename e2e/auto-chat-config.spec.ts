@@ -1826,6 +1826,84 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await expect(dot('expectSalaryTypeList')).toHaveAttribute('data-status', 'error')
   })
 
+  test('状态圆点与标题文字同一中线：七个条目的偏差与间距一致', async () => {
+    await launchWithBoss()
+    // 各条目标题所在行盒高度并不一致（flex 居中行 / 2em 行高 / 普通行），
+    // 圆点必须由行盒决定纵向位置，否则会出现「有的靠上、有的靠下」。
+    const rows = await page.evaluate(() => {
+      const measure = (dot: Element) => {
+        const parent = dot.parentElement!
+        const walker = document.createTreeWalker(parent, NodeFilter.SHOW_TEXT)
+        let node: Node | null
+        let textRect: DOMRect | null = null
+        while ((node = walker.nextNode())) {
+          if (!node.textContent?.trim()) continue
+          // 跳过圆点之前的内容，取标题行第一段文字
+          if (dot.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_PRECEDING) continue
+          const range = document.createRange()
+          range.selectNodeContents(node)
+          const rect = range.getBoundingClientRect()
+          if (rect.height > 0) {
+            textRect = rect
+            break
+          }
+        }
+        const dotRect = dot.getBoundingClientRect()
+        return {
+          key: dot.getAttribute('data-testid'),
+          deltaY: textRect
+            ? dotRect.top + dotRect.height / 2 - (textRect.top + textRect.bottom) / 2
+            : Number.NaN,
+          gap: textRect ? textRect.left - dotRect.right : Number.NaN
+        }
+      }
+      return [...document.querySelectorAll('.filter-status-dot')].map(measure)
+    })
+
+    expect(rows).toHaveLength(7)
+    for (const row of rows) {
+      expect(Math.abs(row.deltaY), `${row.key} 圆点与文字中线偏差`).toBeLessThan(1)
+      // 0.5em @14px = 7px
+      expect(Math.abs(row.gap - 7), `${row.key} 圆点与文字间距`).toBeLessThan(0.6)
+    }
+  })
+
+  test('切换筛选方式不触发全表单校验：非法正则只在保存时暴露', async () => {
+    await launchWithBoss({ expectJobNameRegExpStr: '(' })
+    // 打开页面时不主动校验
+    await expect(page.locator('.el-form-item__error')).toHaveCount(0)
+
+    // 在两种筛选方式之间来回切换，规则随之增删，但不应因此校验整张表单
+    await page.getByRole('tab', { name: 'AI匹配' }).click()
+    await page.getByRole('tab', { name: '字符串/正则匹配' }).click()
+    await page.waitForTimeout(300)
+    await expect(page.locator('.el-form-item__error')).toHaveCount(0)
+
+    // 点保存才校验，并在字段处给出行内错误
+    await page.getByRole('button', { name: '仅保存配置' }).click()
+    await expect(page.locator('.el-form-item__error').first()).toContainText('正则无效')
+  })
+
+  test('双击圆点恢复工作地：回到页面加载时的城市集合', async () => {
+    await launchWithBoss({ expectCityList: ['北京'] })
+    const dot = page.getByTestId('filter-status-expectCityList')
+    await expect(dot).toHaveAttribute('data-status', 'active')
+
+    // 追加一个城市
+    await page.getByRole('button', { name: '选择城市' }).click()
+    const dialog = page.locator('.el-dialog', { hasText: '请选择城市' })
+    await dialog.locator('label.el-checkbox', { hasText: '上海' }).first().click()
+    await dialog.getByRole('button', { name: '确定' }).click()
+    await expect(dialog).toBeHidden()
+    await expect(page.locator('.el-tag', { hasText: '上海' })).toBeVisible()
+
+    // 双击恢复：上海消失，北京保留（初始值不是空）
+    await dot.dblclick()
+    await expect(page.locator('.el-tag', { hasText: '上海' })).toHaveCount(0)
+    await expect(page.locator('.el-tag', { hasText: '北京' })).toBeVisible()
+    await expect(dot).toHaveAttribute('data-status', 'active')
+  })
+
   test('遍历方式：自由组合 → 切换到固定组合 → 仅保存写盘并回显', async () => {
     await launchWithBoss({ combineRecommendJobFilterType: 1 })
 
