@@ -8,7 +8,13 @@
       }"
     >
       <div class="form-wrap geek-auto-start-run-with-boss">
-        <el-form ref="formRef" :model="formContent" label-position="top" :rules="formRules">
+        <el-form
+          ref="formRef"
+          :model="formContent"
+          label-position="top"
+          :rules="formRules"
+          :validate-on-rule-change="false"
+        >
           <el-card class="config-section">
             <div>
               <div font-size-14px>
@@ -1519,18 +1525,9 @@ electron.ipcRenderer.invoke('fetch-config-file-content').then((res) => {
 const jobSourceFormItemSectionEl = ref()
 const jobDetailRegExpSectionEl = ref()
 const blockCompanyNameRegExpSectionEl = ref()
-const formRules = {
-  expectSalaryTypeList: {
-    trigger: 'change',
-    validator(_, value, cb) {
-      if (Array.isArray(value) && value.length > 0) {
-        cb()
-        return
-      }
-      cb(new Error('至少选择一种计薪方式'))
-      salarySectionEl.value?.scrollIntoViewIfNeeded?.()
-    }
-  },
+// 「字符串/正则匹配」tab 专属的校验：切到 AI 匹配后这些字段不可见，
+// 若仍参与校验，保存会被拦下而错误提示落在隐藏 tab 内，用户找不到可改的字段。
+const regexTabFormRules = {
   expectJobNameRegExpStr: {
     trigger: 'blur',
     validator: getRuleOfExpectJobNameRegExpStr({ gtagRenderer, jobDetailRegExpSectionEl })
@@ -1542,6 +1539,24 @@ const formRules = {
   expectJobDescRegExpStr: {
     trigger: 'blur',
     validator: getRuleOfExpectJobDescRegExpStr({ gtagRenderer, jobDetailRegExpSectionEl })
+  },
+  blockCompanyNameRegExpStr: {
+    trigger: 'blur',
+    validator: getRuleOfBlockCompanyNameRegExpStr({ gtagRenderer, blockCompanyNameRegExpSectionEl })
+  }
+}
+
+const formRules = computed(() => ({
+  expectSalaryTypeList: {
+    trigger: 'change',
+    validator(_, value, cb) {
+      if (Array.isArray(value) && value.length > 0) {
+        cb()
+        return
+      }
+      cb(new Error('至少选择一种计薪方式'))
+      salarySectionEl.value?.scrollIntoViewIfNeeded?.()
+    }
   },
   __jobSourceList: {
     trigger: null,
@@ -1600,11 +1615,8 @@ const formRules = {
       cb()
     }
   },
-  blockCompanyNameRegExpStr: {
-    trigger: 'blur',
-    validator: getRuleOfBlockCompanyNameRegExpStr({ gtagRenderer, blockCompanyNameRegExpSectionEl })
-  }
-}
+  ...(formContent.value.jobFilterMatchType === 'regex' ? regexTabFormRules : {})
+}))
 
 const formRef = ref<InstanceType<typeof ElForm>>()
 const runRecordId = ref(null)

@@ -843,6 +843,29 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     )
   })
 
+  test('AI 匹配模式下，隐藏 tab 里的非法正则不再拦住保存；切回正则 tab 仍会拦住', async () => {
+    await launchWithBoss({
+      jobFilterMatchType: 'ai',
+      jobFilterLlmPrompt: '只要北京的前端岗位。',
+      expectJobNameRegExpStr: '(' // 非法正则，位于当前不可见的「字符串/正则匹配」tab
+    })
+    await expect(page.getByTestId('job-filter-mode-radio-ai')).toHaveClass(/is-checked/)
+
+    await page.getByRole('button', { name: '仅保存配置' }).click()
+    await expect(page.locator('.el-message', { hasText: '配置保存成功' })).toBeVisible({
+      timeout: 10_000
+    })
+    expect(readSavedBoss().expectJobNameRegExpStr).toBe('(')
+
+    // 切回「字符串/正则匹配」后，同一份非法正则照旧拦住保存，并给出行内错误
+    await page.getByRole('tab', { name: '字符串/正则匹配' }).click()
+    await page.getByRole('button', { name: '仅保存配置' }).click()
+    await expect(page.locator('.el-message', { hasText: '表单校验失败' })).toBeVisible({
+      timeout: 10_000
+    })
+    await expect(page.locator('.el-form-item__error').first()).toContainText('正则无效')
+  })
+
   test('「不考虑外包、兼职」模板：带否定识别的正则能通过配置页校验并写盘', async () => {
     await launchWithBoss()
     await page.getByRole('button', { name: '职位详情筛选模板（按职类区分）' }).click()
