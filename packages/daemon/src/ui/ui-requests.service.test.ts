@@ -102,8 +102,7 @@ describe('UiRequestsService integration', () => {
     const pending = svc.spawnUiAndWait({ mode: 'messageBox', ownerTaskId: 't1' })
 
     // 等 async spawn 流程（mkdtemp + writeFile）走完
-    await FLUSH()
-    expect(svc.pendingCount()).toBe(1)
+    await waitForPending(svc, 1)
 
     // exit 前 promise 不 resolve
     let resolved = false
@@ -124,7 +123,7 @@ describe('UiRequestsService integration', () => {
     ;(svc as any).spawnFn = () => fake
 
     const pending = svc.spawnUiAndWait({ mode: 'cookieAssistant' })
-    await FLUSH()
+    await waitForPending(svc, 1)
     fake.emit('exit', 1, null)
     expect(await pending).toEqual({ exitCode: 1, signal: null })
     expect(svc.pendingCount()).toBe(0)
@@ -161,8 +160,7 @@ describe('UiRequestsService integration', () => {
     void svc.spawnUiAndWait({ mode: 'browserAssistant', ownerTaskId: 'owner-X' })
 
     // 等两次 async spawn 走完
-    await FLUSH()
-    expect(svc.pendingCount()).toBe(2)
+    await waitForPending(svc, 2)
 
     svc.killByOwner('owner-X')
     expect(fakes[0].killed).toBe(true)
@@ -188,7 +186,7 @@ describe('UiRequestsService integration', () => {
 
     void svc.spawnUiAndWait({ mode: 'm', ownerTaskId: 'A' })
     void svc.spawnUiAndWait({ mode: 'c', ownerTaskId: 'B' })
-    await FLUSH()
+    await waitForPending(svc, 2)
 
     svc.killByOwner('A')
     expect(fA.killed).toBe(true)
@@ -202,7 +200,7 @@ describe('UiRequestsService integration', () => {
     ;(svc as any).spawnFn = () => fake
 
     void svc.spawnUiAndWait({ mode: 'm' }) // 无 owner
-    await FLUSH()
+    await waitForPending(svc, 1)
     svc.killByOwner('ghost')
     expect(fake.killed).toBe(false)
   })
@@ -216,7 +214,7 @@ describe('UiRequestsService integration', () => {
     ;(svc as any).spawnFn = () => fake
 
     const pending = svc.spawnUiAndWait({ mode: 'm', ownerTaskId: 'ow' })
-    await FLUSH()
+    await waitForPending(svc, 1)
     fake.emit('exit', 0, null)
     const result = await pending
     expect(result.exitCode).toBe(0)
@@ -230,7 +228,7 @@ describe('UiRequestsService integration', () => {
     ;(svc as any).spawnFn = () => fake
 
     const pending = svc.spawnUiAndWait({ mode: 'm' })
-    await FLUSH()
+    await waitForPending(svc, 1)
     fake.emit('error', new Error('spawn ENOENT'))
     await expect(pending).rejects.toThrow('spawn ENOENT')
     expect(svc.pendingCount()).toBe(0)
@@ -246,7 +244,7 @@ describe('UiRequestsService integration', () => {
 
     const controller = new AbortController()
     const pending = svc.spawnUiAndWait({ mode: 'm' }, controller.signal)
-    await FLUSH()
+    await waitForPending(svc, 1)
 
     expect(fake.killed).toBe(false)
     controller.abort()
@@ -285,15 +283,13 @@ describe('UiRequestsService integration', () => {
 
     // 第一次：spawn 进程 A
     void svc.spawnUiAndWait({ mode: 'cookieAssistant' })
-    await FLUSH()
+    await waitForPending(svc, 1)
     expect(fakes.length).toBe(1)
-    expect(svc.pendingCount()).toBe(1)
 
     // 第二次：同 mode → 不应再 spawn
     void svc.spawnUiAndWait({ mode: 'cookieAssistant' })
-    await FLUSH()
+    await waitForPending(svc, 2) // leader + follower
     expect(fakes.length).toBe(1) // spawnFn 没再被调
-    expect(svc.pendingCount()).toBe(2) // leader + follower
     expect(svc.hasAliveByMode('cookieAssistant')).toBe(true)
 
     // daemon 通过 stdin 发了 focus 信号
@@ -308,13 +304,10 @@ describe('UiRequestsService integration', () => {
     ;(svc as any).spawnFn = () => fake
 
     const leader = svc.spawnUiAndWait({ mode: 'm' })
-    await FLUSH()
+    await waitForPending(svc, 1)
 
     const follower = svc.spawnUiAndWait({ mode: 'm' })
-    // 确保 joinAsFollower 同步逻辑跑完（async 查重→join 无 await，但可能微任务延迟）
-    await FLUSH()
-    await FLUSH()
-    expect(svc.pendingCount()).toBe(2)
+    await waitForPending(svc, 2)
 
     fake.emit('exit', 0, null)
     const r1 = await leader
@@ -355,12 +348,11 @@ describe('UiRequestsService integration', () => {
 
     // leader 归 owner-A，follower 归 owner-B
     void svc.spawnUiAndWait({ mode: 'm', ownerTaskId: 'A' })
-    await FLUSH()
+    await waitForPending(svc, 1)
     // 接住 follower 的 rejection，避免污染后续 test
     const follower = svc.spawnUiAndWait({ mode: 'm', ownerTaskId: 'B' })
     void follower.catch(() => {})
-    await FLUSH()
-    expect(svc.pendingCount()).toBe(2)
+    await waitForPending(svc, 2)
 
     // killByOwner('A') 杀 leader，follower 跟着 reject
     svc.killByOwner('A')
@@ -380,20 +372,17 @@ describe('UiRequestsService integration', () => {
       return f
     }
 
-    // 注意：spawnUiAndWait 有 await mkdtemp，需要等它完成后 pending.alive 才设为 true
-    // 所以第一个 spawn 之后需要足够的 FLUSH 让 mkdtemp+spawnFn 跑完
+    // spawnUiAndWait 有 await mkdtemp，注册完成前不能假定进程已 spawn；
+    // 用 pendingCount 而非固定睡眠来等待。
     void svc.spawnUiAndWait({ mode: 'messageBox' })
-    await FLUSH()
-    await FLUSH()
+    await waitForPending(svc, 1)
 
     void svc.spawnUiAndWait({ mode: 'cookieAssistant' })
-    await FLUSH()
-    await FLUSH()
+    await waitForPending(svc, 2)
 
     // 同 mode → follower（此时 leader messageBox 应该已 alive）
     void svc.spawnUiAndWait({ mode: 'messageBox' })
-    await FLUSH()
-    await FLUSH()
+    await waitForPending(svc, 3)
 
     expect(fakes.length).toBe(2) // messageBox 1 个 + cookieAssistant 1 个
     // messageBox 的 fake 被发了 1 次 focus（follower 请求触发）
@@ -413,7 +402,7 @@ describe('UiRequestsService integration', () => {
     svc.setBroadcast((msg) => broadcasts.push(msg))
 
     const p = svc.spawnUiAndWait({ mode: 'messageBox', ownerTaskId: 'task-1' })
-    await FLUSH()
+    await waitForPending(svc, 1)
 
     fake.emit('exit', 0, null)
     const r = await p
