@@ -64,8 +64,9 @@ test.describe('首启用户协议页（非 BOSS）', () => {
 
   test('有未勾选项时点“同意”给出提示', async () => {
     await noticeWin.getByRole('button', { name: AGREE_BTN }).click()
+    // 协议正文与提示都在 landing-page 的 iframe 内，宿主窗口只有底部按钮栏。
     await expect(
-      noticeWin.locator('.el-message', { hasText: /没有读完|打勾/ })
+      noticeWin.frameLocator('iframe').locator('.el-message', { hasText: /没有读完|打勾/ })
     ).toBeVisible({ timeout: 10_000 })
     // 未通过：协议窗口仍在
     expect(noticeWin.isClosed()).toBe(false)
@@ -76,8 +77,8 @@ test.describe('首启用户协议页（非 BOSS）', () => {
     // beforeEach 已删除标志，确认起点确实不存在
     expect(fs.existsSync(flagPath)).toBe(false)
 
-    // 勾选全部 el-checkbox（原生 input 视觉隐藏，点 label）
-    const boxes = noticeWin.locator('label.el-checkbox')
+    // 勾选全部 el-checkbox（原生 input 视觉隐藏，点 label；都在协议 iframe 内）
+    const boxes = noticeWin.frameLocator('iframe').locator('label.el-checkbox')
     const count = await boxes.count()
     expect(count).toBeGreaterThan(0)
     for (let i = 0; i < count; i++) {

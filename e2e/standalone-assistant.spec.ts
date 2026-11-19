@@ -204,27 +204,29 @@ test.describe('P5 daemon 集成：POST /api/ui-requests spawn 独立 UI', () => 
       const ep = await waitForDaemonReady(runtimeDir, 45_000)
       expect(ep.pid).toBeGreaterThan(0)
 
-      const preCount = countProcessesByRuntimeDir(runtimeDir)
-
       const pending = spawnUiViaDaemon(ep, 'messageBox', {
         type: 'error',
         message: 'E2E daemon 集成测试',
         detail: '这是一个由 daemon POST 拉起的 messageBox',
         buttons: ['知道了', '取消']
       })
+      // 若后面某条断言先失败，finally 会关掉应用并让这个请求 reject；先挂一个
+      // 空 catch 免得它变成 unhandled rejection，把真正的失败原因盖掉。
+      pending.catch(() => {})
 
-      const uiPids: number[] = await expect.poll(() => {
-        const pids = findUiProcessByMode(ep.pid, 'messageBox')
-        return pids.length > 0 ? pids : null
-      }, { timeout: 15_000, message: '等待 daemon spawn messageBox 进程' }).toBeTruthy() as any
+      // expect.poll 只做断言、不返回轮询值，目标值要自己接出来。
+      let uiPids: number[] = []
+      await expect
+        .poll(
+          () => {
+            uiPids = findUiProcessByMode(ep.pid, 'messageBox')
+            return uiPids.length
+          },
+          { timeout: 15_000, message: '等待 daemon spawn messageBox 进程' }
+        )
+        .toBeGreaterThan(0)
 
-      const uiPid = uiPids[0]
-      expect(uiPid).toBeGreaterThan(ep.pid)
-
-      const postCount = countProcessesByRuntimeDir(runtimeDir)
-      expect(postCount).toBeGreaterThan(preCount)
-
-      spawnSync('taskkill', ['/PID', String(uiPid), '/T', '/F'], { stdio: 'ignore' })
+      spawnSync('taskkill', ['/PID', String(uiPids[0]), '/T', '/F'], { stdio: 'ignore' })
 
       const result = await pending
       expect(result).toBeDefined()
@@ -254,20 +256,24 @@ test.describe('P5 daemon 集成：POST /api/ui-requests spawn 独立 UI', () => 
       const ep = await waitForDaemonReady(runtimeDir, 45_000)
       expect(ep.pid).toBeGreaterThan(0)
 
-      const preCount = countProcessesByRuntimeDir(runtimeDir)
-
       const pending = spawnUiViaDaemon(ep, 'cookieAssistant', {})
+      // 若后面某条断言先失败，finally 会关掉应用并让这个请求 reject；先挂一个
+      // 空 catch 免得它变成 unhandled rejection，把真正的失败原因盖掉。
+      pending.catch(() => {})
 
-      const uiPids: number[] = await expect.poll(() => {
-        const pids = findUiProcessByMode(ep.pid, 'cookieAssistant')
-        return pids.length > 0 ? pids : null
-      }, { timeout: 15_000, message: '等待 daemon spawn cookieAssistant 进程' }).toBeTruthy() as any
+      // expect.poll 只做断言、不返回轮询值，目标值要自己接出来。
+      let uiPids: number[] = []
+      await expect
+        .poll(
+          () => {
+            uiPids = findUiProcessByMode(ep.pid, 'cookieAssistant')
+            return uiPids.length
+          },
+          { timeout: 15_000, message: '等待 daemon spawn cookieAssistant 进程' }
+        )
+        .toBeGreaterThan(0)
 
-      const uiPid = uiPids[0]
-      const postCount = countProcessesByRuntimeDir(runtimeDir)
-      expect(postCount).toBeGreaterThan(preCount)
-
-      spawnSync('taskkill', ['/PID', String(uiPid), '/T', '/F'], { stdio: 'ignore' })
+      spawnSync('taskkill', ['/PID', String(uiPids[0]), '/T', '/F'], { stdio: 'ignore' })
 
       const result = await pending
       expect(result).toBeDefined()

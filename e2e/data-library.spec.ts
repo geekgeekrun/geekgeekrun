@@ -133,7 +133,7 @@ interface TablePage {
 
 const TABLE_PAGES: TablePage[] = [
   { sub: 'StartChatRecord', probe: '职位分类', headers: ['公司', '职位名称', 'BOSS'] },
-  { sub: 'MarkAsNotSuitRecord', probe: '标记原因', headers: ['公司', '标记原因'] },
+  { sub: 'MarkAsNotSuitRecord', probe: '不合适原因', headers: ['公司', '不合适原因'] },
   { sub: 'JobLibrary', probe: '职位分类', headers: ['公司', '职位名称'] },
   { sub: 'BossLibrary', probe: 'BOSS身份', headers: ['公司', 'BOSS身份'] },
   { sub: 'CompanyLibrary', probe: '所在行业', headers: ['公司', '所在行业', '融资情况'] }

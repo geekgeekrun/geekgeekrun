@@ -625,10 +625,12 @@ export async function spawnUiViaDaemon(
 export function findUiProcessByMode(parentPid: number, mode: string): number[] {
   if (process.platform !== 'win32') return []
   const result: number[] = []
+  // 命令行先小写化再比，needle 也必须小写——mode 都是 camelCase（messageBox /
+  // cookieAssistant），直接用原样 needle 永远匹配不上。
+  const needle = `--mode=${mode}`.toLowerCase()
   for (const p of listWindowsProcesses()) {
-    if (p.parentPid !== parentPid) continue
-    const cmd = p.commandLine.toLowerCase()
-    if (cmd.includes(`--mode=${mode}`)) {
+    if (p.ppid !== parentPid) continue
+    if (p.commandLine.toLowerCase().includes(needle)) {
       result.push(p.pid)
     }
   }
