@@ -280,6 +280,8 @@
               <div font-size-16px>职位列表筛选条件</div>
             </el-form-item>
             <el-form-item prop="expectCompanies" mb0>
+              <FilterStatusRow>
+                <template #head>
               <div
                 font-size-14px
                 flex
@@ -291,8 +293,13 @@
                   lineHeight: '1.25em'
                 }"
               >
-                <div>
-                  期望投递公司&nbsp;<el-tooltip
+                <div class="pl-1.25em">
+                  <FilterStatusDot
+                    :status="filterStatusOf('expectCompanies')"
+                    label="期望投递公司"
+                    test-id="filter-status-expectCompanies"
+                    @reset="resetFilterItem('expectCompanies')"
+                  />期望投递公司&nbsp;<el-tooltip
                     effect="light"
                     placement="bottom-start"
                     @show="gtagRenderer('tooltip_show_about_expect_company_figure')"
@@ -324,6 +331,7 @@
                   </template>
                 </el-dropdown>
               </div>
+                </template>
               <div w-full>
                 <el-input
                   v-model="formContent.expectCompanies"
@@ -331,15 +339,15 @@
                   max-h-8lh
                   type="textarea"
                   placeholder="置空表示“不限公司，任意公司都可以投递”"
-                  @blur="
-                    formContent.expectCompanies = normalizeCommaSplittedStr(
-                      formContent.expectCompanies
-                    )
-                  "
+                  @focus="handleFilterInputFocus('expectCompanies')"
+                  @blur="handleExpectCompaniesBlur"
                 />
               </div>
+              </FilterStatusRow>
             </el-form-item>
             <div class="h-1px bg-#f0f0f0" mt16px mb8px />
+            <FilterStatusRow>
+              <template #head>
             <div
               ref="blockCompanyNameRegExpSectionEl"
               font-size-14px
@@ -351,8 +359,13 @@
                 lineHeight: '1.25em'
               }"
             >
-              <div mb6px>
-                不期望投递公司<b color-orange>正则</b>&nbsp;<el-tooltip
+              <div mb6px class="pl-1.25em">
+                <FilterStatusDot
+                  :status="filterStatusOf('blockCompanyNameRegExpStr')"
+                  label="不期望投递公司正则"
+                  test-id="filter-status-blockCompanyNameRegExpStr"
+                  @reset="resetFilterItem('blockCompanyNameRegExpStr')"
+                />不期望投递公司<b color-orange>正则</b>&nbsp;<el-tooltip
                   effect="light"
                   placement="bottom-start"
                   @show="gtagRenderer('tooltip_show_about_expect_company_figure')"
@@ -387,6 +400,7 @@
                 </template>
               </el-dropdown>
             </div>
+              </template>
             <div
               class="block-company-filter-wrap"
               :style="{
@@ -403,10 +417,8 @@
                     max-h-8lh
                     type="textarea"
                     placeholder="置空表示“不限公司，任意公司都不会被标记为不合适”"
-                    @blur="
-                      formContent.blockCompanyNameRegExpStr =
-                        formContent.blockCompanyNameRegExpStr?.trim() ?? ''
-                    "
+                    @focus="handleFilterInputFocus('blockCompanyNameRegExpStr')"
+                    @blur="handleBlockCompanyRegExpBlur"
                   />
                 </el-form-item>
               </div>
@@ -451,9 +463,18 @@
                 </el-form-item>
               </div>
             </div>
+            </FilterStatusRow>
             <div class="h-1px bg-#f0f0f0" mt16px mb16px />
             <div mt16px>
-              <div font-size-14px mb8px>工作地</div>
+              <FilterStatusRow>
+                <template #head>
+              <div font-size-14px mb8px class="pl-1.25em"><FilterStatusDot
+                    :status="filterStatusOf('expectCityList')"
+                    label="工作地"
+                    test-id="filter-status-expectCityList"
+                    @reset="resetFilterItem('expectCityList')"
+                  />工作地</div>
+                </template>
               <div
                 :style="{
                   display: 'flex',
@@ -514,10 +535,19 @@
                   </div>
                 </el-form-item>
               </div>
+              </FilterStatusRow>
             </div>
             <div class="h-1px bg-#f0f0f0" mt16px mb16px />
             <div ref="salarySectionEl" mt16px>
-              <div font-size-14px mb8px>薪资</div>
+              <FilterStatusRow>
+                <template #head>
+              <div font-size-14px mb8px class="pl-1.25em"><FilterStatusDot
+                    :status="filterStatusOf('expectSalaryTypeList')"
+                    label="薪资"
+                    test-id="filter-status-expectSalaryTypeList"
+                    @reset="resetFilterItem('expectSalaryTypeList')"
+                  />薪资</div>
+                </template>
               <div font-size-12px class="color-#999" mb8px>
                 按页面薪酬文案的计时方式分别设置；未勾选的计薪方式不会投递。每种方式独立比较，不跨单位换算。
                 AI 匹配模式下这些设置只作为生成 Prompt 的素材，运行时交给模型判断。
@@ -682,10 +712,19 @@
                   </el-checkbox-group>
                 </div>
               </el-form-item>
+              </FilterStatusRow>
             </div>
             <div class="h-1px bg-#f0f0f0" mt16px mb16px />
             <div mt16px>
-              <div font-size-14px mb8px>工作经验</div>
+              <FilterStatusRow>
+                <template #head>
+              <div font-size-14px mb8px class="pl-1.25em"><FilterStatusDot
+                    :status="filterStatusOf('expectWorkExpList')"
+                    label="工作经验"
+                    test-id="filter-status-expectWorkExpList"
+                    @reset="resetFilterItem('expectWorkExpList')"
+                  />工作经验</div>
+                </template>
               <div
                 :style="{
                   display: 'flex',
@@ -723,11 +762,14 @@
                   </div>
                 </el-form-item>
               </div>
+              </FilterStatusRow>
             </div>
             <el-form-item mb0 mt20px>
               <div font-size-16px>职位详情筛选条件</div>
             </el-form-item>
             <div>
+              <FilterStatusRow>
+                <template #head>
               <div
                 flex
                 :style="{
@@ -735,8 +777,13 @@
                   justifyContent: 'space-between'
                 }"
               >
-                <div font-size-14px>
-                  期望职位信息
+                <div font-size-14px class="pl-1.25em">
+                  <FilterStatusDot
+                    :status="filterStatusOf('expectJobInfo')"
+                    label="期望职位信息"
+                    test-id="filter-status-expectJobInfo"
+                    @reset="resetFilterItem('expectJobInfo')"
+                  />期望职位信息
                   <el-tooltip
                     effect="light"
                     placement="bottom"
@@ -778,6 +825,7 @@
                   </el-dropdown>
                 </div>
               </div>
+                </template>
               <div
                 :style="{
                   width: '100%',
@@ -903,10 +951,8 @@
                         "
                         :autosize="{ minRows: 2 }"
                         max-h-6lh
-                        @blur="
-                          formContent.expectJobNameRegExpStr =
-                            formContent.expectJobNameRegExpStr?.trim() ?? ''
-                        "
+                        @focus="handleFilterInputFocus('expectJobInfo')"
+                        @blur="handleJobDetailRegExpBlur('expectJobNameRegExpStr')"
                       />
                     </el-form-item>
                     <div
@@ -942,10 +988,8 @@
                         "
                         :autosize="{ minRows: 2 }"
                         max-h-6lh
-                        @blur="
-                          formContent.expectJobTypeRegExpStr =
-                            formContent.expectJobTypeRegExpStr?.trim() ?? ''
-                        "
+                        @focus="handleFilterInputFocus('expectJobInfo')"
+                        @blur="handleJobDetailRegExpBlur('expectJobTypeRegExpStr')"
                       />
                     </el-form-item>
                     <div
@@ -972,19 +1016,26 @@
                         "
                         :autosize="{ minRows: 2 }"
                         max-h-6lh
-                        @blur="
-                          formContent.expectJobDescRegExpStr =
-                            formContent.expectJobDescRegExpStr?.trim() ?? ''
-                        "
+                        @focus="handleFilterInputFocus('expectJobInfo')"
+                        @blur="handleJobDetailRegExpBlur('expectJobDescRegExpStr')"
                       />
                     </el-form-item>
                   </div>
                 </div>
               </div>
+              </FilterStatusRow>
             </div>
             <div class="h-1px bg-#f0f0f0" mt16px mb16px />
             <div mt16px>
-              <div mb0 lh-2em font-size-14px>活跃度</div>
+              <FilterStatusRow>
+                <template #head>
+              <div mb0 lh-2em font-size-14px class="pl-1.25em"><FilterStatusDot
+                    :status="filterStatusOf('markAsNotActiveSelectedTimeRange')"
+                    label="活跃度"
+                    test-id="filter-status-markAsNotActiveSelectedTimeRange"
+                    @reset="resetFilterItem('markAsNotActiveSelectedTimeRange')"
+                  />活跃度</div>
+                </template>
               <el-form-item>
                 <div font-size-12px>认为职位不活跃的时间范围：</div>
                 <el-slider
@@ -1030,6 +1081,7 @@
                   </el-select>
                 </el-form-item>
               </div>
+              </FilterStatusRow>
             </div>
             <NotSuitStrategyCard :form="formContent" mt16px />
               </el-tab-pane>
@@ -1163,6 +1215,8 @@ import {
 import { debounce } from 'lodash'
 import mittBus from '../../../utils/mitt'
 import CityChooser from './components/CityChooser.vue'
+import FilterStatusRow from './components/FilterStatusRow.vue'
+import FilterStatusDot from './components/FilterStatusDot.vue'
 import PromptAuthoringPanel from '@renderer/features/filter-authoring/PromptAuthoringPanel.vue'
 import FilterAssetDrawer from '@renderer/features/filter-authoring/FilterAssetDrawer.vue'
 import JobTypePickerDialog from '@renderer/features/filter-authoring/JobTypePickerDialog.vue'
@@ -1327,6 +1381,150 @@ const salaryTypeGroups: Array<{
 ]
 
 const salarySectionEl = ref()
+
+type FilterStatus = 'idle' | 'active' | 'error'
+type FilterStatusKey =
+  | 'expectCompanies'
+  | 'blockCompanyNameRegExpStr'
+  | 'expectCityList'
+  | 'expectSalaryTypeList'
+  | 'expectWorkExpList'
+  | 'expectJobInfo'
+  | 'markAsNotActiveSelectedTimeRange'
+
+/** 每个筛选项对应哪些表单字段，双击圆点恢复初始值时按此回填 */
+const FILTER_RESET_FIELDS: Record<FilterStatusKey, string[]> = {
+  expectCompanies: ['expectCompanies'],
+  blockCompanyNameRegExpStr: ['blockCompanyNameRegExpStr'],
+  expectCityList: ['expectCityList'],
+  expectSalaryTypeList: [
+    'expectSalaryTypeList',
+    'expectSalaryCalculateWay',
+    ...salaryTypeGroups.flatMap((group) => [group.lowKey, group.highKey])
+  ],
+  expectWorkExpList: ['expectWorkExpList'],
+  expectJobInfo: [
+    'jobDetailRegExpMatchLogic',
+    'expectJobNameRegExpStr',
+    'expectJobTypeRegExpStr',
+    'expectJobDescRegExpStr'
+  ],
+  markAsNotActiveSelectedTimeRange: ['markAsNotActiveSelectedTimeRange']
+}
+
+const FILTER_LABELS: Record<FilterStatusKey, string> = {
+  expectCompanies: '期望投递公司',
+  blockCompanyNameRegExpStr: '不期望投递公司正则',
+  expectCityList: '工作地',
+  expectSalaryTypeList: '薪资',
+  expectWorkExpList: '工作经验',
+  expectJobInfo: '期望职位信息',
+  markAsNotActiveSelectedTimeRange: '活跃度'
+}
+
+/** 配置加载完成时的筛选条件快照，供双击圆点恢复初始值 */
+const initialFilterSnapshot = ref<Record<string, unknown> | null>(null)
+/** 正在编辑的输入型筛选项：编辑期间圆点显示为灰色，失焦后重新判定 */
+const focusedFilterKey = ref<FilterStatusKey | null>(null)
+
+function isValidFilterRegExp(value: unknown) {
+  const source = String(value ?? '').trim()
+  if (!source) return true
+  try {
+    new RegExp(source, 'ig')
+    return true
+  } catch {
+    return false
+  }
+}
+
+function regexFilterStatus(value: unknown): FilterStatus {
+  if (!String(value ?? '').trim()) return 'idle'
+  return isValidFilterRegExp(value) ? 'active' : 'error'
+}
+
+const filterStatus = computed<Record<FilterStatusKey, FilterStatus>>(() => {
+  const jobInfoValues = [
+    formContent.value.expectJobNameRegExpStr,
+    formContent.value.expectJobTypeRegExpStr,
+    formContent.value.expectJobDescRegExpStr
+  ]
+  const jobInfoInvalid = jobInfoValues.some(
+    (value) => String(value ?? '').trim() && !isValidFilterRegExp(value)
+  )
+  return {
+    expectCompanies: String(formContent.value.expectCompanies ?? '').trim() ? 'active' : 'idle',
+    blockCompanyNameRegExpStr: regexFilterStatus(formContent.value.blockCompanyNameRegExpStr),
+    expectCityList: formContent.value.expectCityList?.length ? 'active' : 'idle',
+    // 计薪方式必须至少勾选一项，空选属于「有误」而不是「不筛选」
+    expectSalaryTypeList: formContent.value.expectSalaryTypeList?.length ? 'active' : 'error',
+    expectWorkExpList: formContent.value.expectWorkExpList?.length ? 'active' : 'idle',
+    expectJobInfo: jobInfoInvalid
+      ? 'error'
+      : jobInfoValues.some((value) => String(value ?? '').trim())
+        ? 'active'
+        : 'idle',
+    markAsNotActiveSelectedTimeRange:
+      Number(formContent.value.markAsNotActiveSelectedTimeRange) > 0 ? 'active' : 'idle'
+  }
+})
+
+function filterStatusOf(key: FilterStatusKey): FilterStatus {
+  return focusedFilterKey.value === key ? 'idle' : filterStatus.value[key]
+}
+
+function handleFilterInputFocus(key: FilterStatusKey) {
+  focusedFilterKey.value = key
+}
+
+function handleFilterInputBlur(key: FilterStatusKey) {
+  if (focusedFilterKey.value === key) focusedFilterKey.value = null
+}
+
+function handleExpectCompaniesBlur() {
+  formContent.value.expectCompanies = normalizeCommaSplittedStr(formContent.value.expectCompanies)
+  handleFilterInputBlur('expectCompanies')
+}
+
+function handleBlockCompanyRegExpBlur() {
+  formContent.value.blockCompanyNameRegExpStr =
+    formContent.value.blockCompanyNameRegExpStr?.trim() ?? ''
+  handleFilterInputBlur('blockCompanyNameRegExpStr')
+}
+
+function handleJobDetailRegExpBlur(
+  field: 'expectJobNameRegExpStr' | 'expectJobTypeRegExpStr' | 'expectJobDescRegExpStr'
+) {
+  formContent.value[field] = formContent.value[field]?.trim() ?? ''
+  handleFilterInputBlur('expectJobInfo')
+}
+
+function captureInitialFilterSnapshot() {
+  const snapshot: Record<string, unknown> = {}
+  for (const fields of Object.values(FILTER_RESET_FIELDS)) {
+    for (const field of fields) {
+      const value = formContent.value[field]
+      snapshot[field] = value === undefined ? undefined : JSON.parse(JSON.stringify(value))
+    }
+  }
+  initialFilterSnapshot.value = snapshot
+}
+
+function resetFilterItem(key: FilterStatusKey) {
+  const snapshot = initialFilterSnapshot.value
+  if (!snapshot) return
+  for (const field of FILTER_RESET_FIELDS[key]) {
+    if (!(field in snapshot)) continue
+    const value = snapshot[field]
+    formContent.value[field] = value === undefined ? undefined : JSON.parse(JSON.stringify(value))
+  }
+  formRef.value?.clearValidate?.(FILTER_RESET_FIELDS[key])
+  ElMessage.success({
+    message: `已恢复“${FILTER_LABELS[key]}”的初始值`,
+    duration: 1500,
+    grouping: true
+  })
+}
 
 function salaryUnitForGroup(group) {
   if (group.type !== SalaryType.MONTH_K) return group.unit
@@ -1520,6 +1718,8 @@ electron.ipcRenderer.invoke('fetch-config-file-content').then((res) => {
     res.config['boss.json']?.jobFilterLlmPrompt?.trim() ?? ''
   formContent.value.jobFilterMatchType =
     res.config['boss.json']?.jobFilterMatchType === 'ai' ? 'ai' : 'regex'
+
+  captureInitialFilterSnapshot()
 })
 
 const jobSourceFormItemSectionEl = ref()

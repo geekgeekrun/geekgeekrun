@@ -1794,6 +1794,38 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     ).not.toBeChecked()
   })
 
+  test('筛选项状态圆点：空为灰、有效为绿、有误为红，双击恢复初始值', async () => {
+    await launchWithBoss()
+    const dot = (key: string) => page.getByTestId(`filter-status-${key}`)
+    const companyInput = page.getByPlaceholder('置空表示“不限公司，任意公司都可以投递”')
+    const blockInput = page.getByPlaceholder('置空表示“不限公司，任意公司都不会被标记为不合适”')
+
+    // 初始：空条件为灰，默认勾选了月薪 K 的薪资为绿
+    await expect(dot('expectCompanies')).toHaveAttribute('data-status', 'idle')
+    await expect(dot('expectCityList')).toHaveAttribute('data-status', 'idle')
+    await expect(dot('expectJobInfo')).toHaveAttribute('data-status', 'idle')
+    await expect(dot('expectSalaryTypeList')).toHaveAttribute('data-status', 'active')
+
+    // 填入内容后变绿；双击圆点恢复为空并变回灰
+    await companyInput.fill('字节跳动')
+    await companyInput.blur()
+    await expect(dot('expectCompanies')).toHaveAttribute('data-status', 'active')
+    await dot('expectCompanies').dblclick()
+    await expect(companyInput).toHaveValue('')
+    await expect(dot('expectCompanies')).toHaveAttribute('data-status', 'idle')
+
+    // 非法正则：编辑期间显示为灰，失焦后变红
+    await blockInput.click()
+    await blockInput.fill('(')
+    await expect(dot('blockCompanyNameRegExpStr')).toHaveAttribute('data-status', 'idle')
+    await blockInput.blur()
+    await expect(dot('blockCompanyNameRegExpStr')).toHaveAttribute('data-status', 'error')
+
+    // 未勾选任何计薪方式属于「有误」，不是「未设置」
+    await page.locator('[data-salary-type="1"] .el-checkbox').click()
+    await expect(dot('expectSalaryTypeList')).toHaveAttribute('data-status', 'error')
+  })
+
   test('遍历方式：自由组合 → 切换到固定组合 → 仅保存写盘并回显', async () => {
     await launchWithBoss({ combineRecommendJobFilterType: 1 })
 
