@@ -13,7 +13,7 @@
             <el-select
               :model-value="row.conditionSet ? form[row.strategyField] : undefined"
               :disabled="!row.conditionSet"
-              placeholder=""
+              :placeholder="row.conditionSet ? '' : row.disabledReason"
               class="w100%"
               @update:model-value="(value) => setField(row.strategyField, value)"
             >
@@ -31,7 +31,7 @@
               <el-select
                 :model-value="scopeEnabled(row) ? form[row.scopeField] : undefined"
                 :disabled="!scopeEnabled(row)"
-                placeholder=""
+                :placeholder="scopePlaceholder(row)"
                 class="w100%"
                 aria-label="标记不合适针对的职位范围"
                 @update:model-value="(value) => setField(row.scopeField, value)"
@@ -70,6 +70,8 @@ type StrategyRow = {
   strategyField: string
   scopeField: string
   conditionSet: boolean
+  /** 条件未设置时说明为什么这行不能点，替掉空着的下拉 */
+  disabledReason: string
 }
 
 const props = defineProps<{ form: Record<string, any> }>()
@@ -97,47 +99,58 @@ const rows = computed<StrategyRow[]>(() => [
     label: '当前职位公司名命中屏蔽公司正则时：',
     strategyField: 'blockCompanyNameRegMatchStrategy',
     scopeField: '',
-    conditionSet: Boolean(props.form.blockCompanyNameRegExpStr?.trim?.())
+    conditionSet: Boolean(props.form.blockCompanyNameRegExpStr?.trim?.()),
+    disabledReason: '填写上方“不期望投递公司正则”后可设置'
   },
   {
     key: 'city',
     label: '当前职位工作地与选择的工作地不匹配时：',
     strategyField: 'expectCityNotMatchStrategy',
     scopeField: 'strategyScopeOptionWhenMarkJobCityNotMatch',
-    conditionSet: Boolean(props.form.expectCityList?.length)
+    conditionSet: Boolean(props.form.expectCityList?.length),
+    disabledReason: '选择工作地后可设置'
   },
   {
     key: 'salary',
     label: '当前职位薪资与期望薪资不匹配时：',
     strategyField: 'expectSalaryNotMatchStrategy',
     scopeField: 'strategyScopeOptionWhenMarkSalaryNotMatch',
-    conditionSet: isSalaryFilterEnabled.value
+    conditionSet: isSalaryFilterEnabled.value,
+    disabledReason: '设置薪资条件后可设置'
   },
   {
     key: 'workExp',
     label: '当前职位工作经验与期望经验不匹配时：',
     strategyField: 'expectWorkExpNotMatchStrategy',
     scopeField: 'strategyScopeOptionWhenMarkJobWorkExpNotMatch',
-    conditionSet: Boolean(props.form.expectWorkExpList?.length)
+    conditionSet: Boolean(props.form.expectWorkExpList?.length),
+    disabledReason: '选择工作经验后可设置'
   },
   {
     key: 'jobDetail',
     label: '当前职位名称/类型/描述不符合投递条件时：',
     strategyField: 'jobNotMatchStrategy',
     scopeField: '',
-    conditionSet: hasJobDetailCondition.value
+    conditionSet: hasJobDetailCondition.value,
+    disabledReason: '填写职位名称/类型/描述正则后可设置'
   },
   {
     key: 'active',
     label: '当前职位活跃度在所选范围内（即不活跃）时：',
     strategyField: 'jobNotActiveStrategy',
     scopeField: '',
-    conditionSet: Number(props.form.markAsNotActiveSelectedTimeRange) > 0
+    conditionSet: Number(props.form.markAsNotActiveSelectedTimeRange) > 0,
+    disabledReason: '活跃度选择“不筛选”以外的档位后可设置'
   }
 ])
 
 function scopeEnabled(row: StrategyRow) {
   return row.conditionSet && isMarkStrategy(props.form[row.strategyField])
+}
+
+function scopePlaceholder(row: StrategyRow) {
+  if (!row.conditionSet) return row.disabledReason
+  return scopeEnabled(row) ? '' : '选择会“标记不合适”的策略后可设置'
 }
 
 function setField(field: string, value: number) {

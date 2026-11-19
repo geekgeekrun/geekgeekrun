@@ -831,6 +831,12 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
       .filter({ hasText: '当前职位工作地与选择的工作地不匹配时' })
     await expect(cityRow.locator('.el-select')).toHaveCount(2)
     await expect(cityRow.locator('.el-select__wrapper').nth(1)).toHaveClass(/is-disabled/)
+
+    // 置灰必须说明原因，否则用户只看到一排空框
+    await expect(blockRow.locator('.el-select__placeholder')).toHaveText(
+      '填写上方“不期望投递公司正则”后可设置'
+    )
+    await expect(cityRow.locator('.el-select__placeholder').first()).toHaveText('选择工作地后可设置')
   })
 
   test('已保存为 AI 匹配时重新打开，radio 回显在 AI 上', async () => {

@@ -58,6 +58,23 @@ describe('NotSuitStrategyCard', () => {
       expect(selectGroups[index][1].props('disabled')).toBe(true)
       expect(selectGroups[index][1].props('modelValue')).toBeUndefined()
     }
+    // 置灰不能是静默的：每个禁用下拉用 placeholder 说明「要先设置什么」
+    expect(selectGroups[0][0].props('placeholder')).toBe('填写上方“不期望投递公司正则”后可设置')
+    expect(selectGroups[1][0].props('placeholder')).toBe('选择工作地后可设置')
+    expect(selectGroups[2][0].props('placeholder')).toBe('设置薪资条件后可设置')
+    expect(selectGroups[3][0].props('placeholder')).toBe('选择工作经验后可设置')
+    expect(selectGroups[4][0].props('placeholder')).toBe('填写职位名称/类型/描述正则后可设置')
+    expect(selectGroups[5][0].props('placeholder')).toBe('活跃度选择“不筛选”以外的档位后可设置')
+    expect(selectGroups[1][1].props('placeholder')).toBe('选择工作地后可设置')
+  })
+
+  it('策略为「只跳过、不标记」时，范围列置灰并说明原因', () => {
+    const wrapper = mountCard({ expectCityList: ['北京'], expectCityNotMatchStrategy: 3 })
+    const citySelects = wrapper
+      .findAll('.not-suit-strategy-item')[1]
+      .findAllComponents({ name: 'ElSelect' })
+    expect(citySelects[1].props('disabled')).toBe(true)
+    expect(citySelects[1].props('placeholder')).toBe('选择会“标记不合适”的策略后可设置')
   })
 
   it('默认只勾选月薪 K 时，薪资行可用（类型门槛生效）', () => {
