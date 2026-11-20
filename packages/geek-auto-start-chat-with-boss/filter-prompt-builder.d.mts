@@ -7,6 +7,7 @@ export declare function formatSalaryText(
   calculateWay: number | undefined
 ): string
 export declare function formatWorkExpYearsText(min: unknown, max: unknown): string
+export declare function normalizeCompanyDescription(value: unknown): string
 export declare function formatActiveRangeText(upperBound: unknown): string
 export declare function normalizeRegexFormToPromptConditions(
   form?: Record<string, unknown>

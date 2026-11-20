@@ -66,9 +66,11 @@
                   v-model="state[group.lowKey]"
                   controls-position="right"
                   :min="0"
+                  :max="salaryMax(group)"
                   :step="group.type === 1 ? salaryStep : 1"
                   :disabled="!state.salaryTypeList.includes(group.type)"
                   placeholder="不设置"
+                  @change="handleSalaryValueChange(group.lowKey)"
                 >
                   <template #prefix>下限</template>
                   <template #suffix>{{ group.type === 1 ? salaryUnit : group.unit }}</template>
@@ -79,9 +81,11 @@
                   v-model="state[group.highKey]"
                   controls-position="right"
                   :min="0"
+                  :max="salaryMax(group)"
                   :step="group.type === 1 ? salaryStep : 1"
                   :disabled="!state.salaryTypeList.includes(group.type)"
                   placeholder="不设置"
+                  @change="handleSalaryValueChange(group.highKey)"
                 >
                   <template #prefix>上限</template>
                   <template #suffix>{{ group.type === 1 ? salaryUnit : group.unit }}</template>
@@ -188,6 +192,9 @@
           />
           <div v-if="keywordList.length" class="wizard-field__summary">
             将识别为 {{ keywordList.length }} 个关键词：{{ keywordList.join('、') }}
+          </div>
+          <div v-if="keywordIssues.length" class="wizard-field__error">
+            {{ keywordIssues.join('；') }}
           </div>
         </section>
       </template>
@@ -332,6 +339,7 @@ import {
   isMarkStrategy,
   normalizeNotSuitConfig
 } from '@geekgeekrun/geek-auto-start-chat-with-boss/not-suit-strategy-options.mjs'
+import { SALARY_MAGNITUDE_LIMITS } from '@geekgeekrun/geek-auto-start-chat-with-boss/salary-filter.mjs'
 import CityChooser from '@renderer/page/MainLayout/GeekAutoStartChatWithBoss/components/CityChooser.vue'
 
 /**
@@ -398,41 +406,48 @@ const SALARY_TYPE_GROUPS: Array<{
   lowKey: SalaryRangeKey
   highKey: SalaryRangeKey
   unit: string
+  max: number
 }> = [
   {
     type: 1,
     label: '全职 - 月薪（k / 千元）或 总包（万元）',
     lowKey: 'salaryLow',
     highKey: 'salaryHigh',
-    unit: 'K'
+    unit: 'K',
+    // 类型 1 的上限随月薪 / 总包切换，见 salaryMax()
+    max: SALARY_MAGNITUDE_LIMITS.month
   },
   {
     type: 2,
     label: '兼职 - 按月计薪（元/月）',
     lowKey: 'salaryMonthYuanLow',
     highKey: 'salaryMonthYuanHigh',
-    unit: '元/月'
+    unit: '元/月',
+    max: SALARY_MAGNITUDE_LIMITS.monthYuan
   },
   {
     type: 3,
     label: '兼职 - 按周计薪（元/周）',
     lowKey: 'salaryWeekYuanLow',
     highKey: 'salaryWeekYuanHigh',
-    unit: '元/周'
+    unit: '元/周',
+    max: SALARY_MAGNITUDE_LIMITS.weekYuan
   },
   {
     type: 4,
     label: '实习 / 兼职 - 按日计薪（元/天）',
     lowKey: 'salaryDayYuanLow',
     highKey: 'salaryDayYuanHigh',
-    unit: '元/天'
+    unit: '元/天',
+    max: SALARY_MAGNITUDE_LIMITS.dayYuan
   },
   {
     type: 5,
     label: '兼职 - 按小时计薪（元/时）',
     lowKey: 'salaryHourYuanLow',
     highKey: 'salaryHourYuanHigh',
-    unit: '元/时'
+    unit: '元/时',
+    max: SALARY_MAGNITUDE_LIMITS.hourYuan
   }
 ]
 
@@ -462,6 +477,14 @@ const state = reactive({
 // ---- 薪资：单位随计算方式切换 ----
 const salaryUnit = computed(() => (state.salaryCalculateWay === 2 ? '万' : 'K'))
 const salaryStep = computed(() => (state.salaryCalculateWay === 2 ? 0.5 : 1))
+
+/** 类型 1 的上限随月薪 / 总包切换；其余类型固定。 */
+function salaryMax(group: (typeof SALARY_TYPE_GROUPS)[number]) {
+  if (group.type !== 1) return group.max
+  return state.salaryCalculateWay === 2
+    ? SALARY_MAGNITUDE_LIMITS.annual
+    : SALARY_MAGNITUDE_LIMITS.month
+}
 const salaryHint = computed(() =>
   state.salaryCalculateWay === 2
     ? '月薪类型按「万元/年」填写；元/月、元/周、元/天、元/时按各自单位填写。切换月薪计算方式时，已填数字会按 12 个月折算。'
@@ -498,10 +521,33 @@ function convertSalary(value: number | undefined, toWay: number) {
   return Number(converted.toFixed(2))
 }
 
+/** 月薪换成总包后旧值可能超过新年包的上限，需要一起钳制。 */
+function clampSalary(value: number | undefined, max: number) {
+  if (value === undefined || value === null) return value
+  return Math.min(Math.max(value, 0), max)
+}
+
+/** 不做强制格式化（避免整数值显示成 30.00），只在失焦/步进后收敛到两位小数。 */
+function handleSalaryValueChange(key: SalaryRangeKey) {
+  const value = state[key]
+  if (typeof value === 'number') state[key] = Math.round(value * 100) / 100
+}
+
 function handleSalaryWayChange(way: string | number | boolean | undefined) {
   const toWay = Number(way)
-  state.salaryLow = convertSalary(state.salaryLow, toWay)
-  state.salaryHigh = convertSalary(state.salaryHigh, toWay)
+  const max = toWay === 2 ? SALARY_MAGNITUDE_LIMITS.annual : SALARY_MAGNITUDE_LIMITS.month
+  state.salaryLow = clampSalary(convertSalary(state.salaryLow, toWay), max)
+  state.salaryHigh = clampSalary(convertSalary(state.salaryHigh, toWay), max)
+}
+
+/** 已勾选的计薪方式里，下限大于上限的项；未勾选的数字不参与。 */
+function invalidSalaryGroups() {
+  return SALARY_TYPE_GROUPS.filter(({ type, lowKey, highKey }) => {
+    if (!state.salaryTypeList.includes(type)) return false
+    const low = state[lowKey]
+    const high = state[highKey]
+    return typeof low === 'number' && typeof high === 'number' && low > high
+  })
 }
 
 // ---- 工作经验：用户自己填年数 ----
@@ -525,6 +571,9 @@ function appendCompanyExample(text: string) {
 }
 
 // ---- 职位关键词：普通输入框，逗号 / 顿号 / 分号 / 换行分隔 ----
+const KEYWORD_MAX_COUNT = 10
+const KEYWORD_MAX_LENGTH = 20
+
 const keywordList = computed(() => [
   ...new Set(
     state.keywordsText
@@ -534,16 +583,23 @@ const keywordList = computed(() => [
   )
 ])
 
+/** 关键词最终拼进一句话；过多会稀释语义，过长多半是整句误粘进单个词。 */
+const keywordIssues = computed(() => {
+  const issues: string[] = []
+  if (keywordList.value.length > KEYWORD_MAX_COUNT) {
+    issues.push(`最多 ${KEYWORD_MAX_COUNT} 个关键词，当前 ${keywordList.value.length} 个`)
+  }
+  const tooLong = keywordList.value.filter((it) => it.length > KEYWORD_MAX_LENGTH)
+  if (tooLong.length) {
+    issues.push(`每个关键词最多 ${KEYWORD_MAX_LENGTH} 个字：${tooLong.join('、')}`)
+  }
+  return issues
+})
+
 // ---- 条件是否已填写：决定「不合适处理」步骤是否出现 ----
-// 五种计薪方式都算薪资条件；只看月薪 K 会让只选元/月、元/周、元/天、元/时
-// 的向导误判成「没有任何筛选条件」。
-const hasSalaryCondition = computed(() =>
-  SALARY_TYPE_GROUPS.some(
-    ({ type, lowKey, highKey }) =>
-      state.salaryTypeList.includes(type) &&
-      (Number(state[lowKey]) > 0 || Number(state[highKey]) > 0)
-  )
-)
+// 勾选任意计薪方式即算薪资条件：预览本来就会输出「只投递：…」，两处口径必须一致。
+// 范围只是进一步收窄，没填不代表没有条件。
+const hasSalaryCondition = computed(() => state.salaryTypeList.length > 0)
 const hasWorkExpCondition = computed(() => state.expMin != null || state.expMax != null)
 const hasAnyFilterCondition = computed(
   () =>
@@ -654,11 +710,33 @@ function hasInvalidExperience() {
   return state.expMin != null && state.expMax != null && state.expMin > state.expMax
 }
 
-function next() {
+function salaryGroupUnit(group: (typeof SALARY_TYPE_GROUPS)[number]) {
+  if (group.type !== 1) return group.unit
+  return state.salaryCalculateWay === 2 ? '年包' : '月薪'
+}
+
+/** 进入下一步 / 完成前的校验；返回 false 时停留在当前步骤，不改动用户输入。 */
+function validateCurrentStep() {
+  if (step.value === 0) {
+    const invalid = invalidSalaryGroups()
+    if (invalid.length) {
+      ElMessage.warning(`${invalid.map(salaryGroupUnit).join('、')}的下限不能大于上限`)
+      return false
+    }
+  }
   if (step.value === 1 && hasInvalidExperience()) {
     ElMessage.warning('「最少」年限不能大于「最多」年限')
-    return
+    return false
   }
+  if (step.value === 2 && keywordIssues.value.length) {
+    ElMessage.warning(keywordIssues.value[0])
+    return false
+  }
+  return true
+}
+
+function next() {
+  if (!validateCurrentStep()) return
   step.value += 1
 }
 
@@ -689,8 +767,17 @@ function collectConditions(): WizardConditions {
 const reviewPrompt = computed(() => buildPromptDraftFromWizard(collectConditions()))
 
 function finish() {
+  const invalidSalary = invalidSalaryGroups()
+  if (invalidSalary.length) {
+    ElMessage.warning(`${invalidSalary.map(salaryGroupUnit).join('、')}的下限不能大于上限`)
+    return
+  }
   if (hasInvalidExperience()) {
     ElMessage.warning('「最少」年限不能大于「最多」年限')
+    return
+  }
+  if (keywordIssues.value.length) {
+    ElMessage.warning(keywordIssues.value[0])
     return
   }
   emit('finish', collectConditions())
@@ -737,6 +824,12 @@ defineExpose({ state, step, next, finish, reviewPrompt })
     background: #f5f7fa;
     border-radius: 4px;
     padding: 6px 10px;
+  }
+  &__error {
+    margin-top: 8px;
+    font-size: 12px;
+    line-height: 1.6;
+    color: var(--el-color-danger);
   }
 }
 .wizard-cities {

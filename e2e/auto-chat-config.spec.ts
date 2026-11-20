@@ -966,6 +966,46 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await expect(review).toHaveValue(/1000-1200元\/周/)
   })
 
+  test('Prompt 生成向导：薪资钳到量级上限、下限大于上限拦住、关键词超量提示', async () => {
+    await launchWithBoss()
+    await page.getByRole('tab', { name: 'AI匹配' }).click()
+    await page.getByRole('button', { name: '用向导生成 Prompt' }).click()
+    const wizard = page.getByRole('dialog', { name: 'Prompt 生成向导' })
+    await expect(wizard).toBeVisible()
+
+    const monthType = wizard.locator('.wizard-salary__type').first()
+    await monthType.locator('.el-checkbox').click()
+    const range = monthType.locator('.wizard-salary__range').getByRole('spinbutton')
+
+    // 月薪 K 的量级上限是 300，超出后控件钳制
+    await range.nth(0).fill('500')
+    await range.nth(0).press('Tab')
+    await expect(range.nth(0)).toHaveValue(/^300(\.00)?$/)
+
+    // 下限大于上限：停留在当前步骤并提示，不改动输入
+    await range.nth(0).fill('30')
+    await range.nth(0).press('Tab')
+    await range.nth(1).fill('20')
+    await range.nth(1).press('Tab')
+    await wizard.getByRole('button', { name: '下一步' }).click()
+    await expect(wizard).toContainText('期望城市')
+    await expect(page.locator('.el-message', { hasText: '下限不能大于上限' })).toBeVisible()
+
+    // 修好后进入下一步
+    await range.nth(1).fill('40')
+    await range.nth(1).press('Tab')
+    await wizard.getByRole('button', { name: '下一步' }).click()
+    await expect(wizard).toContainText('想找要求几年工作经验的职位')
+
+    // 进入公司与关键词，超过 10 个关键词被拦住
+    await wizard.getByRole('button', { name: '下一步' }).click()
+    const keywordInput = wizard.getByPlaceholder('例如：前端、Vue、TypeScript')
+    await keywordInput.fill(Array.from({ length: 11 }, (_, i) => `词${i}`).join('、'))
+    await expect(wizard.locator('.wizard-field__error')).toContainText('最多 10 个关键词')
+    await wizard.getByRole('button', { name: '下一步' }).click()
+    await expect(keywordInput).toBeVisible()
+  })
+
   test('Prompt 生成向导：六步走完，含不合适处理与结果页确认', async () => {
     // 预置正则表单的城市条件，应用后才能在“不合适职位处理方式”里看到工作地策略
     await launchWithBoss({ expectCityList: ['北京'] })

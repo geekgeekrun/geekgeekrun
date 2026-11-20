@@ -497,6 +497,121 @@ describe('PromptWizardDialog', () => {
     })
   })
 
+  describe('取值约束', () => {
+    it('薪资按计薪方式取量级上限，失焦后收敛到两位小数', async () => {
+      const wrapper = mountWizard()
+      const vm = wrapper.vm as any
+      const numbers = () => wrapper.findAllComponents({ name: 'ElInputNumber' })
+      expect(numbers()[0].props('max')).toBe(300) // 月薪 K
+      expect(numbers()[2].props('max')).toBe(200000) // 元/月
+
+      vm.state.salaryCalculateWay = 2
+      await flushPromises()
+      expect(numbers()[0].props('max')).toBe(200) // 总包万元
+
+      vm.state.salaryLow = 20.3333
+      await flushPromises()
+      numbers()[0].vm.$emit('change', 20.3333)
+      expect(vm.state.salaryLow).toBe(20.33)
+    })
+
+    it('月薪换成总包后超过新年包上限时被钳制', async () => {
+      const wrapper = mountWizard()
+      const vm = wrapper.vm as any
+      vm.state.salaryLow = 300
+      const group = wrapper.findComponent({ name: 'ElRadioGroup' })
+      vm.state.salaryCalculateWay = 2
+      await group.vm.$emit('change', 2)
+      // 300K × 12 ÷ 10 = 360 万，超过年包上限 200 万
+      expect(vm.state.salaryLow).toBe(200)
+    })
+
+    it('下限大于上限：拦住下一步且不改动输入', async () => {
+      const warn = vi.spyOn(ElMessage, 'warning').mockImplementation((() => {}) as never)
+      const wrapper = mountWizard()
+      const vm = wrapper.vm as any
+      vm.state.salaryTypeList = [1]
+      vm.state.salaryLow = 30
+      vm.state.salaryHigh = 20
+      await flushPromises()
+      await button(wrapper, '下一步').trigger('click')
+      expect(vm.step).toBe(0)
+      expect(warn).toHaveBeenCalledWith('月薪的下限不能大于上限')
+      expect(vm.state.salaryLow).toBe(30)
+      expect(vm.state.salaryHigh).toBe(20)
+    })
+
+    it('未勾选的计薪方式不参与薪资区间校验', async () => {
+      const wrapper = mountWizard()
+      const vm = wrapper.vm as any
+      vm.state.salaryTypeList = [1]
+      vm.state.salaryDayYuanLow = 1200
+      vm.state.salaryDayYuanHigh = 1000
+      await flushPromises()
+      await button(wrapper, '下一步').trigger('click')
+      expect(vm.step).toBe(1)
+    })
+
+    it('只勾计薪方式不填范围也算薪资条件，展示薪资行', async () => {
+      const wrapper = mountWizard()
+      const vm = wrapper.vm as any
+      vm.state.salaryTypeList = [4]
+      vm.step = 4
+      await flushPromises()
+      expect(wrapper.text()).toContain('当前职位薪资与期望薪资不匹配时')
+    })
+
+    it('关键词超过 10 个：提示并拦住下一步', async () => {
+      const warn = vi.spyOn(ElMessage, 'warning').mockImplementation((() => {}) as never)
+      const wrapper = mountWizard()
+      const vm = wrapper.vm as any
+      vm.step = 2
+      vm.state.keywordsText = Array.from({ length: 11 }, (_, i) => `词${i}`).join('、')
+      await flushPromises()
+      expect(wrapper.find('.wizard-field__error').text()).toContain('最多 10 个关键词')
+      await button(wrapper, '下一步').trigger('click')
+      expect(vm.step).toBe(2)
+      expect(warn).toHaveBeenCalled()
+    })
+
+    it('单个关键词超过 20 字：提示并拦住下一步', async () => {
+      const warn = vi.spyOn(ElMessage, 'warning').mockImplementation((() => {}) as never)
+      const wrapper = mountWizard()
+      const vm = wrapper.vm as any
+      vm.step = 2
+      vm.state.keywordsText = 'a'.repeat(21)
+      await flushPromises()
+      expect(wrapper.find('.wizard-field__error').text()).toContain('最多 20 个字')
+      await button(wrapper, '下一步').trigger('click')
+      expect(vm.step).toBe(2)
+      expect(warn).toHaveBeenCalled()
+    })
+
+    it('刚好 10 个且每个 20 字可以通过', async () => {
+      const wrapper = mountWizard()
+      const vm = wrapper.vm as any
+      vm.step = 2
+      // 每个 20 字且互不相同，避免去重后数量不足
+      vm.state.keywordsText = Array.from({ length: 10 }, (_, i) =>
+        String(i).padStart(20, 'a')
+      ).join('、')
+      await flushPromises()
+      expect(wrapper.find('.wizard-field__error').exists()).toBe(false)
+      await button(wrapper, '下一步').trigger('click')
+      expect(vm.step).toBe(3)
+    })
+
+    it('公司描述的多行在生成结果里折叠成一行', async () => {
+      const wrapper = mountWizard()
+      const vm = wrapper.vm as any
+      vm.state.companyDescription = '世界500强\n不要外包'
+      vm.step = 5
+      await flushPromises()
+      const text = (wrapper.find('.wizard-review textarea').element as HTMLTextAreaElement).value
+      expect(text).toContain('期望的公司：世界500强；不要外包')
+    })
+  })
+
   describe('完成', () => {
     it('一个条件都没填：仍然产出空条件并关闭向导', async () => {
       const warn = vi.spyOn(ElMessage, 'warning').mockImplementation((() => {}) as never)

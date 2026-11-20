@@ -21,6 +21,19 @@ import { SalaryCalculateWay, SalaryType } from '@geekgeekrun/sqlite-plugin/dist/
  * `hasIntersection` 对 NaN 直接抛错来防住将来有人把 `||` 改成 `??`。
  */
 
+/**
+ * 现实里很少出现的量级：Prompt 生成向导拿它作输入上限，Prompt→正则拿它提示单位写错。
+ * 两处共用一份，避免「向导放行、生成器报警」这种阈值漂移。
+ */
+export const SALARY_MAGNITUDE_LIMITS = Object.freeze({
+  month: 300,
+  annual: 200,
+  monthYuan: 200000,
+  weekYuan: 100000,
+  dayYuan: 100000,
+  hourYuan: 10000
+})
+
 export const ALL_SALARY_TYPES = Object.freeze([
   SalaryType.MONTH_K,
   SalaryType.MONTH_YUAN,

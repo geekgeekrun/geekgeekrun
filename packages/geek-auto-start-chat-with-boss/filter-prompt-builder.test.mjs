@@ -143,6 +143,20 @@ describe('filter-prompt-builder', () => {
     expect(prompt).toContain('在 BOSS 上标记不合适')
   })
 
+  it('公司描述的换行折叠成「；」，不破坏 Prompt 的编号列表', () => {
+    const prompt = buildPromptDraftFromWizard({
+      cities: ['北京'],
+      companyDescription: '世界500强\n不要外包\n\n不要劳务派遣'
+    })
+    expect(prompt).toContain('期望的公司：世界500强；不要外包；不要劳务派遣')
+    expect(prompt).not.toContain('；；')
+    // 描述只占一行，后面的收尾句仍是一条完整列表项
+    const lines = prompt.split('\n')
+    const descriptionLine = lines.find((it) => it.includes('期望的公司：'))
+    expect(descriptionLine).toBeTruthy()
+    expect(descriptionLine).toContain('拿不准的不要猜测')
+  })
+
   it('按条件分类写入不合适处理，并带上标注范围', () => {
     const prompt = buildPromptDraftFromWizard({
       cities: ['杭州'],

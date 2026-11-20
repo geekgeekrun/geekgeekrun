@@ -19,6 +19,7 @@ import {
 import { upgradeExcludeLookaheads } from './exclude-keyword-regexp.mjs'
 import { resolveJobTypeRegExpFromText } from './job-type-text-resolver.mjs'
 import { parseLlmJson } from './llm-json.mjs'
+import { SALARY_MAGNITUDE_LIMITS } from './salary-filter.mjs'
 import cityGroupData from './cityGroup.mjs'
 import jobFilterConditions from './internal-config/job-filter-conditions-20241002.json' with { type: 'json' }
 
@@ -757,15 +758,8 @@ function normalizeSalaryRange(fields, errors) {
   }
 }
 
-/** 现实里很少出现的量级；超过就提醒一下单位，不当成错误。 */
-const SALARY_SUSPICIOUS_ABOVE = Object.freeze({
-  month: 300,
-  annual: 200,
-  monthYuan: 200000,
-  weekYuan: 100000,
-  dayYuan: 100000,
-  hourYuan: 10000
-})
+/** 现实里很少出现的量级；超过就提醒一下单位，不当成错误。与向导的输入上限同源。 */
+const SALARY_SUSPICIOUS_ABOVE = SALARY_MAGNITUDE_LIMITS
 
 const SALARY_TYPE_LABELS = {
   1: '月薪 K',

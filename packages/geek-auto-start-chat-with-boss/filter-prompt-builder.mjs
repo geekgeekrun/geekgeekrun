@@ -41,6 +41,19 @@ function compact(values) {
   return [...new Set(values.map((it) => String(it).trim()).filter(Boolean))]
 }
 
+/**
+ * 公司描述会作为编号列表里的一行被渲染，换行会把后续文字顶出列表结构。
+ * 输入框保留多行（更好读），只在这里折叠；连续换行合并成一个「；」。
+ */
+export function normalizeCompanyDescription(value) {
+  const text = typeof value === 'string' ? value.trim() : ''
+  if (!text) return ''
+  return text
+    .replace(/[ \t]*\n+[ \t]*/g, '；')
+    .replace(/；{2,}/g, '；')
+    .trim()
+}
+
 function toNumberText(value) {
   if (value === null || value === undefined || value === '') return ''
   const number = Number(value)
@@ -257,8 +270,7 @@ export function normalizeWizardToPromptConditions(conditions = {}) {
       conditions.workExpYears?.min ?? conditions.workExpMin,
       conditions.workExpYears?.max ?? conditions.workExpMax
     ),
-    companyDescription:
-      typeof conditions.companyDescription === 'string' ? conditions.companyDescription.trim() : '',
+    companyDescription: normalizeCompanyDescription(conditions.companyDescription),
     keywords: compact(asArray(conditions.keywords)),
     blockCompanies: compact(
       asArray(conditions.blockCompanies ?? conditions.blockCompanyNameRegExpStr)
