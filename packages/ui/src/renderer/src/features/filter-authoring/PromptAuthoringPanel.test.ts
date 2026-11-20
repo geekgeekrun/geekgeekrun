@@ -121,6 +121,44 @@ describe('PromptAuthoringPanel', () => {
     expect(form.expectJobNameRegExpStr).toBe('前端')
     expect(form.expectCityList).toEqual(['北京'])
     expect(form.expectJobDescRegExpStr).toBe('旧描述')
+    // 应用后输入框一起关闭
+    expect((wrapper.vm as any).manualRuleVisible).toBe(false)
+  })
+
+  it('生成规则后保留输入框：取消预览可直接改 Prompt 再生成', async () => {
+    const wrapper = mountPanel({})
+    const open = wrapper.findAll('button').find((it) => it.text() === '使用大模型生成筛选条件')!
+    await open.trigger('click')
+    await flushPromises()
+    const textarea = wrapper
+      .findAll('textarea')
+      .find((it) => it.attributes('placeholder')?.includes('这里不知道怎么填'))!
+    await textarea.setValue('北京前端')
+    const generate = wrapper.findAll('button').find((it) => it.text() === '生成规则')!
+    await generate.trigger('click')
+    await flushPromises()
+
+    // 预览打开时输入框仍然存在
+    expect((wrapper.vm as any).manualRuleVisible).toBe(true)
+    expect(wrapper.text()).toContain('应用到表单')
+
+    // 取消预览：回到输入框，Prompt 原样保留
+    const cancel = wrapper
+      .findAll('button')
+      .filter((it) => it.text() === '取消')
+      .at(-1)!
+    await cancel.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('应用到表单')
+    expect((wrapper.vm as any).manualRuleVisible).toBe(true)
+    expect((textarea.element as HTMLTextAreaElement).value).toBe('北京前端')
+
+    // 调整后可以再次生成
+    await textarea.setValue('上海后端')
+    await generate.trigger('click')
+    await flushPromises()
+    expect(generateRules).toHaveBeenLastCalledWith({ prompt: '上海后端' })
+    expect(wrapper.text()).toContain('应用到表单')
   })
 
   it('使用大模型生成筛选条件：回显草稿且不覆盖表单 Prompt', async () => {

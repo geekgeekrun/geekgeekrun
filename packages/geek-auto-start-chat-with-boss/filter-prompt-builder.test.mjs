@@ -86,7 +86,7 @@ describe('filter-prompt-builder', () => {
       expectSalaryLow: '30'
     })
     expect(prompt).toContain('深圳')
-    expect(prompt).toContain('月薪 30K 以上')
+    expect(prompt).toContain('月薪 30K以上')
     expect(prompt).not.toContain('工作经验')
     expect(prompt).not.toContain('学历要求')
   })
@@ -208,16 +208,16 @@ describe('filter-prompt-builder', () => {
     it.each([
       [20, 35, 1, '月薪 20K-35K'],
       [30, 50, 2, '年包 30万-50万'],
-      [30, '', 2, '年包 30万 以上'],
-      ['', 25, 1, '月薪 25K 以下'],
-      [20.5, '', 1, '月薪 20.5K 以上']
+      [30, '', 2, '年包 30万以上'],
+      ['', 25, 1, '月薪 25K以下'],
+      [20.5, '', 1, '月薪 20.5K以上']
     ])('%s ~ %s（方式 %s）→ %s', (low, high, way, expected) => {
       expect(formatSalaryText(low, high, way)).toBe(expected)
     })
 
     it('两侧都空返回空串；方式缺省按月薪', () => {
       expect(formatSalaryText('', '', 1)).toBe('')
-      expect(formatSalaryText(10, '', undefined)).toBe('月薪 10K 以上')
+      expect(formatSalaryText(10, '', undefined)).toBe('月薪 10K以上')
     })
 
     it('正则表单路径同样按方式带单位', () => {
@@ -225,7 +225,7 @@ describe('filter-prompt-builder', () => {
         expectSalaryLow: 30,
         expectSalaryCalculateWay: 2
       })
-      expect(prompt).toContain('年包 30万 以上')
+      expect(prompt).toContain('年包 30万以上')
     })
   })
 
@@ -320,7 +320,7 @@ describe('多计薪方式 Prompt', () => {
 
   it('Prompt 里明确只投递哪些计薪方式', () => {
     const prompt = buildPromptDraftFromRegexForm(form)
-    expect(prompt).toContain('只投递：月薪 K、元/天')
+    expect(prompt).toContain('只投递计薪方式为「月薪 K、元/天」的职位')
     expect(prompt).toContain('月薪 20K-35K')
     expect(prompt).toContain('1000-1200元/天')
   })
@@ -329,7 +329,7 @@ describe('多计薪方式 Prompt', () => {
     const { allowedText } = formatSalaryTypesText({ expectSalaryTypeList: [] })
     expect(allowedText).toBe('无（配置无效）')
     expect(buildPromptDraftFromRegexForm({ expectSalaryTypeList: [] })).toContain(
-      '只投递：无（配置无效）'
+      '没有选择任何计薪方式（配置无效）'
     )
   })
 
@@ -358,7 +358,7 @@ describe('多计薪方式 Prompt', () => {
       '100-500元/时'
     ])
     expect(buildPromptDraftFromRegexForm(allTypes)).toContain(
-      '只投递：月薪 K、元/月、元/周、元/天、元/时'
+      '只投递计薪方式为「月薪 K、元/月、元/周、元/天、元/时」的职位'
     )
   })
 
@@ -378,9 +378,9 @@ describe('多计薪方式 Prompt', () => {
       salaryHourYuanHigh: 500
     })
     expect(conditions.salaryText).toBe(
-      '只投递：月薪 K、元/月、元/周、元/天、元/时；' +
-        '月薪 20K-35K；10000-15000元/月；1000-1200元/周；' +
-        '1000-1200元/天；100-500元/时'
+      '只投递计薪方式为「月薪 K、元/月、元/周、元/天、元/时」的职位；薪资范围：' +
+        '月薪 20K-35K、10000-15000元/月、1000-1200元/周、' +
+        '1000-1200元/天、100-500元/时'
     )
     expect(renderPromptFromConditions(conditions)).toContain('100-500元/时')
   })

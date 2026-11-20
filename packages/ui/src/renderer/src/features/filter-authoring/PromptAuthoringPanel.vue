@@ -324,20 +324,17 @@ async function requestRules(prompt: string, notSuitConfig: Record<string, number
 
 async function generateRulesForPrompt(
   prompt: string,
-  closeManual = false,
   notSuitConfig: Record<string, number> = pickNotSuitConfig(props.form)
 ) {
   ruleLoading.value = true
   try {
     await requestRules(prompt, notSuitConfig)
-    if (closeManual) manualRuleVisible.value = false
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
     if (message.includes('LLM_CONFIG_MISSING')) {
       try {
         await window.electron.ipcRenderer.invoke('llm-config')
         await requestRules(prompt, notSuitConfig)
-        if (closeManual) manualRuleVisible.value = false
       } catch {
         ElMessage.warning('未配置大语言模型，已取消生成')
       }
@@ -371,11 +368,8 @@ async function generateManualRules() {
     return
   }
   persistManualRulePrompt()
-  await generateRulesForPrompt(
-    prompt,
-    true,
-    manualNotSuitConfig.value ?? pickNotSuitConfig(props.form)
-  )
+  // 预览打开时保留输入框：用户取消预览后可以直接改 Prompt 再生成
+  await generateRulesForPrompt(prompt, manualNotSuitConfig.value ?? pickNotSuitConfig(props.form))
 }
 
 function applyRules() {
@@ -384,6 +378,7 @@ function applyRules() {
     ...ruleNotSuitConfig.value
   })
   ruleVisible.value = false
+  manualRuleVisible.value = false
   void saveRegexHistory(props.form)
   ElMessage.success(`已应用 ${applied.length} 个字段`)
 }

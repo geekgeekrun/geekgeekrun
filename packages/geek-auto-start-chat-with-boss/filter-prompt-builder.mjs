@@ -71,8 +71,8 @@ export function formatSalaryText(low, high, calculateWay) {
   const highText = toNumberText(high)
   if (!lowText && !highText) return ''
   if (lowText && highText) return `${label} ${lowText}${unit}-${highText}${unit}`
-  if (lowText) return `${label} ${lowText}${unit} 以上`
-  return `${label} ${highText}${unit} 以下`
+  if (lowText) return `${label} ${lowText}${unit}以上`
+  return `${label} ${highText}${unit}以下`
 }
 
 const SALARY_TYPE_LABELS = {
@@ -95,8 +95,8 @@ function formatYuanSalaryText(low, high, unit) {
   const highText = toNumberText(high)
   if (!lowText && !highText) return ''
   if (lowText && highText) return `${lowText}-${highText}${unit}`
-  if (lowText) return `${lowText}${unit} 以上`
-  return `${highText}${unit} 以下`
+  if (lowText) return `${lowText}${unit}以上`
+  return `${highText}${unit}以下`
 }
 
 /**
@@ -133,6 +133,20 @@ export function formatSalaryTypesText(form = {}) {
     ? allowed.map((type) => SALARY_TYPE_LABELS[type]).join('、')
     : '无（配置无效）'
   return { allowedText, segments }
+}
+
+/**
+ * 薪资条件的可读句：先说明只投递哪些计薪方式，再单列各方式的范围。
+ * 预览与最终 Prompt 共用同一句，避免两处措辞分叉。
+ */
+export function formatSalaryTypesSentence(form = {}) {
+  const info = formatSalaryTypesText(form)
+  if (!info.allowedText) return ''
+  if (info.allowedText === '无（配置无效）') return '没有选择任何计薪方式（配置无效）'
+  return (
+    `只投递计薪方式为「${info.allowedText}」的职位` +
+    (info.segments.length ? `；薪资范围：${info.segments.join('、')}` : '')
+  )
 }
 
 function toYears(value) {
@@ -209,10 +223,7 @@ export function normalizeRegexFormToPromptConditions(form = {}) {
   const workExp = compact(asArray(form.expectWorkExpList))
   const degrees = compact(asArray(form.expectDegreeList))
   const blockCompanies = compact(asArray(form.blockCompanyNameRegExpStr))
-  const salaryTypeInfo = formatSalaryTypesText(form)
-  const salaryText = salaryTypeInfo.allowedText
-    ? [`只投递：${salaryTypeInfo.allowedText}`, ...salaryTypeInfo.segments].join('；')
-    : ''
+  const salaryText = formatSalaryTypesSentence(form)
   const activeRange = formatActiveRangeText(form.markAsNotActiveSelectedTimeRange)
 
   const regexLines = [
@@ -240,7 +251,7 @@ export function normalizeRegexFormToPromptConditions(form = {}) {
  * 向导的字段名与表单不同，但最终 Prompt 由同一个渲染器产出。
  */
 export function normalizeWizardToPromptConditions(conditions = {}) {
-  const salaryTypeInfo = formatSalaryTypesText({
+  const salaryText = formatSalaryTypesSentence({
     // 向导允许完全不限制薪资：空数组表示“没填”，而不是配置页那种无效空选
     expectSalaryTypeList:
       Array.isArray(conditions.salaryTypeList) && conditions.salaryTypeList.length
@@ -258,9 +269,6 @@ export function normalizeWizardToPromptConditions(conditions = {}) {
     expectSalaryHourYuanLow: conditions.salaryHourYuanLow,
     expectSalaryHourYuanHigh: conditions.salaryHourYuanHigh
   })
-  const salaryText = salaryTypeInfo.allowedText
-    ? [`只投递：${salaryTypeInfo.allowedText}`, ...salaryTypeInfo.segments].join('；')
-    : ''
   return {
     cities: compact(asArray(conditions.cities ?? conditions.expectCityList)),
     companies: compact(asArray(conditions.companies ?? conditions.expectCompanies)),

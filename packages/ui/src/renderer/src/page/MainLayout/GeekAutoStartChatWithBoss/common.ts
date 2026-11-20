@@ -39,10 +39,12 @@ export function getJobDetailRegExpMatchLogicConfig({ formContent }) {
 export const expectSalaryCalculateWayOption = [
   {
     name: '月薪（单位为 千元 - 即“k”）',
+    shortName: '月薪（K）',
     value: SalaryCalculateWay.MONTH_SALARY
   },
   {
     name: '总包（单位为 万元 - 即“W”）',
+    shortName: '总包（万元/年）',
     value: SalaryCalculateWay.ANNUAL_PACKAGE
   }
 ]

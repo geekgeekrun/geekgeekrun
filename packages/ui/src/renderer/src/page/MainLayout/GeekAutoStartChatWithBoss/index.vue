@@ -570,20 +570,20 @@
                         {{ group.label }}
                       </el-checkbox>
                       <template v-if="group.type === SalaryType.MONTH_K">
-                        <el-select
+                        <el-radio-group
                           v-model="formContent.expectSalaryCalculateWay"
-                          class="w-full ml24px"
+                          class="ml24px leading-normal"
                           :disabled="!formContent.expectSalaryTypeList.includes(group.type)"
                           @change="handleExpectSalaryCalculateWayChanged"
                         >
-                          <el-option
+                          <el-radio-button
                             v-for="op in expectSalaryCalculateWayOption"
                             :key="op.value"
-                            :label="op.name"
                             :value="op.value"
-                            >{{ op.name }}</el-option
                           >
-                        </el-select>
+                            {{ op.shortName }}
+                          </el-radio-button>
+                        </el-radio-group>
                       </template>
                       <div
                         class="ml-24px flex flex-wrap items-center gap-8px w-full"

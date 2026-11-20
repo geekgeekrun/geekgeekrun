@@ -3,7 +3,6 @@ import { flushPromises, mount } from '@vue/test-utils'
 import ElementPlus, { ElMessage } from 'element-plus'
 import PromptWizardDialog from './PromptWizardDialog.vue'
 import { NOT_SUIT_CONFIG_DEFAULTS } from '@geekgeekrun/geek-auto-start-chat-with-boss/not-suit-strategy-options.mjs'
-import { WIZARD_EMPTY_PROMPT_DRAFT } from '@geekgeekrun/geek-auto-start-chat-with-boss/filter-prompt-builder.mjs'
 
 vi.mock('@renderer/utils/gtag', () => ({ gtagRenderer: vi.fn() }))
 
@@ -40,11 +39,11 @@ beforeEach(() => {
 })
 
 describe('PromptWizardDialog', () => {
-  it('五步：工作地与薪资 → 工作经验 → 公司与关键词 → 活跃度 → 查看生成结果', async () => {
+  it('六步：工作地与薪资 → 工作经验 → 公司与关键词 → 活跃度 → 不合适处理 → 查看生成结果', async () => {
     const wrapper = mountWizard()
     const vm = wrapper.vm as any
     expect(wrapper.text()).toContain('期望城市')
-    expect(wrapper.text()).toContain('期望薪资')
+    expect(wrapper.text()).toContain('要投递的计薪方式（至少选择一项）')
 
     await button(wrapper, '下一步').trigger('click')
     expect(vm.step).toBe(1)
@@ -60,13 +59,18 @@ describe('PromptWizardDialog', () => {
     expect(wrapper.text()).toContain('活跃度')
     expect(button(wrapper, '下一步')).toBeTruthy()
 
+    // 默认勾选全职计薪方式，所以「不合适处理」步骤会出现
     await button(wrapper, '下一步').trigger('click')
     expect(vm.step).toBe(4)
+    expect(wrapper.text()).toContain('不合适处理')
+
+    await button(wrapper, '下一步').trigger('click')
+    expect(vm.step).toBe(5)
     expect(wrapper.text()).toContain('生成结果')
     expect(button(wrapper, '完成')).toBeTruthy()
 
     await button(wrapper, '上一步').trigger('click')
-    expect(vm.step).toBe(3)
+    expect(vm.step).toBe(4)
   })
 
   it('结果页展示将要生成的 Prompt，返回修改后同步更新', async () => {
@@ -122,15 +126,32 @@ describe('PromptWizardDialog', () => {
   })
 
   describe('薪资：单位随计算方式切换', () => {
-    it('月薪为 K、总包为万；单位提示与后缀同步', async () => {
+    it('月薪 / 总包使用与配置页相同的分段单选按钮', async () => {
+      const wrapper = mountWizard()
+      expect(wrapper.text()).toContain('月薪（K）')
+      expect(wrapper.text()).toContain('总包（万元/年）')
+      expect(wrapper.findAllComponents({ name: 'ElRadioButton' })).toHaveLength(2)
+      // el-checkbox-group 设置了 line-height: 0，单选组必须重置行高
+      const radioGroup = wrapper.findComponent({ name: 'ElRadioGroup' })
+      expect(radioGroup.exists()).toBe(true)
+      expect(radioGroup.classes()).toContain('leading-normal')
+    })
+
+    it('单位只在该侧有值时显示，类型 1 为千元 / 万元', async () => {
       const wrapper = mountWizard()
       const vm = wrapper.vm as any
-      expect(wrapper.text()).toContain('月薪类型按「K（千元）」填写')
-      expect(wrapper.text()).toContain('K')
+      vm.state.salaryTypeList = [1]
+      await flushPromises()
+      const group = wrapper.find('[data-salary-type="1"]')
+      expect(group.find('.el-input__suffix').text()).toBe('')
+
+      vm.state.salaryLow = 20
+      await flushPromises()
+      expect(group.find('.el-input__suffix').text()).toBe('千元')
 
       vm.state.salaryCalculateWay = 2
       await flushPromises()
-      expect(wrapper.text()).toContain('月薪类型按「万元/年」填写')
+      expect(group.find('.el-input__suffix').text()).toBe('万元')
     })
 
     it('切换计算方式时已填的数字按 12 个月折算（与配置页一致）', async () => {
@@ -172,7 +193,7 @@ describe('PromptWizardDialog', () => {
       vm.state.salaryHigh = 50
       vm.state.salaryCalculateWay = 2
       await flushPromises()
-      expect(wrapper.text()).toContain('将描述为：只投递：月薪 K；年包 30万-50万')
+      expect(wrapper.text()).toContain('将描述为：只投递计薪方式为「月薪 K」的职位；薪资范围：年包 30万-50万')
     })
 
     it('支持日薪类型并写出对应单位', async () => {
@@ -182,7 +203,7 @@ describe('PromptWizardDialog', () => {
       vm.state.salaryDayYuanLow = 1000
       vm.state.salaryDayYuanHigh = 1200
       await flushPromises()
-      expect(wrapper.text()).toContain('将描述为：只投递：元/天；1000-1200元/天')
+      expect(wrapper.text()).toContain('将描述为：只投递计薪方式为「元/天」的职位；薪资范围：1000-1200元/天')
     })
 
     it.each([
@@ -217,7 +238,7 @@ describe('PromptWizardDialog', () => {
       vm.state[lowKey] = low
       vm.state[highKey] = high
       await flushPromises()
-      expect(wrapper.text()).toContain(`将描述为：只投递：${label}；${low}-${high}${label}`)
+      expect(wrapper.text()).toContain(`将描述为：只投递计薪方式为「${label}」的职位；薪资范围：${low}-${high}${label}`)
     })
 
     it('多选五种类型时按固定顺序拼接完整范围', async () => {
@@ -236,9 +257,9 @@ describe('PromptWizardDialog', () => {
       vm.state.salaryHourYuanHigh = 500
       await flushPromises()
       expect(wrapper.text()).toContain(
-        '将描述为：只投递：月薪 K、元/月、元/周、元/天、元/时；' +
-          '月薪 20K-35K；10000-15000元/月；1000-1200元/周；' +
-          '1000-1200元/天；100-500元/时'
+        '将描述为：只投递计薪方式为「月薪 K、元/月、元/周、元/天、元/时」的职位；薪资范围：' +
+          '月薪 20K-35K、10000-15000元/月、1000-1200元/周、' +
+          '1000-1200元/天、100-500元/时'
       )
     })
 
@@ -257,6 +278,7 @@ describe('PromptWizardDialog', () => {
     it('不勾选任何计薪方式时薪资摘要为空', async () => {
       const wrapper = mountWizard()
       const vm = wrapper.vm as any
+      vm.state.salaryTypeList = [] // 默认勾选的是全职，先清空
       vm.state.salaryLow = 20
       await flushPromises()
       expect(wrapper.text()).not.toContain('将描述为：')
@@ -361,6 +383,8 @@ describe('PromptWizardDialog', () => {
   it('有筛选条件时展示「不合适处理」步骤，没有条件时跳过', async () => {
     const empty = mountWizard()
     const emptyVm = empty.vm as any
+    // 默认勾选的全职计薪方式也算条件；清空它才能回到“没有条件”的状态
+    emptyVm.state.salaryTypeList = []
     emptyVm.step = 3
     await flushPromises()
     expect(empty.text()).not.toContain('不合适处理')
@@ -375,19 +399,21 @@ describe('PromptWizardDialog', () => {
     expect(wrapper.text()).toContain('不合适处理')
     vm.step = 4
     await flushPromises()
+    // 默认勾选的全职计薪方式也是一项条件，所以城市之外还有薪资行
     const rows = wrapper.findAll('.wizard-not-suit-item')
-    expect(rows).toHaveLength(1)
+    expect(rows).toHaveLength(2)
     expect(rows[0].text()).toContain('当前职位工作地')
     expect(rows[0].findAllComponents({ name: 'ElSelect' })[0].props('disabled')).toBe(false)
     expect(rows[0].findAllComponents({ name: 'ElSelect' })[1].props('disabled')).toBe(true)
+    expect(rows[1].text()).toContain('当前职位薪资')
     vm.state.keywordsText = '前端'
     await flushPromises()
     const rowsAfter = wrapper.findAll('.wizard-not-suit-item')
-    expect(rowsAfter).toHaveLength(2)
+    expect(rowsAfter).toHaveLength(3)
     expect(rowsAfter[0].text()).toContain('当前职位工作地')
-    expect(rowsAfter[1].text()).toContain('当前职位名称/类型/描述')
-    expect(rowsAfter[1].findAllComponents({ name: 'ElSelect' })[0].props('disabled')).toBe(false)
-    expect(wrapper.text()).not.toContain('当前职位薪资')
+    expect(rowsAfter[1].text()).toContain('当前职位薪资')
+    expect(rowsAfter[2].text()).toContain('当前职位名称/类型/描述')
+    expect(rowsAfter[2].findAllComponents({ name: 'ElSelect' })[0].props('disabled')).toBe(false)
     expect(wrapper.text()).not.toContain('当前职位工作经验')
     expect(wrapper.text()).not.toContain('当前职位活跃度')
   })
@@ -613,19 +639,17 @@ describe('PromptWizardDialog', () => {
   })
 
   describe('完成', () => {
-    it('一个条件都没填：仍然产出空条件并关闭向导', async () => {
-      const warn = vi.spyOn(ElMessage, 'warning').mockImplementation((() => {}) as never)
+    it('默认勾选全职：完成时带出计薪方式、不带范围', async () => {
       const wrapper = mountWizard()
-      ;(wrapper.vm as any).step = 4
+      ;(wrapper.vm as any).step = 5
       await flushPromises()
-      expect((wrapper.find('.wizard-review textarea').element as HTMLTextAreaElement).value).toBe(
-        WIZARD_EMPTY_PROMPT_DRAFT
-      )
+      expect(
+        (wrapper.find('.wizard-review textarea').element as HTMLTextAreaElement).value
+      ).toContain('只投递计薪方式为「月薪 K」的职位')
       await button(wrapper, '完成').trigger('click')
-      expect(warn).not.toHaveBeenCalledWith('请至少填写一个条件')
       expect(wrapper.emitted('finish')?.[0]?.[0]).toEqual({
         cities: [],
-        salaryTypeList: [],
+        salaryTypeList: [1],
         salaryLow: null,
         salaryHigh: null,
         salaryCalculateWay: 1,
@@ -643,6 +667,24 @@ describe('PromptWizardDialog', () => {
         activeRange: 0,
         notSuit: { ...NOT_SUIT_CONFIG_DEFAULTS }
       })
+    })
+
+    it('清空计薪方式后：不能进入下一步，也不能完成', async () => {
+      const warn = vi.spyOn(ElMessage, 'warning').mockImplementation((() => {}) as never)
+      const wrapper = mountWizard()
+      const vm = wrapper.vm as any
+      vm.state.salaryTypeList = []
+      vm.step = 0
+      await flushPromises()
+      await button(wrapper, '下一步').trigger('click')
+      expect(vm.step).toBe(0)
+      expect(warn).toHaveBeenCalledWith('请至少选择一种计薪方式')
+
+      vm.step = 5
+      await flushPromises()
+      await button(wrapper, '完成').trigger('click')
+      expect(wrapper.emitted('finish')).toBeUndefined()
+      expect(wrapper.emitted('update:modelValue')).toBeUndefined()
     })
 
     it('抛出结构化条件并关闭向导', async () => {
