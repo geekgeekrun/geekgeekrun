@@ -25,6 +25,11 @@ describe('FilterStatusDot', () => {
     expect(dot.attributes('aria-label')).toBe('筛选条件：有误，需要修正')
   })
 
+  it('恢复动作可按筛选项改写提示', () => {
+    const dot = mountDot({ status: 'active', resetHint: '双击清空' }).find('.filter-status-dot')
+    expect(dot.attributes('title')).toBe('生效中（双击清空）')
+  })
+
   it('双击圆点、回车都能触发 reset', async () => {
     const wrapper = mountDot()
     const dot = wrapper.find('.filter-status-dot')

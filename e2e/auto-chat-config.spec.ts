@@ -1834,25 +1834,25 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     ).not.toBeChecked()
   })
 
-  test('筛选项状态圆点：空为灰、有效为绿、有误为红，双击恢复初始值', async () => {
-    await launchWithBoss()
+  test('筛选项状态圆点：空为灰、有效为绿、有误为红，双击清空期望投递公司', async () => {
+    await launchWithBoss({ expectCompanies: ['字节跳动', '腾讯'] })
     const dot = (key: string) => page.getByTestId(`filter-status-${key}`)
     const companyInput = page.getByPlaceholder('置空表示“不限公司，任意公司都可以投递”')
     const blockInput = page.getByPlaceholder('置空表示“不限公司，任意公司都不会被标记为不合适”')
 
-    // 初始：空条件为灰，默认勾选了月薪 K 的薪资为绿
-    await expect(dot('expectCompanies')).toHaveAttribute('data-status', 'idle')
+    // 初始：期望投递公司回显名单为绿；空条件为灰，默认勾选了月薪 K 的薪资为绿
+    await expect(companyInput).toHaveValue('字节跳动,腾讯')
+    await expect(dot('expectCompanies')).toHaveAttribute('data-status', 'active')
+    await expect(dot('expectCompanies')).toHaveAttribute('title', '生效中（双击清空）')
     await expect(dot('expectCityList')).toHaveAttribute('data-status', 'idle')
     await expect(dot('expectJobInfo')).toHaveAttribute('data-status', 'idle')
     await expect(dot('expectSalaryTypeList')).toHaveAttribute('data-status', 'active')
 
-    // 填入内容后变绿；双击圆点恢复为空并变回灰
-    await companyInput.fill('字节跳动')
-    await companyInput.blur()
-    await expect(dot('expectCompanies')).toHaveAttribute('data-status', 'active')
+    // 双击圆点清空为空值并变回灰；不写盘，配置文件里的名单保持原样
     await dot('expectCompanies').dblclick()
     await expect(companyInput).toHaveValue('')
     await expect(dot('expectCompanies')).toHaveAttribute('data-status', 'idle')
+    expect(readSavedBoss().expectCompanies).toEqual(['字节跳动', '腾讯'])
 
     // 非法正则：编辑期间显示为灰，失焦后变红
     await blockInput.click()

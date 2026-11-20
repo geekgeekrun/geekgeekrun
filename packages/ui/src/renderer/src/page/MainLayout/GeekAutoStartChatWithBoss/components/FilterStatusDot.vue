@@ -23,8 +23,9 @@ const props = withDefaults(
     status?: FilterStatus
     label?: string
     testId?: string
+    resetHint?: string
   }>(),
-  { status: 'idle', label: '', testId: undefined }
+  { status: 'idle', label: '', testId: undefined, resetHint: '双击恢复初始值' }
 )
 
 const emit = defineEmits<{ reset: [] }>()
@@ -38,7 +39,7 @@ const statusText = computed(
     })[props.status]
 )
 
-const hint = computed(() => `${statusText.value}（双击恢复初始值）`)
+const hint = computed(() => `${statusText.value}（${props.resetHint}）`)
 const ariaLabel = computed(() => `${props.label || '筛选条件'}：${statusText.value}`)
 </script>
 

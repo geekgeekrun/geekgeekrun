@@ -298,6 +298,7 @@
                     :status="filterStatusOf('expectCompanies')"
                     label="期望投递公司"
                     test-id="filter-status-expectCompanies"
+                    reset-hint="双击清空"
                     @reset="resetFilterItem('expectCompanies')"
                   />期望投递公司&nbsp;<el-tooltip
                     effect="light"
@@ -1412,6 +1413,15 @@ const FILTER_RESET_FIELDS: Record<FilterStatusKey, string[]> = {
   markAsNotActiveSelectedTimeRange: ['markAsNotActiveSelectedTimeRange']
 }
 
+/**
+ * 双击圆点直接重置为产品默认值的筛选项；其余项恢复页面加载时的值。
+ * 期望投递公司的加载值可能来自旧配置迁移（不是用户当次选择的筛选条件），
+ * 重置应回到「不限公司」。
+ */
+const FILTER_RESET_TO_DEFAULT: Partial<Record<FilterStatusKey, Record<string, unknown>>> = {
+  expectCompanies: { expectCompanies: '' }
+}
+
 const FILTER_LABELS: Record<FilterStatusKey, string> = {
   expectCompanies: '期望投递公司',
   blockCompanyNameRegExpStr: '不期望投递公司正则',
@@ -1512,15 +1522,22 @@ function captureInitialFilterSnapshot() {
 
 function resetFilterItem(key: FilterStatusKey) {
   const snapshot = initialFilterSnapshot.value
-  if (!snapshot) return
+  const resetToDefault = FILTER_RESET_TO_DEFAULT[key]
+  if (!snapshot && !resetToDefault) return
   for (const field of FILTER_RESET_FIELDS[key]) {
-    if (!(field in snapshot)) continue
+    if (resetToDefault && field in resetToDefault) {
+      formContent.value[field] = resetToDefault[field]
+      continue
+    }
+    if (!snapshot || !(field in snapshot)) continue
     const value = snapshot[field]
     formContent.value[field] = value === undefined ? undefined : JSON.parse(JSON.stringify(value))
   }
   formRef.value?.clearValidate?.(FILTER_RESET_FIELDS[key])
   ElMessage.success({
-    message: `已恢复“${FILTER_LABELS[key]}”的初始值`,
+    message: resetToDefault
+      ? `已清空“${FILTER_LABELS[key]}”`
+      : `已恢复“${FILTER_LABELS[key]}”的初始值`,
     duration: 1500,
     grouping: true
   })
