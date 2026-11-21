@@ -19,9 +19,9 @@ describe('FilterStatusDot', () => {
     }
   })
 
-  it('提示文案说明状态与「双击恢复初始值」', () => {
+  it('提示文案说明状态与「双击恢复默认值」', () => {
     const dot = mountDot({ status: 'error' }).find('.filter-status-dot')
-    expect(dot.attributes('title')).toBe('有误，需要修正（双击恢复初始值）')
+    expect(dot.attributes('title')).toBe('有误，需要修正（双击恢复默认值）')
     expect(dot.attributes('aria-label')).toBe('筛选条件：有误，需要修正')
   })
 

@@ -1218,6 +1218,7 @@ import mittBus from '../../../utils/mitt'
 import CityChooser from './components/CityChooser.vue'
 import FilterStatusRow from './components/FilterStatusRow.vue'
 import FilterStatusDot from './components/FilterStatusDot.vue'
+import { FILTER_RESET_TO_DEFAULT, type FilterStatusKey } from './filter-defaults'
 import PromptAuthoringPanel from '@renderer/features/filter-authoring/PromptAuthoringPanel.vue'
 import FilterAssetDrawer from '@renderer/features/filter-authoring/FilterAssetDrawer.vue'
 import JobTypePickerDialog from '@renderer/features/filter-authoring/JobTypePickerDialog.vue'
@@ -1251,6 +1252,7 @@ import {
   getRuleOfExpectJobTypeRegExpStr,
   jobDetailRegExpMatchLogicOptions,
   getHandlerForExpectSalaryCalculateWayChanged,
+  salaryTypeGroups,
   normalizeCommaSplittedStr
 } from './common'
 const { ipcRenderer } = window.electron
@@ -1319,108 +1321,9 @@ const formContent = ref({
   jobFilterMatchType: 'regex'
 })
 
-type SalaryRangeFieldKey =
-  | 'expectSalaryLow'
-  | 'expectSalaryHigh'
-  | 'expectSalaryMonthYuanLow'
-  | 'expectSalaryMonthYuanHigh'
-  | 'expectSalaryWeekYuanLow'
-  | 'expectSalaryWeekYuanHigh'
-  | 'expectSalaryDayYuanLow'
-  | 'expectSalaryDayYuanHigh'
-  | 'expectSalaryHourYuanLow'
-  | 'expectSalaryHourYuanHigh'
-
-const salaryTypeGroups: Array<{
-  type: SalaryType
-  label: string
-  lowKey: SalaryRangeFieldKey
-  highKey: SalaryRangeFieldKey
-  unit: string
-  step: number
-}> = [
-  {
-    type: SalaryType.MONTH_K,
-    label: '全职 - 月薪（k / 千元）或 总包（万元）',
-    lowKey: 'expectSalaryLow',
-    highKey: 'expectSalaryHigh',
-    unit: 'K',
-    step: 0.25
-  },
-  {
-    type: SalaryType.MONTH_YUAN,
-    label: '兼职 - 按月计薪（元/月）',
-    lowKey: 'expectSalaryMonthYuanLow',
-    highKey: 'expectSalaryMonthYuanHigh',
-    unit: '元/月',
-    step: 1
-  },
-  {
-    type: SalaryType.WEEK_YUAN,
-    label: '兼职 - 按周计薪（元/周）',
-    lowKey: 'expectSalaryWeekYuanLow',
-    highKey: 'expectSalaryWeekYuanHigh',
-    unit: '元/周',
-    step: 1
-  },
-  {
-    type: SalaryType.DAY_YUAN,
-    label: '实习 / 兼职 - 按日计薪（元/天）',
-    lowKey: 'expectSalaryDayYuanLow',
-    highKey: 'expectSalaryDayYuanHigh',
-    unit: '元/天',
-    step: 1
-  },
-  {
-    type: SalaryType.HOUR_YUAN,
-    label: '兼职 - 按小时计薪（元/时）',
-    lowKey: 'expectSalaryHourYuanLow',
-    highKey: 'expectSalaryHourYuanHigh',
-    unit: '元/时',
-    step: 1
-  }
-]
-
 const salarySectionEl = ref()
 
 type FilterStatus = 'idle' | 'active' | 'error'
-type FilterStatusKey =
-  | 'expectCompanies'
-  | 'blockCompanyNameRegExpStr'
-  | 'expectCityList'
-  | 'expectSalaryTypeList'
-  | 'expectWorkExpList'
-  | 'expectJobInfo'
-  | 'markAsNotActiveSelectedTimeRange'
-
-/** 每个筛选项对应哪些表单字段，双击圆点恢复初始值时按此回填 */
-const FILTER_RESET_FIELDS: Record<FilterStatusKey, string[]> = {
-  expectCompanies: ['expectCompanies'],
-  blockCompanyNameRegExpStr: ['blockCompanyNameRegExpStr'],
-  expectCityList: ['expectCityList'],
-  expectSalaryTypeList: [
-    'expectSalaryTypeList',
-    'expectSalaryCalculateWay',
-    ...salaryTypeGroups.flatMap((group) => [group.lowKey, group.highKey])
-  ],
-  expectWorkExpList: ['expectWorkExpList'],
-  expectJobInfo: [
-    'jobDetailRegExpMatchLogic',
-    'expectJobNameRegExpStr',
-    'expectJobTypeRegExpStr',
-    'expectJobDescRegExpStr'
-  ],
-  markAsNotActiveSelectedTimeRange: ['markAsNotActiveSelectedTimeRange']
-}
-
-/**
- * 双击圆点直接重置为产品默认值的筛选项；其余项恢复页面加载时的值。
- * 期望投递公司的加载值可能来自旧配置迁移（不是用户当次选择的筛选条件），
- * 重置应回到「不限公司」。
- */
-const FILTER_RESET_TO_DEFAULT: Partial<Record<FilterStatusKey, Record<string, unknown>>> = {
-  expectCompanies: { expectCompanies: '' }
-}
 
 const FILTER_LABELS: Record<FilterStatusKey, string> = {
   expectCompanies: '期望投递公司',
@@ -1432,8 +1335,6 @@ const FILTER_LABELS: Record<FilterStatusKey, string> = {
   markAsNotActiveSelectedTimeRange: '活跃度'
 }
 
-/** 配置加载完成时的筛选条件快照，供双击圆点恢复初始值 */
-const initialFilterSnapshot = ref<Record<string, unknown> | null>(null)
 /** 正在编辑的输入型筛选项：编辑期间圆点显示为灰色，失焦后重新判定 */
 const focusedFilterKey = ref<FilterStatusKey | null>(null)
 
@@ -1509,35 +1410,22 @@ function handleJobDetailRegExpBlur(
   handleFilterInputBlur('expectJobInfo')
 }
 
-function captureInitialFilterSnapshot() {
-  const snapshot: Record<string, unknown> = {}
-  for (const fields of Object.values(FILTER_RESET_FIELDS)) {
-    for (const field of fields) {
-      const value = formContent.value[field]
-      snapshot[field] = value === undefined ? undefined : JSON.parse(JSON.stringify(value))
-    }
-  }
-  initialFilterSnapshot.value = snapshot
+function cloneFilterValue(value: unknown) {
+  return value === null || typeof value !== 'object' ? value : JSON.parse(JSON.stringify(value))
 }
 
 function resetFilterItem(key: FilterStatusKey) {
-  const snapshot = initialFilterSnapshot.value
-  const resetToDefault = FILTER_RESET_TO_DEFAULT[key]
-  if (!snapshot && !resetToDefault) return
-  for (const field of FILTER_RESET_FIELDS[key]) {
-    if (resetToDefault && field in resetToDefault) {
-      formContent.value[field] = resetToDefault[field]
-      continue
-    }
-    if (!snapshot || !(field in snapshot)) continue
-    const value = snapshot[field]
-    formContent.value[field] = value === undefined ? undefined : JSON.parse(JSON.stringify(value))
+  const defaults = FILTER_RESET_TO_DEFAULT[key]
+  const fields = Object.keys(defaults)
+  for (const field of fields) {
+    formContent.value[field] = cloneFilterValue(defaults[field])
   }
-  formRef.value?.clearValidate?.(FILTER_RESET_FIELDS[key])
+  formRef.value?.clearValidate?.(fields)
   ElMessage.success({
-    message: resetToDefault
-      ? `已清空“${FILTER_LABELS[key]}”`
-      : `已恢复“${FILTER_LABELS[key]}”的初始值`,
+    message:
+      key === 'expectCompanies'
+        ? `已清空“${FILTER_LABELS[key]}”`
+        : `已恢复“${FILTER_LABELS[key]}”的默认值`,
     duration: 1500,
     grouping: true
   })
@@ -1735,8 +1623,6 @@ electron.ipcRenderer.invoke('fetch-config-file-content').then((res) => {
     res.config['boss.json']?.jobFilterLlmPrompt?.trim() ?? ''
   formContent.value.jobFilterMatchType =
     res.config['boss.json']?.jobFilterMatchType === 'ai' ? 'ai' : 'regex'
-
-  captureInitialFilterSnapshot()
 })
 
 const jobSourceFormItemSectionEl = ref()

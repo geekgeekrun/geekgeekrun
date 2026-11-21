@@ -25,7 +25,7 @@ const props = withDefaults(
     testId?: string
     resetHint?: string
   }>(),
-  { status: 'idle', label: '', testId: undefined, resetHint: '双击恢复初始值' }
+  { status: 'idle', label: '', testId: undefined, resetHint: '双击恢复默认值' }
 )
 
 const emit = defineEmits<{ reset: [] }>()

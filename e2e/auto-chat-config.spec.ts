@@ -284,9 +284,17 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await page.locator('[data-salary-type="4"] .el-checkbox').click()
     await expect(typeCheckbox(4)).not.toBeChecked()
     await page.getByRole('button', { name: '仅保存配置' }).click()
-    await expect(
-      page.locator('.el-form-item__error', { hasText: '至少选择一种计薪方式' })
-    ).toBeVisible()
+    const salaryTypeError = page.locator('.el-form-item__error', {
+      hasText: '至少选择一种计薪方式'
+    })
+    await expect(salaryTypeError).toBeVisible()
+    // 提示参与文档流（不带绝对定位压住输入行），并与上方内容留 10px 间距
+    const salaryTypeErrorStyle = await salaryTypeError.evaluate((el) => {
+      const style = getComputedStyle(el)
+      return { position: style.position, marginTop: style.marginTop }
+    })
+    expect(salaryTypeErrorStyle.position).toBe('static')
+    expect(salaryTypeErrorStyle.marginTop).toBe('10px')
     // 保存被拦住，落盘内容仍是上一次成功的 [4]
     expect(readSavedBoss().expectSalaryTypeList).toEqual([4])
   })
@@ -976,7 +984,7 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await expect(review).toHaveValue(/1000-1200元\/周/)
   })
 
-  test('Prompt 生成向导：点击遮罩不会关闭对话框', async () => {
+  test('Prompt 生成向导：点击遮罩或按 Esc 都不会关闭对话框', async () => {
     await launchWithBoss()
     await page.getByRole('tab', { name: 'AI匹配' }).click()
     await page.getByRole('button', { name: '用向导生成 Prompt' }).click()
@@ -985,6 +993,9 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
 
     // getByRole('dialog') 解析到遮罩容器；点左上角（对话框居中，那里一定是遮罩）
     await wizard.click({ position: { x: 5, y: 5 } })
+    await expect(wizard).toBeVisible()
+
+    await page.keyboard.press('Escape')
     await expect(wizard).toBeVisible()
   })
 
@@ -1995,24 +2006,101 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await expect(page.locator('.el-form-item__error').first()).toContainText('正则无效')
   })
 
-  test('双击圆点恢复工作地：回到页面加载时的城市集合', async () => {
+  test('双击圆点恢复工作地：清空为不限城市（产品默认值）', async () => {
     await launchWithBoss({ expectCityList: ['北京'] })
     const dot = page.getByTestId('filter-status-expectCityList')
     await expect(dot).toHaveAttribute('data-status', 'active')
-
-    // 追加一个城市
-    await page.getByRole('button', { name: '选择城市' }).click()
-    const dialog = page.locator('.el-dialog', { hasText: '请选择城市' })
-    await dialog.locator('label.el-checkbox', { hasText: '上海' }).first().click()
-    await dialog.getByRole('button', { name: '确定' }).click()
-    await expect(dialog).toBeHidden()
-    await expect(page.locator('.el-tag', { hasText: '上海' })).toBeVisible()
-
-    // 双击恢复：上海消失，北京保留（初始值不是空）
-    await dot.dblclick()
-    await expect(page.locator('.el-tag', { hasText: '上海' })).toHaveCount(0)
     await expect(page.locator('.el-tag', { hasText: '北京' })).toBeVisible()
-    await expect(dot).toHaveAttribute('data-status', 'active')
+
+    // 模板里的默认工作地为空：双击后清空，而不是恢复加载时的北京
+    await dot.dblclick()
+    await expect(page.locator('.el-tag', { hasText: '北京' })).toHaveCount(0)
+    await expect(dot).toHaveAttribute('data-status', 'idle')
+    // 只改表单内存值，不写盘
+    expect(readSavedBoss().expectCityList).toEqual(['北京'])
+  })
+
+  test('双击圆点恢复产品默认值：薪资/工作经验/期望职位/活跃度', async () => {
+    await launchWithBoss({
+      expectSalaryTypeList: [1, 2],
+      expectSalaryCalculateWay: 2,
+      expectSalaryLow: 40,
+      expectSalaryHigh: 60,
+      expectWorkExpList: ['3-5年'],
+      blockCompanyNameRegExpStr: '外包',
+      expectJobNameRegExpStr: 'Java',
+      expectJobTypeRegExpStr: '后端开发',
+      jobDetailRegExpMatchLogic: 2,
+      markAsNotActiveSelectedTimeRange: 3
+    })
+    const dot = (key: string) => page.getByTestId(`filter-status-${key}`)
+
+    const workExpSection = page
+      .locator('.el-form-item')
+      .filter({ hasText: '认为匹配的工作经验' })
+    const salaryTypeInput = (type: number) =>
+      page.locator(`[data-salary-type="${type}"] .el-checkbox input`)
+    const jobNameInput = page
+      .locator('.el-form-item')
+      .filter({ hasText: '职位名称正则（不区分大小写）' })
+      .locator('textarea')
+    const matchLogicItem = page
+      .locator('.el-form-item')
+      .filter({ hasText: '职位名称/类型/描述 正则匹配筛选逻辑' })
+    const activitySlider = page.locator('.no-active-definition-text-slider').getByRole('slider')
+
+    // 初始是用户值，不是默认值
+    await expect(workExpSection.locator('.el-tag', { hasText: '3-5年' })).toBeVisible()
+    await expect(salaryTypeInput(2)).toBeChecked()
+    await expect(
+      page.locator('[data-salary-type="1"] .el-input-number input').first()
+    ).toHaveValue('40')
+    await expect(jobNameInput).toHaveValue('Java')
+    await expect(matchLogicItem.locator('.el-select')).toContainText('“或”模式')
+    await expect(activitySlider).toHaveAttribute('aria-valuenow', '3')
+
+    // 逐项双击圆点，全部回到 default-config-file/boss.json 的默认值
+    await dot('expectSalaryTypeList').dblclick()
+    await expect(salaryTypeInput(1)).toBeChecked()
+    await expect(salaryTypeInput(2)).not.toBeChecked()
+    await expect(
+      page.locator('[data-salary-type="1"] .el-input-number input').first()
+    ).toHaveValue('')
+    await expect(
+      page.locator('.el-radio-button', { hasText: '月薪（K）' }).locator('input')
+    ).toBeChecked()
+    await expect(dot('expectSalaryTypeList')).toHaveAttribute('data-status', 'active')
+
+    await dot('expectWorkExpList').dblclick()
+    await expect(workExpSection.locator('.el-tag')).toHaveCount(0)
+    await expect(workExpSection.getByText('不限制，都匹配')).toBeVisible()
+    await expect(dot('expectWorkExpList')).toHaveAttribute('data-status', 'idle')
+
+    await dot('blockCompanyNameRegExpStr').dblclick()
+    await expect(page.getByPlaceholder(/不会被标记为不合适/)).toHaveValue('')
+    await expect(dot('blockCompanyNameRegExpStr')).toHaveAttribute('data-status', 'idle')
+
+    await dot('expectJobInfo').dblclick()
+    await expect(jobNameInput).toHaveValue('')
+    await expect(
+      page
+        .locator('.el-form-item')
+        .filter({ hasText: '职位类型正则（推荐填写，不区分大小写）' })
+        .locator('textarea')
+    ).toHaveValue('')
+    await expect(matchLogicItem.locator('.el-select')).toContainText('“且”模式')
+    await expect(dot('expectJobInfo')).toHaveAttribute('data-status', 'idle')
+
+    await dot('markAsNotActiveSelectedTimeRange').dblclick()
+    await expect(activitySlider).toHaveAttribute('aria-valuenow', '7')
+
+    // 双击只改表单内存值，用户磁盘上的配置保持原样
+    const saved = readSavedBoss()
+    expect(saved.expectSalaryTypeList).toEqual([1, 2])
+    expect(saved.expectSalaryLow).toBe(40)
+    expect(saved.expectWorkExpList).toEqual(['3-5年'])
+    expect(saved.expectJobNameRegExpStr).toBe('Java')
+    expect(saved.markAsNotActiveSelectedTimeRange).toBe(3)
   })
 
   test('遍历方式：自由组合 → 切换到固定组合 → 仅保存写盘并回显', async () => {

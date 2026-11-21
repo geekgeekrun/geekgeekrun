@@ -1,4 +1,8 @@
-import { SalaryCalculateWay, JobDetailRegExpMatchLogic } from '@geekgeekrun/sqlite-plugin/src/enums'
+import {
+  SalaryCalculateWay,
+  JobDetailRegExpMatchLogic,
+  SalaryType
+} from '@geekgeekrun/sqlite-plugin/src/enums'
 import sampleCompanyList from '@geekgeekrun/geek-auto-start-chat-with-boss/default-config-file/sample-company-list.json'
 import { nextTick } from 'vue'
 
@@ -35,6 +39,68 @@ export function getJobDetailRegExpMatchLogicConfig({ formContent }) {
   }
   return result
 }
+
+type SalaryRangeFieldKey =
+  | 'expectSalaryLow'
+  | 'expectSalaryHigh'
+  | 'expectSalaryMonthYuanLow'
+  | 'expectSalaryMonthYuanHigh'
+  | 'expectSalaryWeekYuanLow'
+  | 'expectSalaryWeekYuanHigh'
+  | 'expectSalaryDayYuanLow'
+  | 'expectSalaryDayYuanHigh'
+  | 'expectSalaryHourYuanLow'
+  | 'expectSalaryHourYuanHigh'
+
+export const salaryTypeGroups: Array<{
+  type: SalaryType
+  label: string
+  lowKey: SalaryRangeFieldKey
+  highKey: SalaryRangeFieldKey
+  unit: string
+  step: number
+}> = [
+  {
+    type: SalaryType.MONTH_K,
+    label: '全职 - 月薪（k / 千元）或 总包（万元）',
+    lowKey: 'expectSalaryLow',
+    highKey: 'expectSalaryHigh',
+    unit: 'K',
+    step: 0.25
+  },
+  {
+    type: SalaryType.MONTH_YUAN,
+    label: '兼职 - 按月计薪（元/月）',
+    lowKey: 'expectSalaryMonthYuanLow',
+    highKey: 'expectSalaryMonthYuanHigh',
+    unit: '元/月',
+    step: 1
+  },
+  {
+    type: SalaryType.WEEK_YUAN,
+    label: '兼职 - 按周计薪（元/周）',
+    lowKey: 'expectSalaryWeekYuanLow',
+    highKey: 'expectSalaryWeekYuanHigh',
+    unit: '元/周',
+    step: 1
+  },
+  {
+    type: SalaryType.DAY_YUAN,
+    label: '实习 / 兼职 - 按日计薪（元/天）',
+    lowKey: 'expectSalaryDayYuanLow',
+    highKey: 'expectSalaryDayYuanHigh',
+    unit: '元/天',
+    step: 1
+  },
+  {
+    type: SalaryType.HOUR_YUAN,
+    label: '兼职 - 按小时计薪（元/时）',
+    lowKey: 'expectSalaryHourYuanLow',
+    highKey: 'expectSalaryHourYuanHigh',
+    unit: '元/时',
+    step: 1
+  }
+]
 
 export const expectSalaryCalculateWayOption = [
   {
