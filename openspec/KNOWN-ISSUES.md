@@ -51,6 +51,7 @@
 | KI-32 | 🟠 中高 | daemon `dist/index.js` 只有导出、没有启动逻辑：`pnpm start` 立即以 0 退出，MCP 自动拉起也失败 | FIXED（2026-10-25） | 见正文 |
 | KI-33 | 🔴 高 | 配置页保存时主进程按字段白名单写 `boss.json`，漏了 `jobFilterMatchType` / `jobFilterLlmPrompt`：选了 AI 匹配、填了 Prompt，保存后全部丢失，运行时永远走正则 | FIXED（2026-10-27） | 见正文 |
 | KI-34 | 🟡 低 | daemon 的 CORS 只放行 `GET,POST,OPTIONS`：dev 模式（页面来源 `http://localhost:5173`）下，筛选历史「删除历史」/收藏「取消收藏」的 DELETE 在 preflight 被拦 | FIXED（2026-10-27） | 见正文 |
+| KI-35 | 🟠 中高 | AI 筛选把「要求月薪 40K以上、职位 20-40K」判成薪资不符：两阶段 system 没写区间相交口径，比确定性筛选更严 | FIXED（2026-11-22） | 见正文 |
 
 > KI-6 ~ KI-8 由 `add-testing-infrastructure` 变更编写单测时发现，当时**用测试锁定现状**（断言当前行为，未改产品源码）。KI-5 亦在该变更中被单测复现确认。
 > 2026-09-27 修复这几条时，那些「锁定现状」的断言已一并改为断言修复后的行为——否则它们会把缺陷永久钉住。
@@ -750,3 +751,20 @@
   已在修复前的代码上确认这 3 条会红。
 - **注意**：修复要重新构建 daemon（`pnpm --filter @geekgeekrun/daemon build`），并让旧 daemon
   退出——单例锁会让新进程复用仍在跑的旧 daemon。
+
+### KI-35 · AI 筛选的薪资口径比确定性筛选更严 🟠 · ✅ FIXED（2026-11-22）
+
+- **位置**：`packages/geek-auto-start-chat-with-boss/llm-job-filter.mjs` 的
+  `buildListFilterMessages` / `buildDetailFilterMessages`。
+- **现象**：配置「月薪 40K以上」、职位标注「20-40K」，AI 判「薪资范围 20-40K 未达到
+  月薪 40K以上」→ 不通过。而确定性筛选（`salary-filter.mjs`）是**区间相交、端点闭合**，
+  20-40K 与 [40, +∞) 在 40K 相交，属于符合。两套口径分叉时，AI 模式比正则模式更严。
+- **根因**：两个阶段的 system 只把用户 Prompt 原样转给模型，没有写薪资区间语义；
+  模型按字面把「上限 40K」读成「没到 40K」。
+- **附带问题**：验证缓存 key 只含用户 Prompt。只改 system 口径、Prompt 不变时，
+  旧判定会一直被命中（页面上表现为「AI 评估结果来自缓存」的旧结论）。
+- **修复**：两阶段 system 共用 `SALARY_MATCH_RULE_TEXT`（区间相交、端点闭合、
+  「40K以上 vs 20-40K」示例、年包折算、不跨计薪方式比较、解析不出区间不判不符）；
+  缓存 key 带入 `LLM_FILTER_PROMPT_VERSION`（本次置 2），旧口径结果自然失效。
+- **验证**：`llm-job-filter.test.mjs` 断言两个 system 都带该口径；实际模型判定需在
+  mock 页重新跑一次 AI 验证（或取消勾选「使用缓存结果」）确认。

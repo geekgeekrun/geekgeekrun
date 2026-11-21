@@ -14,4 +14,4 @@
 - [x] 3.2 重新生成 Prompt 快照 `docs/llm-prompts-verbatim.md`；验证：快照的列表 / 详情 system 小节都出现新区间规则
 - [x] 3.3 在 `openspec/KNOWN-ISSUES.md` 记录 KI-35；验证：表格行与正文小节存在
 - [x] 3.4 `pnpm verify:modules` 通过；验证：631 个内部引用全部可解析
-- [ ] 3.5 跑 `pnpm test:unit` 全量确认无回归；验证：全部通过。**当前环境未执行**：`better-sqlite3` 被运行中的 Electron 以 Electron ABI（140）锁住，`prebuild-install` 报 `EBUSY`，无法切回 node ABI（115）；需退出 Electron / mock dev server 后重跑。不具备合并条件。
+- [ ] 3.5 跑 `pnpm test:unit` 全量确认无回归；验证：全部通过。**当前环境未执行**：`better-sqlite3` 被运行中的 Electron 以 Electron ABI（140）锁住，`prebuild-install` 报 `EBUSY`，无法切回 node ABI（115）；提交实现前再次尝试仍如此。需退出 Electron / mock dev server 后重跑。不具备合并条件。

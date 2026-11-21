@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   DEFAULT_JOB_FILTER_MAX_TOKENS,
   LlmJobFilterError,
+  SALARY_MATCH_RULE_TEXT,
   buildDetailFilterMessages,
   buildListFilterMessages,
   classifyJobDetailWithLlm,
@@ -80,6 +81,7 @@ describe('prompt 构造与解析', () => {
     expect(messages[0].content).toContain('不参与列表判定')
     expect(messages[0].content).toContain('缺详情信息不算 unknown')
     expect(messages[0].content).toContain('进入详情复核')
+    expect(messages[0].content).toContain(SALARY_MATCH_RULE_TEXT)
     const userPayload = JSON.parse(messages[1].content)
     expect(userPayload.用户筛选要求).toBe('只看北京')
     expect(userPayload.职位列表[0]).toMatchObject({
@@ -153,6 +155,7 @@ describe('prompt 构造与解析', () => {
         activeTimeDesc: '今日活跃'
       }
     })
+    expect(messages[0].content).toContain(SALARY_MATCH_RULE_TEXT)
     const payload = JSON.parse(messages[1].content)
     expect(payload.职位详情).toMatchObject({
       jobName: '前端',
@@ -160,6 +163,15 @@ describe('prompt 构造与解析', () => {
       postDescription: '写代码',
       activeTimeDesc: '今日活跃'
     })
+  })
+
+  it('薪资口径与确定性筛选一致：区间相交、端点闭合', () => {
+    // 20-40K 与「月薪 40K以上」在 40K 相交，必须判符合；
+    // 否则 AI 模式会比 salary-filter.mjs 更严，配置页规则与页面判定对不上。
+    expect(SALARY_MATCH_RULE_TEXT).toContain('区间相交')
+    expect(SALARY_MATCH_RULE_TEXT).toContain('20-40K')
+    expect(SALARY_MATCH_RULE_TEXT).toContain('端点')
+    expect(SALARY_MATCH_RULE_TEXT).toContain('年包')
   })
 
   it('兼容 markdown 围栏与前后解释', () => {

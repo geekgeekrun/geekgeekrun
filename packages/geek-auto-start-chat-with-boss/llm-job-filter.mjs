@@ -26,6 +26,34 @@ export const LLM_LIST_REASON_TYPES = Object.freeze([
 
 export const LLM_DETAIL_REASON_TYPES = Object.freeze(['jobDetail', 'active', 'other'])
 
+/**
+ * 薪资判定的统一口径，列表 / 详情两阶段的 system 共用。
+ *
+ * 主流程的确定性薪资筛选用「区间相交、端点闭合」（`salary-filter.mjs`），
+ * 但只把用户写的「月薪 40K以上」丢给模型时，它会按字面把「职位上限 40K」
+ * 读成没到 40K，把 20-40K 判成不符合。两套口径分叉时 AI 模式会比确定性
+ * 模式更严：配置页写下的规则与页面上的判定结果对不上。
+ *
+ * 所以把区间语义显式写进 system，两阶段共用同一段，避免措辞漂移。
+ */
+export const SALARY_MATCH_RULE_TEXT =
+  '薪资按区间相交判定（边界含端点）：「N以上」视为 [N, 正无穷)，「N以下」视为 [0, N]，「A-B」视为 [A, B]；' +
+  '职位标注的区间与用户期望区间有任何重叠（包括只在端点相等）就算薪资符合。' +
+  '例如用户要求「月薪 40K以上」、职位标注「20-40K」，两者在 40K 相交，应判薪资符合；' +
+  '只有职位上限低于用户下限（如要求 40K以上、职位 15-35K）或职位下限高于用户上限时，才算薪资不符合。' +
+  '月薪 K 与年包（万）按「月薪 × 发薪月数 ÷ 10」折算成万元/年后再比较，未写发薪月数按 12 个月算；' +
+  '月薪 K / 元每月 / 元每周 / 元每天 / 元每小时之间不要直接比较数字，只在同一种计薪方式内比较；' +
+  '职位薪资文案解析不出区间时，不要据此判为不符合。'
+
+/**
+ * 筛选 system prompt 的语义版本，写进缓存 key。
+ *
+ * 只改 system 里的判定口径、不改用户 Prompt 时，用户 Prompt 的哈希不变，
+ * 旧缓存会一直命中旧口径。改动 `buildListFilterMessages` /
+ * `buildDetailFilterMessages` 的 system 正文后必须 +1，让旧结果自然失效。
+ */
+export const LLM_FILTER_PROMPT_VERSION = 2
+
 export class LlmJobFilterError extends Error {
   constructor(message, { cause } = {}) {
     super(message)
@@ -116,6 +144,7 @@ export function buildListFilterMessages({ prompt, jobs }) {
         '当前阶段只能依据列表里可见的字段：职位 id、公司、职位名称、工作经验、学历、薪资、工作地。',
         '列表阶段是粗筛：详情页才有的信息（BOSS 活跃度、职位描述、职位类型等）不参与列表判定；不要因为缺少这些信息、或用户筛选要求里提到这些条件，就把职位放进 unknown 或 mismatch。',
         'match 表示“进入详情复核”，不是最终通过：只要列表可见字段没有明确违反用户要求，就放进 match，由详情阶段继续判断活跃度、职位描述等条件。',
+        SALARY_MATCH_RULE_TEXT,
         '输出必须是 JSON（不要 markdown 代码块、不要解释），结构：',
         '{"match":[{"index":0,"score":85,"explain":"...","reason":"..."}],"mismatch":[{"index":1,"score":20,"reasonType":"company|experience|education|salary|city|other","explain":"...","reason":"...","shouldMarkNotSuit":true}],"unknown":[2]}',
         'index 是本次 jobs 数组的 0-based 下标，不是职位 id。',
@@ -142,6 +171,7 @@ export function buildDetailFilterMessages({ prompt, job }) {
       content: [
         '你是职位筛选器。只依据用户要求和职位详情判断，不要臆测。',
         '当前阶段依据：职位名称、职位类型、职位描述、BOSS 活跃度（也可参考公司、经验、学历、薪资、工作地）。',
+        SALARY_MATCH_RULE_TEXT,
         '输出必须是 JSON（不要 markdown 代码块、不要解释），结构：',
         '{"match":true,"score":85,"reasonType":"jobDetail|active|other","explain":"...","reason":"...","shouldMarkNotSuit":false}',
         'match 只能是 true / false / null：null 表示信息不足、没有明确把握，调用方会跳过。',

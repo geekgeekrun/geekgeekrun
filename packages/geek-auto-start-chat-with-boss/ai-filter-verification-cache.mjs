@@ -1,8 +1,10 @@
 /**
  * AI 职位筛选验证结果的缓存 key、序列化与 daemon 客户端。
  *
- * 缓存按内容寻址：阶段 + 模型 + Prompt + 职位可见字段任一变化都会得到新 key，
- * 旧结果因此自然失效。缓存本身不是业务数据，所以这里的 HTTP 客户端**刻意**
+ * 缓存按内容寻址：阶段 + 筛选提示词版本 + 模型 + Prompt + 职位可见字段任一变化
+ * 都会得到新 key，旧结果因此自然失效。只改 system 里的判定口径、不改用户 Prompt
+ * 时，用户 Prompt 哈希不变，所以还要把 `LLM_FILTER_PROMPT_VERSION` 带进 key，
+ * 否则旧口径的判定会一直被命中。
  * 不走 `sqlite-plugin/daemon-client` 的 `GEEKGEEKRUN_DRY_RUN` 丢弃逻辑——
  * 模拟运行需要读写它，而业务记录仍然保持 dry-run 不写。
  */
@@ -10,6 +12,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { getRuntimeFolderPath } from '@geekgeekrun/utils/runtime-dir.mjs'
+import { LLM_FILTER_PROMPT_VERSION } from './llm-job-filter.mjs'
 
 export const AI_FILTER_VERIFICATION_CACHE_ENV = 'GEEKGEEKRUN_AI_FILTER_CACHE'
 export const AI_FILTER_VERIFICATION_CACHE_API_PREFIX = '/api/filter-verification/cache'
@@ -114,7 +117,14 @@ export function buildVerificationCacheEntry({
   const promptHash = computeVerificationPromptHash(prompt)
   const jobHash = sha256Hex(stableStringify(jobSnapshot))
   const cacheKey = sha256Hex(
-    [stage, origin, model, normalizeText(prompt), stableStringify(jobSnapshot)].join('\n')
+    [
+      stage,
+      `filter-prompt-v${LLM_FILTER_PROMPT_VERSION}`,
+      origin,
+      model,
+      normalizeText(prompt),
+      stableStringify(jobSnapshot)
+    ].join('\n')
   )
   return {
     cacheKey,
