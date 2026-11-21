@@ -14,17 +14,17 @@ export const RULE_PREVIEW_LABELS: Record<string, string> = {
   blockCompanyNameRegExpStr: '不希望投递公司正则',
   expectCityList: '工作地',
   expectSalaryTypeList: '计薪方式',
-  expectSalaryLow: '薪资下限',
-  expectSalaryHigh: '薪资上限',
-  expectSalaryCalculateWay: '薪资计算方式',
-  expectSalaryMonthYuanLow: '元/月薪资下限',
-  expectSalaryMonthYuanHigh: '元/月薪资上限',
-  expectSalaryWeekYuanLow: '元/周薪资下限',
-  expectSalaryWeekYuanHigh: '元/周薪资上限',
-  expectSalaryDayYuanLow: '元/天薪资下限',
-  expectSalaryDayYuanHigh: '元/天薪资上限',
-  expectSalaryHourYuanLow: '元/时薪资下限',
-  expectSalaryHourYuanHigh: '元/时薪资上限',
+  expectSalaryLow: '全职工作薪资下限',
+  expectSalaryHigh: '全职工作薪资上限',
+  expectSalaryCalculateWay: '全职工作薪资计算方式',
+  expectSalaryMonthYuanLow: '兼职工作元/月薪资下限',
+  expectSalaryMonthYuanHigh: '兼职工作元/月薪资上限',
+  expectSalaryWeekYuanLow: '兼职工作元/周薪资下限',
+  expectSalaryWeekYuanHigh: '兼职工作元/周薪资上限',
+  expectSalaryDayYuanLow: '兼职/实习工作元/天薪资下限',
+  expectSalaryDayYuanHigh: '兼职/实习工作元/天薪资上限',
+  expectSalaryHourYuanLow: '兼职工作元/时薪资下限',
+  expectSalaryHourYuanHigh: '兼职工作元/时薪资上限',
   expectWorkExpList: '工作经验',
   jobDetailRegExpMatchLogic: '职位详情正则匹配逻辑',
   expectJobNameRegExpStr: '职位名称正则',
@@ -129,6 +129,31 @@ const SALARY_RANGE_KEYS = [
   'expectSalaryHourYuanLow',
   'expectSalaryHourYuanHigh'
 ] as const
+
+/** 每个薪资字段属于哪种计薪方式：未勾选的方式不进入预览表。 */
+const SALARY_KEY_TYPE: Record<string, number> = {
+  expectSalaryCalculateWay: 1,
+  expectSalaryLow: 1,
+  expectSalaryHigh: 1,
+  expectSalaryMonthYuanLow: 2,
+  expectSalaryMonthYuanHigh: 2,
+  expectSalaryWeekYuanLow: 3,
+  expectSalaryWeekYuanHigh: 3,
+  expectSalaryDayYuanLow: 4,
+  expectSalaryDayYuanHigh: 4,
+  expectSalaryHourYuanLow: 5,
+  expectSalaryHourYuanHigh: 5
+}
+
+/** 缺省与配置页一致：没给计薪方式时按「全职（月薪）」处理。 */
+function selectedSalaryTypes(fields: Record<string, unknown>): Set<number> {
+  if (!Array.isArray(fields.expectSalaryTypeList)) return new Set([1])
+  return new Set(
+    fields.expectSalaryTypeList
+      .map((it) => Number(it))
+      .filter((it) => Number.isFinite(it))
+  )
+}
 
 function hasSalaryRange(fields: Record<string, unknown>): boolean {
   return SALARY_RANGE_KEYS.some((key) => Number(fields[key]) > 0)
@@ -276,7 +301,13 @@ export function describeGeneratedRuleFields(
     const index = RULE_PREVIEW_ORDER.indexOf(key)
     return index === -1 ? RULE_PREVIEW_ORDER.length : index
   }
-  const entries = Object.entries(fields).sort(([a], [b]) => orderIndex(a) - orderIndex(b))
+  const salaryTypeSet = selectedSalaryTypes(fields)
+  const entries = Object.entries(fields)
+    .filter(([key]) => {
+      const type = SALARY_KEY_TYPE[key]
+      return type === undefined || salaryTypeSet.has(type)
+    })
+    .sort(([a], [b]) => orderIndex(a) - orderIndex(b))
   return entries.map(([key, value]) => {
     let display: string
     let unavailable = false

@@ -31,17 +31,62 @@ describe('describeGeneratedRuleFields', () => {
   })
 
   it.each([
-    ['expectSalaryMonthYuanLow', '元/月薪资下限', 10000],
-    ['expectSalaryMonthYuanHigh', '元/月薪资上限', 15000],
-    ['expectSalaryWeekYuanLow', '元/周薪资下限', 1000],
-    ['expectSalaryWeekYuanHigh', '元/周薪资上限', 1200],
-    ['expectSalaryDayYuanLow', '元/天薪资下限', 1000],
-    ['expectSalaryDayYuanHigh', '元/天薪资上限', 1200],
-    ['expectSalaryHourYuanLow', '元/时薪资下限', 100],
-    ['expectSalaryHourYuanHigh', '元/时薪资上限', 500]
-  ])('元制薪资字段 %s 使用 %s 标签', (key, label, value) => {
-    const entry = describeGeneratedRuleFields({ [key]: value }).find((it) => it.key === key)
+    ['expectSalaryMonthYuanLow', '兼职工作元/月薪资下限', 10000, 2],
+    ['expectSalaryMonthYuanHigh', '兼职工作元/月薪资上限', 15000, 2],
+    ['expectSalaryWeekYuanLow', '兼职工作元/周薪资下限', 1000, 3],
+    ['expectSalaryWeekYuanHigh', '兼职工作元/周薪资上限', 1200, 3],
+    ['expectSalaryDayYuanLow', '兼职/实习工作元/天薪资下限', 1000, 4],
+    ['expectSalaryDayYuanHigh', '兼职/实习工作元/天薪资上限', 1200, 4],
+    ['expectSalaryHourYuanLow', '兼职工作元/时薪资下限', 100, 5],
+    ['expectSalaryHourYuanHigh', '兼职工作元/时薪资上限', 500, 5]
+  ])('元制薪资字段 %s 使用 %s 标签', (key, label, value, type) => {
+    const entry = describeGeneratedRuleFields({
+      expectSalaryTypeList: [type],
+      [key]: value
+    }).find((it) => it.key === key)
     expect(entry).toMatchObject({ label, value: String(value) })
+  })
+
+  it('未勾选的计薪方式不展示对应薪资行', () => {
+    const keys = describeGeneratedRuleFields({
+      expectSalaryTypeList: [4],
+      expectSalaryCalculateWay: 1,
+      expectSalaryLow: 20,
+      expectSalaryHigh: 30,
+      expectSalaryMonthYuanLow: 10000,
+      expectSalaryMonthYuanHigh: 15000,
+      expectSalaryWeekYuanLow: 1000,
+      expectSalaryWeekYuanHigh: 1200,
+      expectSalaryDayYuanLow: 1000,
+      expectSalaryDayYuanHigh: 1200,
+      expectSalaryHourYuanLow: 100,
+      expectSalaryHourYuanHigh: 500
+    }).map((it) => it.key)
+    expect(keys).toEqual([
+      'expectSalaryTypeList',
+      'expectSalaryDayYuanLow',
+      'expectSalaryDayYuanHigh'
+    ])
+  })
+
+  it('薪资字段带工作类型前缀', () => {
+    const labels = Object.fromEntries(
+      describeGeneratedRuleFields({
+        expectSalaryTypeList: [1, 2, 3, 4, 5],
+        expectSalaryCalculateWay: 1,
+        expectSalaryLow: 20,
+        expectSalaryHigh: 30,
+        expectSalaryMonthYuanLow: 10000,
+        expectSalaryWeekYuanLow: 1000,
+        expectSalaryDayYuanLow: 100,
+        expectSalaryHourYuanLow: 10
+      }).map((it) => [it.key, it.label])
+    )
+    expect(labels.expectSalaryCalculateWay).toBe('全职工作薪资计算方式')
+    expect(labels.expectSalaryLow).toBe('全职工作薪资下限')
+    expect(labels.expectSalaryMonthYuanLow).toBe('兼职工作元/月薪资下限')
+    expect(labels.expectSalaryDayYuanLow).toBe('兼职/实习工作元/天薪资下限')
+    expect(labels.expectSalaryHourYuanLow).toBe('兼职工作元/时薪资下限')
   })
 
   it('计薪方式字段按固定顺序展示五种标签', () => {

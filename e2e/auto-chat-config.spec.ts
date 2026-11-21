@@ -1645,6 +1645,63 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     expect(saved.expectSalaryHourYuanHigh).toBe(500)
   })
 
+  test('生成规则预览：只展示已勾选计薪方式对应的薪资行', async () => {
+    await launchWithBoss()
+    await app.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler('filter-authoring:generate-rules')
+      ipcMain.handle('filter-authoring:generate-rules', async () => ({
+        fields: {
+          expectCompanies: '',
+          blockCompanyNameRegExpStr: '',
+          expectCityList: [],
+          expectSalaryTypeList: [4],
+          expectSalaryCalculateWay: 1,
+          expectSalaryLow: 20,
+          expectSalaryHigh: 30,
+          expectSalaryMonthYuanLow: 10000,
+          expectSalaryMonthYuanHigh: 15000,
+          expectSalaryWeekYuanLow: 1000,
+          expectSalaryWeekYuanHigh: 1200,
+          expectSalaryDayYuanLow: 1000,
+          expectSalaryDayYuanHigh: 1200,
+          expectSalaryHourYuanLow: 100,
+          expectSalaryHourYuanHigh: 500,
+          expectWorkExpList: [],
+          jobDetailRegExpMatchLogic: 1,
+          expectJobNameRegExpStr: '',
+          expectJobTypeRegExpStr: '',
+          expectJobDescRegExpStr: '',
+          markAsNotActiveSelectedTimeRange: 0
+        },
+        errors: [],
+        reasoning: '只勾了日薪'
+      }))
+    })
+
+    await page.getByRole('tab', { name: '字符串/正则匹配' }).click()
+    await page.getByRole('button', { name: '使用大模型生成筛选条件' }).click()
+    const manual = page.getByRole('dialog', { name: '输入 Prompt 生成正则' })
+    await manual.locator('textarea').fill('只要日薪')
+    await manual.getByRole('button', { name: '生成规则' }).click()
+
+    const rules = page.getByRole('dialog', { name: '生成的正则/字符串预览' })
+    await expect(rules).toBeVisible()
+    await expect(rules).toContainText('元/天')
+    // 已勾选的类型带工作类型前缀展示
+    await expect(
+      rules.locator('.el-table__body tr', { hasText: '兼职/实习工作元/天薪资下限' })
+    ).toBeVisible()
+    // 未勾选的计薪方式不出现
+    await expect(rules.locator('.el-table__body tr', { hasText: '全职工作薪资下限' })).toHaveCount(0)
+    await expect(
+      rules.locator('.el-table__body tr', { hasText: '兼职工作元/月薪资下限' })
+    ).toHaveCount(0)
+    await expect(
+      rules.locator('.el-table__body tr', { hasText: '兼职工作元/时薪资下限' })
+    ).toHaveCount(0)
+    await rules.getByRole('button', { name: '取消' }).click()
+  })
+
   test('使用大模型生成筛选条件：对话框内用向导生成 Prompt', async () => {
     await launchWithBoss()
     await page.getByRole('tab', { name: '字符串/正则匹配' }).click()

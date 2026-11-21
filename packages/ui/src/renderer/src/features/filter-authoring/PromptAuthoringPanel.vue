@@ -100,7 +100,7 @@
       </el-alert>
       <div v-if="!ruleEntries.length" mt10px class="color-#999">没有生成可用的字段</div>
       <el-table v-else :data="ruleEntries" size="small" mt10px :span-method="ruleSpanMethod">
-        <el-table-column prop="label" label="字段" width="160" />
+        <el-table-column prop="label" label="字段" width="210" />
         <el-table-column prop="value" label="生成内容" min-width="220">
           <template #default="{ row }">
             <span :class="{ 'rule-preview__unavailable': row.unavailable }">{{ row.value }}</span>
