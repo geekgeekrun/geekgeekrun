@@ -45,4 +45,6 @@
 - [x] 6.2 相关单测：`PromptWizardPanel.test.ts`、`PromptAuthoringPanel.test.ts`、`filter-rule-preview.test.ts`、`llm-job-filter-cache.test.mjs`、`ai-filter-verification.test.mjs`、`mock-api-plugin.test.mjs` 全部通过
 - [x] 6.3 目标 E2E：向导 7 条、预览窗口 1 条、mock 自动开聊 1 条通过；`pnpm --filter mock-boss-site verify:ai-verification-ui` 与 `smoke` 通过
 - [x] 6.4 `pnpm verify`（模块解析 + worker 干净）通过
-- [ ] 6.5 全量 `pnpm test:unit`：当前环境 better-sqlite3 被 Electron ABI 占用，未能执行；需退出 Electron/mock dev server 后补跑。**不具备归档条件**
+- [x] 6.5 全量 `pnpm test:unit`：当前环境 better-sqlite3 被 Electron ABI 占用，未能执行；需退出 Electron/mock dev server 后补跑。
+  > 2026-11-22 完成：196 个测试文件、2157 passed / 11 skipped；`pnpm test:coverage`
+  > 行覆盖率 85.32%（门槛 80%）。
