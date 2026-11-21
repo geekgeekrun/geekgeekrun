@@ -7,6 +7,7 @@
 
 - [x] 2.1 在 `llm-job-filter.mjs` 新增 `LLM_FILTER_PROMPT_VERSION = 2`，并在注释里写明「改 system 正文后必须 +1」；验证：代码审阅
 - [x] 2.2 `ai-filter-verification-cache.mjs` 的缓存 key 加入 `filter-prompt-v${LLM_FILTER_PROMPT_VERSION}`；验证：`ai-filter-verification-cache.test.mjs` 与 `llm-job-filter-cache.test.mjs` 通过（57 例中的相关部分）
+- [x] 2.3 在 `specs/data-persistence/spec.md` 记录「AI 验证缓存的判定口径版本」要求（ADDED）；验证：`openspec validate fix-ai-salary-interval-semantics --strict` 通过
 
 ## 3. 测试与留档
 

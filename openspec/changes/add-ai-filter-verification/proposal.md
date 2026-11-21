@@ -7,7 +7,7 @@
 ## What Changes
 
 - **AI 模式下可批量验证**：预览页职位卡片支持勾选、全选当前列表与清空；工具栏提供「AI 验证所选」。确认本次新增的模型调用次数后，按主流程的「列表粗筛 → 详情复核」两阶段判定所选职位，逐卡展示通过 / 不通过 / 信息不足 / 待验证 / 验证中 / 来自缓存，详情面板展示匹配度与完整理由。
-- **缓存落到守护进程数据库**：以「阶段 + 模型 + Prompt + 职位可见字段」的内容哈希为唯一 key，存入 daemon 的 `ai_filter_verification_cache` 表；命中不请求模型。Prompt、模型或职位字段变化自动产生新 key，界面回到待验证。表按 `last_used_at` 做 LRU 淘汰，并有容量与过期上限。
+- **缓存落到守护进程数据库**：以「阶段 + 提示词判定口径版本 + 模型 + Prompt + 职位可见字段」的内容哈希为唯一 key，存入 daemon 的 `ai_filter_verification_cache` 表；命中不请求模型。Prompt、模型、职位字段或筛选判定口径变化自动产生新 key，界面回到待验证。表按 `last_used_at` 做 LRU 淘汰，并有容量与过期上限。
 - **模拟运行复用同一份缓存并实时可见**：模拟运行只额外开启缓存读写；命中缓存不调用模型，未命中才请求并回写。判定结果通过 mock 预览轮询展示；运行结束提示可打开预览查看。真实运行默认不读写该缓存。
 - **预览与模拟环境随安装包发布**：构建 `mock-boss-site` 静态产物并随包分发；新增可在 Electron 主进程拉起的本地预览服务，提供静态页面、`/wapi` 假后端、筛选预览与 AI 验证端点；职位数据改由 daemon 的预览快照端点提供，去掉对 `sqlite3` CLI 的运行时依赖。
 - **正式包与开发环境效果一致**：开发环境继续用 Vite dev server，正式包用本地预览服务；两者共用同一份 API 请求处理逻辑与职位数据构建逻辑，并通过同一组契约请求比对响应。两个按钮在正式包中可见、可用，窗口尺寸、配置热更新、模拟运行的目标站点行为与开发环境一致。
@@ -31,7 +31,7 @@
 
 - **mock-boss-site**：把 `server/mock-api-plugin.mjs` 的请求处理抽成与传输无关的 handler；新增生产用本地 HTTP 服务（静态资源 + `/wapi` + `/mock/*` + AI 验证任务）；`server/job-source.mjs` 支持从 daemon 预览快照取数；`src/components/PageJobsMain.vue`、`JobDetail.vue`、`styles.css` 增加多选、工具栏、结果标签、详情与进度；`scripts/preview-contract.mjs` 补契约断言与开发/正式一致性比对。
 - **daemon**：新增 `AiFilterVerificationCache` 实体、迁移、服务与控制器；新增预览职位快照端点（返回 `jobJson` / `bossJson` / `companyJson` / `activeStatus` 行，供现有构建器复用）；缓存端点支持批量 get、upsert、touch 与 LRU 清理。
-- **geek-auto-start-chat-with-boss**：新增验证缓存 key 计算与 daemon 缓存客户端（绕过 dry-run 的业务写入守卫，因为缓存不是业务数据）；`index.mjs` 在模拟运行的列表/详情阶段接入缓存；真实运行路径不变；`llm-job-filter.mjs` 判定口径不变。
+- **geek-auto-start-chat-with-boss**：新增验证缓存 key 计算与 daemon 缓存客户端（绕过 dry-run 的业务写入守卫，因为缓存不是业务数据）；`index.mjs` 在模拟运行的列表/详情阶段接入缓存；真实运行路径不变；`llm-job-filter.mjs` 的判定口径不在本变更内调整。
 - **ui**：`main/features/mock-preview.ts` 支持打包后的预览服务路径与启动方式，去掉 `!app.isPackaged` 限制；AI 模式下启动模拟运行前确保预览打开；渲染层恢复两个按钮并调整提示。
 - **打包**：构建脚本先生成 mock 站点静态产物；`electron-builder.yml` 通过 `extraResources` 随包分发静态资源与预览服务；预览服务以纯 JS 打包产物运行，不依赖 better-sqlite3 / `sqlite3` CLI。
 - **数据 / 运行时**：新增缓存表（迁移兼容现有 `database.sqlite`）；缓存上限 10000 条、TTL 30 天，按 `last_used_at` 淘汰；不新增业务记录。
