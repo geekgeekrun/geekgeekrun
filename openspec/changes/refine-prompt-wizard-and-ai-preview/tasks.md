@@ -1,6 +1,9 @@
 ## 0. 归档前置（跨变更协调）
 
-- [ ] 0.1 归档前改正旧 delta：`add-prompt-and-filter-tooling` 的「Prompt 生成向导」改步骤顺序（工作经验先于薪资）、工作经验多选、实习联动与活跃度初值；`add-ai-filter-verification` 的入口位置由「列表上方」改为左下角浮窗，并补卡片/详情标签结构。验证：`openspec validate --changes --strict` 通过且两份 delta 与本文不冲突
+- [x] 0.1 归档前改正旧 delta：`add-prompt-and-filter-tooling` 的「Prompt 生成向导」改步骤顺序（工作经验先于薪资）、工作经验多选、实习联动与活跃度初值；`add-ai-filter-verification` 的入口位置由「列表上方」改为左下角浮窗，并补卡片/详情标签结构。验证：`openspec validate --changes --strict` 通过且两份 delta 与本文不冲突。
+  > 2026-11-22 完成：两份 delta 的步骤顺序、工作经验多选与浮窗入口已改。活跃度初值旧 delta
+  > 未描述（不冲突）；卡片/详情标签旧 delta 只保留状态集合这一粗粒度约定，细化形态只写在
+  > 本变更里，避免同一行为写两遍。
 
 ## 1. Prompt 生成向导改为模态独立窗口
 

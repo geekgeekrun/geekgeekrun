@@ -58,6 +58,7 @@
 | KI-39 | 🟡 低 | 正则模式下职位详情仍展示缓存里的 AI 判定区块 | FIXED（2026-11-22） | `refine-prompt-wizard-and-ai-preview` |
 | KI-40 | 🟡 低 | 「不合适」原因里的职位项引用职位名称（含公司/地点后缀），应为职位类型 | FIXED（2026-11-22） | `refine-prompt-wizard-and-ai-preview` |
 | KI-41 | 🟡 低 | mock 页首屏 `previewFor(null)` 渲染报错，导致 ref 初始化被跳过 | FIXED（2026-11-22） | `refine-prompt-wizard-and-ai-preview` |
+| KI-42 | 🟠 中高 | 禁止 Esc 关闭模态框后，历史/收藏抽屉的 E2E helper 仍按 Esc 关抽屉，相关用例会超时失败；模态框不变量承诺的代表 E2E 也随向导改独立窗口被删且未补 | FIXED（2026-11-22） | `harden-modal-dismissal` |
 
 > KI-6 ~ KI-8 由 `add-testing-infrastructure` 变更编写单测时发现，当时**用测试锁定现状**（断言当前行为，未改产品源码）。KI-5 亦在该变更中被单测复现确认。
 > 2026-09-27 修复这几条时，那些「锁定现状」的断言已一并改为断言修复后的行为——否则它们会把缺陷永久钉住。
@@ -829,3 +830,20 @@
   `stickyBar` 的 ref 在 `mounted` 后的 `nextTick` 里仍不可用，吸顶高度变量没被写入。
 - **修复**：`previewFor` 对空值返回 `null`；吸顶观察改为 `nextTick` 后初始化并做空值保护。
 - **验证**：首屏控制台无渲染报错；详情吸顶偏移量实测正确。
+
+### KI-42 · 模态框 Esc 收紧后 E2E 与开关规范脱节 🟠 · ✅ FIXED（2026-11-22）
+
+- **位置**：`e2e/auto-chat-config.spec.ts` 的 `closeAssetDrawer()` 与向导的模态框用例；
+  `FilterAssetDrawer.vue`。
+- **现象**：抽屉已声明 `:close-on-press-escape="false"`，但 `closeAssetDrawer()` 仍按 Esc
+  并断言抽屉隐藏——历史/收藏相关的 9 条用例都会在隐藏断言上超时。同时，唯一一条
+  「点击遮罩 / 按 Esc 不关闭」的 E2E 开在 Prompt 向导的 `el-dialog` 上，向导改成独立
+  Electron 窗口后该用例被删除，替代用例一直没补，规范里承诺的 E2E 兜底落空。
+- **根因**：两次并发会话各自改动——模态框会话收紧 Esc 并只补了静态扫描；向导会话删掉
+  依赖旧形态的 E2E 时没有迁到其它对话框；随后归档的 `add-modal-close-guard` 写入了
+  「E2E 至少覆盖一个对话框」，但没人补回。
+- **修复**：`closeAssetDrawer()` 改为点击抽屉标题栏关闭按钮，并补「按 Esc 仍可见」断言；
+  新增用例「模态框：点击遮罩或按 Esc 都不会关闭，点取消才关闭」，以职位类型选择对话框
+  （仍是 `el-dialog`、不依赖模型/网络）为代表链路。
+- **验证**：定向 E2E 4 条通过（模态框 1 条、抽屉相关 3 条）；静态扫描 2 passed；
+  `openspec validate --all --strict` 27/27。
