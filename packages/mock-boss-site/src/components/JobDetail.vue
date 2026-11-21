@@ -176,11 +176,8 @@ export default {
       const decision = state.decision
       if (!decision) return '待AI评估'
       if (state.stage === 'list' && decision.status === 'match') return '待详情评估'
-      if (decision.status === 'match') {
-        return decision.matchScore >= 0
-          ? `AI 通过（${decision.matchScore}）`
-          : 'AI 通过'
-      }
+      // 匹配度单独一行展示，标题里不再重复括号分数
+      if (decision.status === 'match') return 'AI 通过'
       return '信息不足'
     },
     aiMismatchReasonLabel() {
