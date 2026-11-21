@@ -307,6 +307,7 @@ describe('PromptWizardPanel', () => {
       expect(vm.state.expKinds).toEqual([])
       expect(wrapper.text()).toContain('不筛选，无论标什么经验都可以')
       expect(wrapper.text()).toContain('将描述为：不筛选，无论标什么经验都可以')
+      expect(wrapper.find('.wizard-exp__divider').exists()).toBe(true)
       const inputs = wrapper.findAllComponents({ name: 'ElInputNumber' })
       expect(inputs[0].props('disabled')).toBe(true)
       expect(inputs[1].props('disabled')).toBe(true)
@@ -321,7 +322,9 @@ describe('PromptWizardPanel', () => {
       await flushPromises()
       expect(wrapper.text()).not.toContain('快速填入：')
       expect(wrapper.text()).not.toContain('实习')
-      expect(wrapper.text()).toContain('将描述为：不筛选，无论标什么经验都可以')
+      // 勾选「不筛选」时连「将描述为」和分割线都不展示
+      expect(wrapper.text()).not.toContain('将描述为：')
+      expect(wrapper.find('.wizard-exp__divider').exists()).toBe(false)
       expect(vm.state.salaryTypeList).toEqual([1])
     })
 

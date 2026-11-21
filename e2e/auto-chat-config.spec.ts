@@ -1102,11 +1102,16 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
 
     // 勾选「不筛选」后隐藏其余内容，取消后恢复
     const noFilterCheckbox = wizard.locator('.wizard-exp__nofilter')
+    await expect(wizard.locator('.wizard-exp__divider')).toHaveCount(1)
     await noFilterCheckbox.click()
     await expect(wizard).not.toContainText('快速填入：')
-    await expect(wizard).toContainText('将描述为：不筛选，无论标什么经验都可以')
+    await expect(wizard).not.toContainText('将描述为：')
+    // 下方没有内容时分割线也隐藏
+    await expect(wizard.locator('.wizard-exp__divider')).toHaveCount(0)
     await noFilterCheckbox.click()
     await expect(wizard).toContainText('快速填入：')
+    await expect(wizard).toContainText('将描述为：在校生（实习岗位）、应届生')
+    await expect(wizard.locator('.wizard-exp__divider')).toHaveCount(1)
 
     // 勾了实习 → 薪资的按日计薪自动勾选且不可取消
     await wizard.getByRole('button', { name: '下一步' }).click()

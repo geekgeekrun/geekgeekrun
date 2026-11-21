@@ -49,18 +49,9 @@
             <el-checkbox v-model="state.expNoFilter" class="wizard-exp__nofilter"
               >不筛选，无论标什么经验都可以</el-checkbox
             >
+            <!-- 下方没有可选内容时（勾选不筛选），分割线也一起隐藏 -->
+            <div v-if="!state.expNoFilter" class="wizard-exp__divider"></div>
             <template v-if="!state.expNoFilter">
-              <div class="wizard-exp__presets">
-                <span class="wizard-field__hint">快速填入：</span>
-                <el-tag
-                  v-for="preset in EXP_PRESETS"
-                  :key="preset.label"
-                  class="wizard-chip"
-                  :effect="isExpPresetActive(preset) ? 'dark' : 'plain'"
-                  @click="applyExpPreset(preset)"
-                  >{{ preset.label }}</el-tag
-                >
-              </div>
               <el-checkbox-group v-model="state.expKinds" class="wizard-exp__kinds">
                 <div v-for="kind in EXP_KINDS" :key="kind.value" class="wizard-exp__option">
                   <el-checkbox :value="kind.value">{{ kind.label }}</el-checkbox>
@@ -101,8 +92,21 @@
                   </div>
                 </div>
               </el-checkbox-group>
+              <div class="wizard-exp__presets">
+                <span class="wizard-field__hint">快速填入：</span>
+                <el-tag
+                  v-for="preset in EXP_PRESETS"
+                  :key="preset.label"
+                  class="wizard-chip"
+                  :effect="isExpPresetActive(preset) ? 'dark' : 'plain'"
+                  @click="applyExpPreset(preset)"
+                  >{{ preset.label }}</el-tag
+                >
+              </div>
             </template>
-            <div class="wizard-field__summary">将描述为：{{ expSummary }}</div>
+            <div v-if="!state.expNoFilter" class="wizard-field__summary">
+              将描述为：{{ expSummary }}
+            </div>
           </section>
         </template>
 
@@ -981,6 +985,11 @@ defineExpose({ state, step, next, finish, reviewPrompt })
 .wizard-exp__nofilter {
   margin-bottom: 8px;
 }
+.wizard-exp__divider {
+  height: 1px;
+  margin: 4px 0 12px;
+  background: var(--el-border-color-lighter);
+}
 .wizard-exp__kinds {
   display: flex;
   flex-direction: column;
@@ -1020,7 +1029,8 @@ defineExpose({ state, step, next, finish, reviewPrompt })
 .wizard-chip {
   cursor: pointer;
   user-select: none;
-  &:hover {
+  // 选中态是深色底白字，悬停时不能再把文字染成主色，否则蓝底蓝字看不见
+  &:not(.el-tag--dark):hover {
     border-color: var(--el-color-primary);
     color: var(--el-color-primary);
   }
