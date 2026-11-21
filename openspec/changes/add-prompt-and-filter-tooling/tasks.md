@@ -67,18 +67,16 @@
 > 2026-11-07：`FilterMatchTestDialog` 与对应 IPC 已在 `28cdf6d8` 删除（避免第二套判定与失真预置数据）；
 > 本节任务不再实施，AI 验证由 `add-ai-filter-verification` 的 mock 预览承接。
 
-- [ ] 7.1 新增测试职位来源：从 `jobLibrary` 读取已抓取职位、加载本地预置 fixture；支持多选组合，断言不写数据库
-- [ ] 7.2 在 UI 主进程实现正则评估服务：接收当前表单配置 + 选中职位，走 `filter-evaluator`；先完成纯本地、不出网的测试窗口
-- [ ] 7.3 实现 AI 测试受控路径：用户点击“AI 测试”先弹窗确认消耗额度，确认后才调用 LLM；缺少模型时引导配置并取消
-- [ ] 7.4 实现测试窗口 UI：逐条展示匹配/不匹配与主要原因，AI 测试按钮明确标注消耗额度
-- [ ] 7.5 验证测试为只读：不创建 `mark_as_not_suit_log`/`chat_startup_log`、不启动任务、不调用 BOSS 页面；补单测/IPC 测试
-- [ ] 7.6 用同一份 fixture 比对测试窗口结果与自动开聊评估结果，断言口径一致
+原计划的 7.1–7.6（测试职位来源、主进程评估服务、AI 测试受控路径、测试窗口 UI、只读校验、
+与自动开聊的口径比对）随该入口一并作废，不再作为可勾选任务，避免进度数字永远停在 63/70。
+
+
 
 ## 8. 验收
 
 - [x] 8.1 `pnpm test:unit` 全绿、`pnpm test:coverage` 不低于 80%、`pnpm verify` 与类型棘轮不超基线
 - [x] 8.2 `pnpm --filter geekgeekrun-ui build` 通过；`build:unpack` + `auto-chat-config.spec.ts` / `common-job-condition.spec.ts` 已在 macOS 本机通过（Windows 专项仍待 Windows 验收）
-- [ ] 8.3 手工走查：正则→Prompt→向导→反向生成→收藏/回填→匹配测试完整闭环；确认取消/失败不写配置、不写数据库
+- [ ] 8.3 手工走查：正则→Prompt→向导→反向生成→收藏/回填完整闭环；确认取消/失败不写配置、不写数据库
 - [x] 8.4 `openspec validate add-prompt-and-filter-tooling --strict` 通过，任务勾选与实现一致
 
 ## 9. 职位类型枚举（增量）
@@ -110,3 +108,11 @@
 - [x] 11.8 步骤条改为左侧纵向排列（对话框加宽到 1000px，标题/说明不换行，已完成步骤显示蓝色对勾）；经验选项改为纵向单选列表，「输入年限」的输入框与选项同一行；正文超高时内容区滚动、页脚始终可见。验证：打包后向导 E2E 5 条通过，截图确认布局
 - [x] 11.9 经验页新增默认项「不筛选，无论标什么经验都可以」；输入年限两侧为 0 时等价不筛选并显示该摘要；「经验不限」生成对应条件、摘要显示「经验不限」。验证：单测（生成器 + 向导）109 条、打包后向导 E2E 通过
 - [x] 11.10 活跃度步骤未选择范围时，摘要改为「将描述为：不筛选活跃度」（与其他步骤的摘要样式一致）
+
+## 12. 归档前置（跨变更协调）
+
+- [ ] 12.1 归档前与 `add-multi-pay-cycle-salary-support` 合并 `data-persistence` 的
+  「实体与表结构」：表数量、`JobInfo.salaryType`、「同时保留原始 `salaryDesc`」、
+  `FilterHistory`/`FilterFavorite` 必须出现在同一版里。两份变更各自 `MODIFIED` 了这条
+  requirement，谁后归档谁整块覆盖，会静默丢掉对方新增的列/表。验证：两份 delta 的该
+  requirement 逐字一致，`openspec validate --all --strict` 通过。

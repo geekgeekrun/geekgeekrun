@@ -105,7 +105,11 @@ filter_history / filter_favorite
 - 正则 content 按字段名存，回填时只写存在的键，未出现的字段保持原值；
 - 界面不直接开库，统一经守护进程端点。
 
-### D6 · 匹配测试走“界面主进程评估”，首期只做正则模式
+### D6 · 匹配测试走“界面主进程评估”，首期只做正则模式（该入口已下线）
+
+> 2026-11-07：`FilterMatchTestDialog` 与对应 IPC 已在 `28cdf6d8` 删除，本决策只作历史记录；
+> 职位筛选的验证改由 `add-ai-filter-verification` 的 mock 预览承担。下方 `filter-evaluator.mjs`
+> 仍保留并被自动开聊与规则生成复用，其余“测试窗口”部分不再实施。
 
 - 新增纯函数 `filter-evaluator.mjs`：输入职位 + 当前配置，输出 `{matched, reasons[]}`；覆盖城市、薪资、经验、学历、公司、职位名称/类型/描述正则、活跃度；
 - 从自动开聊主循环抽取这些判断并让两侧共用（先做等价性测试，再删旧实现）；
@@ -123,7 +127,7 @@ filter_history / filter_favorite
   - `PromptAuthoringPanel`（生成草稿/向导/大模型生成筛选条件）；
   - `FilterHistoryPanel` / `FilterFavoritePanel`（Prompt 与正则两个视角）；
   - `NotSuitStrategyCard`（独立标注 Card）；
-  - `FilterMatchTestDialog`（匹配测试）。
+  - ~~`FilterMatchTestDialog`（匹配测试）~~——已在 `28cdf6d8` 删除，不再属于本变更。
 - 纯函数：
   - `filter-prompt-builder.mjs`（表单 → Prompt；向导 → Prompt）；
   - `filter-evaluator.mjs`（职位 + 配置 → 结果/原因）；

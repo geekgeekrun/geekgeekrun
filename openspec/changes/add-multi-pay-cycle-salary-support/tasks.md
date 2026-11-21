@@ -75,3 +75,10 @@
 - 2026-11-18 工作经验特殊匹配：在校生 -> `x天/周 x个月`，应届生 -> `在校/应届`，其它按字面；统一用于 evaluator、worker、预览，并补单测/预览契约/E2E。
 - 2026-11-18 修正：BOSS 薪酬没有面议；已删除面议/薪资无法解析的专用分支、原因码、测试数据与 mock 案例，并在 CLAUDE.md 与 specs 记录该结论。
 - 配置页的 `el-input-number` 在 Element Plus 2.8 中 `aria-disabled` 只在 `onMounted` 写入；配置页与向导都用 `:key` 在勾选状态变化时重挂载输入框。
+
+## 归档前置（2026-11-22 补记）
+
+- [ ] 与 `add-prompt-and-filter-tooling` 合并 `data-persistence` 的「实体与表结构」后再归档：
+  本变更写了 `salaryType` 与「同时保存原始 `salaryDesc`」，对方写了 `FilterHistory`/
+  `FilterFavorite` 与更新后的表数；两份都是 `MODIFIED`，后归档方会整块覆盖，需先合出一份
+  逐字一致的全文。验证：`openspec validate --all --strict` 通过且两份 delta 一致。

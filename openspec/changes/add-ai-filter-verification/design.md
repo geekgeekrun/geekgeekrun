@@ -101,6 +101,7 @@ daemon 侧新增只读端点，用数据库连接执行与 mock 现有 SQL 等�
 - 详情阶段字段：`company, jobName, positionName, postDescription, activeTimeDesc, experience, degree, salary, city`；
 - `decision_json` 与 `normalizeListDecision` / `normalizeDetailDecision` 的输出同构，不含 `thinkingContent`，也不含任何凭据；`unknown` 也会写入缓存，避免同一职位反复请求。业务侧 `ai_match_record` 仍按原规则不落 `unknown`。
 - `LLM_FILTER_PROMPT_VERSION` 由 `llm-job-filter.mjs` 提供。只改 system 判定口径、不改用户 Prompt 时，旧判定必须失效；该版本随 `fix-ai-salary-interval-semantics` 引入，改口径时递增。
+- 规范层面的版本语义只写在 `fix-ai-salary-interval-semantics` 的 data-persistence requirement「AI 验证缓存的判定口径版本」里；本变更的 data-persistence delta 只描述表结构、容量与读写，不再重复定义版本，避免两份变更归档后留下两条同义 requirement。
 
 端点（均走 daemon 的 Bearer token）：
 
