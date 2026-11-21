@@ -205,8 +205,8 @@ Electron 主进程 MUST 以 `packages/ui/src/main/index.ts` 为单一入口：�
   `closeOnPressEscape: false`；
 - 该约束对新增模态框默认生效；确有产品需求要放开时，MUST 走规范变更记录，不得只在代码里去掉属性。
 
-回归 MUST 由两层守住：静态扫描覆盖全部对话框模板与 `ElMessageBox` 调用，E2E 至少覆盖一个
-对话框的遮罩点击不关闭。
+回归 MUST 由两层守住：静态扫描 `packages/ui/src/main/utils/modal-overlay-close.test.ts` 覆盖
+全部对话框模板与 `ElMessageBox` 调用；E2E 至少覆盖一个真实对话框的遮罩点击与按 Esc 不关闭。
 
 #### Scenario: 点击遮罩不关闭对话框
 
@@ -225,3 +225,9 @@ Electron 主进程 MUST 以 `packages/ui/src/main/index.ts` 为单一入口：�
 - **WHEN** 用户点击对话框的「取消」或「关闭」按钮
 - **THEN** 对话框 SHALL 关闭
 - **AND** 关闭行为 MUST 只由该显式操作触发
+
+#### Scenario: 新增模态框被静态扫描拦住
+
+- **WHEN** 新增的 dialog / drawer 缺少任一关闭属性，或新增的 MessageBox 调用缺少任一选项
+- **THEN** `modal-overlay-close.test.ts` MUST 失败并指出文件与缺失项
+- **AND** 不得只靠 code review 发现
