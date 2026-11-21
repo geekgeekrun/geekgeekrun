@@ -553,7 +553,7 @@
                 按页面薪酬文案的计时方式分别设置；未勾选的计薪方式不会投递。每种方式独立比较，不跨单位换算。
                 AI 匹配模式下这些设置只作为生成 Prompt 的素材，运行时交给模型判断。
               </div>
-              <el-form-item prop="expectSalaryTypeList" mb10px>
+              <el-form-item prop="expectSalaryTypeList" class="salary-type-form-item" mb10px>
                 <div w-full>
                   <div font-size-12px mb6px>要投递的计薪方式（至少选择一项）</div>
                   <el-checkbox-group
@@ -2306,6 +2306,12 @@ const handleBlockCompanyNameRegExpTemplateClicked =
   .job-detail-filter-wrap .el-form-item__error,
   .block-company-filter-wrap .el-form-item__error {
     position: static;
+    word-break: break-word;
+  }
+  // 薪资组的提示落在最后一个计薪方式的输入行下面，绝对定位会压在输入项上
+  .salary-type-form-item .el-form-item__error {
+    position: static;
+    margin-top: 10px;
     word-break: break-word;
   }
   .job-source-form-item {
