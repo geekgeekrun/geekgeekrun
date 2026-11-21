@@ -348,6 +348,81 @@ function previewRegexJob(
   }
 }
 
+/** AI 判定的原因类别 → 脚本里对应字段的标记策略 */
+const AI_REASON_CONDITION_MAP = {
+  company: 'companyName',
+  active: 'active',
+  city: 'city',
+  experience: 'workExp',
+  salary: 'salary',
+  education: 'jobDetail',
+  jobDetail: 'jobDetail',
+  other: 'jobDetail'
+}
+
+function markStrategyOfCondition(config, condition) {
+  switch (condition) {
+    case 'companyName':
+      return config.blockCompanyNameRegMatchStrategy
+    case 'active':
+      return config.jobNotActiveStrategy
+    case 'city':
+      return config.expectCityNotMatchStrategy
+    case 'workExp':
+      return config.expectWorkExpNotMatchStrategy
+    case 'salary':
+      return config.expectSalaryNotMatchStrategy
+    case 'jobDetail':
+    default:
+      return config.jobNotMatchStrategy
+  }
+}
+
+/**
+ * AI 判定 → 卡片处置，口径与脚本一致：match 才开聊；mismatch 只有 Prompt 要求
+ * 标记、且该原因对应字段的策略确实是 BOSS/本地标记时才进详情标记，否则原地
+ * 跳过；unknown 不臆测，直接跳过。列表阶段 match 还要等详情复核，先不给处置。
+ *
+ * @returns {null | {action: 'chat'|'mark'|'skip', willOpenDetail: boolean|null, ...}}
+ */
+export function buildAiDisposition(state, config = readBossConfig(), listMode = 'expect') {
+  const decision = state?.decision
+  if (!decision) return null
+  if (decision.status === 'match') {
+    if (state.stage !== 'detail') return null
+    return { action: 'chat', willOpenDetail: true, markOp: null, reasons: [] }
+  }
+  if (decision.status !== 'mismatch') {
+    // 信息不足：详情阶段已经打开过详情，列表阶段直接跳过
+    return { action: 'skip', willOpenDetail: state.stage === 'detail', markOp: null, reasons: [] }
+  }
+
+  const condition = AI_REASON_CONDITION_MAP[decision.reasonType] ?? 'jobDetail'
+  const strategy = markStrategyOfCondition(config, condition)
+  if (!decision.shouldMarkNotSuit || !hasMarkStrategy(strategy)) {
+    return { action: 'skip', willOpenDetail: state.stage === 'detail', markOp: null, reasons: [] }
+  }
+
+  const effectiveMarkOp =
+    strategy === MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_BOSS && listMode !== 'expect'
+      ? MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_LOCAL
+      : strategy
+  const markReasonCode = NOT_SUIT_CONDITION_REASON_MAP[condition]
+  return {
+    action: 'mark',
+    willOpenDetail: true,
+    markOp: effectiveMarkOp,
+    configuredMarkOp: strategy,
+    markCondition: condition,
+    markConditionLabel: MARK_CONDITION_LABELS[condition] ?? condition,
+    markReasonCode,
+    markReasonLabel: MARK_REASON_LABELS[markReasonCode] ?? '',
+    markOpLabel: MARK_OP_LABELS[effectiveMarkOp] ?? '',
+    markOpFallbackNote: effectiveMarkOp === strategy ? null : MARK_OP_FALLBACK_NOTE,
+    reasons: []
+  }
+}
+
 /**
  * @param {Array<{listItem: object, detail: object}>} jobs
  * @param {object} [config]

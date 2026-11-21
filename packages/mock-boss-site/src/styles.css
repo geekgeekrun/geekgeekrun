@@ -1320,12 +1320,19 @@ input {
 }
 
 .mock-footer {
-  max-width: 1280px;
-  margin: 0 auto;
-  padding: 0 24px 30px;
+  /* 只改配色：深色底 + 白字。文字仍在原位置居中，不改内边距与高度 */
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  /* 列表滚完后还有一段可滚动空间，方便确认页面确实到底 */
+  min-height: 250px;
+  padding: 24px 24px 30px;
   display: flex;
+  align-items: flex-start;
+  justify-content: center;
   gap: 18px;
-  color: var(--text-muted);
+  background: #0f3a3a;
+  color: #fff;
   font-size: 12px;
 }
 
@@ -1350,17 +1357,79 @@ input {
   cursor: pointer;
 }
 
+/* AI 验证工具条：固定在左下角的浮窗，可折叠成一行标题 */
 .ai-verify-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin: 0 0 12px;
+  position: fixed;
+  left: 24px;
+  bottom: 24px;
+  z-index: 200;
+  width: 380px;
+  max-width: calc(100vw - 48px);
   padding: 10px 14px;
   background: #fff;
   border: 1px solid #e5e7eb;
-  border-radius: 8px;
+  border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.16);
   font-size: 13px;
   color: #374151;
+}
+
+.ai-verify-toolbar.is-collapsed {
+  width: auto;
+}
+
+.ai-verify-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ai-verify-title {
+  font-weight: 600;
+  color: #111827;
+}
+
+.ai-verify-toggle {
+  margin-left: auto;
+  padding: 2px 8px;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  background: #f9fafb;
+  color: #374151;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.ai-verify-toggle:hover {
+  background: #f3f4f6;
+}
+
+.ai-verify-body {
+  margin-top: 10px;
+}
+
+.ai-verify-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.ai-verify-cache-option {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 8px;
+  color: #4b5563;
+  cursor: pointer;
+  user-select: none;
+}
+
+.ai-verify-cache-option input {
+  width: 14px;
+  height: 14px;
+  cursor: pointer;
 }
 
 .ai-verify-selected {
@@ -1398,7 +1467,7 @@ input {
 }
 
 .ai-verify-banner {
-  margin: 0 0 12px;
+  margin: 10px 0 0;
   padding: 8px 14px;
   border-radius: 6px;
   background: #fff7e6;
@@ -1473,7 +1542,7 @@ input {
 }
 
 .ai-verification-detail {
-  margin: 0 0 12px;
+  margin: 10px 0 12px;
   padding: 12px 16px;
   border: 1px solid #e5e7eb;
   border-radius: 8px;
@@ -1491,4 +1560,26 @@ input {
 .ai-verification-detail p {
   margin: 4px 0;
   line-height: 1.6;
+}
+
+.ai-verification-thinking {
+  margin-top: 8px;
+  font-size: 12px;
+  color: #6b7280;
+}
+
+.ai-verification-thinking summary {
+  cursor: pointer;
+}
+
+.ai-verification-thinking pre {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  max-height: 240px;
+  overflow: auto;
+  white-space: pre-wrap;
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  font-family: inherit;
 }

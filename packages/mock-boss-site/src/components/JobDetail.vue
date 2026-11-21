@@ -31,8 +31,15 @@
           <strong>原因：</strong>{{ aiVerification.decision.reason }}
         </p>
         <p v-if="aiVerification.decision?.matchScore >= 0">
-          <strong>匹配度：</strong>{{ aiVerification.decision.matchScore }}
+          <strong>AI匹配度：</strong>{{ aiVerification.decision.matchScore }}%
         </p>
+        <details
+          v-if="aiVerification.decision?.thinkingContent"
+          class="ai-verification-thinking"
+        >
+          <summary>查看深度思考</summary>
+          <pre>{{ aiVerification.decision.thinkingContent }}</pre>
+        </details>
       </div>
 
       <div class="job-detail-body">

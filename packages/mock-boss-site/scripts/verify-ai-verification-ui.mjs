@@ -141,6 +141,10 @@ async function main() {
       (await page.$$('.ai-select-box')).length >= 2,
       'AI 模式下职位卡片应显示多选框'
     )
+    assert(
+      await page.$eval('.ai-verify-cache-option input', (el) => el.checked),
+      '「使用缓存数据」应默认勾选'
+    )
 
     const boxes = await page.$$('.ai-select-box input')
     await boxes[0].click()
@@ -183,6 +187,20 @@ async function main() {
       (await page.$eval('.ai-verify-selected', (el) => el.textContent.trim())) ===
         '已选 2 个',
       '验证过程中应保留选择'
+    )
+
+    // 卡片标签与正则模式一致：先看 AI 匹配度，再看处置；详情见解不落在卡片上
+    await waitFor(
+      async () => {
+        const texts = await page.$$eval('.job-card-box', (cards) =>
+          cards.map((card) => card.textContent ?? '')
+        )
+        return texts.some(
+          (text) => text.includes('AI匹配度：92%') && text.includes('🍀 开聊')
+        )
+      },
+      '详情判定通过后卡片应显示 AI匹配度 与开聊处置',
+      30000
     )
 
     // Prompt 变化：旧结果回到待验证，出现提示，选择仍保留

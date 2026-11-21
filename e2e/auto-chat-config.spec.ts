@@ -2163,6 +2163,25 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
       timeout: 30_000
     })
 
+    // AI 验证工具条固定在左下角，支持折叠与展开
+    const aiToolbar = previewWindow.locator('.ai-verify-toolbar')
+    await expect(aiToolbar).toHaveCSS('position', 'fixed')
+    const toolbarMetrics = await previewWindow.evaluate(() => {
+      const el = document.querySelector('.ai-verify-toolbar') as HTMLElement
+      const rect = el.getBoundingClientRect()
+      return {
+        left: Math.round(rect.left),
+        bottomGap: Math.round(window.innerHeight - rect.bottom)
+      }
+    })
+    expect(toolbarMetrics.left).toBeLessThan(80)
+    expect(toolbarMetrics.bottomGap).toBeLessThan(80)
+    await expect(aiToolbar.locator('.ai-verify-cache-option input')).toBeChecked()
+    await aiToolbar.getByRole('button', { name: '收起' }).click()
+    await expect(aiToolbar.locator('.ai-verify-body')).toBeHidden()
+    await aiToolbar.getByRole('button', { name: '展开' }).click()
+    await expect(aiToolbar.locator('.ai-verify-body')).toBeVisible()
+
     // 预览窗口默认隐藏菜单栏，页头换成本地 Mock 品牌并去掉 BOSS 导航与说明条
     const previewWindowHandle = await app.browserWindow(previewWindow)
     expect(await previewWindowHandle.evaluate((win) => win.isMenuBarVisible())).toBe(false)

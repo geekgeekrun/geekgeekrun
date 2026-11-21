@@ -56,36 +56,6 @@
     <div class="job-recommend-result">
       <div class="recommend-result-inner">
         <div class="recommend-result-job">
-          <div v-if="aiMode" class="ai-verify-toolbar">
-            <span class="ai-verify-selected">已选 {{ selectedCount }} 个</span>
-            <a class="ai-verify-link" href="javascript:;" @click.prevent="selectAllVisible"
-              >全选当前列表</a
-            >
-            <a class="ai-verify-link" href="javascript:;" @click.prevent="clearSelection">清空</a>
-            <button
-              class="ai-verify-button"
-              :disabled="!selectedCount || verificationRunning"
-              @click.prevent="openVerificationConfirm"
-            >
-              AI 验证所选
-            </button>
-            <span v-if="verificationRunning" class="ai-verify-progress">
-              验证中 {{ verificationTask.counts.done }}/{{ verificationTask.counts.total }}
-            </span>
-            <a
-              v-if="verificationRunning"
-              class="ai-verify-link"
-              href="javascript:;"
-              @click.prevent="cancelVerification"
-              >取消</a
-            >
-          </div>
-          <div v-if="aiMode && promptChanged" class="ai-verify-banner">
-            Prompt 已变更，之前的验证结果需要重新验证
-          </div>
-          <div v-if="verificationError" class="ai-verify-banner ai-verify-error">
-            {{ verificationError }}
-          </div>
           <div class="job-list-container">
             <ul class="rec-job-list">
               <div
@@ -137,21 +107,44 @@
                     <div v-if="previewFor(job)" class="job-card-preview">
                       <template v-if="preview.mode === 'ai'">
                         <template v-if="aiStateFor(job)">
-                          <span class="mock-tag" :class="aiStateClass(aiStateFor(job))">
-                            {{ aiStateText(aiStateFor(job)) }}
+                          <span class="mock-tag" :class="aiScoreClass(aiStateFor(job))">
+                            AI匹配度：{{ aiScoreText(aiStateFor(job)) }}
                           </span>
                           <span v-if="aiStateFor(job).cached" class="mock-tag mock-tag-muted"
                             >来自缓存</span
                           >
+                          <template v-if="aiDispositionFor(job)">
+                            <span
+                              class="mock-tag"
+                              :class="actionTagClass(aiDispositionFor(job))"
+                            >
+                              {{ actionTagText(aiDispositionFor(job)) }}
+                            </span>
+                            <span
+                              v-if="aiDispositionFor(job).markConditionLabel"
+                              class="mock-tag mock-tag-mark"
+                            >
+                              不合适依据：{{ aiDispositionFor(job).markConditionLabel }} → 记为：{{
+                                aiDispositionFor(job).markReasonLabel
+                              }}
+                            </span>
+                            <span
+                              v-if="aiDispositionFor(job).markOpLabel"
+                              class="mock-tag mock-tag-mark"
+                            >
+                              不合适处置：{{ aiDispositionFor(job).markOpLabel }}
+                            </span>
+                            <span
+                              v-if="aiDispositionFor(job).markOpFallbackNote"
+                              class="mock-tag mock-tag-detail"
+                            >
+                              {{ aiDispositionFor(job).markOpFallbackNote }}
+                            </span>
+                          </template>
                           <span
-                            v-if="aiStateFor(job).decision?.explain"
-                            class="mock-tag mock-tag-detail"
-                            >{{ aiStateFor(job).decision.explain }}</span
-                          >
-                          <span
-                            v-if="aiStateFor(job).decision?.reason"
-                            class="mock-tag mock-tag-reason"
-                            >{{ aiStateFor(job).decision.reason }}</span
+                            v-else-if="aiPendingText(job)"
+                            class="mock-tag mock-tag-info"
+                            >{{ aiPendingText(job) }}</span
                           >
                         </template>
                         <span
@@ -226,6 +219,60 @@
       </div>
     </div>
 
+    <div
+      v-if="aiMode"
+      class="ai-verify-toolbar"
+      :class="{ 'is-collapsed': verifyPanelCollapsed }"
+    >
+      <div class="ai-verify-head">
+        <span class="ai-verify-title">AI 验证</span>
+        <span class="ai-verify-selected">已选 {{ selectedCount }} 个</span>
+        <span v-if="verificationRunning" class="ai-verify-progress">
+          验证中 {{ verificationTask.counts.done }}/{{ verificationTask.counts.total }}
+        </span>
+        <button
+          type="button"
+          class="ai-verify-toggle"
+          :aria-expanded="String(!verifyPanelCollapsed)"
+          @click="verifyPanelCollapsed = !verifyPanelCollapsed"
+        >
+          {{ verifyPanelCollapsed ? '展开' : '收起' }}
+        </button>
+      </div>
+      <div v-show="!verifyPanelCollapsed" class="ai-verify-body">
+        <div class="ai-verify-actions">
+          <a class="ai-verify-link" href="javascript:;" @click.prevent="selectAllVisible"
+            >全选当前列表</a
+          >
+          <a class="ai-verify-link" href="javascript:;" @click.prevent="clearSelection">清空</a>
+          <button
+            class="ai-verify-button"
+            :disabled="!selectedCount || verificationRunning"
+            @click.prevent="openVerificationConfirm"
+          >
+            AI 验证所选
+          </button>
+          <a
+            v-if="verificationRunning"
+            class="ai-verify-link"
+            href="javascript:;"
+            @click.prevent="cancelVerification"
+            >取消</a
+          >
+        </div>
+        <label class="ai-verify-cache-option">
+          <input v-model="useCacheForVerification" type="checkbox" />
+          <span>使用缓存数据</span>
+        </label>
+        <div v-if="promptChanged" class="ai-verify-banner">
+          Prompt 已变更，之前的验证结果需要重新验证
+        </div>
+        <div v-if="verificationError" class="ai-verify-banner ai-verify-error">
+          {{ verificationError }}
+        </div>
+      </div>
+    </div>
+
     <div v-if="confirmVisible" class="ai-confirm-mask">
       <div class="ai-confirm-dialog" role="dialog" aria-modal="true">
         <h3>AI 验证所选职位</h3>
@@ -264,17 +311,6 @@ const PAGE_ENDPOINT = '/wapi/zpgeek/pc/recommend/job/list.json'
 const SEARCH_ENDPOINT = '/wapi/zpgeek/search/joblist.json'
 const DETAIL_ENDPOINT = '/wapi/zpgeek/job/detail.json'
 const ADD_FRIEND_ENDPOINT = '/wapi/zpgeek/friend/add.json'
-const AI_REASON_LABELS = {
-  company: '公司',
-  experience: '经验',
-  education: '学历',
-  salary: '薪资',
-  city: '工作地',
-  jobDetail: '职位详情',
-  active: '活跃度',
-  other: '其他'
-}
-
 async function requestJson(url, options) {
   const response = await fetch(url, {
     credentials: 'same-origin',
@@ -318,6 +354,8 @@ export default {
         aiVerification: null
       },
       selectedJobIds: [],
+      verifyPanelCollapsed: false,
+      useCacheForVerification: true,
       confirmVisible: false,
       confirmLoading: false,
       confirmPlan: {
@@ -448,35 +486,31 @@ export default {
       if (!job) return null
       return this.preview.aiVerification?.jobs?.[job.encryptJobId] ?? null
     },
-    reasonLabel(reasonType) {
-      return AI_REASON_LABELS[reasonType] ?? '其他'
+    // 与列表页「AI匹配度：N%」保持同一口径：0-100 按百分比，-1 视为未知
+    aiScoreText(state) {
+      const score = state?.decision?.matchScore
+      return typeof score === 'number' && score >= 0 ? `${score}%` : '未知'
     },
-    aiStateText(state) {
-      if (!state) return '待验证'
-      if (state.status === 'needs-detail') return '待详情验证'
-      const decision = state.decision
-      if (!decision) return '待验证'
-      if (state.stage === 'list' && decision.status === 'match') {
-        return this.verificationRunning ? '详情验证中' : '待详情验证'
-      }
-      if (decision.status === 'match') {
-        return decision.matchScore >= 0
-          ? `AI 通过（${decision.matchScore}）`
-          : 'AI 通过'
-      }
-      if (decision.status === 'mismatch') {
-        return `AI 不通过（${this.reasonLabel(decision.reasonType)}）`
-      }
-      return '信息不足'
-    },
-    aiStateClass(state) {
+    aiScoreClass(state) {
       const status = state?.decision?.status
       return {
         'mock-tag-success': status === 'match',
         'mock-tag-danger': status === 'mismatch',
-        'mock-tag-info': status === 'unknown' || state?.status === 'needs-detail',
-        'mock-tag-muted': !status
+        'mock-tag-muted': status !== 'match' && status !== 'mismatch'
       }
+    },
+    aiDispositionFor(job) {
+      if (!job) return null
+      return this.preview.aiVerification?.jobs?.[job.encryptJobId]?.disposition ?? null
+    },
+    aiPendingText(job) {
+      const state = this.aiStateFor(job)
+      if (!state) return ''
+      if (!state.decision) return state.status === 'needs-detail' ? '待详情验证' : '待验证'
+      if (state.stage === 'list' && state.decision.status === 'match') {
+        return this.verificationRunning ? '详情验证中' : '待详情验证'
+      }
+      return ''
     },
     async openVerificationConfirm() {
       if (!this.selectedCount) return
@@ -487,7 +521,10 @@ export default {
         const data = await requestJson('/mock/ai-filter-verification/preflight', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ jobIds: this.selectedJobIds })
+          body: JSON.stringify({
+            jobIds: this.selectedJobIds,
+            useCache: this.useCacheForVerification
+          })
         })
         this.confirmPlan = {
           total: data?.total ?? this.selectedCount,
@@ -510,7 +547,11 @@ export default {
         await requestJson('/mock/ai-filter-verification', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ jobIds: this.selectedJobIds, scope: 'full' })
+          body: JSON.stringify({
+            jobIds: this.selectedJobIds,
+            scope: 'full',
+            useCache: this.useCacheForVerification
+          })
         })
         this.confirmVisible = false
         this.promptChanged = false

@@ -214,11 +214,11 @@ export function createAiFilterVerificationService({
     }
   }
 
-  async function preflight(context, jobs) {
+  async function preflight(context, jobs, useCache = true) {
     let cachedCount = 0
     let listRequestCount = jobs.length
     let detailCalls = 0
-    if (cacheClient) {
+    if (useCache && cacheClient) {
       try {
         const entries = buildEntries(jobs, context, 'list')
         const cached = await cacheClient.getMany(entries)
@@ -259,7 +259,7 @@ export function createAiFilterVerificationService({
           prompt: context.prompt,
           request,
           cacheClient,
-          cacheEnabled: true,
+          cacheEnabled: task.useCache !== false,
           logger
         })
         task.counts.cached += result.cachedCount
@@ -302,7 +302,7 @@ export function createAiFilterVerificationService({
             prompt: context.prompt,
             request,
             cacheClient,
-            cacheEnabled: true,
+            cacheEnabled: task.useCache !== false,
             logger
           })
           task.jobs[jobId] = {
@@ -346,11 +346,11 @@ export function createAiFilterVerificationService({
   }
 
   return {
-    async preflight({ jobIds } = {}) {
+    async preflight({ jobIds, useCache = true } = {}) {
       const context = currentContext()
       const resolved = resolveJobs(context, jobIds)
       if (resolved.error) return { error: resolved.error }
-      const plan = await preflight(context, resolved.jobs)
+      const plan = await preflight(context, resolved.jobs, useCache !== false)
       return {
         promptHash: context.promptHash,
         total: resolved.jobs.length,
@@ -358,16 +358,17 @@ export function createAiFilterVerificationService({
       }
     },
 
-    async createTask({ jobIds, scope = 'full' } = {}) {
+    async createTask({ jobIds, scope = 'full', useCache = true } = {}) {
       const context = currentContext()
       const resolved = resolveJobs(context, jobIds)
       if (resolved.error) return { error: resolved.error }
       const jobs = resolved.jobs
 
+      const useCacheEnabled = useCache !== false
       const signature = `${context.promptHash}|${jobs
         .map((job) => job.listItem.encryptJobId)
         .sort()
-        .join(',')}|${scope}`
+        .join(',')}|${scope}|${useCacheEnabled ? 'cache' : 'nocache'}`
       for (const task of tasks.values()) {
         if (task.status === 'running' && task.signature === signature) {
           return {
@@ -380,7 +381,7 @@ export function createAiFilterVerificationService({
         }
       }
 
-      const plan = await preflight(context, jobs)
+      const plan = await preflight(context, jobs, useCacheEnabled)
       const taskId = `ai-verify-${randomUUID()}`
       const now = new Date().toISOString()
       const task = {
@@ -389,6 +390,7 @@ export function createAiFilterVerificationService({
         promptHash: context.promptHash,
         model: context.llmConfig.model,
         scope,
+        useCache: useCacheEnabled,
         status: 'running',
         error: null,
         createdAt: now,

@@ -5,7 +5,11 @@
  * `createMockApiHandler()`，避免开发/正式两套路由漂移。
  */
 import { loadMockJobs } from './job-source.mjs'
-import { buildFilterPreview } from './filter-preview.mjs'
+import {
+  buildAiDisposition,
+  buildFilterPreview,
+  readBossConfig
+} from './filter-preview.mjs'
 import { createAiFilterVerificationService } from './ai-filter-verification.mjs'
 
 const DEFAULT_PAGE_SIZE = 10
@@ -105,7 +109,10 @@ export function createMockApiHandler({ getDataset: datasetProvider = getDataset,
         sendJson(res, 400, { code: 400, message: err instanceof Error ? err.message : String(err) })
         return true
       }
-      const result = await aiVerification.preflight({ jobIds: body?.jobIds })
+      const result = await aiVerification.preflight({
+        jobIds: body?.jobIds,
+        useCache: body?.useCache !== false
+      })
       if (result.error) {
         sendJson(res, 400, {
           code: 400,
@@ -132,7 +139,8 @@ export function createMockApiHandler({ getDataset: datasetProvider = getDataset,
       }
       const result = await aiVerification.createTask({
         jobIds: body?.jobIds,
-        scope: body?.scope === 'list' ? 'list' : 'full'
+        scope: body?.scope === 'list' ? 'list' : 'full',
+        useCache: body?.useCache !== false
       })
       if (result.error) {
         sendJson(res, 400, {
@@ -198,10 +206,16 @@ export function createMockApiHandler({ getDataset: datasetProvider = getDataset,
         const listMode = ['recommend', 'expect', 'search'].includes(modeParam)
           ? modeParam
           : 'expect'
-        const preview = buildFilterPreview(dataset.jobs, undefined, listMode)
+        const config = readBossConfig()
+        const preview = buildFilterPreview(dataset.jobs, config, listMode)
         const aiVerificationState = aiVerification
           ? await aiVerification.getPreviewState()
           : null
+        if (aiVerificationState?.jobs) {
+          for (const state of Object.values(aiVerificationState.jobs)) {
+            state.disposition = buildAiDisposition(state, config, listMode)
+          }
+        }
         sendJson(res, 200, {
           code: 0,
           message: 'Success',
