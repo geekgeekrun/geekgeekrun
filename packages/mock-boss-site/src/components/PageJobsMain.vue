@@ -816,7 +816,10 @@ export default {
         case 42:
           return `“${this.detailData?.jobInfo?.locationName ?? ''}”城市`
         case 41:
-          return `“${this.detailData?.jobInfo?.jobName ?? ''}”职位`
+          // 引号里写职位类型（positionName），不是带公司/工作地后缀的职位名称
+          return `“${
+            this.detailData?.jobInfo?.positionName ?? this.detailData?.jobInfo?.jobName ?? ''
+          }”职位`
         default:
           return content
       }
