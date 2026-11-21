@@ -52,6 +52,12 @@
 | KI-33 | 🔴 高 | 配置页保存时主进程按字段白名单写 `boss.json`，漏了 `jobFilterMatchType` / `jobFilterLlmPrompt`：选了 AI 匹配、填了 Prompt，保存后全部丢失，运行时永远走正则 | FIXED（2026-10-27） | 见正文 |
 | KI-34 | 🟡 低 | daemon 的 CORS 只放行 `GET,POST,OPTIONS`：dev 模式（页面来源 `http://localhost:5173`）下，筛选历史「删除历史」/收藏「取消收藏」的 DELETE 在 preflight 被拦 | FIXED（2026-10-27） | 见正文 |
 | KI-35 | 🟠 中高 | AI 筛选把「要求月薪 40K以上、职位 20-40K」判成薪资不符：两阶段 system 没写区间相交口径，比确定性筛选更严 | FIXED（2026-11-22） | 见正文 |
+| KI-36 | 🟠 中高 | 预览页全屏弹窗被吸顶搜索条压住：sticky 滚动容器创建独立 stacking context，遮罩与毛玻璃盖不住搜索/筛选条 | FIXED（2026-11-22） | `refine-prompt-wizard-and-ai-preview` |
+| KI-37 | 🟠 中高 | 开发态 mock 预览读库依赖 sqlite3 CLI：Windows 缺失时静默回退随包 62 条，与正式包数据不一致 | FIXED（2026-11-22） | `refine-prompt-wizard-and-ai-preview` |
+| KI-38 | 🟡 低 | Prompt 生成向导的活跃度初值固定为「不筛选」，与配置页默认「本月活跃」不一致 | FIXED（2026-11-22） | `refine-prompt-wizard-and-ai-preview` |
+| KI-39 | 🟡 低 | 正则模式下职位详情仍展示缓存里的 AI 判定区块 | FIXED（2026-11-22） | `refine-prompt-wizard-and-ai-preview` |
+| KI-40 | 🟡 低 | 「不合适」原因里的职位项引用职位名称（含公司/地点后缀），应为职位类型 | FIXED（2026-11-22） | `refine-prompt-wizard-and-ai-preview` |
+| KI-41 | 🟡 低 | mock 页首屏 `previewFor(null)` 渲染报错，导致 ref 初始化被跳过 | FIXED（2026-11-22） | `refine-prompt-wizard-and-ai-preview` |
 
 > KI-6 ~ KI-8 由 `add-testing-infrastructure` 变更编写单测时发现，当时**用测试锁定现状**（断言当前行为，未改产品源码）。KI-5 亦在该变更中被单测复现确认。
 > 2026-09-27 修复这几条时，那些「锁定现状」的断言已一并改为断言修复后的行为——否则它们会把缺陷永久钉住。
@@ -768,3 +774,58 @@
   缓存 key 带入 `LLM_FILTER_PROMPT_VERSION`（本次置 2），旧口径结果自然失效。
 - **验证**：`llm-job-filter.test.mjs` 断言两个 system 都带该口径；实际模型判定需在
   mock 页重新跑一次 AI 验证（或取消勾选「使用缓存结果」）确认。
+
+### KI-36 · 预览页弹窗被吸顶搜索条压住 🟠 · ✅ FIXED（2026-11-22）
+
+- **位置**：`packages/mock-boss-site/src/components/JobDetail.vue` 的「已向BOSS发送消息」与
+  「选择原因」两个全屏弹窗；`PageJobsMain.vue` 的吸顶搜索条。
+- **现象**：弹窗遮罩盖不住搜索/筛选条，`backdrop-filter` 的模糊也对其不生效；弹窗打开时点击
+  搜索条区域命中的是搜索条而不是弹窗。
+- **根因**：两个弹窗渲染在职位详情里，而详情容器是 `position: sticky; overflow-y: auto`。
+  sticky 会创建独立的 stacking context，弹窗的 `z-index: 1000` 只在该上下文内生效，整体仍被
+  吸顶条的 `z-index: 50` 压在下面。
+- **修复**：把两个弹窗（连同原因加载与提交逻辑）按原类名与文案移到列表页根节点，详情里的
+  「不合适」入口改为向父级发事件；契约测试的 DOM 选择器保持不变。
+- **验证**：弹窗打开时在搜索条位置执行 `elementFromPoint` 命中 `.greet-boss-dialog`；
+  `mock-boss-site smoke` 通过。
+
+### KI-37 · 开发态预览回退到随包职位数据 🟠 · ✅ FIXED（2026-11-22）
+
+- **位置**：`packages/mock-boss-site/server/job-source.mjs`、`production-server.mjs`、
+  `mock-api-plugin.mjs`。
+- **现象**：职位库里有大量职位，预览页却显示「已经到底了 · 共 62 个职位」。
+- **根因**：开发态 mock server 用 `sqlite3` CLI 读 `public.db`，Windows 上通常没有该命令，
+  读取失败后静默回退到随包的 62 条；正式包虽然优先取 daemon 快照，但服务先开始监听、预览页
+  可能在首次快照返回前加载，也会停在 62 条。
+- **修复**：两态统一按 daemon 快照 → `sqlite3` CLI → 随包 JSON 的顺序取数；开发态首个
+  `/wapi`、`/mock` 请求等待一次快照，正式服务在开始监听前先取一次，之后每 5 秒刷新。
+- **验证**：假 daemon 实测开发态与正式服务均为 `source=daemon`；预览 E2E 与 mock 自动开聊 E2E 通过。
+
+### KI-38 · 向导活跃度初值与配置页不一致 🟡 · ✅ FIXED（2026-11-22）
+
+- **位置**：`PromptWizardPanel.vue` 的活跃度步骤与 `PromptAuthoringPanel.vue` 的打开参数。
+- **现象**：配置页默认「本月活跃」（7），向导却从「不筛选」开始，不拖动就会生成不含活跃度条件的 Prompt。
+- **修复**：`openWizard` 增加 `initialActiveRange`，经窗口参数传给面板初始化拉杆。
+- **验证**：单测初值用例；E2E 进入活跃度即显示「本月活跃」。
+
+### KI-39 · 正则模式详情仍展示 AI 判定 🟡 · ✅ FIXED（2026-11-22）
+
+- **位置**：`PageJobsMain.vue` 传给 `job-detail` 的 `ai-verification`。
+- **现象**：切回字符串/正则模式后，详情仍展示缓存里的 AI 见解、原因与匹配度。
+- **修复**：仅 AI 模式传入 AI 状态，其余模式传 `null`。
+- **验证**：走查与 E2E 覆盖的 AI/正则模式切换。
+
+### KI-40 · 不合适原因的职位项类型错误 🟡 · ✅ FIXED（2026-11-22）
+
+- **位置**：`PageJobsMain.vue` 的 `reasonLabel`（由 `JobDetail.vue` 迁入）。
+- **现象**：原因列表显示「“前端开发工程师 - 国际支付（北京）”职位」，引用的是职位名称。
+- **修复**：改取 `jobInfo.positionName`，取不到时回退职位名称。
+- **验证**：打开「不合适」弹窗实测为「“前端开发工程师”职位」。
+
+### KI-41 · 首屏 `previewFor(null)` 渲染报错 🟡 · ✅ FIXED（2026-11-22）
+
+- **位置**：`PageJobsMain.vue` 的 `previewFor(job)`。
+- **现象**：首屏 `currentJob` 为 `null` 时读取 `job.encryptJobId` 抛错，Vue 渲染中断，
+  `stickyBar` 的 ref 在 `mounted` 后的 `nextTick` 里仍不可用，吸顶高度变量没被写入。
+- **修复**：`previewFor` 对空值返回 `null`；吸顶观察改为 `nextTick` 后初始化并做空值保护。
+- **验证**：首屏控制台无渲染报错；详情吸顶偏移量实测正确。
