@@ -50,7 +50,7 @@
               v-if="showNotSuitable"
               href="javascript:;"
               class="not-suitable"
-              @click.prevent="openNotSuitableDialog"
+              @click.prevent="$emit('not-suitable')"
             >
               <span class="not-suitable-icon" aria-hidden="true"></span>不合适
             </a>
@@ -100,87 +100,6 @@
       <p>{{ loading ? '正在加载职位详情…' : '从左侧选择一个职位查看详情' }}</p>
     </div>
 
-    <div v-if="chatVisible" class="greet-boss-dialog" @click.self="$emit('close-chat')">
-      <div class="greet-boss-dialog-content" role="dialog" aria-modal="true">
-        <a
-          class="greet-boss-dialog-close"
-          href="javascript:;"
-          aria-label="关闭"
-          @click.prevent="$emit('close-chat')"
-          >×</a
-        >
-        <h3 class="greet-boss-title">已向BOSS发送消息</h3>
-        <div class="greet-boss-message">您好，非常喜欢贵公司，希望可以和您聊聊这个职位</div>
-        <p class="greet-boss-desc">如需修改打招呼内容，请在【消息通知-设置招呼语】页面修改</p>
-        <div class="greet-boss-footer">
-          <a class="cancel-btn" href="javascript:;" @click.prevent="$emit('close-chat')">留在当前页</a>
-          <a class="confirm-btn" href="javascript:;" @click.prevent="$emit('close-chat')">继续沟通</a>
-        </div>
-      </div>
-    </div>
-
-    <div
-      v-if="notSuitableVisible"
-      class="zp-dialog-wrap zp-feedback-dialog"
-      @click.self="closeNotSuitableDialog"
-    >
-      <div class="zp-dialog">
-        <a class="zp-close" href="javascript:;" aria-label="关闭" @click.prevent="closeNotSuitableDialog"
-          >×</a
-        >
-        <h3 class="zp-dialog-title">选择原因，减少不合适职位推荐</h3>
-        <div class="zp-feedback-content">
-          <section v-if="interestReasons.length" class="zp-feedback-section">
-            <h4 class="zp-type-title"><span class="zp-type-bar"></span>不太感兴趣</h4>
-            <div class="zp-type-list">
-              <a
-                v-for="reason in interestReasons"
-                :key="reason.code"
-                class="zp-type-item"
-                :class="{ 'zp-type-item-active': selectedReasonCode === reason.code }"
-                :title="reason.label"
-                href="javascript:;"
-                @click.prevent="selectedReasonCode = reason.code"
-                >{{ reason.label }}</a
-              >
-            </div>
-          </section>
-          <section v-if="efficiencyReasons.length" class="zp-feedback-section">
-            <h4 class="zp-type-title"><span class="zp-type-bar"></span>效率反馈</h4>
-            <div class="zp-type-list">
-              <a
-                v-for="reason in efficiencyReasons"
-                :key="reason.code"
-                class="zp-type-item"
-                :class="{ 'zp-type-item-active': selectedReasonCode === reason.code }"
-                :title="reason.label"
-                href="javascript:;"
-                @click.prevent="selectedReasonCode = reason.code"
-                >{{ reason.label }}</a
-              >
-            </div>
-          </section>
-          <section class="zp-feedback-section">
-            <h4 class="zp-type-title"><span class="zp-type-bar"></span>其他反馈</h4>
-            <textarea
-              v-model="feedbackReason"
-              class="zp-feedback-textarea"
-              placeholder="请填写其他反馈意见..."
-            ></textarea>
-          </section>
-        </div>
-        <div class="zp-dialog-footer">
-          <a class="zp-btn" href="javascript:;" @click.prevent="closeNotSuitableDialog">取消</a>
-          <a
-            class="zp-btn zp-btn-sure"
-            :class="{ 'zp-btn-disabled': !selectedReasonCode }"
-            href="javascript:;"
-            @click.prevent="confirmNotSuitable"
-            >确定</a
-          >
-        </div>
-      </div>
-    </div>
   </div>
 </template>
 
@@ -213,10 +132,6 @@ export default {
       type: Boolean,
       default: false
     },
-    chatVisible: {
-      type: Boolean,
-      default: false
-    },
     showNotSuitable: {
       type: Boolean,
       default: false
@@ -237,11 +152,7 @@ export default {
   data() {
     return {
       // 自动化脚本通过 .job-detail-box.__vue__.data 读取当前详情，字段名不能改
-      data: null,
-      notSuitableVisible: false,
-      reasons: [],
-      selectedReasonCode: null,
-      feedbackReason: ''
+      data: null
     }
   },
   computed: {
@@ -275,16 +186,6 @@ export default {
         'mock-tag-muted': !status
       }
     },
-    interestReasons() {
-      return this.reasons
-        .filter((reason) => reason.code >= 41 && reason.code <= 45)
-        .map((reason) => ({ code: reason.code, label: this.reasonLabel(reason) }))
-    },
-    efficiencyReasons() {
-      return this.reasons
-        .filter((reason) => reason.code === 46 || reason.code === 47)
-        .map((reason) => ({ code: reason.code, label: this.reasonLabel(reason) }))
-    }
   },
   watch: {
     jobData: {
@@ -334,57 +235,7 @@ export default {
         blockMatched: this.fieldMatches.companyBlock ?? null
       })
     },
-    reasonLabel(reason) {
-      const content = reason?.text?.content ?? ''
-      switch (reason.code) {
-        case 44:
-          return `“${this.data?.brandComInfo?.brandName ?? '该公司'}”公司`
-        case 43:
-          return `“${this.data?.jobInfo?.salaryDesc ?? ''}”薪资低`
-        case 42:
-          return `“${this.data?.jobInfo?.locationName ?? ''}”城市`
-        case 41:
-          return `“${this.data?.jobInfo?.jobName ?? ''}”职位`
-        default:
-          return content
-      }
-    },
-    async openNotSuitableDialog() {
-      this.selectedReasonCode = null
-      this.feedbackReason = ''
-      this.notSuitableVisible = true
-      if (this.reasons.length) return
-      try {
-        const response = await fetch('/wapi/zpgeek/negativefeedback/reasons.json')
-        const json = await response.json()
-        if (json?.code === 0) {
-          this.reasons = Array.isArray(json.zpData?.result) ? json.zpData.result : []
-        }
-      } catch (err) {
-        console.error('[mock-boss] 不合适原因加载失败', err)
-      }
-    },
-    closeNotSuitableDialog() {
-      this.notSuitableVisible = false
-    },
-    async confirmNotSuitable() {
-      if (!this.selectedReasonCode) return
-      try {
-        await fetch('/wapi/zpgeek/negativefeedback/save.json', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          body: new URLSearchParams({
-            scene: '4',
-            code: String(this.selectedReasonCode),
-            feedbackReason: this.feedbackReason,
-            securityId: ''
-          })
-        })
-      } catch (err) {
-        console.error('[mock-boss] 标记不合适失败', err)
-      }
-      this.notSuitableVisible = false
-    }
+
   }
 }
 </script>

@@ -206,13 +206,12 @@
               :key="detailJobKey"
               :job-data="detailData"
               :loading="detailLoading"
-              :chat-visible="chatVisible"
               :show-not-suitable="mode === 'expect'"
               :filter-preview="previewFor(currentJob)"
               :filter-filters="preview.filters"
-              :ai-verification="aiStateFor(currentJob)"
+              :ai-verification="aiMode ? aiStateFor(currentJob) : null"
               @chat="handleChat"
-              @close-chat="chatVisible = false"
+              @not-suitable="openNotSuitableDialog"
             />
           </div>
         </div>
@@ -269,6 +268,88 @@
         </div>
         <div v-if="verificationError" class="ai-verify-banner ai-verify-error">
           {{ verificationError }}
+        </div>
+      </div>
+    </div>
+
+    <div v-if="chatVisible" class="greet-boss-dialog" @click.self="chatVisible = false">
+      <div class="greet-boss-dialog-content" role="dialog" aria-modal="true">
+        <a
+          class="greet-boss-dialog-close"
+          href="javascript:;"
+          aria-label="关闭"
+          @click.prevent="chatVisible = false"
+          >×</a
+        >
+        <h3 class="greet-boss-title">已向BOSS发送消息</h3>
+        <div class="greet-boss-message">您好，非常喜欢贵公司，希望可以和您聊聊这个职位</div>
+        <p class="greet-boss-desc">如需修改打招呼内容，请在【消息通知-设置招呼语】页面修改</p>
+        <div class="greet-boss-footer">
+          <a class="cancel-btn" href="javascript:;" @click.prevent="chatVisible = false">留在当前页</a>
+          <a class="confirm-btn" href="javascript:;" @click.prevent="chatVisible = false">继续沟通</a>
+        </div>
+      </div>
+    </div>
+
+    <div
+      v-if="notSuitableVisible"
+      class="zp-dialog-wrap zp-feedback-dialog"
+      @click.self="closeNotSuitableDialog"
+    >
+      <div class="zp-dialog">
+        <a class="zp-close" href="javascript:;" aria-label="关闭" @click.prevent="closeNotSuitableDialog"
+          >×</a
+        >
+        <h3 class="zp-dialog-title">选择原因，减少不合适职位推荐</h3>
+        <div class="zp-feedback-content">
+          <section v-if="interestReasons.length" class="zp-feedback-section">
+            <h4 class="zp-type-title"><span class="zp-type-bar"></span>不太感兴趣</h4>
+            <div class="zp-type-list">
+              <a
+                v-for="reason in interestReasons"
+                :key="reason.code"
+                class="zp-type-item"
+                :class="{ 'zp-type-item-active': selectedReasonCode === reason.code }"
+                :title="reason.label"
+                href="javascript:;"
+                @click.prevent="selectedReasonCode = reason.code"
+                >{{ reason.label }}</a
+              >
+            </div>
+          </section>
+          <section v-if="efficiencyReasons.length" class="zp-feedback-section">
+            <h4 class="zp-type-title"><span class="zp-type-bar"></span>效率反馈</h4>
+            <div class="zp-type-list">
+              <a
+                v-for="reason in efficiencyReasons"
+                :key="reason.code"
+                class="zp-type-item"
+                :class="{ 'zp-type-item-active': selectedReasonCode === reason.code }"
+                :title="reason.label"
+                href="javascript:;"
+                @click.prevent="selectedReasonCode = reason.code"
+                >{{ reason.label }}</a
+              >
+            </div>
+          </section>
+          <section class="zp-feedback-section">
+            <h4 class="zp-type-title"><span class="zp-type-bar"></span>其他反馈</h4>
+            <textarea
+              v-model="feedbackReason"
+              class="zp-feedback-textarea"
+              placeholder="请填写其他反馈意见..."
+            ></textarea>
+          </section>
+        </div>
+        <div class="zp-dialog-footer">
+          <a class="zp-btn" href="javascript:;" @click.prevent="closeNotSuitableDialog">取消</a>
+          <a
+            class="zp-btn zp-btn-sure"
+            :class="{ 'zp-btn-disabled': !selectedReasonCode }"
+            href="javascript:;"
+            @click.prevent="confirmNotSuitable"
+            >确定</a
+          >
         </div>
       </div>
     </div>
@@ -346,6 +427,10 @@ export default {
       detailLoading: false,
       detailData: null,
       chatVisible: false,
+      notSuitableVisible: false,
+      reasons: [],
+      selectedReasonCode: null,
+      feedbackReason: '',
       previewTimer: null,
       preview: {
         mode: 'regex',
@@ -385,6 +470,16 @@ export default {
     },
     verificationRunning() {
       return this.verificationTask?.status === 'running'
+    },
+    interestReasons() {
+      return this.reasons
+        .filter((reason) => reason.code >= 41 && reason.code <= 45)
+        .map((reason) => ({ code: reason.code, label: this.reasonLabel(reason) }))
+    },
+    efficiencyReasons() {
+      return this.reasons
+        .filter((reason) => reason.code === 46 || reason.code === 47)
+        .map((reason) => ({ code: reason.code, label: this.reasonLabel(reason) }))
     }
   },
   mounted() {
@@ -708,6 +803,59 @@ export default {
         .finally(() => {
           this.detailLoading = false
         })
+    },
+    // 「不合适」弹窗放在列表页根节点：职位详情容器是 sticky 滚动区，会形成
+    // stacking context，弹窗留在里面会被吸顶的搜索条压住、拿不到全屏遮罩。
+    reasonLabel(reason) {
+      const content = reason?.text?.content ?? ''
+      switch (reason.code) {
+        case 44:
+          return `“${this.detailData?.brandComInfo?.brandName ?? '该公司'}”公司`
+        case 43:
+          return `“${this.detailData?.jobInfo?.salaryDesc ?? ''}”薪资低`
+        case 42:
+          return `“${this.detailData?.jobInfo?.locationName ?? ''}”城市`
+        case 41:
+          return `“${this.detailData?.jobInfo?.jobName ?? ''}”职位`
+        default:
+          return content
+      }
+    },
+    async openNotSuitableDialog() {
+      this.selectedReasonCode = null
+      this.feedbackReason = ''
+      this.notSuitableVisible = true
+      if (this.reasons.length) return
+      try {
+        const response = await fetch('/wapi/zpgeek/negativefeedback/reasons.json')
+        const json = await response.json()
+        if (json?.code === 0) {
+          this.reasons = Array.isArray(json.zpData?.result) ? json.zpData.result : []
+        }
+      } catch (err) {
+        console.error('[mock-boss] 不合适原因加载失败', err)
+      }
+    },
+    closeNotSuitableDialog() {
+      this.notSuitableVisible = false
+    },
+    async confirmNotSuitable() {
+      if (!this.selectedReasonCode) return
+      try {
+        await fetch('/wapi/zpgeek/negativefeedback/save.json', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({
+            scene: '4',
+            code: String(this.selectedReasonCode),
+            feedbackReason: this.feedbackReason,
+            securityId: ''
+          })
+        })
+      } catch (err) {
+        console.error('[mock-boss] 标记不合适失败', err)
+      }
+      this.notSuitableVisible = false
     },
     async handleChat(detail) {
       const jobId = detail?.jobInfo?.encryptId
