@@ -95,7 +95,12 @@
       />
       <div class="w100px" />
     </div>
-    <ElDrawer v-model="drawVisibleModelValue" :close-on-click-modal="false" size="400px">
+    <ElDrawer
+      v-model="drawVisibleModelValue"
+      :close-on-click-modal="false"
+      :close-on-press-escape="false"
+      size="400px"
+    >
       <JobInfoSnapshot
         v-if="selectedJobInfoForViewSnapshot"
         :job-info="selectedJobInfoForViewSnapshot"
@@ -111,6 +116,7 @@
     <ElDrawer
       v-model="filterConditionDrawerVisible"
       :close-on-click-modal="false"
+      :close-on-press-escape="false"
       title="开聊时的筛选条件"
       size="560px"
     >

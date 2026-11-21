@@ -73,7 +73,12 @@
       />
       <div class="w100px" />
     </div>
-    <ElDrawer v-model="drawVisibleModelValue" :close-on-click-modal="false" size="400px">
+    <ElDrawer
+      v-model="drawVisibleModelValue"
+      :close-on-click-modal="false"
+      :close-on-press-escape="false"
+      size="400px"
+    >
       <JobInfoSnapshot
         v-if="selectedJobInfoForViewSnapshot"
         :job-info="selectedJobInfoForViewSnapshot"
@@ -89,6 +94,7 @@
     <ElDialog
       v-model="historyDialogVisibleModelValue"
       :close-on-click-modal="false"
+      :close-on-press-escape="false"
       width="100%"
       :style="{
         margin: 0,

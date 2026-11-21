@@ -128,7 +128,11 @@ async function handleDelete(asset: FilterAsset) {
     await ElMessageBox.confirm(
       props.scope === 'history' ? '删除这条历史记录？' : '取消收藏这条记录？',
       '确认',
-      { type: 'warning', closeOnClickModal: false }
+      {
+        type: 'warning',
+        closeOnClickModal: false,
+        closeOnPressEscape: false
+      }
     )
   } catch {
     return

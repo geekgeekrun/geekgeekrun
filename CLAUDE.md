@@ -92,10 +92,12 @@ pnpm verify:typecheck-ratchet  # 类型错误棘轮：不得超过 scripts/typec
   `#`/`%` 不是合法 HTML 属性名，Vue 会在 Electron 渲染时 `setAttribute` 抛
   `InvalidCharacterError`，表现为整页白屏；编译、类型检查、单元测试都不一定抓得到。
   已有静态扫描：`packages/ui/src/main/utils/vue-template-attributes.test.ts`。
-- **所有模态框禁止点击遮罩关闭**：`<el-dialog>` / `<el-drawer>` 必须显式写
-  `:close-on-click-modal="false"`；`ElMessageBox.confirm` 等必须在选项里写
-  `closeOnClickModal: false`。用户常在框内填写或确认内容，误点遮罩会静默关闭并丢掉
-  已填数据；关闭只走明确的「取消 / 关闭」按钮或代码里的 `v-model`。
+- **所有模态框禁止点击遮罩或按 Esc 关闭**：`<el-dialog>` / `<el-drawer>` 必须显式写
+  `:close-on-click-modal="false"` 与 `:close-on-press-escape="false"`；
+  `ElMessageBox.confirm` 等必须在选项里写 `closeOnClickModal: false` 与
+  `closeOnPressEscape: false`。用户常在框内填写或确认内容，误点遮罩或顺手按 Esc 会
+  静默关闭并丢掉已填数据；关闭只走明确的「取消 / 关闭」按钮或代码里的 `v-model`。
+  除非有明确需求，不得放开这两项。
   静态扫描：`packages/ui/src/main/utils/modal-overlay-close.test.ts`。
 - **任何 UI 交互改动都必须补 E2E**，至少覆盖：页面能渲染、相关 tab/按钮可见、点击后对话框能打开、
   关键回填/保存链路。只跑 `typecheck` 或组件单测不算完成。

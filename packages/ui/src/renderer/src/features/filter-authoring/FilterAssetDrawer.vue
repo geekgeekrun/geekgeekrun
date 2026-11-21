@@ -2,6 +2,7 @@
   <el-drawer
     :model-value="modelValue"
     :close-on-click-modal="false"
+    :close-on-press-escape="false"
     :title="drawerTitle"
     direction="rtl"
     size="560px"

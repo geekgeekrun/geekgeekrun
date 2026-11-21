@@ -491,6 +491,7 @@ async function checkIsCanRun() {
         cancelButtonText: '取消',
         confirmButtonText: '好的，去编辑我的简历',
         closeOnClickModal: false,
+        closeOnPressEscape: false,
         dangerouslyUseHTMLString: true
       })
       gtagRenderer('invalid_rc_dialog_click_confirm')
@@ -519,6 +520,7 @@ async function checkIsCanRun() {
           cancelButtonText: '否',
           type: 'warning',
           closeOnClickModal: false,
+          closeOnPressEscape: false,
           dangerouslyUseHTMLString: true
         }
       )
@@ -557,6 +559,7 @@ async function checkIsCanRun() {
           cancelButtonText: '否',
           type: 'warning',
           closeOnClickModal: false,
+          closeOnPressEscape: false,
           dangerouslyUseHTMLString: true
         }
       )
@@ -636,6 +639,7 @@ const handleSubmit = async () => {
             cancelButtonText: '不，我再看看',
             confirmButtonText: '是的，继续运行',
             closeOnClickModal: false,
+            closeOnPressEscape: false,
             dangerouslyUseHTMLString: true
           }
         )

@@ -2,6 +2,7 @@
   <el-dialog
     :model-value="modelValue"
     :close-on-click-modal="false"
+    :close-on-press-escape="false"
     title="从 BOSS 职位类型生成正则"
     width="760px"
     @update:model-value="emit('update:modelValue', $event)"

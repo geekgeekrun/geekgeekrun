@@ -422,6 +422,7 @@ const handleSubmit = async () => {
           cancelButtonText: '不，我再改改',
           confirmButtonText: '是的，继续保存',
           closeOnClickModal: false,
+          closeOnPressEscape: false,
           dangerouslyUseHTMLString: true
         }
       )

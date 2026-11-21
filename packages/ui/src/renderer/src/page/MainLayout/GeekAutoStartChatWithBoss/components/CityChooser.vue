@@ -8,6 +8,7 @@
     <el-dialog
       v-model="isDialogVisible"
       :close-on-click-modal="false"
+      :close-on-press-escape="false"
       width="1000px"
       title="请选择城市"
       :show-close="false"
