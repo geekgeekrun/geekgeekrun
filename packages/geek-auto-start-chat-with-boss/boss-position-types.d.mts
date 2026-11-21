@@ -27,6 +27,7 @@ export declare function collectBossPositionTypeNames(
   nodes?: ReadonlyArray<BossPositionTypeNode> | BossPositionTypeNode
 ): string[]
 export declare function findBossPositionTypeNodesByName(name: unknown): BossPositionTypeNode[]
+export declare function findCommonBossPositionTypeAncestorName(names?: Iterable<unknown>): string
 export declare function findBossPositionTypeNodeByCode(code: unknown): BossPositionTypeNode | null
 export declare function collectBossPositionTypeNamesByCodes(codes?: Iterable<unknown>): string[]
 export declare function escapeRegExpLiteral(value: unknown): string

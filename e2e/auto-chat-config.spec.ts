@@ -1229,7 +1229,9 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await page.getByRole('button', { name: '从当前字符串/正则匹配规则生成 Prompt' }).click()
     const preview = page.getByRole('dialog', { name: 'Prompt 预览' })
     await expect(preview).toBeVisible()
-    await expect(preview.locator('textarea')).toHaveValue(/前端/)
+    // 简单正则改写成意图描述，预览里不再出现 /正则/
+    await expect(preview.locator('textarea')).toHaveValue(/职位名称包含「前端」/)
+    await expect(preview.locator('textarea')).not.toHaveValue(/\/前端\//)
     await expect(aiPrompt).toHaveValue('')
 
     // AI 润色在预览弹窗里；E2E 的隔离 HOME 没有可用模型，只能验证「保留草稿 + 提示」

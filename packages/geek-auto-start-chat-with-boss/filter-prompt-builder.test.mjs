@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { buildJobTypeRegExpFromNames } from './boss-position-types.mjs'
 import {
   DEFAULT_POLISH_MAX_TOKENS,
   EMPTY_PROMPT_DRAFT,
@@ -69,8 +70,9 @@ describe('filter-prompt-builder', () => {
     expect(prompt).toContain('本科')
     expect(prompt).toContain('字节跳动、美团')
     expect(prompt).toContain('外包')
-    expect(prompt).toContain('/前端|FE/')
-    expect(prompt).toContain('/Vue/')
+    expect(prompt).toContain('职位名称包含「前端、FE」')
+    expect(prompt).not.toContain('/前端|FE/')
+    expect(prompt).toContain('职位描述需提到「Vue」')
     expect(prompt).toContain('任一匹配')
     expect(prompt).toContain('在 BOSS 上标记不合适')
   })
@@ -118,7 +120,7 @@ describe('filter-prompt-builder', () => {
     expect(prompt).toContain('大专')
     expect(prompt).toContain('示例公司')
     expect(prompt).toContain('驻场')
-    expect(prompt).toContain('/Java/')
+    expect(prompt).toContain('职位名称包含「Java」')
     expect(prompt).toContain('在本地标记不合适')
   })
 
@@ -276,6 +278,53 @@ describe('filter-prompt-builder', () => {
 
     it('进入 Prompt', () => {
       expect(buildPromptDraftFromWizard({ activeRange: 8 })).toContain('「半年前活跃～2周内活跃」')
+    })
+  })
+
+  describe('正则改写成意图描述', () => {
+    it('枚举职位类型写成方向与类型列表', () => {
+      const prompt = buildPromptDraftFromRegexForm({
+        expectCityList: ['杭州'],
+        expectJobTypeRegExpStr: buildJobTypeRegExpFromNames([
+          '招聘',
+          'HRBP',
+          '人力资源',
+          '猎头顾问'
+        ])
+      })
+      expect(prompt).toContain('职位方向：人力资源')
+      expect(prompt).toContain('职位类型包括「HRBP、人力资源、猎头顾问、招聘」')
+      expect(prompt).not.toContain('^(?:')
+    })
+
+    it('名称交替写成包含关系', () => {
+      const prompt = buildPromptDraftFromRegexForm({
+        expectJobNameRegExpStr: '招聘|人才引进|Recruit|人力资源|HR'
+      })
+      expect(prompt).toContain('职位名称包含「招聘、人才引进、Recruit、人力资源、HR」')
+      expect(prompt).not.toContain('/招聘|')
+    })
+
+    it('排除正则写成不能包含', () => {
+      const prompt = buildPromptDraftFromRegexForm({
+        expectJobDescRegExpStr: '^(?!.*(外包|驻场))'
+      })
+      expect(prompt).toContain('职位描述不能包含「外包、驻场」')
+    })
+
+    it('复杂正则保留原文', () => {
+      const prompt = buildPromptDraftFromRegexForm({
+        expectJobDescRegExpStr: '^(?=.*微服务)(?!.*外包)'
+      })
+      expect(prompt).toContain('职位描述需匹配 /^(?=.*微服务)(?!.*外包)/')
+    })
+
+    it('跨职业族时不编造方向', () => {
+      const prompt = buildPromptDraftFromRegexForm({
+        expectJobTypeRegExpStr: buildJobTypeRegExpFromNames(['招聘', '前端开发工程师'])
+      })
+      expect(prompt).not.toContain('职位方向：')
+      expect(prompt).toContain('职位类型包括「前端开发工程师、招聘」')
     })
   })
 

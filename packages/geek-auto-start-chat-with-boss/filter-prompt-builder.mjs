@@ -6,6 +6,10 @@
  * 它的输入始终是这里的本地草稿，避免模型增删条件。
  */
 
+import {
+  findBossPositionTypeNodesByName,
+  findCommonBossPositionTypeAncestorName
+} from './boss-position-types.mjs'
 import { activeDescList } from './constant.mjs'
 import {
   getNotSuitScopeOption,
@@ -188,9 +192,70 @@ export function formatActiveRangeText(upperBound) {
   )
 }
 
-function formatRegex(label, pattern) {
+const REGEX_ESCAPE_SEQUENCE_RE = /\\([.*+?^${}()|[\]\\/])/g
+
+function unescapeRegexText(value) {
+  return String(value ?? '').replace(REGEX_ESCAPE_SEQUENCE_RE, '$1')
+}
+
+/** 只接受不含正则元字符的纯字面量 A|B；带锚点、分组、量词的交给模型理解。 */
+function parsePlainAlternatives(pattern) {
   const text = typeof pattern === 'string' ? pattern.trim() : ''
-  return text ? `${label}需匹配 /${text}/` : ''
+  if (!text || /[.\[\]{}()*+?^$\\]/.test(text)) return null
+  const parts = text
+    .split('|')
+    .map((it) => it.trim())
+    .filter(Boolean)
+  return parts.length ? parts : null
+}
+
+/** 解析 `buildJobTypeRegExpFromNames` 生成的 `^(?:A|B)$`，并要求每个名称都在枚举里。 */
+function parseEnumTypeNames(pattern) {
+  const text = typeof pattern === 'string' ? pattern.trim() : ''
+  const match = text.match(/^\^\(\?:([\s\S]*)\)\$$/)
+  if (!match) return null
+  const names = match[1]
+    .split('|')
+    .map((it) => unescapeRegexText(it).trim())
+    .filter(Boolean)
+  if (!names.length) return null
+  return names.every((name) => findBossPositionTypeNodesByName(name).length) ? names : null
+}
+
+/** 把简单正则改写成意图；无法确定性改写的保留 `/…/` 原文。 */
+function formatRegex(label, pattern, positiveVerb = '包含') {
+  const text = typeof pattern === 'string' ? pattern.trim() : ''
+  if (!text) return ''
+  const alternatives = parsePlainAlternatives(text)
+  if (alternatives) return `${label}${positiveVerb}「${alternatives.join('、')}」`
+  const negative = text.match(/^\^\(\?!\.\*\(([^()]*)\)\)$/)
+  if (negative) {
+    const terms = negative[1]
+      .split('|')
+      .map((it) => unescapeRegexText(it).trim())
+      .filter(Boolean)
+    if (terms.length) return `${label}不能包含「${terms.join('、')}」`
+  }
+  return `${label}需匹配 /${text}/`
+}
+
+function formatJobTypeClause(pattern) {
+  const text = typeof pattern === 'string' ? pattern.trim() : ''
+  if (!text) return ''
+  const names = parseEnumTypeNames(text)
+  return names ? `职位类型包括「${names.join('、')}」` : `职位类型需匹配 /${text}/`
+}
+
+function buildJobDetailPromptLines({ name, type, desc } = {}) {
+  const typeNames = parseEnumTypeNames(type)
+  return {
+    direction: typeNames ? findCommonBossPositionTypeAncestorName(typeNames) : '',
+    clauses: [
+      formatRegex('职位名称', name, '包含'),
+      formatJobTypeClause(type),
+      formatRegex('职位描述', desc, '需提到')
+    ].filter(Boolean)
+  }
 }
 
 function formatNotSuitLine(label, strategy, scope, enabled) {
@@ -226,11 +291,11 @@ export function normalizeRegexFormToPromptConditions(form = {}) {
   const salaryText = formatSalaryTypesSentence(form)
   const activeRange = formatActiveRangeText(form.markAsNotActiveSelectedTimeRange)
 
-  const regexLines = [
-    formatRegex('职位名称', form.expectJobNameRegExpStr),
-    formatRegex('职位类型/分类', form.expectJobTypeRegExpStr),
-    formatRegex('职位描述', form.expectJobDescRegExpStr)
-  ].filter(Boolean)
+  const jobDetail = buildJobDetailPromptLines({
+    name: form.expectJobNameRegExpStr,
+    type: form.expectJobTypeRegExpStr,
+    desc: form.expectJobDescRegExpStr
+  })
 
   return {
     cities,
@@ -240,7 +305,8 @@ export function normalizeRegexFormToPromptConditions(form = {}) {
     blockCompanies,
     salaryText,
     activeRange,
-    regexLines,
+    regexLines: jobDetail.clauses,
+    jobDirection: jobDetail.direction,
     matchLogic: form.jobDetailRegExpMatchLogic,
     notSuit: pickNotSuitConfig(form)
   }
@@ -269,6 +335,12 @@ export function normalizeWizardToPromptConditions(conditions = {}) {
     expectSalaryHourYuanLow: conditions.salaryHourYuanLow,
     expectSalaryHourYuanHigh: conditions.salaryHourYuanHigh
   })
+  const jobDetail = buildJobDetailPromptLines({
+    name: conditions.jobNameRegExp,
+    type: conditions.jobTypeRegExp,
+    desc: conditions.jobDescRegExp
+  })
+
   return {
     cities: compact(asArray(conditions.cities ?? conditions.expectCityList)),
     companies: compact(asArray(conditions.companies ?? conditions.expectCompanies)),
@@ -285,11 +357,8 @@ export function normalizeWizardToPromptConditions(conditions = {}) {
     ),
     salaryText,
     activeRange: formatActiveRangeText(conditions.activeRange),
-    regexLines: [
-      formatRegex('职位名称', conditions.jobNameRegExp),
-      formatRegex('职位类型/分类', conditions.jobTypeRegExp),
-      formatRegex('职位描述', conditions.jobDescRegExp)
-    ].filter(Boolean),
+    regexLines: jobDetail.clauses,
+    jobDirection: jobDetail.direction,
     matchLogic: conditions.jobDetailRegExpMatchLogic,
     notSuit: normalizeNotSuitConfig(
       conditions.notSuit ?? {
@@ -342,7 +411,10 @@ export function renderPromptFromConditions(conditions = {}) {
       conditions.matchLogic === 2
         ? '以下条件满足任一匹配即可'
         : `以下条件需${MATCH_LOGIC_LABELS[conditions.matchLogic] ?? '全部匹配'}`
-    lines.push(`${logic}：${conditions.regexLines.join('；')}。`)
+    const body = `${logic}：${conditions.regexLines.join('；')}`
+    lines.push(
+      conditions.jobDirection ? `职位方向：${conditions.jobDirection}（${body}）。` : `${body}。`
+    )
   }
   if (conditions.activeRange) {
     lines.push(`${conditions.activeRange}。`)

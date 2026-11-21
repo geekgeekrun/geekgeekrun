@@ -112,6 +112,41 @@ export function findBossPositionTypeNodesByName(name) {
   return POSITION_TYPE_NODES_BY_NAME.get(key) ?? []
 }
 
+/**
+ * 一组枚举名称的最近共同祖分类名称（不含名称自身所在的节点）。
+ * 例如 [招聘, HRBP, 猎头顾问] → 人力资源；跨分类时返回空串。
+ */
+export function findCommonBossPositionTypeAncestorName(names = []) {
+  const wanted = new Set(
+    (Array.isArray(names) ? names : [])
+      .map((it) => String(it ?? '').trim().toLowerCase())
+      .filter(Boolean)
+  )
+  // 只有一种类型时，“方向”就是它自己，不概括
+  if (wanted.size < 2) return ''
+  const pathsByName = new Map()
+  for (const item of FLAT_POSITION_TYPES) {
+    const key = item.name.toLowerCase()
+    if (!wanted.has(key)) continue
+    const list = pathsByName.get(key) ?? []
+    list.push(item.path)
+    pathsByName.set(key, list)
+  }
+  // 同一名称挂在多个分类下（如猎头顾问同时在人力资源与咨询）时无法确定方向，跳过它
+  const paths = [...pathsByName.values()].filter((list) => list.length === 1).map((list) => list[0])
+  if (paths.length < 2) return ''
+  let prefix = paths[0]
+  for (const path of paths.slice(1)) {
+    let index = 0
+    while (index < prefix.length && index < path.length && prefix[index] === path[index]) {
+      index += 1
+    }
+    prefix = prefix.slice(0, index)
+  }
+  // 只剩一级分类时过于宽泛，不当作方向
+  return prefix.length > 1 ? prefix[prefix.length - 1] : ''
+}
+
 export function findBossPositionTypeNodeByCode(code) {
   return POSITION_TYPE_NODE_BY_CODE.get(Number(code)) ?? null
 }
