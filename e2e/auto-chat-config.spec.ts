@@ -1760,6 +1760,26 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await expect(page.locator('textarea[placeholder^="例如：只要北京"]')).toHaveValue('')
   })
 
+  test('模态框：点击遮罩或按 Esc 都不会关闭，点取消才关闭', async () => {
+    await launchWithBoss()
+    await page.getByRole('tab', { name: '字符串/正则匹配' }).click()
+
+    // 职位类型选择仍是 el-dialog，且不依赖模型/网络，适合作为关闭行为的代表链路
+    await page.getByRole('button', { name: '从 BOSS 职位类型生成' }).click()
+    const dialog = page.getByRole('dialog', { name: '从 BOSS 职位类型生成正则' })
+    await expect(dialog).toBeVisible()
+
+    // getByRole('dialog') 解析到遮罩容器；点左上角（对话框居中，那里一定是遮罩）
+    await dialog.click({ position: { x: 5, y: 5 } })
+    await expect(dialog).toBeVisible()
+
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeVisible()
+
+    await dialog.getByRole('button', { name: '取消' }).click()
+    await expect(dialog).toBeHidden()
+  })
+
   test('职位类型正则：从 BOSS 枚举勾选二级分类并写回', async () => {
     await launchWithBoss({ expectJobTypeRegExpStr: '旧类型' })
     await page.getByRole('tab', { name: '字符串/正则匹配' }).click()
@@ -1808,8 +1828,10 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     return drawer
   }
   async function closeAssetDrawer(title: string) {
-    await page.keyboard.press('Escape')
-    await expect(page.getByRole('dialog', { name: title })).toBeHidden()
+    // 抽屉已声明 :close-on-press-escape="false"（按 Esc 不关闭），只能点标题栏关闭按钮
+    const drawer = page.getByRole('dialog', { name: title })
+    await drawer.locator('.el-drawer__close-btn').click()
+    await expect(drawer).toBeHidden()
   }
   async function saveWithPrompt(prompt: string) {
     await page.getByRole('tab', { name: 'AI匹配' }).click()
@@ -1830,6 +1852,9 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
 
     // 字符串/正则匹配（默认）→ 正则的历史 / 收藏
     let drawer = await openAssetDrawer('history', '历史记录 · 字符串/正则匹配')
+    // 抽屉同样禁止 Esc 关闭（close-on-press-escape=false）
+    await page.keyboard.press('Escape')
+    await expect(drawer).toBeVisible()
     await expect(drawer).toContainText('历史字符串/正则')
     await closeAssetDrawer('历史记录 · 字符串/正则匹配')
     drawer = await openAssetDrawer('favorite', '收藏 · 字符串/正则匹配')
