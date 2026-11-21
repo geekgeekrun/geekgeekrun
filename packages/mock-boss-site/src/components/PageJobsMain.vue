@@ -1,54 +1,56 @@
 <template>
   <div class="page-jobs-main">
-    <div class="expect-and-search">
-      <div class="expect-search-inner">
-        <div class="c-expect-select">
-          <a
-            class="synthesis"
-            :class="{ active: mode === 'recommend' }"
-            ka="jobs_recommend_tab_click"
-            href="javascript:;"
-            @click.prevent="activateRecommend"
-          >推荐</a>
-          <span class="text-line"></span>
-          <div class="expect-list">
+    <div class="sticky-search-bar" ref="stickyBar">
+      <div class="expect-and-search">
+        <div class="expect-search-inner">
+          <div class="c-expect-select">
             <a
-              v-for="(name, index) in expectJobs"
-              :key="name"
-              class="expect-item"
-              :class="{ active: mode === 'expect' && activeExpectIndex === index }"
+              class="synthesis"
+              :class="{ active: mode === 'recommend' }"
+              ka="jobs_recommend_tab_click"
               href="javascript:;"
-              @click.prevent="activateExpect(index)"
-            >{{ name }}</a>
+              @click.prevent="activateRecommend"
+            >推荐</a>
+            <span class="text-line"></span>
+            <div class="expect-list">
+              <a
+                v-for="(name, index) in expectJobs"
+                :key="name"
+                class="expect-item"
+                :class="{ active: mode === 'expect' && activeExpectIndex === index }"
+                href="javascript:;"
+                @click.prevent="activateExpect(index)"
+              >{{ name }}</a>
+            </div>
+            <a class="add-expect-btn" href="javascript:;">+ 添加求职期望</a>
           </div>
-          <a class="add-expect-btn" href="javascript:;">+ 添加求职期望</a>
-        </div>
 
-        <div class="c-search-input clearfix">
-          <div class="job-search-form">
-            <span class="search-icon" aria-hidden="true">⌕</span>
-            <div class="search-input-box">
-              <div class="input-wrap">
-                <input
-                  v-model="formData.query"
-                  type="text"
-                  class="input"
-                  autocomplete="off"
-                  spellcheck="false"
-                  placeholder="搜索职位、公司"
-                  @keydown.enter.prevent="handleSearch"
-                />
+          <div class="c-search-input clearfix">
+            <div class="job-search-form">
+              <span class="search-icon" aria-hidden="true">⌕</span>
+              <div class="search-input-box">
+                <div class="input-wrap">
+                  <input
+                    v-model="formData.query"
+                    type="text"
+                    class="input"
+                    autocomplete="off"
+                    spellcheck="false"
+                    placeholder="搜索职位、公司"
+                    @keydown.enter.prevent="handleSearch"
+                  />
+                </div>
+                <a class="search-map-btn" href="javascript:;" @click.prevent>地图</a>
+                <a class="search-btn" href="javascript:;" @click.prevent="handleSearch">搜索</a>
               </div>
-              <a class="search-map-btn" href="javascript:;" @click.prevent>地图</a>
-              <a class="search-btn" href="javascript:;" @click.prevent="handleSearch">搜索</a>
             </div>
           </div>
         </div>
       </div>
-    </div>
 
-    <div class="filter-condition">
-      <filter-bar ref="filterBar" />
+      <div class="filter-condition">
+        <filter-bar ref="filterBar" @change="handleFilterChange" />
+      </div>
     </div>
 
     <div class="job-recommend-result">
@@ -206,7 +208,7 @@
             <div v-else-if="!hasMore" class="list-end">已经到底了 · 共 {{ jobList.length }} 个职位</div>
           </div>
 
-          <div class="job-detail-container">
+          <div class="job-detail-container" ref="detailContainer">
             <job-detail
               :key="detailJobKey"
               :job-data="detailData"
@@ -349,6 +351,7 @@ export default {
   },
   mounted() {
     window.addEventListener('scroll', this.handleWindowScroll, { passive: true })
+    this.$nextTick(this.setupStickyBarObserver)
     this.loadUserInfo()
     this.loadList({ reset: true })
     // 配置页打开的预览窗口带 ?live=1：轮询筛选预览，表单改动无需手动刷新
@@ -358,12 +361,34 @@ export default {
   },
   beforeDestroy() {
     window.removeEventListener('scroll', this.handleWindowScroll)
+    this.stickyBarObserver?.disconnect()
+    this.stickyBarObserver = null
     if (this.previewTimer) {
       window.clearInterval(this.previewTimer)
       this.previewTimer = null
     }
   },
   methods: {
+    setupStickyBarObserver() {
+      const bar = this.$refs.stickyBar
+      if (!bar) return
+      this.updateStickyBarHeight()
+      this.stickyBarObserver = new ResizeObserver(() => this.updateStickyBarHeight())
+      this.stickyBarObserver.observe(bar)
+    },
+    resetDetailScroll() {
+      const container = this.$refs.detailContainer
+      if (container) container.scrollTop = 0
+    },
+    // 详情面板吸顶在搜索/筛选条下方，偏移量随筛选条换行变化，实测而非写死
+    updateStickyBarHeight() {
+      const bar = this.$refs.stickyBar
+      if (!bar) return
+      this.$el.style.setProperty(
+        '--sticky-bar-height',
+        `${Math.round(bar.getBoundingClientRect().height)}px`
+      )
+    },
     initialOf(name) {
       return typeof name === 'string' && name ? name.slice(0, 1) : '企'
     },
@@ -403,7 +428,7 @@ export default {
       }
     },
     previewFor(job) {
-      return this.preview.previews[job.encryptJobId] ?? null
+      return job ? this.preview.previews[job.encryptJobId] ?? null : null
     },
     isSelected(job) {
       return this.selectedJobIds.indexOf(job.encryptJobId) !== -1
@@ -629,9 +654,12 @@ export default {
       this.currentJob = job
       this.chatVisible = false
       this.detailLoading = true
+      // 切换职位后详情面板回到顶部，避免沿用上一个职位的内部滚动位置
+      this.resetDetailScroll()
       requestJson(`${DETAIL_ENDPOINT}?jobId=${encodeURIComponent(job.encryptJobId)}`)
         .then((data) => {
           this.detailData = data
+          this.$nextTick(this.resetDetailScroll)
         })
         .catch((err) => {
           console.error('[mock-boss] 职位详情加载失败', err)
@@ -652,6 +680,10 @@ export default {
     },
     handleSearch() {
       this.mode = 'search'
+      this.loadList({ reset: true })
+    },
+    // 筛选条件变化后刷新一次列表，对齐真实站点的行为；mock 不做真实过滤
+    handleFilterChange() {
       this.loadList({ reset: true })
     },
     activateRecommend() {

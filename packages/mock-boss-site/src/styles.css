@@ -138,21 +138,23 @@ input {
   font-weight: 600;
 }
 
-.header-tip {
-  max-width: 1280px;
-  margin: 0 auto;
-  padding: 0 24px;
-  font-size: 12px;
-  opacity: 0.75;
-}
-
 /* ── 搜索与期望 ────────────────────────────────────────── */
 .page-jobs-main {
   width: 100%;
   max-width: 1280px;
   margin: 0 auto;
-  padding: 16px 24px 40px;
+  padding: 0 24px 40px;
   flex: 1;
+}
+
+/* 搜索框与筛选条整组吸顶；背景要不透明，滚动时盖住下面的职位卡片。
+   底部留 12px 作为吸顶后与列表、详情之间的间距 */
+.sticky-search-bar {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  padding: 16px 0 12px;
+  background: var(--page-bg);
 }
 
 .expect-and-search {
@@ -350,6 +352,21 @@ input {
   background: #fff;
   border-radius: 10px;
   box-shadow: 0 8px 30px rgba(0, 0, 0, 0.12);
+  /* 滚动交给内层 ul，外层保持 overflow visible，::before 才不会被裁掉 */
+  overflow: visible;
+}
+
+/* 按钮与下拉之间的 6px 间隙也属于悬停区，鼠标划过时下拉不会瞬间消失 */
+.filter-select-dropdown::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -6px;
+  height: 6px;
+}
+
+.filter-select-dropdown ul {
   max-height: 320px;
   overflow-y: auto;
 }
@@ -504,7 +521,7 @@ input {
 
 /* ── 职位列表 + 详情 ───────────────────────────────────── */
 .job-recommend-result {
-  margin-top: 12px;
+  margin-top: 0;
 }
 
 .recommend-result-inner {
@@ -777,13 +794,14 @@ input {
   font-size: 12px;
 }
 
+/* 详情吸在搜索/筛选条下方，固定高度内部滚动；偏移量由 PageJobsMain 实测写入 */
 .job-detail-container {
   flex: 1;
   min-width: 0;
   position: sticky;
-  top: 16px;
+  top: var(--sticky-bar-height, 150px);
   align-self: flex-start;
-  max-height: calc(100vh - 32px);
+  max-height: calc(100vh - var(--sticky-bar-height, 150px) - 16px);
   overflow-y: auto;
 }
 

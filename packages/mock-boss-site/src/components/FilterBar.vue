@@ -16,6 +16,7 @@
       :placeholder="filter.placeholder"
       :options="filter.options"
       ref="filterSelects"
+      @change="$emit('change')"
     />
 
     <a class="clear-search-btn" ka="empty-filter" href="javascript:;" @click.prevent="clearAll">清空</a>
@@ -99,11 +100,13 @@ export default {
     onCitySelected(city) {
       this.activeCity = city
       this.cityDialogVisible = false
+      this.$emit('change')
     },
     clearAll() {
       this.activeCity = ''
       this.cityDialogVisible = false
       this.$refs.filterSelects?.forEach((it) => it.clear())
+      this.$emit('change')
     }
   }
 }

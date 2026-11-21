@@ -265,6 +265,12 @@ async function main() {
     })
     assert(cityLabel.active && cityLabel.text === '北京', '城市筛选没有写入选中城市')
 
+    // 筛选条件变化会触发列表刷新，等新列表回来再继续
+    await page.waitForFunction(
+      () => (document.querySelector('.page-jobs-main')?.__vue__?.jobList?.length ?? 0) > 1,
+      { timeout: 10000 }
+    )
+
     // 点第二个职位：脚本在这里会等 detail.json
     const secondJobId = await page.evaluate(() => {
       return document.querySelector('.page-jobs-main').__vue__.jobList[1].encryptJobId

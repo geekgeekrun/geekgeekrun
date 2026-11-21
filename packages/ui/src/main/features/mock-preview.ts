@@ -190,6 +190,7 @@ export async function openMockPreviewWindow(payload: Record<string, unknown>): P
     width: 1440,
     height: 960,
     title: 'Mock BOSS - 测试筛选条件',
+    autoHideMenuBar: true,
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false

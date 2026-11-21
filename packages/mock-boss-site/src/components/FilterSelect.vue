@@ -59,6 +59,7 @@ export default {
       } else {
         this.selected.push(option.value)
       }
+      this.$emit('change', this.selected.slice())
     },
     clear() {
       this.selected = []

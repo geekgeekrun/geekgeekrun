@@ -2163,6 +2163,49 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
       timeout: 30_000
     })
 
+    // 预览窗口默认隐藏菜单栏，页头换成本地 Mock 品牌并去掉 BOSS 导航与说明条
+    const previewWindowHandle = await app.browserWindow(previewWindow)
+    expect(await previewWindowHandle.evaluate((win) => win.isMenuBarVisible())).toBe(false)
+    await expect(previewWindow.locator('.logo')).toHaveText('Mock BOSS')
+    await expect(previewWindow.locator('.main-nav a')).toHaveCount(2)
+    await expect(previewWindow.locator('.header-tip')).toHaveCount(0)
+    await expect(previewWindow.locator('.c-expect-select')).toBeVisible()
+
+    // 等职位列表与详情渲染完，页面才有可滚动高度
+    await expect(previewWindow.locator('.job-card-box').first()).toBeVisible({ timeout: 30_000 })
+    await expect
+      .poll(
+        () =>
+          previewWindow
+            .locator('.job-detail-container')
+            .evaluate((el) => el.scrollHeight > el.clientHeight),
+        { timeout: 30_000 }
+      )
+      .toBe(true)
+
+    // 搜索框与筛选条整组吸顶；详情吸在其正下方、高度固定并内部滚动
+    const layoutAt = (scrollY: number) =>
+      previewWindow.evaluate((y) => {
+        window.scrollTo(0, y)
+        const rect = (selector: string) =>
+          document.querySelector(selector)!.getBoundingClientRect()
+        const bar = rect('.sticky-search-bar')
+        const detail = rect('.job-detail-container')
+        const detailEl = document.querySelector('.job-detail-container')!
+        return {
+          searchBarTop: Math.round(rect('.expect-and-search').top),
+          gapToDetail: Math.round(detail.top - bar.bottom),
+          detailTop: Math.round(detail.top),
+          detailScrollsInternally: detailEl.scrollHeight > detailEl.clientHeight
+        }
+      }, scrollY)
+
+    const layoutMid = await layoutAt(900)
+    expect(layoutMid.searchBarTop).toBe(16)
+    expect(layoutMid.gapToDetail).toBe(0)
+    expect(layoutMid.detailScrollsInternally).toBe(true)
+    await previewWindow.evaluate(() => window.scrollTo(0, 0))
+
     const checkboxes = previewWindow.locator('.ai-select-box input')
     await expect(checkboxes.first()).toBeVisible({ timeout: 15_000 })
     await checkboxes.nth(0).click()
@@ -2179,5 +2222,32 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await previewWindow.getByRole('button', { name: '取消' }).click()
     await expect(confirm).toHaveCount(0)
     await expect(previewWindow.locator('.ai-verify-selected')).toHaveText('已选 2 个')
+
+    // 切换职位后详情面板内部滚动回到顶部
+    const detailContainer = previewWindow.locator('.job-detail-container')
+    await previewWindow.evaluate(() => {
+      const el = document.querySelector('.job-detail-container') as HTMLElement
+      el.scrollTop = el.scrollHeight
+    })
+    await expect
+      .poll(() => detailContainer.evaluate((el) => el.scrollTop))
+      .toBeGreaterThan(50)
+    await previewWindow.locator('.job-card-wrap').nth(2).click()
+    await expect.poll(() => detailContainer.evaluate((el) => el.scrollTop)).toBe(0)
+
+    // 筛选下拉：鼠标穿过按钮与菜单的间隙时不收起；选中后触发一次列表刷新
+    const salarySelect = previewWindow.locator('.condition-filter-select').first()
+    await salarySelect.hover()
+    const salaryDropdown = salarySelect.locator('.filter-select-dropdown')
+    await expect(salaryDropdown).toBeVisible()
+    const salaryBox = (await salarySelect.boundingBox())!
+    await previewWindow.mouse.move(salaryBox.x + 20, salaryBox.y + salaryBox.height + 3)
+    await expect(salaryDropdown).toBeVisible()
+
+    const listRefresh = previewWindow.waitForRequest((req) =>
+      req.url().includes('/wapi/zpgeek/pc/recommend/job/list.json')
+    )
+    await salaryDropdown.locator('li').nth(1).click()
+    await listRefresh
   })
 })
