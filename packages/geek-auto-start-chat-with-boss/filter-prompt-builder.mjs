@@ -331,7 +331,11 @@ export function renderPromptFromConditions(conditions = {}) {
     lines.push(`排除公司名匹配以下内容的职位：${conditions.blockCompanies.join('、')}。`)
   }
   if (conditions.keywords?.length) {
-    lines.push(`职位关键词：${conditions.keywords.join('、')}（职位名称或职位描述与这些方向相关）。`)
+    lines.push(
+      `职位关键词：${conditions.keywords.join('、')}（这些是职业方向，不是字面词；` +
+        '请按岗位职责判断，只有职责高度重合、可以互相替代的岗位才算同一方向，' +
+        '不要因为名称里含有相同的字就扩展到别的方向）。'
+    )
   }
   if (conditions.regexLines?.length) {
     const logic =

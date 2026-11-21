@@ -33,8 +33,9 @@ export const JOB_TYPE_TEXT_ALIASES = Object.freeze({
   客服: '客服',
   财务: '财务',
   会计: '会计',
-  人事: '人事',
-  hr: '人事',
+  人事: '人力资源',
+  hr: '人力资源',
+  人才引进: '人力资源',
   行政: '行政',
   法务: '法务',
   律师: '律师',
@@ -100,36 +101,94 @@ export const JOB_TYPE_TEXT_ALIASES = Object.freeze({
   深度学习: '深度学习'
 })
 
+/** 通用方向别名：紧跟在另一个方向词后面时，通常只是复合词的后半截（“招聘运营”）。 */
+const ALIAS_KEYS = new Set(Object.keys(JOB_TYPE_TEXT_ALIASES).map((it) => it.toLowerCase()))
+
+/** 编程语言/技术名：它们后面的方向词要保留（“Python数据分析”）。 */
+const TECHNOLOGY_SEARCH_KEYS = new Set([
+  'Android',
+  'iOS',
+  'Golang',
+  'Python',
+  'Java',
+  'JavaScript',
+  'TypeScript',
+  'C/C++',
+  'C#',
+  'PHP',
+  'Ruby',
+  'Swift',
+  'Kotlin'
+])
+
 /**
- * 英文词按单词边界匹配，避免 Java 命中 JavaScript；中文直接包含匹配。
+ * 找出一个词在文本里的全部出现位置。
+ * 英文词按单词边界匹配，避免 Java 命中 JavaScript；中文直接按子串查找。
  */
-function isTermMentioned(text, term) {
+function findOccurrences(text, term, meta) {
   const source = String(text ?? '')
   const keyword = String(term ?? '').trim()
-  if (!source || !keyword) return false
+  if (!source || !keyword) return []
+  const occurrences = []
   if (/^[a-z0-9]/i.test(keyword) || /[a-z0-9]$/i.test(keyword)) {
-    return new RegExp(
+    const pattern = new RegExp(
       `(?<![a-z0-9])${escapeRegExpLiteral(keyword)}(?![a-z0-9])`,
-      'i'
-    ).test(source)
+      'gi'
+    )
+    for (let match = pattern.exec(source); match; match = pattern.exec(source)) {
+      occurrences.push({ ...meta, start: match.index, end: match.index + match[0].length, text: match[0] })
+      if (pattern.lastIndex === match.index) pattern.lastIndex += 1
+    }
+    return occurrences
   }
-  return source.toLowerCase().includes(keyword.toLowerCase())
+  const haystack = source.toLowerCase()
+  const needle = keyword.toLowerCase()
+  for (let at = haystack.indexOf(needle); at >= 0; at = haystack.indexOf(needle, at + 1)) {
+    occurrences.push({ ...meta, start: at, end: at + keyword.length, text: source.slice(at, at + keyword.length) })
+  }
+  return occurrences
 }
 
 function collectMatchedTerms(text, flat) {
-  const terms = []
-  const seen = new Set()
-  const add = (key, searchKey) => {
-    const id = `${key}\u0000${searchKey}`.toLowerCase()
-    if (seen.has(id)) return
-    seen.add(id)
-    terms.push({ key, searchKey })
-  }
+  const occurrences = []
   for (const item of flat) {
-    if (isTermMentioned(text, item.name)) add(item.name, item.name)
+    occurrences.push(...findOccurrences(text, item.name, { key: item.name, searchKey: item.name, origin: 'name' }))
   }
   for (const [alias, searchKey] of Object.entries(JOB_TYPE_TEXT_ALIASES)) {
-    if (isTermMentioned(text, alias)) add(alias, searchKey)
+    occurrences.push(...findOccurrences(text, alias, { key: alias, searchKey, origin: 'alias' }))
+  }
+
+  // 长匹配优先：“内容运营”“电商运营”本身就是完整名称，不能拆出独立的“运营”。
+  const kept = occurrences.filter(
+    (occ) =>
+      !occurrences.some(
+        (other) =>
+          other !== occ &&
+          other.start <= occ.start &&
+          other.end >= occ.end &&
+          other.end - other.start > occ.end - occ.start
+      )
+  )
+
+  // 复合词头：“招聘运营”里的“运营”是招聘流程，不是运营职业方向。
+  // 只有中文通用别名、且前一个匹配确实是方向词时才丢弃；技术语言后的方向词保留。
+  const withoutCompoundTail = kept.filter((occ) => {
+    if (!/[㐀-鿿]/.test(occ.text) || !ALIAS_KEYS.has(occ.text.toLowerCase())) return true
+    const previous = kept.find((other) => other !== occ && other.end === occ.start)
+    if (!previous) return true
+    const previousIsDirection =
+      !TECHNOLOGY_SEARCH_KEYS.has(previous.searchKey) &&
+      (/[㐀-鿿]/.test(previous.text) || previous.searchKey === '人力资源')
+    return !previousIsDirection
+  })
+
+  const terms = []
+  const seen = new Set()
+  for (const occ of withoutCompoundTail) {
+    const id = `${occ.key}\u0000${occ.searchKey}`.toLowerCase()
+    if (seen.has(id)) continue
+    seen.add(id)
+    terms.push({ key: occ.key, searchKey: occ.searchKey })
   }
   return terms
 }

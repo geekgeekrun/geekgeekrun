@@ -58,6 +58,21 @@ describe('resolveJobTypeRegExpFromText', () => {
     expect(matches(testing.pattern, '自动化测试')).toBe(true)
   })
 
+  it('“招聘运营”里的“运营”不算独立方向，HR 落到人力资源族', () => {
+    const result = resolve('职位关键词：HR、招聘、招聘运营、人才引进')
+    expect(result.terms).not.toContain('运营')
+    expect(result.names).not.toContain('运营')
+    expect(result.names).not.toContain('用户运营')
+    expect(result.names).not.toContain('产品运营')
+    expect(result.names).not.toContain('商家运营')
+    expect(result.names).toEqual(expect.arrayContaining(['招聘', '人力资源', 'HRBP']))
+  })
+
+  it('技术语言后的方向词保留：“Python数据分析”同时保留两个方向', () => {
+    const result = resolve('Python数据分析')
+    expect(result.terms).toEqual(expect.arrayContaining(['Python', '数据']))
+  })
+
   it('匹配不上时返回空串', () => {
     const result = resolve('帮我找份工作')
     expect(result.pattern).toBe('')

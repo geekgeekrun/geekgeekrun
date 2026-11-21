@@ -143,6 +143,13 @@ describe('filter-prompt-builder', () => {
     expect(prompt).toContain('在 BOSS 上标记不合适')
   })
 
+  it('关键词句说明按职业方向理解，不按相同字扩展', () => {
+    const prompt = buildPromptDraftFromWizard({ keywords: ['HR', '招聘运营'] })
+    expect(prompt).toContain('职位关键词：HR、招聘运营')
+    expect(prompt).toContain('这些是职业方向，不是字面词')
+    expect(prompt).toContain('不要因为名称里含有相同的字就扩展到别的方向')
+  })
+
   it('公司描述的换行折叠成「；」，不破坏 Prompt 的编号列表', () => {
     const prompt = buildPromptDraftFromWizard({
       cities: ['北京'],

@@ -269,6 +269,14 @@ describe('filter-rule-generator', () => {
       expect(system()).toContain('非外包')
     })
 
+    it('职位关键词先判断职业族，不按名称里的相同字展开', () => {
+      expect(system()).toContain('先判断每个关键词属于哪个职业族')
+      expect(system()).toContain('约 90% 以上')
+      expect(system()).toContain('招聘运营')
+      expect(system()).toContain('用户运营')
+      expect(system()).toContain('产品运营')
+    })
+
     it('薪资单位随计算方式变：月薪 K、年包万元', () => {
       expect(system()).toContain('月薪(1)是 K')
       expect(system()).toContain('年包(2)是万元')
