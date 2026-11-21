@@ -2,15 +2,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
 import PromptAuthoringPanel from './PromptAuthoringPanel.vue'
-import PromptWizardDialog from './PromptWizardDialog.vue'
 import { FILTER_RULE_PROMPT_DRAFT_KEY } from './filter-assets'
 
 const buildPrompt = vi.fn()
 const generateRules = vi.fn()
 const explainFilters = vi.fn()
+const openWizard = vi.fn()
 
 beforeEach(() => {
   vi.clearAllMocks()
+  openWizard.mockResolvedValue(null)
   buildPrompt.mockResolvedValue({ prompt: '本地生成的 Prompt', warning: null })
   generateRules.mockResolvedValue({
     fields: { expectJobNameRegExpStr: '前端', expectCityList: ['北京'] },
@@ -22,7 +23,8 @@ beforeEach(() => {
     filterAuthoring: {
       buildPrompt,
       generateRules,
-      explainFilters
+      explainFilters,
+      openWizard
     },
     getDaemonEndpoint: vi.fn().mockResolvedValue(null)
   })
@@ -268,6 +270,7 @@ describe('PromptAuthoringPanel', () => {
 
   it('输入对话框为空时提示向导入口，且可用同一向导生成草稿', async () => {
     localStorage.removeItem(FILTER_RULE_PROMPT_DRAFT_KEY)
+    openWizard.mockResolvedValue({ keywords: ['前端'], companyDescription: '', notSuit: {} })
     const form: Record<string, any> = { jobFilterLlmPrompt: '表单 Prompt' }
     const wrapper = mountPanel(form)
     const open = wrapper.findAll('button').find((it) => it.text() === '使用大模型生成筛选条件')!
@@ -286,20 +289,10 @@ describe('PromptAuthoringPanel', () => {
     await wizardButton.trigger('click')
     await flushPromises()
 
-    const wizard = wrapper.findComponent(PromptWizardDialog)
-    const vm = wizard.vm as any
-    // 跳到步骤 3：字符串/正则场景不收集公司描述，只留职位关键词
-    vm.step = 2
-    await flushPromises()
-    expect(wrapper.text()).not.toContain('期望公司描述')
-    expect(wrapper.text()).toContain('职位关键词')
-
-    // 即使向导状态里残留了上次在 AI 场景填的公司描述，也不能带进来
-    vm.state.companyDescription = '旧描述'
-    vm.state.keywordsText = '前端'
-    vm.finish()
-    await flushPromises()
-
+    // 字符串/正则场景不收集公司描述
+    expect(openWizard).toHaveBeenCalledWith(
+      expect.objectContaining({ showCompanyDescription: false })
+    )
     expect(buildPrompt).toHaveBeenCalledWith(
       expect.objectContaining({
         wizard: expect.objectContaining({ keywords: ['前端'], companyDescription: '' }),
@@ -350,20 +343,22 @@ describe('PromptAuthoringPanel', () => {
   })
 
   it('向导完成后应用 Prompt 时一并回填不合适处理', async () => {
+    openWizard.mockResolvedValue({
+      cities: ['北京'],
+      keywords: [],
+      companyDescription: '',
+      activeRange: 0,
+      notSuit: {
+        expectCityNotMatchStrategy: 1,
+        strategyScopeOptionWhenMarkJobCityNotMatch: 1
+      }
+    })
     const form: Record<string, any> = { jobFilterLlmPrompt: '旧 Prompt' }
     const wrapper = mountPanel(form)
     await wrapper
       .findAll('button')
       .find((it) => it.text().includes('用向导生成 Prompt'))!
       .trigger('click')
-    await flushPromises()
-
-    const wizard = wrapper.findComponent(PromptWizardDialog)
-    const vm = wizard.vm as any
-    vm.state.cities = ['北京']
-    vm.state.notSuit.expectCityNotMatchStrategy = 1
-    vm.state.notSuit.strategyScopeOptionWhenMarkJobCityNotMatch = 1
-    vm.finish()
     await flushPromises()
 
     await wrapper
@@ -376,46 +371,43 @@ describe('PromptAuthoringPanel', () => {
     expect(form.strategyScopeOptionWhenMarkJobCityNotMatch).toBe(1)
   })
 
-  it('打开向导：显示七个步骤', async () => {
-    const wrapper = mountPanel({})
+  it('打开向导：以独立窗口打开，并带上公司描述开关与不合适处理初值', async () => {
+    const form: Record<string, any> = { jobNotMatchStrategy: 2 }
+    const wrapper = mountPanel(form)
     const button = wrapper.findAll('button').find((it) => it.text().includes('用向导生成 Prompt'))!
     await button.trigger('click')
     await flushPromises()
-    for (const title of [
-      '工作地',
-      '薪资',
-      '工作经验',
-      '公司与关键词',
-      '活跃度',
-      '不合适处理',
-      '查看生成结果'
-    ]) {
-      expect(wrapper.text()).toContain(title)
-    }
-    // AI 匹配场景仍然展示期望公司描述（公司与关键词步骤才有）
-    const vm = wrapper.findComponent(PromptWizardDialog).vm as any
-    vm.step = 3
-    await flushPromises()
-    expect(wrapper.text()).toContain('期望公司描述')
+    expect(openWizard).toHaveBeenCalledWith({
+      showCompanyDescription: true,
+      initialNotSuitConfig: expect.objectContaining({ jobNotMatchStrategy: 2 })
+    })
   })
 
-  it('向导完成后用结构化条件生成本地草稿（只在确认前不写表单）', async () => {
+  it('取消向导（窗口返回 null）不生成任何草稿', async () => {
     const form: Record<string, any> = { jobFilterLlmPrompt: '旧 Prompt' }
     const wrapper = mountPanel(form)
     const open = wrapper.findAll('button').find((it) => it.text().includes('用向导生成 Prompt'))!
     await open.trigger('click')
     await flushPromises()
+    expect(openWizard).toHaveBeenCalled()
+    expect(buildPrompt).not.toHaveBeenCalled()
+    expect(form.jobFilterLlmPrompt).toBe('旧 Prompt')
+  })
 
-    const wizard = wrapper.findComponent(PromptWizardDialog)
-    const vm = wizard.vm as any
-    vm.state.cities = ['北京']
-    vm.state.keywordsText = '前端'
-    vm.state.expKind = 'custom'
-    vm.state.expMin = 3
-    vm.state.expMax = 5
-    vm.state.companyDescription = '世界500强'
-    vm.state.activeRange = 5
-    vm.finish()
+  it('向导完成后用结构化条件生成本地草稿（只在确认前不写表单）', async () => {
+    openWizard.mockResolvedValue({
+      cities: ['北京'],
+      keywords: ['前端'],
+      workExpKinds: ['custom'],
+      workExpYears: { min: 3, max: 5 },
+      companyDescription: '世界500强',
+      activeRange: 5,
+      notSuit: {}
+    })
+    const form: Record<string, any> = { jobFilterLlmPrompt: '旧 Prompt' }
+    const wrapper = mountPanel(form)
+    const open = wrapper.findAll('button').find((it) => it.text().includes('用向导生成 Prompt'))!
+    await open.trigger('click')
     await flushPromises()
 
     expect(buildPrompt).toHaveBeenCalledWith(
@@ -423,6 +415,7 @@ describe('PromptAuthoringPanel', () => {
         wizard: expect.objectContaining({
           cities: ['北京'],
           keywords: ['前端'],
+          workExpKinds: ['custom'],
           workExpYears: { min: 3, max: 5 },
           companyDescription: '世界500强',
           activeRange: 5

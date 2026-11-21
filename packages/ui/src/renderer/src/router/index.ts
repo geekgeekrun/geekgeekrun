@@ -67,6 +67,13 @@ const routes: Array<RouteRecordRaw> = [
     }
   },
   {
+    path: '/promptWizard',
+    component: () => import('@renderer/page/PromptWizard/index.vue'),
+    meta: {
+      title: 'Prompt 生成向导'
+    }
+  },
+  {
     path: '/main-layout',
     component: () => import('@renderer/page/MainLayout/index.vue'),
     redirect: '/main-layout/GeekAutoStartChatWithBoss',

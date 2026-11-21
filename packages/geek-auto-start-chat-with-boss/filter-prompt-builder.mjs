@@ -187,6 +187,19 @@ const WIZARD_WORK_EXP_KIND_TEXT = {
 }
 
 export function formatWizardWorkExpText(kind, min, max) {
+  // 向导已改成多选：数组里逐项展开，custom 的 0-0 视为无效值直接省略
+  if (Array.isArray(kind)) {
+    const parts = []
+    for (const item of kind) {
+      if (item === 'custom') {
+        const years = formatWorkExpYearsText(min, max)
+        if (years) parts.push(years)
+      } else if (WIZARD_WORK_EXP_KIND_TEXT[item]) {
+        parts.push(WIZARD_WORK_EXP_KIND_TEXT[item])
+      }
+    }
+    return parts.join('、')
+  }
   if (kind === 'none') return ''
   if (kind === 'intern' || kind === 'fresh' || kind === 'any') {
     return WIZARD_WORK_EXP_KIND_TEXT[kind]
@@ -365,7 +378,7 @@ export function normalizeWizardToPromptConditions(conditions = {}) {
     workExp: compact(asArray(conditions.workExp ?? conditions.expectWorkExpList)),
     degrees: compact(asArray(conditions.degrees ?? conditions.expectDegreeList)),
     workExpYearsText: formatWizardWorkExpText(
-      conditions.workExpKind,
+      conditions.workExpKinds ?? conditions.workExpKind,
       conditions.workExpYears?.min ?? conditions.workExpMin,
       conditions.workExpYears?.max ?? conditions.workExpMax
     ),

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import ElementPlus, { ElMessage } from 'element-plus'
-import PromptWizardDialog from './PromptWizardDialog.vue'
+import PromptWizardPanel from './PromptWizardPanel.vue'
 import { NOT_SUIT_CONFIG_DEFAULTS } from '@geekgeekrun/geek-auto-start-chat-with-boss/not-suit-strategy-options.mjs'
 
 vi.mock('@renderer/utils/gtag', () => ({ gtagRenderer: vi.fn() }))
@@ -16,17 +16,12 @@ const CityChooserStub = {
     '<div class="city-chooser-stub"><slot :model-value="modelValue" :show-dialog="() => {}" :clear-value="() => $emit(\'update:modelValue\', [])" /></div>'
 }
 
-const ElDialogStub = {
-  props: ['modelValue'],
-  template: '<div v-if="modelValue" class="dialog-stub"><slot /><slot name="footer" /></div>'
-}
-
-function mountWizard() {
-  return mount(PromptWizardDialog, {
-    props: { modelValue: true },
+function mountWizard(props: Record<string, unknown> = {}) {
+  return mount(PromptWizardPanel, {
+    props: { showCompanyDescription: true, ...props },
     global: {
       plugins: [ElementPlus],
-      stubs: { CityChooser: CityChooserStub, ElDialog: ElDialogStub }
+      stubs: { CityChooser: CityChooserStub }
     }
   })
 }
@@ -38,21 +33,21 @@ beforeEach(() => {
   vi.restoreAllMocks()
 })
 
-describe('PromptWizardDialog', () => {
-  it('七步：工作地 → 薪资 → 工作经验 → 公司与关键词 → 活跃度 → 不合适处理 → 查看生成结果', async () => {
+describe('PromptWizardPanel', () => {
+  it('七步：工作地 → 工作经验 → 薪资 → 公司与关键词 → 活跃度 → 不合适处理 → 查看生成结果', async () => {
     const wrapper = mountWizard()
     const vm = wrapper.vm as any
     expect(wrapper.text()).toContain('工作地')
     expect(wrapper.text()).toContain('选择城市')
-    expect(wrapper.text()).not.toContain('要投递的计薪方式（至少选择一项）')
+    expect(wrapper.text()).not.toContain('想找要求几年工作经验的职位')
 
     await button(wrapper, '下一步').trigger('click')
     expect(vm.step).toBe(1)
-    expect(wrapper.text()).toContain('要投递的计薪方式（至少选择一项）')
+    expect(wrapper.text()).toContain('想找要求几年工作经验的职位')
 
     await button(wrapper, '下一步').trigger('click')
     expect(vm.step).toBe(2)
-    expect(wrapper.text()).toContain('想找要求几年工作经验的职位')
+    expect(wrapper.text()).toContain('要投递的计薪方式（至少选择一项）')
 
     await button(wrapper, '下一步').trigger('click')
     expect(vm.step).toBe(3)
@@ -133,7 +128,7 @@ describe('PromptWizardDialog', () => {
   describe('薪资：单位随计算方式切换', () => {
     it('月薪 / 总包使用与配置页相同的分段单选按钮', async () => {
       const wrapper = mountWizard()
-      ;(wrapper.vm as any).step = 1
+      ;(wrapper.vm as any).step = 2
       await flushPromises()
       expect(wrapper.text()).toContain('月薪（K）')
       expect(wrapper.text()).toContain('总包（万元/年）')
@@ -147,7 +142,7 @@ describe('PromptWizardDialog', () => {
     it('单位只在该侧有值时显示，类型 1 为千元 / 万元', async () => {
       const wrapper = mountWizard()
       const vm = wrapper.vm as any
-      vm.step = 1
+      vm.step = 2
       vm.state.salaryTypeList = [1]
       await flushPromises()
       const group = wrapper.find('[data-salary-type="1"]')
@@ -165,7 +160,7 @@ describe('PromptWizardDialog', () => {
     it('切换计算方式时已填的数字按 12 个月折算（与配置页一致）', async () => {
       const wrapper = mountWizard()
       const vm = wrapper.vm as any
-      vm.step = 1
+      vm.step = 2
       vm.state.salaryLow = 25
       vm.state.salaryHigh = 50
       await flushPromises()
@@ -187,7 +182,7 @@ describe('PromptWizardDialog', () => {
     it('没填的一侧切换后仍是空', async () => {
       const wrapper = mountWizard()
       const vm = wrapper.vm as any
-      vm.step = 1
+      vm.step = 2
       vm.state.salaryLow = 20
       await flushPromises()
       const group = wrapper.findComponent({ name: 'ElRadioGroup' })
@@ -200,7 +195,7 @@ describe('PromptWizardDialog', () => {
     it('预览句带正确单位', async () => {
       const wrapper = mountWizard()
       const vm = wrapper.vm as any
-      vm.step = 1
+      vm.step = 2
       vm.state.salaryTypeList = [1]
       vm.state.salaryLow = 30
       vm.state.salaryHigh = 50
@@ -212,7 +207,7 @@ describe('PromptWizardDialog', () => {
     it('支持日薪类型并写出对应单位', async () => {
       const wrapper = mountWizard()
       const vm = wrapper.vm as any
-      vm.step = 1
+      vm.step = 2
       vm.state.salaryTypeList = [4]
       vm.state.salaryDayYuanLow = 1000
       vm.state.salaryDayYuanHigh = 1200
@@ -248,7 +243,7 @@ describe('PromptWizardDialog', () => {
     ])('支持$label类型并写出对应单位', async ({ type, label, lowKey, highKey, low, high }) => {
       const wrapper = mountWizard()
       const vm = wrapper.vm as any
-      vm.step = 1
+      vm.step = 2
       vm.state.salaryTypeList = [type]
       vm.state[lowKey] = low
       vm.state[highKey] = high
@@ -259,7 +254,7 @@ describe('PromptWizardDialog', () => {
     it('多选五种类型时按固定顺序拼接完整范围', async () => {
       const wrapper = mountWizard()
       const vm = wrapper.vm as any
-      vm.step = 1
+      vm.step = 2
       vm.state.salaryTypeList = [1, 2, 3, 4, 5]
       vm.state.salaryLow = 20
       vm.state.salaryHigh = 35
@@ -294,7 +289,7 @@ describe('PromptWizardDialog', () => {
     it('不勾选任何计薪方式时薪资摘要为空', async () => {
       const wrapper = mountWizard()
       const vm = wrapper.vm as any
-      vm.step = 1
+      vm.step = 2
       vm.state.salaryTypeList = [] // 默认勾选的是全职，先清空
       vm.state.salaryLow = 20
       await flushPromises()
@@ -302,50 +297,52 @@ describe('PromptWizardDialog', () => {
     })
   })
 
-  describe('工作经验：类型单选 + 年限输入', () => {
-    it('默认「不筛选」，年限输入框置灰且显示 0', async () => {
+  describe('工作经验：多选 + 输入年限', () => {
+    it('默认不勾选「不筛选」，也没有选中任何经验类型，摘要为不筛选', async () => {
       const wrapper = mountWizard()
-      ;(wrapper.vm as any).step = 2
+      const vm = wrapper.vm as any
+      vm.step = 1
       await flushPromises()
+      expect(vm.state.expNoFilter).toBe(false)
+      expect(vm.state.expKinds).toEqual([])
+      expect(wrapper.text()).toContain('不筛选，无论标什么经验都可以')
+      expect(wrapper.text()).toContain('将描述为：不筛选，无论标什么经验都可以')
       const inputs = wrapper.findAllComponents({ name: 'ElInputNumber' })
       expect(inputs[0].props('disabled')).toBe(true)
       expect(inputs[1].props('disabled')).toBe(true)
-      expect(inputs[0].props('modelValue')).toBe(0)
-      expect(inputs[1].props('modelValue')).toBe(0)
-      expect(wrapper.text()).toContain('不筛选，无论标什么经验都可以')
+    })
+
+    it('勾选「不筛选」后隐藏其余内容，并忽略已选类型', async () => {
+      const wrapper = mountWizard()
+      const vm = wrapper.vm as any
+      vm.step = 1
+      vm.state.expKinds = ['intern']
+      vm.state.expNoFilter = true
+      await flushPromises()
+      expect(wrapper.text()).not.toContain('快速填入：')
+      expect(wrapper.text()).not.toContain('实习')
       expect(wrapper.text()).toContain('将描述为：不筛选，无论标什么经验都可以')
+      expect(vm.state.salaryTypeList).toEqual([1])
     })
 
-    it('经验不限生成对应描述', async () => {
+    it('实习 / 应届 / 经验不限可多选，描述按选择顺序拼接', async () => {
       const wrapper = mountWizard()
       const vm = wrapper.vm as any
-      vm.step = 2
-      vm.state.expKind = 'any'
+      vm.step = 1
+      vm.state.expKinds = ['intern', 'fresh']
       await flushPromises()
-      expect(wrapper.text()).toContain('将描述为：经验不限')
-    })
+      expect(wrapper.text()).toContain('将描述为：在校生（实习岗位）、应届生')
 
-    it('实习 / 应届：输入框置灰，写出对应文案', async () => {
-      const wrapper = mountWizard()
-      const vm = wrapper.vm as any
-      vm.step = 2
+      vm.state.expKinds = ['intern', 'fresh', 'any']
       await flushPromises()
-
-      vm.state.expKind = 'intern'
-      await flushPromises()
-      expect(wrapper.text()).toContain('将描述为：在校生（实习岗位）')
-      expect(wrapper.findAllComponents({ name: 'ElInputNumber' })[0].props('disabled')).toBe(true)
-
-      vm.state.expKind = 'fresh'
-      await flushPromises()
-      expect(wrapper.text()).toContain('将描述为：应届生')
+      expect(wrapper.text()).toContain('将描述为：在校生（实习岗位）、应届生、经验不限')
     })
 
     it('选「输入年限」后可编辑；只填最少 = N 年以上，只填最多 = N 年以内', async () => {
       const wrapper = mountWizard()
       const vm = wrapper.vm as any
-      vm.step = 2
-      vm.state.expKind = 'custom'
+      vm.step = 1
+      vm.state.expKinds = ['custom']
       vm.state.expMin = 5
       vm.state.expMax = 0
       await flushPromises()
@@ -364,22 +361,38 @@ describe('PromptWizardDialog', () => {
       expect(wrapper.text()).toContain('将描述为：3-5 年')
     })
 
-    it('输入年限两边都是 0 时按「不筛选」处理', async () => {
+    it('「输入年限」填 0-0 是无效值：不进入描述，也不产生经验条件', async () => {
       const wrapper = mountWizard()
       const vm = wrapper.vm as any
-      vm.step = 2
-      vm.state.expKind = 'custom'
+      vm.step = 1
+      vm.state.expKinds = ['custom']
       vm.state.expMin = 0
       vm.state.expMax = 0
       await flushPromises()
       expect(wrapper.text()).toContain('将描述为：不筛选，无论标什么经验都可以')
+
+      vm.state.salaryTypeList = []
+      vm.step = 5
+      await flushPromises()
+      expect(wrapper.text()).not.toContain('当前职位工作经验')
     })
 
-    it('清空输入框后回落为 0，随后可直接选「经验不限」', async () => {
+    it('0-0 的「输入年限」不会混进其它已选类型', async () => {
       const wrapper = mountWizard()
       const vm = wrapper.vm as any
-      vm.step = 2
-      vm.state.expKind = 'custom'
+      vm.step = 1
+      vm.state.expKinds = ['intern', 'custom']
+      vm.state.expMin = 0
+      vm.state.expMax = 0
+      await flushPromises()
+      expect(wrapper.text()).toContain('将描述为：在校生（实习岗位）')
+    })
+
+    it('清空输入框后回落为 0；再勾选「经验不限」会同时保留两类选择', async () => {
+      const wrapper = mountWizard()
+      const vm = wrapper.vm as any
+      vm.step = 1
+      vm.state.expKinds = ['custom']
       vm.state.expMin = 3
       vm.state.expMax = 5
       await flushPromises()
@@ -389,23 +402,19 @@ describe('PromptWizardDialog', () => {
       await flushPromises()
       expect(vm.state.expMin).toBe(0)
 
-      const kindGroup = wrapper.findComponent({ name: 'ElRadioGroup' })
-      await kindGroup.vm.$emit('update:modelValue', 'any')
-      await kindGroup.vm.$emit('change', 'any')
+      vm.state.expKinds.push('any')
       await flushPromises()
-      expect(vm.state.expKind).toBe('any')
-      expect(wrapper.findAllComponents({ name: 'ElInputNumber' })[0].props('disabled')).toBe(true)
-      expect(wrapper.text()).toContain('将描述为：经验不限')
+      expect(wrapper.text()).toContain('将描述为：5 年以内、经验不限')
     })
 
-    it('快速填入：切到「输入年限」并填好年数；上下不设限用 0 表示', async () => {
+    it('快速填入：勾上「输入年限」并填好年数；上下不设限用 0 表示', async () => {
       const wrapper = mountWizard()
       const vm = wrapper.vm as any
-      vm.step = 2
+      vm.step = 1
       await flushPromises()
       const chip = wrapper.findAll('.wizard-chip').find((it) => it.text() === '3-5年')!
       await chip.trigger('click')
-      expect(vm.state.expKind).toBe('custom')
+      expect(vm.state.expKinds).toEqual(['custom'])
       expect(vm.state.expMin).toBe(3)
       expect(vm.state.expMax).toBe(5)
 
@@ -421,14 +430,39 @@ describe('PromptWizardDialog', () => {
       const warn = vi.spyOn(ElMessage, 'warning').mockImplementation((() => {}) as never)
       const wrapper = mountWizard()
       const vm = wrapper.vm as any
-      vm.step = 2
-      vm.state.expKind = 'custom'
+      vm.step = 1
+      vm.state.expKinds = ['custom']
       vm.state.expMin = 8
       vm.state.expMax = 3
       await flushPromises()
       await button(wrapper, '下一步').trigger('click')
-      expect(vm.step).toBe(2)
+      expect(vm.step).toBe(1)
       expect(warn).toHaveBeenCalled()
+    })
+
+    it('勾选实习后：薪资中的按日计薪被自动勾选且不可取消', async () => {
+      const wrapper = mountWizard()
+      const vm = wrapper.vm as any
+      vm.step = 1
+      vm.state.expKinds = ['intern']
+      await flushPromises()
+      expect(vm.state.salaryTypeList).toContain(4)
+
+      vm.step = 2
+      await flushPromises()
+      const dayType = wrapper.find('[data-salary-type="4"]')
+      const dayCheckbox = dayType.findComponent({ name: 'ElCheckbox' })
+      expect(dayCheckbox.props('disabled')).toBe(true)
+      expect(
+        (dayType.find('input[type="checkbox"]').element as HTMLInputElement).checked
+      ).toBe(true)
+      expect(wrapper.text()).toContain('按日计薪方式为必选项')
+
+      // 其它计薪方式仍可自由勾选
+      const weekCheckbox = wrapper
+        .find('[data-salary-type="3"]')
+        .findComponent({ name: 'ElCheckbox' })
+      expect(weekCheckbox.props('disabled')).toBe(false)
     })
   })
 
@@ -515,7 +549,7 @@ describe('PromptWizardDialog', () => {
     vm.state.cities = ['杭州']
     vm.state.salaryTypeList = [1]
     vm.state.salaryLow = 20
-    vm.state.expKind = 'custom'
+    vm.state.expKinds = ['custom']
     vm.state.expMin = 3
     vm.state.keywordsText = '前端'
     vm.state.activeRange = 7
@@ -544,18 +578,11 @@ describe('PromptWizardDialog', () => {
   })
 
   it('不合适处理初值取当前表单，完成后随条件返回', async () => {
-    const wrapper = mount(PromptWizardDialog, {
-      props: {
-        modelValue: true,
-        initialNotSuitConfig: {
-          jobNotMatchStrategy: 2,
-          expectCityNotMatchStrategy: 1,
-          strategyScopeOptionWhenMarkJobCityNotMatch: 1
-        }
-      },
-      global: {
-        plugins: [ElementPlus],
-        stubs: { CityChooser: CityChooserStub, ElDialog: ElDialogStub }
+    const wrapper = mountWizard({
+      initialNotSuitConfig: {
+        jobNotMatchStrategy: 2,
+        expectCityNotMatchStrategy: 1,
+        strategyScopeOptionWhenMarkJobCityNotMatch: 1
       }
     })
     const vm = wrapper.vm as any
@@ -619,7 +646,7 @@ describe('PromptWizardDialog', () => {
     it('薪资按计薪方式取量级上限，失焦后收敛到两位小数', async () => {
       const wrapper = mountWizard()
       const vm = wrapper.vm as any
-      vm.step = 1
+      vm.step = 2
       await flushPromises()
       const numbers = () => wrapper.findAllComponents({ name: 'ElInputNumber' })
       expect(numbers()[0].props('max')).toBe(300) // 月薪 K
@@ -638,7 +665,7 @@ describe('PromptWizardDialog', () => {
     it('月薪换成总包后超过新年包上限时被钳制', async () => {
       const wrapper = mountWizard()
       const vm = wrapper.vm as any
-      vm.step = 1
+      vm.step = 2
       await flushPromises()
       vm.state.salaryLow = 300
       const group = wrapper.findComponent({ name: 'ElRadioGroup' })
@@ -652,13 +679,13 @@ describe('PromptWizardDialog', () => {
       const warn = vi.spyOn(ElMessage, 'warning').mockImplementation((() => {}) as never)
       const wrapper = mountWizard()
       const vm = wrapper.vm as any
-      vm.step = 1
+      vm.step = 2
       vm.state.salaryTypeList = [1]
       vm.state.salaryLow = 30
       vm.state.salaryHigh = 20
       await flushPromises()
       await button(wrapper, '下一步').trigger('click')
-      expect(vm.step).toBe(1)
+      expect(vm.step).toBe(2)
       expect(warn).toHaveBeenCalledWith('月薪的下限不能大于上限')
       expect(vm.state.salaryLow).toBe(30)
       expect(vm.state.salaryHigh).toBe(20)
@@ -667,13 +694,13 @@ describe('PromptWizardDialog', () => {
     it('未勾选的计薪方式不参与薪资区间校验', async () => {
       const wrapper = mountWizard()
       const vm = wrapper.vm as any
-      vm.step = 1
+      vm.step = 2
       vm.state.salaryTypeList = [1]
       vm.state.salaryDayYuanLow = 1200
       vm.state.salaryDayYuanHigh = 1000
       await flushPromises()
       await button(wrapper, '下一步').trigger('click')
-      expect(vm.step).toBe(2)
+      expect(vm.step).toBe(3)
     })
 
     it('只勾计薪方式不填范围也算薪资条件，展示薪资行', async () => {
@@ -719,7 +746,7 @@ describe('PromptWizardDialog', () => {
         salaryDayYuanHigh: null,
         salaryHourYuanLow: null,
         salaryHourYuanHigh: null,
-        workExpKind: 'none',
+        workExpKinds: [],
         workExpYears: { min: null, max: null },
         companyDescription: '',
         keywords: [],
@@ -733,17 +760,16 @@ describe('PromptWizardDialog', () => {
       const wrapper = mountWizard()
       const vm = wrapper.vm as any
       vm.state.salaryTypeList = []
-      vm.step = 1
+      vm.step = 2
       await flushPromises()
       await button(wrapper, '下一步').trigger('click')
-      expect(vm.step).toBe(1)
+      expect(vm.step).toBe(2)
       expect(warn).toHaveBeenCalledWith('请至少选择一种计薪方式')
 
       vm.step = 6
       await flushPromises()
       await button(wrapper, '完成').trigger('click')
       expect(wrapper.emitted('finish')).toBeUndefined()
-      expect(wrapper.emitted('update:modelValue')).toBeUndefined()
     })
 
     it('抛出结构化条件并关闭向导', async () => {
@@ -754,7 +780,7 @@ describe('PromptWizardDialog', () => {
       vm.state.salaryCalculateWay = 2
       vm.state.salaryLow = 30
       vm.state.salaryHigh = 50
-      vm.state.expKind = 'custom'
+      vm.state.expKinds = ['custom']
       vm.state.expMin = 3
       vm.state.expMax = 5
       vm.state.companyDescription = '  世界500强  '
@@ -781,7 +807,7 @@ describe('PromptWizardDialog', () => {
         salaryDayYuanHigh: null,
         salaryHourYuanLow: null,
         salaryHourYuanHigh: null,
-        workExpKind: 'custom',
+        workExpKinds: ['custom'],
         workExpYears: { min: 3, max: 5 },
         companyDescription: '世界500强',
         keywords: ['前端', 'Vue'],
@@ -792,7 +818,6 @@ describe('PromptWizardDialog', () => {
       expect(Object.keys(wrapper.emitted('finish')![0][0] as object)).not.toContain(
         'markNotSuitStrategy'
       )
-      expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([false])
     })
 
     it('五种计薪方式及其范围都进入 finish 条件', async () => {
@@ -830,11 +855,11 @@ describe('PromptWizardDialog', () => {
       })
     })
 
-    it('取消：只关闭，不抛出条件', async () => {
+    it('取消：只抛出取消事件，不带条件', async () => {
       const wrapper = mountWizard()
       await button(wrapper, '取消').trigger('click')
       expect(wrapper.emitted('finish')).toBeUndefined()
-      expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([false])
+      expect(wrapper.emitted('cancel')).toHaveLength(1)
     })
   })
 })

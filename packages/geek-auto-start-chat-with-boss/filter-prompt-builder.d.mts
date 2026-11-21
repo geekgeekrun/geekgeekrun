@@ -8,6 +8,11 @@ export declare function formatSalaryText(
 ): string
 export declare function formatSalaryTypesSentence(form?: Record<string, unknown>): string
 export declare function formatWorkExpYearsText(min: unknown, max: unknown): string
+export declare function formatWizardWorkExpText(
+  kind: unknown,
+  min: unknown,
+  max: unknown
+): string
 export declare function normalizeCompanyDescription(value: unknown): string
 export declare function formatActiveRangeText(upperBound: unknown): string
 export declare function normalizeRegexFormToPromptConditions(

@@ -913,14 +913,25 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     expect(reg.test('前端开发，外包项目，需要驻场。')).toBe(false)
   })
 
+  /** 向导现在是独立 Electron 窗口：打开后返回窗口与页面对象。 */
+  async function openPromptWizardWindow(trigger: () => Promise<void>) {
+    const [wizardWindow] = await Promise.all([app.waitForEvent('window'), trigger()])
+    await wizardWindow.waitForLoadState('domcontentloaded')
+    const wizard = wizardWindow.locator('.prompt-wizard')
+    await expect(wizard).toBeVisible({ timeout: 30_000 })
+    return { wizardWindow, wizard }
+  }
+
   test('Prompt 生成向导：五种计薪方式可选，元/周范围进入 Prompt', async () => {
     await launchWithBoss()
     await page.getByRole('tab', { name: 'AI匹配' }).click()
-    await page.getByRole('button', { name: '用向导生成 Prompt' }).click()
-    const wizard = page.getByRole('dialog', { name: 'Prompt 生成向导' })
-    await expect(wizard).toBeVisible()
+    const { wizardWindow, wizard } = await openPromptWizardWindow(() =>
+      page.getByRole('button', { name: '用向导生成 Prompt' }).click()
+    )
 
-    // 工作地与薪资分两步：第 1 步工作地，第 2 步薪资
+    // 第 1 步工作地 → 第 2 步工作经验 → 第 3 步薪资
+    await wizard.getByRole('button', { name: '下一步' }).click()
+    await expect(wizard).toContainText('想找要求几年工作经验的职位')
     await wizard.getByRole('button', { name: '下一步' }).click()
     await expect(wizard).toContainText('要投递的计薪方式')
 
@@ -976,37 +987,65 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await expect(range.nth(0)).toBeEnabled()
     await expect(wizard).toContainText('将描述为：只投递计薪方式为「月薪 K、元/周」的职位；薪资范围：1000-1200元/周')
 
-    for (let i = 0; i < 5; i += 1) {
+    for (let i = 0; i < 4; i += 1) {
       await wizard.getByRole('button', { name: '下一步' }).click()
     }
     const review = wizard.locator('.wizard-review textarea')
     await expect(review).toHaveValue(/元\/周/)
     await expect(review).toHaveValue(/1000-1200元\/周/)
+
+    const closed = wizardWindow.waitForEvent('close')
+    await wizard.getByRole('button', { name: '取消' }).click()
+    await closed
   })
 
-  test('Prompt 生成向导：点击遮罩或按 Esc 都不会关闭对话框', async () => {
+  test('Prompt 生成向导：独立窗口高度固定 640px，取消后关闭且不生成 Prompt', async () => {
     await launchWithBoss()
     await page.getByRole('tab', { name: 'AI匹配' }).click()
-    await page.getByRole('button', { name: '用向导生成 Prompt' }).click()
-    const wizard = page.getByRole('dialog', { name: 'Prompt 生成向导' })
-    await expect(wizard).toBeVisible()
+    const { wizardWindow } = await openPromptWizardWindow(() =>
+      page.getByRole('button', { name: '用向导生成 Prompt' }).click()
+    )
 
-    // getByRole('dialog') 解析到遮罩容器；点左上角（对话框居中，那里一定是遮罩）
-    await wizard.click({ position: { x: 5, y: 5 } })
-    await expect(wizard).toBeVisible()
+    // useContentSize 下内容高度固定 640px；Windows 缩放可能有 1px 取整误差
+    const contentHeight = await wizardWindow.evaluate(() => window.innerHeight)
+    expect(Math.abs(contentHeight - 640)).toBeLessThanOrEqual(1)
+    // 模态窗口：不可缩放，展示期间主窗口被禁用
+    const wizardHandle = await app.browserWindow(wizardWindow)
+    expect(await wizardHandle.evaluate((win) => win.isResizable())).toBe(false)
+    expect(await wizardHandle.evaluate((win) => win.isModal())).toBe(true)
+    await expect(page.getByRole('dialog', { name: 'Prompt 预览' })).toHaveCount(0)
 
-    await page.keyboard.press('Escape')
-    await expect(wizard).toBeVisible()
+    const closed = wizardWindow.waitForEvent('close')
+    await wizardWindow.getByRole('button', { name: '取消' }).click()
+    await closed
+    await expect(page.getByRole('dialog', { name: 'Prompt 预览' })).toHaveCount(0)
   })
 
   test('Prompt 生成向导：薪资钳到量级上限、下限大于上限拦住、经验类型控制输入', async () => {
     await launchWithBoss()
     await page.getByRole('tab', { name: 'AI匹配' }).click()
-    await page.getByRole('button', { name: '用向导生成 Prompt' }).click()
-    const wizard = page.getByRole('dialog', { name: 'Prompt 生成向导' })
-    await expect(wizard).toBeVisible()
+    const { wizardWindow, wizard } = await openPromptWizardWindow(() =>
+      page.getByRole('button', { name: '用向导生成 Prompt' }).click()
+    )
 
-    // 第 1 步工作地直接下一步，进入第 2 步薪资
+    // 第 1 步工作地 → 第 2 步工作经验
+    await wizard.getByRole('button', { name: '下一步' }).click()
+    await expect(wizard).toContainText('想找要求几年工作经验的职位')
+
+    // 默认「不筛选」未勾选、没有选中任何类型：输入框置灰、摘要写明不筛选
+    await expect(wizard.locator('.wizard-exp__nofilter input')).not.toBeChecked()
+    const expInputs = wizard.locator('.wizard-exp__range').getByRole('spinbutton')
+    await expect(expInputs.nth(0)).toBeDisabled()
+    await expect(expInputs.nth(1)).toBeDisabled()
+    await expect(wizard).toContainText('将描述为：不筛选，无论标什么经验都可以')
+    // 勾选「输入年限」后可编辑
+    await wizard
+      .locator('.wizard-exp__option', { hasText: '输入年限' })
+      .locator('.el-checkbox')
+      .click()
+    await expect(expInputs.nth(0)).toBeEnabled()
+
+    // 第 3 步薪资
     await wizard.getByRole('button', { name: '下一步' }).click()
     await expect(wizard).toContainText('要投递的计薪方式')
 
@@ -1026,50 +1065,77 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await range.nth(1).press('Tab')
     await wizard.getByRole('button', { name: '下一步' }).click()
     await expect(wizard).toContainText('要投递的计薪方式')
-    await expect(page.locator('.el-message', { hasText: '下限不能大于上限' })).toBeVisible()
+    await expect(wizardWindow.locator('.el-message', { hasText: '下限不能大于上限' })).toBeVisible()
 
-    // 修好后进入下一步
+    // 修好后进入下一步 → 公司与关键词
     await range.nth(1).fill('40')
     await range.nth(1).press('Tab')
     await wizard.getByRole('button', { name: '下一步' }).click()
-    await expect(wizard).toContainText('想找要求几年工作经验的职位')
-
-    // 默认「不筛选」：输入框置灰、摘要写明不筛选；点自定义选项才可编辑
-    const expInputs = wizard.locator('.wizard-exp__range').getByRole('spinbutton')
-    await expect(wizard).toContainText('不筛选，无论标什么经验都可以')
-    await expect(expInputs.nth(0)).toBeDisabled()
-    await wizard
-      .locator('.wizard-exp__kinds .wizard-exp__option')
-      .last()
-      .locator('.el-radio')
-      .click()
-    await expect(expInputs.nth(0)).toBeEnabled()
-    await expect(wizard).toContainText('将描述为：不筛选，无论标什么经验都可以')
+    await expect(wizard).toContainText('职位关键词')
 
     // 关键词页不再识别数量，由模型自行理解
-    await wizard.getByRole('button', { name: '下一步' }).click()
     const keywordInput = wizard.getByPlaceholder('例如：前端、Vue、TypeScript')
     await keywordInput.fill(Array.from({ length: 11 }, (_, i) => `词${i}`).join('、'))
     await expect(wizard).not.toContainText('将识别为')
     await wizard.getByRole('button', { name: '下一步' }).click()
     await expect(wizard).toContainText('将描述为：不筛选活跃度')
+
+    const closed = wizardWindow.waitForEvent('close')
+    await wizard.getByRole('button', { name: '取消' }).click()
+    await closed
+  })
+
+  test('Prompt 生成向导：工作经验多选，勾选实习后按日计薪强制勾选和禁用', async () => {
+    await launchWithBoss()
+    await page.getByRole('tab', { name: 'AI匹配' }).click()
+    const { wizardWindow, wizard } = await openPromptWizardWindow(() =>
+      page.getByRole('button', { name: '用向导生成 Prompt' }).click()
+    )
+
+    await wizard.getByRole('button', { name: '下一步' }).click()
+    await expect(wizard).toContainText('想找要求几年工作经验的职位')
+
+    // 多选：实习 + 应届
+    await wizard.locator('.wizard-exp__option', { hasText: '实习' }).locator('.el-checkbox').click()
+    await wizard.locator('.wizard-exp__option', { hasText: '应届' }).locator('.el-checkbox').click()
+    await expect(wizard).toContainText('将描述为：在校生（实习岗位）、应届生')
+
+    // 勾选「不筛选」后隐藏其余内容，取消后恢复
+    const noFilterCheckbox = wizard.locator('.wizard-exp__nofilter')
+    await noFilterCheckbox.click()
+    await expect(wizard).not.toContainText('快速填入：')
+    await expect(wizard).toContainText('将描述为：不筛选，无论标什么经验都可以')
+    await noFilterCheckbox.click()
+    await expect(wizard).toContainText('快速填入：')
+
+    // 勾了实习 → 薪资的按日计薪自动勾选且不可取消
+    await wizard.getByRole('button', { name: '下一步' }).click()
+    await expect(wizard).toContainText('要投递的计薪方式')
+    const dayType = wizard.locator('[data-salary-type="4"]')
+    await expect(dayType.locator('input[type="checkbox"]')).toBeChecked()
+    await expect(dayType.locator('.el-checkbox')).toHaveClass(/is-disabled/)
+    await expect(wizard).toContainText('按日计薪方式为必选项')
+
+    const closed = wizardWindow.waitForEvent('close')
+    await wizard.getByRole('button', { name: '取消' }).click()
+    await closed
   })
 
   test('Prompt 生成向导：七步走完，含不合适处理与结果页确认', async () => {
     // 预置正则表单的城市条件，应用后才能在“不合适职位处理方式”里看到工作地策略
     await launchWithBoss({ expectCityList: ['北京'] })
     await page.getByRole('tab', { name: 'AI匹配' }).click()
-    await page.getByRole('button', { name: '用向导生成 Prompt' }).click()
-    const wizard = page.getByRole('dialog', { name: 'Prompt 生成向导' })
-    await expect(wizard).toBeVisible()
-    for (const title of ['工作地', '薪资', '工作经验', '公司与关键词', '活跃度']) {
+    const { wizardWindow, wizard } = await openPromptWizardWindow(() =>
+      page.getByRole('button', { name: '用向导生成 Prompt' }).click()
+    )
+    for (const title of ['工作地', '工作经验', '薪资', '公司与关键词', '活跃度']) {
       await expect(wizard).toContainText(title)
     }
     await expect(wizard).not.toContainText('学历')
 
     // 1 · 城市：用配置页同一个城市选择器，多选
     await wizard.getByRole('button', { name: '选择城市' }).click()
-    const cityDialog = page.locator('.el-dialog', { hasText: '请选择城市' })
+    const cityDialog = wizardWindow.locator('.el-dialog', { hasText: '请选择城市' })
     await expect(cityDialog).toBeVisible()
     // Element Plus 复选框的原生 input 视觉隐藏，点 label 触发（与其它城市选择器用例一致）
     await cityDialog.locator('label.el-checkbox', { hasText: '北京' }).first().click()
@@ -1079,7 +1145,23 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await expect(wizard.locator('.el-tag', { hasText: '北京' })).toBeVisible()
     await expect(wizard.locator('.el-tag', { hasText: '上海' })).toBeVisible()
 
-    // 2 · 薪资：全职（月薪）默认已勾选，填 25~40K；切到总包后按 12 个月折算成 30~48 万
+    // 2 · 工作经验：勾选「输入年限」后填 3~5 年
+    await wizard.getByRole('button', { name: '下一步' }).click()
+    await expect(wizard).toContainText('想找要求几年工作经验的职位')
+    const exp = wizard.locator('.wizard-exp__range').getByRole('spinbutton')
+    await expect(exp.nth(0)).toBeDisabled()
+    await wizard
+      .locator('.wizard-exp__option', { hasText: '输入年限' })
+      .locator('.el-checkbox')
+      .click()
+    await expect(exp.nth(0)).toBeEnabled()
+    await exp.nth(0).fill('3')
+    await exp.nth(0).press('Tab')
+    await exp.nth(1).fill('5')
+    await exp.nth(1).press('Tab')
+    await expect(wizard).toContainText('将描述为：3-5 年')
+
+    // 3 · 薪资：全职（月薪）默认已勾选，填 25~40K；切到总包后按 12 个月折算成 30~48 万
     await wizard.getByRole('button', { name: '下一步' }).click()
     const monthType = wizard.locator('[data-salary-type="1"]')
     const salary = monthType.getByRole('spinbutton')
@@ -1093,23 +1175,6 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await expect(salary.nth(0)).toHaveValue('30')
     await expect(salary.nth(1)).toHaveValue('48')
     await expect(wizard).toContainText('将描述为：只投递计薪方式为「月薪 K」的职位；薪资范围：年包 30万-48万')
-
-    // 3 · 工作经验：点自定义选项后填 3~5 年
-    await wizard.getByRole('button', { name: '下一步' }).click()
-    await expect(wizard).toContainText('想找要求几年工作经验的职位')
-    const exp = wizard.locator('.wizard-exp__range').getByRole('spinbutton')
-    await expect(exp.nth(0)).toBeDisabled()
-    await wizard
-      .locator('.wizard-exp__kinds .wizard-exp__option')
-      .last()
-      .locator('.el-radio')
-      .click()
-    await expect(exp.nth(0)).toBeEnabled()
-    await exp.nth(0).fill('3')
-    await exp.nth(0).press('Tab')
-    await exp.nth(1).fill('5')
-    await exp.nth(1).press('Tab')
-    await expect(wizard).toContainText('将描述为：3-5 年')
 
     // 4 · 公司描述 + 关键词
     await wizard.getByRole('button', { name: '下一步' }).click()
@@ -1152,13 +1217,16 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     const cityScopeSelect = cityStrategyItem.locator('.el-select').nth(1)
     await expect(cityScopeSelect.locator('.el-select__wrapper')).toHaveClass(/is-disabled/)
     await cityStrategyItem.locator('.el-select').first().click()
-    await page
+    await wizardWindow
       .locator('.el-select-dropdown__item:visible', { hasText: '在 BOSS 直聘上标记不合适' })
       .first()
       .click()
     await expect(cityScopeSelect.locator('.el-select__wrapper')).not.toHaveClass(/is-disabled/)
     await cityScopeSelect.click()
-    await page.locator('.el-select-dropdown__item:visible', { hasText: '所有职位' }).first().click()
+    await wizardWindow
+      .locator('.el-select-dropdown__item:visible', { hasText: '所有职位' })
+      .first()
+      .click()
 
     // 7 · 查看生成结果：先展示草稿，可返回上一步修改
     await wizard.getByRole('button', { name: '下一步' }).click()
@@ -1226,11 +1294,12 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await page.getByRole('tab', { name: '字符串/正则匹配' }).click()
     await page.getByRole('button', { name: '使用大模型生成筛选条件' }).click()
     const manual = page.getByRole('dialog', { name: '输入 Prompt 生成正则' })
-    await manual.getByRole('button', { name: '用向导生成Prompt' }).click()
-    const wizard = page.getByRole('dialog', { name: 'Prompt 生成向导' })
-    await expect(wizard).toBeVisible()
+    const { wizardWindow, wizard } = await openPromptWizardWindow(() =>
+      manual.getByRole('button', { name: '用向导生成Prompt' }).click()
+    )
 
-    // 第 1 步工作地直接下一步，进入第 2 步薪资
+    // 工作地 → 工作经验 → 薪资
+    await wizard.getByRole('button', { name: '下一步' }).click()
     await wizard.getByRole('button', { name: '下一步' }).click()
     // 默认勾选全职；计薪方式本身就是筛选条件，所以「不合适处理」步骤会出现
     const monthType = wizard.locator('[data-salary-type="1"]')
@@ -1241,31 +1310,36 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await monthType.locator('.el-checkbox').click()
     await wizard.getByRole('button', { name: '下一步' }).click()
     await expect(wizard).toContainText('要投递的计薪方式')
-    await expect(page.locator('.el-message', { hasText: '请至少选择一种计薪方式' })).toBeVisible()
+    await expect(
+      wizardWindow.locator('.el-message', { hasText: '请至少选择一种计薪方式' })
+    ).toBeVisible()
     await monthType.locator('.el-checkbox').click()
 
-    for (let i = 0; i < 5; i += 1) {
+    for (let i = 0; i < 4; i += 1) {
       await wizard.getByRole('button', { name: '下一步' }).click()
     }
     const review = wizard.locator('.wizard-review textarea')
     await expect(review).toHaveValue(/只投递计薪方式为「月薪 K」的职位/)
     await expect(review).toHaveValue(/薪资不符合时：仅本次运行跳过，不标记/)
+    const closedFirst = wizardWindow.waitForEvent('close')
     await wizard.getByRole('button', { name: '完成' }).click()
-    await expect(wizard).toBeHidden()
+    await closedFirst
     await expect(manual.locator('textarea')).toHaveValue(/只投递计薪方式为「月薪 K」的职位/)
     await manual.getByRole('button', { name: '取消' }).click()
     await expect(manual).toBeHidden()
 
     // AI 匹配场景：同一份默认条件进入 Prompt 预览
     await page.getByRole('tab', { name: 'AI匹配' }).click()
-    await page.getByRole('button', { name: '用向导生成 Prompt' }).click()
-    const aiWizard = page.getByRole('dialog', { name: 'Prompt 生成向导' })
-    await expect(aiWizard).toBeVisible()
+    const { wizardWindow: aiWizardWindow, wizard: aiWizard } = await openPromptWizardWindow(() =>
+      page.getByRole('button', { name: '用向导生成 Prompt' }).click()
+    )
     for (let i = 0; i < 6; i += 1) {
       await aiWizard.getByRole('button', { name: '下一步' }).click()
     }
     await expect(aiWizard.locator('.wizard-review textarea')).toHaveValue(/只投递计薪方式为「月薪 K」的职位/)
+    const closedSecond = aiWizardWindow.waitForEvent('close')
     await aiWizard.getByRole('button', { name: '完成' }).click()
+    await closedSecond
     const preview = page.getByRole('dialog', { name: 'Prompt 预览' })
     await expect(preview).toBeVisible()
     await expect(preview.locator('textarea')).toHaveValue(/只投递计薪方式为「月薪 K」的职位/)
@@ -1579,13 +1653,13 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     )
     await expect(promptInput).toHaveValue('')
 
-    await manual.getByRole('button', { name: '用向导生成Prompt' }).click()
-    const wizard = page.getByRole('dialog', { name: 'Prompt 生成向导' })
-    await expect(wizard).toBeVisible()
+    const { wizardWindow, wizard } = await openPromptWizardWindow(() =>
+      manual.getByRole('button', { name: '用向导生成Prompt' }).click()
+    )
     // 字符串/正则场景不收集公司描述；公司与关键词步骤只留职位关键词
     await expect(wizard).not.toContainText('期望公司描述')
     await expect(wizard).toContainText('职位关键词')
-    // 工作地 → 薪资 → 工作经验 → 关键词，只填一个职位关键词就满足「至少一个条件」
+    // 工作地 → 工作经验 → 薪资 → 关键词，只填一个职位关键词就满足「至少一个条件」
     await wizard.getByRole('button', { name: '下一步' }).click()
     await wizard.getByRole('button', { name: '下一步' }).click()
     await wizard.getByRole('button', { name: '下一步' }).click()
@@ -1600,9 +1674,10 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await expect(wizard.locator('.wizard-review textarea')).toHaveValue(
       /职位名称\/类型\/描述不符合时：在 BOSS 上标记不合适/
     )
+    const closed = wizardWindow.waitForEvent('close')
     await wizard.getByRole('button', { name: '完成' }).click()
+    await closed
 
-    await expect(wizard).toBeHidden()
     await expect(promptInput).toHaveValue(/职位关键词：前端/)
     await expect(promptInput).toHaveValue(/职位名称\/类型\/描述不符合时：在 BOSS 上标记不合适/)
 

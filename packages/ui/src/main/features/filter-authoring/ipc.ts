@@ -1,4 +1,4 @@
-import { ipcMain } from 'electron'
+import { BrowserWindow, ipcMain } from 'electron'
 import {
   buildPromptDraftFromRegexForm,
   buildPromptDraftFromWizard,
@@ -21,12 +21,14 @@ import {
   extractReasoningContent
 } from '@geekgeekrun/utils/gpt-request.mjs'
 import { readConfig } from '../config-store'
+import { openPromptWizardWindow } from './prompt-wizard-window'
 
 export const FILTER_AUTHORING_CHANNELS = {
   buildPrompt: 'filter-authoring:build-prompt',
   generateRules: 'filter-authoring:generate-rules',
   explainFilters: 'filter-authoring:explain-filters',
-  explainFiltersChunk: 'filter-authoring:explain-filters-chunk'
+  explainFiltersChunk: 'filter-authoring:explain-filters-chunk',
+  openWizard: 'filter-authoring:open-wizard'
 } as const
 
 type PromptBuildPayload = {
@@ -150,16 +152,34 @@ export function registerFilterAuthoringIpc(): () => void {
     return { explanation, reasoning: reasoning.trim() }
   }
 
+  const onOpenWizard = async (
+    event: Electron.IpcMainInvokeEvent,
+    payload: {
+      showCompanyDescription?: boolean
+      initialNotSuitConfig?: Record<string, number>
+    } = {}
+  ) =>
+    openPromptWizardWindow(
+      {
+        showCompanyDescription: payload.showCompanyDescription !== false,
+        initialNotSuitConfig: payload.initialNotSuitConfig ?? {}
+      },
+      BrowserWindow.fromWebContents(event.sender)
+    )
+
   ipcMain.removeHandler(FILTER_AUTHORING_CHANNELS.buildPrompt)
   ipcMain.removeHandler(FILTER_AUTHORING_CHANNELS.generateRules)
   ipcMain.removeHandler(FILTER_AUTHORING_CHANNELS.explainFilters)
+  ipcMain.removeHandler(FILTER_AUTHORING_CHANNELS.openWizard)
   ipcMain.handle(FILTER_AUTHORING_CHANNELS.buildPrompt, onBuildPrompt)
   ipcMain.handle(FILTER_AUTHORING_CHANNELS.generateRules, onGenerateRules)
   ipcMain.handle(FILTER_AUTHORING_CHANNELS.explainFilters, onExplainFilters)
+  ipcMain.handle(FILTER_AUTHORING_CHANNELS.openWizard, onOpenWizard)
 
   return () => {
     ipcMain.removeHandler(FILTER_AUTHORING_CHANNELS.buildPrompt)
     ipcMain.removeHandler(FILTER_AUTHORING_CHANNELS.generateRules)
     ipcMain.removeHandler(FILTER_AUTHORING_CHANNELS.explainFilters)
+    ipcMain.removeHandler(FILTER_AUTHORING_CHANNELS.openWizard)
   }
 }

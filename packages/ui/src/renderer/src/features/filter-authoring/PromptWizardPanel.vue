@@ -1,14 +1,6 @@
 <template>
-  <el-dialog
-    :model-value="modelValue"
-    :close-on-click-modal="false"
-    :close-on-press-escape="false"
-    title="Prompt 生成向导"
-    width="1000px"
-    @update:model-value="emit('update:modelValue', $event)"
-    @closed="handleClosed"
-  >
-    <div class="prompt-wizard">
+  <div class="prompt-wizard">
+    <div class="prompt-wizard__main">
       <el-steps
         :active="step"
         direction="vertical"
@@ -46,12 +38,83 @@
           </section>
         </template>
 
-        <!-- 2 · 薪资 -->
+        <!-- 2 · 工作经验 -->
         <template v-else-if="step === 1">
+          <section class="wizard-field">
+            <div class="wizard-field__label">想找要求几年工作经验的职位？</div>
+            <div class="wizard-field__hint">
+              可多选；勾选「不筛选」后不再限制经验。选「输入年限」时直接填年数，只填「最少」表示 N
+              年以上，只填「最多」表示 N 年以内。
+            </div>
+            <el-checkbox v-model="state.expNoFilter" class="wizard-exp__nofilter"
+              >不筛选，无论标什么经验都可以</el-checkbox
+            >
+            <template v-if="!state.expNoFilter">
+              <div class="wizard-exp__presets">
+                <span class="wizard-field__hint">快速填入：</span>
+                <el-tag
+                  v-for="preset in EXP_PRESETS"
+                  :key="preset.label"
+                  class="wizard-chip"
+                  :effect="isExpPresetActive(preset) ? 'dark' : 'plain'"
+                  @click="applyExpPreset(preset)"
+                  >{{ preset.label }}</el-tag
+                >
+              </div>
+              <el-checkbox-group v-model="state.expKinds" class="wizard-exp__kinds">
+                <div v-for="kind in EXP_KINDS" :key="kind.value" class="wizard-exp__option">
+                  <el-checkbox :value="kind.value">{{ kind.label }}</el-checkbox>
+                  <div v-if="kind.value === 'custom'" class="wizard-exp__range">
+                    <!-- el-input-number 只在挂载时写 aria-disabled，切换勾选要重建节点才不会留下旧状态 -->
+                    <el-input-number
+                      :key="`wizard-exp-min-${customExpEnabled}`"
+                      v-model="state.expMin"
+                      controls-position="right"
+                      :min="0"
+                      :max="50"
+                      :step="1"
+                      :precision="0"
+                      :value-on-clear="0"
+                      :disabled="!customExpEnabled"
+                      @change="handleExpValueChange('expMin')"
+                    >
+                      <template #prefix>最少</template>
+                      <template #suffix>年</template>
+                    </el-input-number>
+                    <span>-</span>
+                    <!-- el-input-number 只在挂载时写 aria-disabled，切换勾选要重建节点才不会留下旧状态 -->
+                    <el-input-number
+                      :key="`wizard-exp-max-${customExpEnabled}`"
+                      v-model="state.expMax"
+                      controls-position="right"
+                      :min="0"
+                      :max="50"
+                      :step="1"
+                      :precision="0"
+                      :value-on-clear="0"
+                      :disabled="!customExpEnabled"
+                      @change="handleExpValueChange('expMax')"
+                    >
+                      <template #prefix>最多</template>
+                      <template #suffix>年</template>
+                    </el-input-number>
+                  </div>
+                </div>
+              </el-checkbox-group>
+            </template>
+            <div class="wizard-field__summary">将描述为：{{ expSummary }}</div>
+          </section>
+        </template>
+
+        <!-- 3 · 薪资 -->
+        <template v-else-if="step === 2">
           <section class="wizard-field">
             <div class="wizard-field__label">薪资</div>
             <div class="wizard-field__hint">
               按页面薪酬文案的计时方式分别设置；未勾选的计薪方式不会投递。每种方式独立比较，不跨单位换算。
+            </div>
+            <div v-if="internshipSelected" class="wizard-field__hint wizard-salary__forced">
+              经验里勾选了「实习」，按日计薪方式为必选项，不能取消。
             </div>
             <div class="wizard-salary__title">要投递的计薪方式（至少选择一项）</div>
             <el-checkbox-group v-model="state.salaryTypeList" class="flex flex-col gap-6px w400px">
@@ -61,7 +124,11 @@
                 :data-salary-type="group.type"
                 class="flex flex-col gap-6px"
               >
-                <el-checkbox :value="group.type">{{ group.label }}</el-checkbox>
+                <el-checkbox
+                  :value="group.type"
+                  :disabled="group.type === 4 && internshipSelected"
+                  >{{ group.label }}</el-checkbox
+                >
                 <template v-if="group.type === 1">
                   <el-radio-group
                     v-model="state.salaryCalculateWay"
@@ -127,75 +194,6 @@
             <div v-if="salarySummary" class="wizard-field__summary">
               将描述为：{{ salarySummary }}
             </div>
-          </section>
-        </template>
-
-        <!-- 3 · 工作经验 -->
-        <template v-else-if="step === 2">
-          <section class="wizard-field">
-            <div class="wizard-field__label">想找要求几年工作经验的职位？</div>
-            <div class="wizard-field__hint">
-              先选经验类型；选「输入年限」时直接填年数，只填「最少」表示 N 年以上，只填「最多」表示
-              N 年以内。
-            </div>
-            <div class="wizard-exp__presets">
-              <span class="wizard-field__hint">快速填入：</span>
-              <el-tag
-                v-for="preset in EXP_PRESETS"
-                :key="preset.label"
-                class="wizard-chip"
-                :effect="isExpPresetActive(preset) ? 'dark' : 'plain'"
-                @click="applyExpPreset(preset)"
-                >{{ preset.label }}</el-tag
-              >
-            </div>
-            <el-radio-group
-              v-model="state.expKind"
-              class="wizard-exp__kinds"
-              @change="handleExpKindChange"
-            >
-              <div v-for="kind in EXP_KINDS" :key="kind.value" class="wizard-exp__option">
-                <el-radio :value="kind.value" :aria-label="kind.label">
-                  <template v-if="kind.value !== 'custom'">{{ kind.label }}</template>
-                </el-radio>
-                <div v-if="kind.value === 'custom'" class="wizard-exp__range">
-                  <!-- el-input-number 只在挂载时写 aria-disabled，切换类型要重建节点才不会留下旧状态 -->
-                  <el-input-number
-                    :key="`wizard-exp-min-${state.expKind}`"
-                    v-model="state.expMin"
-                    controls-position="right"
-                    :min="0"
-                    :max="50"
-                    :step="1"
-                    :precision="0"
-                    :value-on-clear="0"
-                    :disabled="state.expKind !== 'custom'"
-                    @change="handleExpValueChange('expMin')"
-                  >
-                    <template #prefix>最少</template>
-                    <template #suffix>年</template>
-                  </el-input-number>
-                  <span>-</span>
-                  <!-- el-input-number 只在挂载时写 aria-disabled，切换类型要重建节点才不会留下旧状态 -->
-                  <el-input-number
-                    :key="`wizard-exp-max-${state.expKind}`"
-                    v-model="state.expMax"
-                    controls-position="right"
-                    :min="0"
-                    :max="50"
-                    :step="1"
-                    :precision="0"
-                    :value-on-clear="0"
-                    :disabled="state.expKind !== 'custom'"
-                    @change="handleExpValueChange('expMax')"
-                  >
-                    <template #prefix>最多</template>
-                    <template #suffix>年</template>
-                  </el-input-number>
-                </div>
-              </div>
-            </el-radio-group>
-            <div class="wizard-field__summary">将描述为：{{ expSummary }}</div>
           </section>
         </template>
 
@@ -331,18 +329,18 @@
       </div>
     </div>
 
-    <template #footer>
+    <div class="prompt-wizard__footer">
       <el-button v-if="step > 0" @click="step -= 1">上一步</el-button>
       <el-button v-if="step < steps.length - 1" type="primary" @click="next">下一步</el-button>
       <el-button v-else type="primary" @click="finish">完成</el-button>
-      <el-button @click="emit('update:modelValue', false)">取消</el-button>
-    </template>
-  </el-dialog>
+      <el-button @click="emit('cancel')">取消</el-button>
+    </div>
+  </div>
 </template>
 
 <script lang="ts">
 /** 向导完成时抛出的结构化条件，字段名与 filter-prompt-builder 的向导入参一致。 */
-export type WizardWorkExpKind = 'none' | 'intern' | 'fresh' | 'any' | 'custom'
+export type WizardWorkExpKind = 'intern' | 'fresh' | 'any' | 'custom'
 
 export interface WizardConditions {
   cities: string[]
@@ -358,7 +356,7 @@ export interface WizardConditions {
   salaryDayYuanHigh?: number | null
   salaryHourYuanLow?: number | null
   salaryHourYuanHigh?: number | null
-  workExpKind: WizardWorkExpKind
+  workExpKinds: WizardWorkExpKind[]
   workExpYears: { min: number | null; max: number | null }
   companyDescription: string
   keywords: string[]
@@ -375,7 +373,8 @@ import {
   buildPromptDraftFromWizard,
   formatActiveRangeText,
   formatSalaryTypesSentence,
-  formatWizardWorkExpText
+  formatWizardWorkExpText,
+  formatWorkExpYearsText
 } from '@geekgeekrun/geek-auto-start-chat-with-boss/filter-prompt-builder.mjs'
 import {
   NOT_SUIT_SCOPE_OPTIONS,
@@ -388,29 +387,28 @@ import { expectSalaryCalculateWayOption } from '@renderer/page/MainLayout/GeekAu
 import CityChooser from '@renderer/page/MainLayout/GeekAutoStartChatWithBoss/components/CityChooser.vue'
 
 /**
- * Prompt 生成向导：分步收集条件，完成后只抛出结构化条件（`finish`），
- * 由调用方生成草稿——向导自己不写配置、不调模型。
+ * Prompt 生成向导的面板内容（独立 Electron 窗口里使用，不再是页面内弹窗）。
+ * 负责收集条件并在「完成」时抛出结构化条件，由调用方生成草稿——自己不写配置、不调模型。
  *
- * 刻意不用 el-form / el-form-item：向导嵌在主配置表单里，嵌套的表单项会触发 Element Plus
- * 的 updateLabelWidth 循环（见 CLAUDE.md），这里只需要「标题 + 说明 + 控件」的布局。
+ * 刻意不用 el-form / el-form-item：嵌套的表单项会触发 Element Plus 的
+ * updateLabelWidth 循环（见 CLAUDE.md），这里只需要「标题 + 说明 + 控件」的布局。
  */
 const props = withDefaults(
   defineProps<{
-    modelValue: boolean
     showCompanyDescription?: boolean
     initialNotSuitConfig?: Record<string, number>
   }>(),
   { showCompanyDescription: true, initialNotSuitConfig: () => ({}) }
 )
 const emit = defineEmits<{
-  'update:modelValue': [value: boolean]
   finish: [conditions: WizardConditions]
+  cancel: []
 }>()
 
 const BASE_STEPS = [
   { title: '工作地', description: '去哪里' },
-  { title: '薪资', description: '拿多少' },
   { title: '工作经验', description: '要几年经验' },
+  { title: '薪资', description: '拿多少' },
   { title: '公司与关键词', description: '想去什么公司' },
   { title: '活跃度', description: '多久没上线算不活跃' },
   { title: '不合适处理', description: '不符合时怎么办' },
@@ -418,7 +416,6 @@ const BASE_STEPS = [
 ]
 
 const EXP_KINDS: Array<{ value: WizardWorkExpKind; label: string }> = [
-  { value: 'none', label: '不筛选，无论标什么经验都可以' },
   { value: 'intern', label: '实习' },
   { value: 'fresh', label: '应届' },
   { value: 'any', label: '经验不限' },
@@ -530,7 +527,9 @@ const state = reactive({
   salaryDayYuanHigh: undefined as number | undefined,
   salaryHourYuanLow: undefined as number | undefined,
   salaryHourYuanHigh: undefined as number | undefined,
-  expKind: 'none' as WizardWorkExpKind,
+  // 「不筛选」默认不勾选；勾选后隐藏并忽略其余经验选项
+  expNoFilter: false,
+  expKinds: [] as WizardWorkExpKind[],
   expMin: 0 as number | undefined,
   expMax: 0 as number | undefined,
   companyDescription: '',
@@ -610,7 +609,7 @@ function invalidSalaryGroups() {
   })
 }
 
-// ---- 工作经验：先选类型；「输入年限」里 0 表示该侧不设限 ----
+// ---- 工作经验：多选；「输入年限」里 0 表示该侧不设限 ----
 /** 界面上 0 就是「不设限」，不要传给 Prompt 渲染成真实年数。 */
 function toExpBound(value: number | undefined) {
   return typeof value === 'number' && value > 0 ? value : null
@@ -621,44 +620,54 @@ const expYears = computed(() => ({
   max: toExpBound(state.expMax)
 }))
 
-/** 「输入年限」两侧都是 0 时也等于不筛选，摘要要如实展示。 */
-const expUnfiltered =
-  computed(
-    () =>
-      state.expKind === 'none' ||
-      (state.expKind === 'custom' && expYears.value.min === null && expYears.value.max === null)
-  )
-const expSummary = computed(() =>
-  expUnfiltered.value
-    ? '不筛选，无论标什么经验都可以'
-    : formatWizardWorkExpText(state.expKind, expYears.value.min, expYears.value.max)
+const customExpEnabled = computed(() => state.expKinds.includes('custom'))
+const customExpYearsText = computed(() =>
+  formatWorkExpYearsText(expYears.value.min, expYears.value.max)
 )
+
+/** 勾选「不筛选」时全部忽略；「输入年限」填 0-0 视为无效值，不进入描述。 */
+const effectiveExpKinds = computed(() => {
+  if (state.expNoFilter) return []
+  return state.expKinds.filter(
+    (kind) => kind !== 'custom' || Boolean(customExpYearsText.value)
+  )
+})
+
+const expText = computed(() =>
+  formatWizardWorkExpText(effectiveExpKinds.value, expYears.value.min, expYears.value.max)
+)
+/** 什么都没选、或「输入年限」填成 0-0 时也等于不筛选，摘要要如实展示。 */
+const expSummary = computed(() => expText.value || '不筛选，无论标什么经验都可以')
 
 /** 输入框不允许为空：清空后回落成 0（该侧不设限）。 */
 function handleExpValueChange(key: 'expMin' | 'expMax') {
   if (state[key] === undefined || state[key] === null) state[key] = 0
 }
 
-function handleExpKindChange() {
-  if (state.expKind !== 'custom') {
-    state.expMin = 0
-    state.expMax = 0
-  }
-}
-
 function applyExpPreset(preset: (typeof EXP_PRESETS)[number]) {
-  state.expKind = 'custom'
+  if (!state.expKinds.includes('custom')) state.expKinds.push('custom')
   state.expMin = preset.min ?? 0
   state.expMax = preset.max ?? 0
 }
 
 function isExpPresetActive(preset: (typeof EXP_PRESETS)[number]) {
   return (
-    state.expKind === 'custom' &&
+    customExpEnabled.value &&
     (preset.min ?? 0) === (state.expMin ?? 0) &&
     (preset.max ?? 0) === (state.expMax ?? 0)
   )
 }
+
+/** 勾选了「实习」时，薪资里的按日计薪必须勾选且不可取消。 */
+const internshipSelected = computed(
+  () => !state.expNoFilter && state.expKinds.includes('intern')
+)
+watch(internshipSelected, (selected) => {
+  if (!selected) return
+  if (!state.salaryTypeList.includes(4)) {
+    state.salaryTypeList = [...state.salaryTypeList, 4].sort((a, b) => a - b)
+  }
+})
 
 // ---- 公司描述 ----
 function appendCompanyExample(text: string) {
@@ -681,11 +690,7 @@ const keywordList = computed(() => [
 // 勾选任意计薪方式即算薪资条件：预览本来就会输出「只投递：…」，两处口径必须一致。
 // 范围只是进一步收窄，没填不代表没有条件。
 const hasSalaryCondition = computed(() => state.salaryTypeList.length > 0)
-const hasWorkExpCondition = computed(() => {
-  if (state.expKind === 'none') return false
-  if (state.expKind === 'intern' || state.expKind === 'fresh' || state.expKind === 'any') return true
-  return expYears.value.min !== null || expYears.value.max !== null
-})
+const hasWorkExpCondition = computed(() => effectiveExpKinds.value.length > 0)
 const hasAnyFilterCondition = computed(
   () =>
     state.cities.length > 0 ||
@@ -765,13 +770,6 @@ const steps = computed(() => {
       )
 })
 
-watch(
-  () => props.modelValue,
-  (visible) => {
-    if (visible) Object.assign(state.notSuit, normalizeNotSuitConfig(props.initialNotSuitConfig))
-  }
-)
-
 // ---- 活跃度拉杆：口径与配置页一致（蓝色 = 视为不活跃的范围） ----
 const activeMarks = computed(() => {
   const labels = [...activeDescList]
@@ -792,6 +790,7 @@ function formatActiveTooltip(value: number) {
 
 // ---- 步骤 ----
 function hasInvalidExperience() {
+  if (!customExpEnabled.value) return false
   const { min, max } = expYears.value
   return min !== null && max !== null && min > max
 }
@@ -803,7 +802,11 @@ function salaryGroupUnit(group: (typeof SALARY_TYPE_GROUPS)[number]) {
 
 /** 进入下一步 / 完成前的校验；返回 false 时停留在当前步骤，不改动用户输入。 */
 function validateCurrentStep() {
-  if (step.value === 1) {
+  if (step.value === 1 && hasInvalidExperience()) {
+    ElMessage.warning('「最少」年限不能大于「最多」年限')
+    return false
+  }
+  if (step.value === 2) {
     if (!state.salaryTypeList.length) {
       ElMessage.warning('请至少选择一种计薪方式')
       return false
@@ -813,10 +816,6 @@ function validateCurrentStep() {
       ElMessage.warning(`${invalid.map(salaryGroupUnit).join('、')}的下限不能大于上限`)
       return false
     }
-  }
-  if (step.value === 2 && hasInvalidExperience()) {
-    ElMessage.warning('「最少」年限不能大于「最多」年限')
-    return false
   }
   return true
 }
@@ -841,9 +840,8 @@ function collectConditions(): WizardConditions {
     salaryDayYuanHigh: state.salaryDayYuanHigh ?? null,
     salaryHourYuanLow: state.salaryHourYuanLow ?? null,
     salaryHourYuanHigh: state.salaryHourYuanHigh ?? null,
-    // 「输入年限」填成 0/0 时与「不筛选」等价，按不筛选产出
-    workExpKind:
-      state.expKind === 'custom' && expUnfiltered.value ? ('none' as const) : state.expKind,
+    // 「输入年限」填成 0-0 时已被 effectiveExpKinds 过滤掉
+    workExpKinds: [...effectiveExpKinds.value],
     workExpYears: { min: expYears.value.min, max: expYears.value.max },
     companyDescription: props.showCompanyDescription ? state.companyDescription.trim() : '',
     keywords: [...keywordList.value],
@@ -853,7 +851,9 @@ function collectConditions(): WizardConditions {
 }
 
 /** 结果页与最终生成共用同一份结构化条件，确保展示的就是将要交出去的。 */
-const reviewPrompt = computed(() => buildPromptDraftFromWizard(collectConditions()))
+const reviewPrompt = computed(() =>
+  buildPromptDraftFromWizard(collectConditions() as unknown as Record<string, unknown>)
+)
 
 function finish() {
   if (!state.salaryTypeList.length) {
@@ -870,12 +870,6 @@ function finish() {
     return
   }
   emit('finish', collectConditions())
-  emit('update:modelValue', false)
-}
-
-/** 关闭后回到第一步；已填的内容保留，取消后再打开不必重填。 */
-function handleClosed() {
-  step.value = 0
 }
 
 defineExpose({ state, step, next, finish, reviewPrompt })
@@ -884,9 +878,16 @@ defineExpose({ state, step, next, finish, reviewPrompt })
 <style scoped lang="scss">
 .prompt-wizard {
   display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.prompt-wizard__main {
+  display: flex;
   align-items: stretch;
   gap: 32px;
-  max-height: 62vh;
+  flex: 1;
+  min-height: 0;
 }
 .prompt-wizard__steps {
   flex: 0 0 210px;
@@ -915,9 +916,18 @@ defineExpose({ state, step, next, finish, reviewPrompt })
 .prompt-wizard__body {
   flex: 1;
   min-width: 0;
-  min-height: 360px;
   overflow-y: auto;
   padding-right: 6px;
+}
+.prompt-wizard__footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  padding-top: 16px;
+  border-top: 1px solid var(--el-border-color-lighter);
+  .el-button + .el-button {
+    margin-left: 0;
+  }
 }
 .wizard-field {
   margin-bottom: 22px;
@@ -965,6 +975,12 @@ defineExpose({ state, step, next, finish, reviewPrompt })
   font-size: 12px;
   margin-bottom: 6px;
 }
+.wizard-salary__forced {
+  color: var(--el-color-warning);
+}
+.wizard-exp__nofilter {
+  margin-bottom: 8px;
+}
 .wizard-exp__kinds {
   display: flex;
   flex-direction: column;
@@ -977,7 +993,7 @@ defineExpose({ state, step, next, finish, reviewPrompt })
   align-items: center;
   gap: 12px;
   min-height: 32px;
-  :deep(.el-radio) {
+  :deep(.el-checkbox) {
     margin-right: 0;
   }
 }

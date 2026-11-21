@@ -46,7 +46,28 @@ declare global {
             delta: string
           }) => void
         ) => () => void
+        /** 打开独立的 Prompt 生成向导窗口；完成返回条件，取消返回 null */
+        openWizard: (payload: {
+          showCompanyDescription?: boolean
+          initialNotSuitConfig?: Record<string, number>
+        }) => Promise<Record<string, unknown> | null>
       }
+      /** 向导窗口页：取参数、回传结果 */
+      promptWizard: {
+        getParams: () => Promise<{
+          showCompanyDescription: boolean
+          initialNotSuitConfig: Record<string, number>
+        }>
+        finish: (conditions: Record<string, unknown>) => Promise<boolean>
+        cancel: () => Promise<boolean>
+      }
+      /** messageBox 页面：取弹窗参数 */
+      getMessageBoxParams: () => Promise<{
+        type?: 'none' | 'info' | 'warning' | 'error' | 'question'
+        message: string
+        detail?: string
+        buttons?: string[]
+      }>
     }
   }
   declare const electron: Window['electron']

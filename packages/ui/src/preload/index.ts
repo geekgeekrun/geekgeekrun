@@ -71,7 +71,24 @@ const api = {
       const handler = (_event: unknown, chunk: Parameters<typeof listener>[0]) => listener(chunk)
       ipcRenderer.on('filter-authoring:explain-filters-chunk', handler)
       return () => ipcRenderer.removeListener('filter-authoring:explain-filters-chunk', handler)
-    }
+    },
+    /** 打开独立的 Prompt 生成向导窗口；完成返回条件，取消返回 null。 */
+    openWizard: (payload: {
+      showCompanyDescription?: boolean
+      initialNotSuitConfig?: Record<string, number>
+    }): Promise<Record<string, unknown> | null> =>
+      ipcRenderer.invoke('filter-authoring:open-wizard', payload)
+  },
+
+  /** 仅 `#/promptWizard` 页使用：取窗口参数、回传结果。 */
+  promptWizard: {
+    getParams: (): Promise<{
+      showCompanyDescription: boolean
+      initialNotSuitConfig: Record<string, number>
+    }> => ipcRenderer.invoke('prompt-wizard:get-params'),
+    finish: (conditions: Record<string, unknown>): Promise<boolean> =>
+      ipcRenderer.invoke('prompt-wizard:finish', conditions),
+    cancel: (): Promise<boolean> => ipcRenderer.invoke('prompt-wizard:cancel')
   },
 
   getMessageBoxParams: (): Promise<{

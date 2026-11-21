@@ -43,13 +43,6 @@
       </template>
     </el-dialog>
 
-    <PromptWizardDialog
-      v-model="wizardVisible"
-      :show-company-description="wizardPurpose !== 'rule'"
-      :initial-not-suit-config="pickNotSuitConfig(form)"
-      @finish="handleWizardFinish"
-    />
-
     <el-dialog
       v-if="section !== 'prompt'"
       v-model="manualRuleVisible"
@@ -172,7 +165,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { InfoFilled } from '@element-plus/icons-vue'
-import PromptWizardDialog, { type WizardConditions } from './PromptWizardDialog.vue'
+import type { WizardConditions } from './PromptWizardPanel.vue'
 import FilterExplanationDialog from './FilterExplanationDialog.vue'
 import {
   RULE_PREVIEW_NOT_APPLICABLE,
@@ -259,13 +252,20 @@ function applyPreview() {
   ElMessage.success('已回填 Prompt')
 }
 
-// ---- 向导 ----
-const wizardVisible = ref(false)
+// ---- 向导（独立 Electron 窗口，窗口生命周期用 Promise 表示） ----
 const wizardPurpose = ref<'prompt' | 'rule'>('prompt')
 
-function openWizard(purpose: 'prompt' | 'rule' = 'prompt') {
+async function openWizard(purpose: 'prompt' | 'rule' = 'prompt') {
   wizardPurpose.value = purpose
-  wizardVisible.value = true
+  try {
+    const conditions = await window.api.filterAuthoring.openWizard({
+      showCompanyDescription: purpose !== 'rule',
+      initialNotSuitConfig: toIpcPlain(pickNotSuitConfig(props.form)) as Record<string, number>
+    })
+    if (conditions) handleWizardFinish(conditions as unknown as WizardConditions)
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : '打开向导失败')
+  }
 }
 
 function handleWizardFinish(conditions: WizardConditions) {
@@ -394,7 +394,6 @@ onMounted(() => {
 })
 
 defineExpose({
-  wizardVisible,
   previewPrompt,
   previewVisible,
   manualRulePrompt,
