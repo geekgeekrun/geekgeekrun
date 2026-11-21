@@ -111,7 +111,10 @@
                             AI匹配度：{{ aiScoreText(aiStateFor(job)) }}
                           </span>
                           <span v-if="aiStateFor(job).cached" class="mock-tag mock-tag-muted"
-                            >来自缓存</span
+                            >AI评估结果来自缓存</span
+                          >
+                          <span v-if="isEvaluating(job)" class="mock-tag mock-tag-info"
+                            >AI正在评估</span
                           >
                           <template v-if="aiDispositionFor(job)">
                             <span
@@ -142,15 +145,15 @@
                             </span>
                           </template>
                           <span
-                            v-else-if="aiPendingText(job)"
+                            v-else-if="aiPendingText(job) && !isEvaluating(job)"
                             class="mock-tag mock-tag-info"
                             >{{ aiPendingText(job) }}</span
                           >
                         </template>
                         <span
-                          v-else-if="verificationRunning && isSelected(job)"
+                          v-else-if="isEvaluating(job)"
                           class="mock-tag mock-tag-info"
-                          >验证中</span
+                          >AI正在评估</span
                         >
                         <span v-else class="mock-tag mock-tag-muted">待验证</span>
                       </template>
@@ -261,7 +264,7 @@
         </div>
         <label class="ai-verify-cache-option">
           <input v-model="useCacheForVerification" type="checkbox" />
-          <span>使用缓存数据</span>
+          <span>使用缓存结果</span>
         </label>
         <div v-if="promptChanged" class="ai-verify-banner">
           Prompt 已变更，之前的验证结果需要重新验证
@@ -471,6 +474,14 @@ export default {
     verificationRunning() {
       return this.verificationTask?.status === 'running'
     },
+    /** 当前任务里尚在判定的职位（服务端按任务进度给出） */
+    pendingJobIds() {
+      return this.verificationTask?.pendingJobIds ?? []
+    },
+    /** 本次验证是否跳过了缓存读取（未勾选「使用缓存结果」） */
+    taskBypassesCache() {
+      return this.verificationTask?.useCache === false
+    },
     interestReasons() {
       return this.reasons
         .filter((reason) => reason.code >= 41 && reason.code <= 45)
@@ -593,6 +604,14 @@ export default {
         'mock-tag-danger': status === 'mismatch',
         'mock-tag-muted': status !== 'match' && status !== 'mismatch'
       }
+    },
+    isEvaluating(job) {
+      if (!job || !this.verificationRunning) return false
+      if (!this.pendingJobIds.includes(job.encryptJobId)) return false
+      // 未勾选「使用缓存结果」：一律显示正在评估
+      if (this.taskBypassesCache) return true
+      // 勾选缓存且该职位已有缓存结果：只是在复用缓存，不显示「正在评估」
+      return !this.aiStateFor(job)?.cached
     },
     aiDispositionFor(job) {
       if (!job) return null

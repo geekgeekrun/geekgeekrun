@@ -143,7 +143,7 @@ async function main() {
     )
     assert(
       await page.$eval('.ai-verify-cache-option input', (el) => el.checked),
-      '「使用缓存数据」应默认勾选'
+      '「使用缓存结果」应默认勾选'
     )
 
     const boxes = await page.$$('.ai-select-box input')

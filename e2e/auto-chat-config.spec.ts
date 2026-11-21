@@ -2317,6 +2317,7 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     expect(toolbarMetrics.left).toBeLessThan(80)
     expect(toolbarMetrics.bottomGap).toBeLessThan(80)
     await expect(aiToolbar.locator('.ai-verify-cache-option input')).toBeChecked()
+    await expect(aiToolbar.locator('.ai-verify-cache-option')).toContainText('使用缓存结果')
     await aiToolbar.getByRole('button', { name: '收起' }).click()
     await expect(aiToolbar.locator('.ai-verify-body')).toBeHidden()
     await aiToolbar.getByRole('button', { name: '展开' }).click()

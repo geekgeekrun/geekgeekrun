@@ -193,6 +193,30 @@ describe('classifyJobListWithCache', () => {
     expect(cache.calls.putMany).toHaveLength(0)
   })
 
+  it('跳过缓存读取但仍回写：全部请求模型并刷新缓存', async () => {
+    const cache = createFakeCache([
+      listCacheEntry(jobs[0], { status: 'mismatch', matchScore: 20 })
+    ])
+    const requests = []
+    const result = await classifyJobListWithCache({
+      jobs,
+      llmConfig,
+      prompt,
+      request: createListRequest(requests),
+      cacheClient: cache,
+      cacheEnabled: true,
+      skipCacheRead: true,
+      logger: { warn() {} }
+    })
+    expect(cache.calls.getMany).toHaveLength(0)
+    expect(requests).toHaveLength(1)
+    expect(result).toMatchObject({ cachedCount: 0, requestedCount: 2 })
+    expect(cache.calls.putMany).toHaveLength(1)
+    expect(cache.calls.putMany[0]).toHaveLength(2)
+    // 新结果覆盖旧缓存
+    expect(cache.store.get(listCacheEntry(jobs[0]).cacheKey)).toMatchObject({ matchScore: 80 })
+  })
+
   it('缓存读写抛错时仍完成判定', async () => {
     const warnings = []
     const cache = {
@@ -280,6 +304,28 @@ describe('classifyJobDetailWithCache', () => {
     expect(result).toMatchObject({ cached: false })
     expect(result.decision).toMatchObject({ status: 'match', matchScore: 88 })
     expect(cache.calls.putMany[0]).toHaveLength(1)
+  })
+
+  it('跳过缓存读取但仍回写：请求模型并刷新缓存', async () => {
+    const cache = createFakeCache([detailCacheEntry({ status: 'match', matchScore: 77 })])
+    const requests = []
+    const result = await classifyJobDetailWithCache({
+      job: detailJob,
+      encryptJobId: 'j1',
+      llmConfig,
+      prompt,
+      request: createDetailRequest(requests),
+      cacheClient: cache,
+      cacheEnabled: true,
+      skipCacheRead: true,
+      logger: { warn() {} }
+    })
+    expect(cache.calls.getMany).toHaveLength(0)
+    expect(requests).toHaveLength(1)
+    expect(result).toMatchObject({ cached: false })
+    expect(result.decision).toMatchObject({ matchScore: 88 })
+    expect(cache.calls.putMany).toHaveLength(1)
+    expect(cache.store.get(detailCacheEntry().cacheKey)).toMatchObject({ matchScore: 88 })
   })
 
   it('Prompt 或职位变化后不复用旧缓存', async () => {

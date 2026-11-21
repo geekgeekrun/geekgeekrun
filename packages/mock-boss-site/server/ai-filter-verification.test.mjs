@@ -206,6 +206,54 @@ describe('AI 验证任务', () => {
     expect(cache.calls.putMany).toBeGreaterThan(0)
   })
 
+  it('任务进行中返回仍在评估的职位；不勾选缓存时跳过读取但仍回写', async () => {
+    let releaseDetail
+    const state = {
+      prompt: '只看前端',
+      listMismatchIds: ['j2'],
+      beforeDetail: () =>
+        new Promise((resolve) => {
+          releaseDetail = resolve
+        })
+    }
+    const cache = createFakeCache()
+    const { request } = createRequest(state)
+    const service = createService({ cache, request, state })
+
+    const created = await service.createTask({ jobIds: ['j1', 'j2'], scope: 'full' })
+    // 等详情请求真正挂起（j1 已通过列表、等待详情复核）
+    for (let index = 0; index < 200 && !releaseDetail; index += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    }
+    const running = await service.getPreviewState()
+    expect(running.task).toMatchObject({ status: 'running', useCache: true })
+    expect(running.task.pendingJobIds).toEqual(['j1'])
+    expect(cache.calls.getMany).toBeGreaterThan(0) // getPreviewState 的缓存刷新
+
+    releaseDetail()
+    await waitFor(service, created.taskId, (it) => it.status === 'completed')
+    const done = await service.getPreviewState()
+    expect(done.task).toMatchObject({ status: 'completed', pendingJobIds: [] })
+  })
+
+  it('不勾选缓存：任务不读缓存但新结果仍回写', async () => {
+    const state = { prompt: '只看前端' }
+    const cache = createFakeCache()
+    const { request } = createRequest(state)
+    const service = createService({ cache, request, state })
+
+    const created = await service.createTask({
+      jobIds: ['j1'],
+      scope: 'list',
+      useCache: false
+    })
+    await waitFor(service, created.taskId, (it) => it.status === 'completed')
+    expect(cache.calls.getMany).toBe(0)
+    expect(cache.calls.putMany).toBeGreaterThan(0)
+    const preview = await service.getPreviewState()
+    expect(preview.task).toMatchObject({ useCache: false, pendingJobIds: [] })
+  })
+
   it('只做列表判定时不请求详情', async () => {
     const state = { prompt: '只看前端' }
     const cache = createFakeCache()

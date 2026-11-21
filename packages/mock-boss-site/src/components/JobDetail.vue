@@ -21,8 +21,17 @@
 
       <div v-if="aiVerification" class="ai-verification-detail">
         <div class="ai-verification-detail-head">
-          <span class="mock-tag" :class="aiVerificationClass">{{ aiVerificationLabel }}</span>
-          <span v-if="aiVerification.cached" class="mock-tag mock-tag-muted">来自缓存</span>
+          <!-- 不通过时拆成「AI 不通过」+ 具体原因两个标签 -->
+          <template v-if="aiVerification.decision?.status === 'mismatch'">
+            <span class="mock-tag mock-tag-danger">AI 不通过</span>
+            <span class="mock-tag mock-tag-mark">{{ aiMismatchReasonLabel }}</span>
+          </template>
+          <span v-else class="mock-tag" :class="aiVerificationClass">{{
+            aiVerificationLabel
+          }}</span>
+          <span v-if="aiVerification.cached" class="mock-tag mock-tag-muted"
+            >AI评估结果来自缓存</span
+          >
         </div>
         <p v-if="aiVerification.decision?.explain">
           <strong>AI 见解：</strong>{{ aiVerification.decision.explain }}
@@ -110,15 +119,16 @@ import {
   highlightWhole
 } from '../utils/filter-highlight.mjs'
 
-const AI_REASON_LABELS = {
-  company: '公司',
-  experience: '经验',
-  education: '学历',
-  salary: '薪资',
-  city: '工作地',
-  jobDetail: '职位详情',
-  active: '活跃度',
-  other: '其他'
+/** AI 不通过时单独展示的原因标签。 */
+const AI_MISMATCH_REASON_LABELS = {
+  company: '公司不合适',
+  experience: '经验不合适',
+  education: '学历不合适',
+  salary: '薪资不合适',
+  city: '工作地不合适',
+  jobDetail: '职位详情不合适',
+  active: '活跃度不合适',
+  other: '其他原因'
 }
 
 export default {
@@ -171,11 +181,11 @@ export default {
           ? `AI 通过（${decision.matchScore}）`
           : 'AI 通过'
       }
-      if (decision.status === 'mismatch') {
-        const reason = AI_REASON_LABELS[decision.reasonType] ?? '其他'
-        return `AI 不通过（${reason}）`
-      }
       return '信息不足'
+    },
+    aiMismatchReasonLabel() {
+      const reasonType = this.aiVerification?.decision?.reasonType
+      return AI_MISMATCH_REASON_LABELS[reasonType] ?? '其他原因'
     },
     aiVerificationClass() {
       const status = this.aiVerification?.decision?.status

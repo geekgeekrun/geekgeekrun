@@ -71,6 +71,8 @@ export async function classifyJobListWithCache({
   logger = console,
   cacheClient,
   cacheEnabled = false,
+  /** 跳过缓存读取（但仍回写）：用于「不使用缓存结果，用新结果刷新缓存」 */
+  skipCacheRead = false,
   onResponse
 }) {
   if (!cacheEnabled || !cacheClient || jobs.length === 0) {
@@ -88,7 +90,7 @@ export async function classifyJobListWithCache({
   }
 
   const entries = jobs.map((job) => buildListEntry({ llmConfig, prompt, job }))
-  const cached = await readCached(cacheClient, entries, logger)
+  const cached = skipCacheRead ? new Map() : await readCached(cacheClient, entries, logger)
   const decisions = new Array(jobs.length)
   const uncached = []
   jobs.forEach((job, index) => {
@@ -154,7 +156,9 @@ export async function classifyJobDetailWithCache({
   retryDelayMs,
   logger = console,
   cacheClient,
-  cacheEnabled = false
+  cacheEnabled = false,
+  /** 跳过缓存读取（但仍回写）：与列表阶段同义 */
+  skipCacheRead = false
 }) {
   if (!cacheEnabled || !cacheClient) {
     const decision = await classifyJobDetailWithLlm({
@@ -169,7 +173,7 @@ export async function classifyJobDetailWithCache({
   }
 
   const entry = buildDetailEntry({ llmConfig, prompt, encryptJobId, job })
-  const cached = await readCached(cacheClient, [entry], logger)
+  const cached = skipCacheRead ? new Map() : await readCached(cacheClient, [entry], logger)
   if (cached.has(entry.cacheKey)) {
     return { decision: cached.get(entry.cacheKey), cached: true }
   }

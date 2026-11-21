@@ -259,7 +259,9 @@ export function createAiFilterVerificationService({
           prompt: context.prompt,
           request,
           cacheClient,
-          cacheEnabled: task.useCache !== false,
+          // 不勾选「使用缓存结果」时跳过读取，但新结果仍回写缓存
+          cacheEnabled: true,
+          skipCacheRead: task.useCache === false,
           logger
         })
         task.counts.cached += result.cachedCount
@@ -302,7 +304,9 @@ export function createAiFilterVerificationService({
             prompt: context.prompt,
             request,
             cacheClient,
-            cacheEnabled: task.useCache !== false,
+            // 不勾选「使用缓存结果」时跳过读取，但新结果仍回写缓存
+          cacheEnabled: true,
+          skipCacheRead: task.useCache === false,
             logger
           })
           task.jobs[jobId] = {
@@ -391,6 +395,7 @@ export function createAiFilterVerificationService({
         model: context.llmConfig.model,
         scope,
         useCache: useCacheEnabled,
+        jobIds: jobs.map((job) => job.listItem.encryptJobId),
         status: 'running',
         error: null,
         createdAt: now,
@@ -450,7 +455,22 @@ export function createAiFilterVerificationService({
               taskId: latestTask.taskId,
               status: latestTask.status,
               counts: latestTask.counts,
-              error: latestTask.error
+              error: latestTask.error,
+              useCache: latestTask.useCache !== false,
+              // 仍在判定中的职位：卡片据此显示「AI正在评估」（无论是否已有缓存结果）
+              pendingJobIds:
+                latestTask.status === 'running'
+                  ? (latestTask.jobIds ?? []).filter((jobId) => {
+                      const state = latestTask.jobs[jobId]
+                      if (!state) return true
+                      // 列表阶段通过、还要进详情复核的职位仍算在评估中
+                      return (
+                        latestTask.scope !== 'list' &&
+                        state.stage === 'list' &&
+                        state.decision?.status === 'match'
+                      )
+                    })
+                  : []
             }
           : null
       }
