@@ -111,8 +111,10 @@
 
 ## 12. 归档前置（跨变更协调）
 
-- [ ] 12.1 归档前与 `add-multi-pay-cycle-salary-support` 合并 `data-persistence` 的
+- [x] 12.1 归档前与 `add-multi-pay-cycle-salary-support` 合并 `data-persistence` 的
   「实体与表结构」：表数量、`JobInfo.salaryType`、「同时保留原始 `salaryDesc`」、
   `FilterHistory`/`FilterFavorite` 必须出现在同一版里。两份变更各自 `MODIFIED` 了这条
-  requirement，谁后归档谁整块覆盖，会静默丢掉对方新增的列/表。验证：两份 delta 的该
-  requirement 逐字一致，`openspec validate --all --strict` 通过。
+  requirement，谁后归档谁整块覆盖，会静默丢掉对方新增的列/表。
+  > 2026-11-22 完成：两侧改为同一版（19 张基础表 + 5 个视图、`salaryType`、保留原始
+  > `salaryDesc`、筛选历史/收藏与 AI 验证缓存表），md5 一致；`openspec validate --all
+  > --strict` 27/27，实体目录实测 19 张。

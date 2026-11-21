@@ -2,12 +2,13 @@
 
 ### Requirement: 实体与表结构
 
-本包 SHALL 定义 17 张基础表实体，TypeORM 默认命名策略把 PascalCase 类名转为 snake_case 表名（`BossInfo` → `boss_info`）。快照类实体 `BossInfo`/`CompanyInfo`/`JobInfo`/`UserInfo` MUST 以加密 id（`encryptBossId`/`encryptCompanyId`/`encryptJobId`/`encryptUserId`）为非自增主键；`CompanyInfo` 的 `scaleLow`/`scaleHigh` 与 `JobInfo` 的 `salaryLow`/`salaryHigh`/`salaryMonth` MUST 由解析工具从中文文案抽取为整数列。日志/记录类实体（`ChatStartupLog`、`MarkAsNotSuitLog`、`BossActiveStatusRecord`、`JobHireStatusRecord`、`AutoStartChatRunRecord`、`ChatMessageRecord`、`LlmModelUsageRecord`）SHALL 各自记录相应运行痕迹；`MarkAsNotSuitLog` 另 SHALL 以 `notSuitReasons`（JSON 数组）记录命中的全部原因、以 `filterConditionSnapshotId` 引用筛选条件快照。新增的 `FilterHistory` 与 `FilterFavorite` 两个实体 SHALL 分别用于 Prompt/正则的历史与收藏持久化。表间关系 SHALL 全部为"逻辑外键"——各实体以普通 `varchar` 列互相引用，MUST NOT 使用任何 `@ManyToOne`/`@JoinColumn` 关系装饰器或 `FOREIGN KEY` 约束。
+本包 SHALL 定义 19 张基础表实体（含 3 张 `*_change_log`），另有 5 个只读 `V*` 视图实体，TypeORM 默认命名策略把 PascalCase 类名转为 snake_case 表名（`BossInfo` → `boss_info`）。快照类实体 `BossInfo`/`CompanyInfo`/`JobInfo`/`UserInfo` MUST 以加密 id（`encryptBossId`/`encryptCompanyId`/`encryptJobId`/`encryptUserId`）为非自增主键；`CompanyInfo` 的 `scaleLow`/`scaleHigh` 与 `JobInfo` 的 `salaryLow`/`salaryHigh`/`salaryMonth` MUST 由解析工具从中文文案抽取为整数列，`JobInfo` 另 SHALL 以 `salaryType` 记录计薪方式、以 `salaryDesc` 保留原始薪酬文案。日志/记录类实体（`ChatStartupLog`、`MarkAsNotSuitLog`、`BossActiveStatusRecord`、`JobHireStatusRecord`、`AutoStartChatRunRecord`、`ChatMessageRecord`、`LlmModelUsageRecord`）SHALL 各自记录相应运行痕迹，`AiMatchRecord` SHALL 记录 AI 匹配结果；`MarkAsNotSuitLog` 另 SHALL 以 `notSuitReasons`（JSON 数组）记录命中的全部原因、以 `filterConditionSnapshotId` 引用筛选条件快照；`FilterConditionSnapshot`、`FilterHistory` 与 `FilterFavorite` 分别用于筛选条件快照、Prompt/正则历史与收藏；`AiFilterVerificationCache` 用于 AI 验证结果缓存。表间关系 SHALL 全部为"逻辑外键"——各实体以普通 `varchar` 列互相引用，MUST NOT 使用任何 `@ManyToOne`/`@JoinColumn` 关系装饰器或 `FOREIGN KEY` 约束。
 
 #### Scenario: 岗位快照存加工后字段而非原始文案
 
 - **WHEN** `saveJobInfoFromRecommendPage` 落地一条岗位快照
-- **THEN** `job_info` 行 MUST 存储由 `parseSalary` 解析出的 `salaryLow`/`salaryHigh`/`salaryMonth` 整数列，而非原始 `salaryDesc` 文案
+- **THEN** `job_info` 行 MUST 存储由解析工具抽取的 `salaryLow`/`salaryHigh`/`salaryMonth` 整数列与 `salaryType`
+- **AND** MUST 同时保留原始 `salaryDesc` 文案
 
 #### Scenario: 表间无数据库级引用完整性
 

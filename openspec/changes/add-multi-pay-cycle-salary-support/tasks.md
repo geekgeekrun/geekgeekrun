@@ -78,7 +78,9 @@
 
 ## 归档前置（2026-11-22 补记）
 
-- [ ] 与 `add-prompt-and-filter-tooling` 合并 `data-persistence` 的「实体与表结构」后再归档：
+- [x] 与 `add-prompt-and-filter-tooling` 合并 `data-persistence` 的「实体与表结构」后再归档：
   本变更写了 `salaryType` 与「同时保存原始 `salaryDesc`」，对方写了 `FilterHistory`/
   `FilterFavorite` 与更新后的表数；两份都是 `MODIFIED`，后归档方会整块覆盖，需先合出一份
-  逐字一致的全文。验证：`openspec validate --all --strict` 通过且两份 delta 一致。
+  逐字一致的全文。
+  > 2026-11-22 完成：两侧改为同一版（19 张基础表 + 5 个视图、`salaryType`、保留原始
+  > `salaryDesc`、筛选历史/收藏与 AI 验证缓存表），md5 一致；归档顺序不再受限。
