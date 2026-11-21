@@ -238,6 +238,36 @@ describe('filter-prompt-builder', () => {
     })
   })
 
+  describe('向导经验类型', () => {
+    it('实习 / 应届写成 BOSS 的工作经验原文案', () => {
+      expect(buildPromptDraftFromWizard({ workExpKind: 'intern' })).toContain(
+        '岗位要求的经验为 在校生（实习岗位）'
+      )
+      expect(buildPromptDraftFromWizard({ workExpKind: 'fresh' })).toContain(
+        '岗位要求的经验为 应届生'
+      )
+    })
+
+    it('经验不限写成对应条件', () => {
+      expect(buildPromptDraftFromWizard({ workExpKind: 'any' })).toContain(
+        '岗位要求的经验为 经验不限'
+      )
+    })
+
+    it('不筛选不产生经验条件', () => {
+      expect(buildPromptDraftFromWizard({ workExpKind: 'none' })).toBe(WIZARD_EMPTY_PROMPT_DRAFT)
+    })
+
+    it('输入年限仍按上下限描述', () => {
+      expect(
+        buildPromptDraftFromWizard({
+          workExpKind: 'custom',
+          workExpYears: { min: 10, max: null }
+        })
+      ).toContain('岗位要求的经验为 10 年以上')
+    })
+  })
+
   describe('工作经验年限', () => {
     it.each([
       [3, 5, '3-5 年'],

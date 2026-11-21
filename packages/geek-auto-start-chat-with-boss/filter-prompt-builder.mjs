@@ -177,6 +177,24 @@ export function formatWorkExpYearsText(min, max) {
 }
 
 /**
+ * 向导的经验类型：实习 / 应届是独立选项，不能折算成年数区间。
+ * 「经验不限」等于不加经验条件，返回空串（调用方据此省略整行）。
+ */
+const WIZARD_WORK_EXP_KIND_TEXT = {
+  intern: '在校生（实习岗位）',
+  fresh: '应届生',
+  any: '经验不限'
+}
+
+export function formatWizardWorkExpText(kind, min, max) {
+  if (kind === 'none') return ''
+  if (kind === 'intern' || kind === 'fresh' || kind === 'any') {
+    return WIZARD_WORK_EXP_KIND_TEXT[kind]
+  }
+  return formatWorkExpYearsText(min, max)
+}
+
+/**
  * BOSS 活跃度。`markAsNotActiveSelectedTimeRange` 划一条线：枚举里从最不活跃（半年前活跃）
  * 到这个值（含）的都算不活跃——与配置页拉杆的蓝色高亮区间一致。
  * 用 BOSS 页面上的原文案描述（半年前活跃 … 本月活跃），不用“第 N 档”。
@@ -346,7 +364,8 @@ export function normalizeWizardToPromptConditions(conditions = {}) {
     companies: compact(asArray(conditions.companies ?? conditions.expectCompanies)),
     workExp: compact(asArray(conditions.workExp ?? conditions.expectWorkExpList)),
     degrees: compact(asArray(conditions.degrees ?? conditions.expectDegreeList)),
-    workExpYearsText: formatWorkExpYearsText(
+    workExpYearsText: formatWizardWorkExpText(
+      conditions.workExpKind,
       conditions.workExpYears?.min ?? conditions.workExpMin,
       conditions.workExpYears?.max ?? conditions.workExpMax
     ),

@@ -376,17 +376,25 @@ describe('PromptAuthoringPanel', () => {
     expect(form.strategyScopeOptionWhenMarkJobCityNotMatch).toBe(1)
   })
 
-  it('打开向导：显示五个步骤', async () => {
+  it('打开向导：显示七个步骤', async () => {
     const wrapper = mountPanel({})
     const button = wrapper.findAll('button').find((it) => it.text().includes('用向导生成 Prompt'))!
     await button.trigger('click')
     await flushPromises()
-    for (const title of ['工作地与薪资', '工作经验', '公司与关键词', '活跃度', '查看生成结果']) {
+    for (const title of [
+      '工作地',
+      '薪资',
+      '工作经验',
+      '公司与关键词',
+      '活跃度',
+      '不合适处理',
+      '查看生成结果'
+    ]) {
       expect(wrapper.text()).toContain(title)
     }
-    // AI 匹配场景仍然展示期望公司描述（步骤 3 才有）
+    // AI 匹配场景仍然展示期望公司描述（公司与关键词步骤才有）
     const vm = wrapper.findComponent(PromptWizardDialog).vm as any
-    vm.step = 2
+    vm.step = 3
     await flushPromises()
     expect(wrapper.text()).toContain('期望公司描述')
   })
@@ -402,6 +410,7 @@ describe('PromptAuthoringPanel', () => {
     const vm = wizard.vm as any
     vm.state.cities = ['北京']
     vm.state.keywordsText = '前端'
+    vm.state.expKind = 'custom'
     vm.state.expMin = 3
     vm.state.expMax = 5
     vm.state.companyDescription = '世界500强'

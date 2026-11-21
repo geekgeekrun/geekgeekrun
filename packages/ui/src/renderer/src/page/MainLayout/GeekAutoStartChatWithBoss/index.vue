@@ -781,10 +781,10 @@
                 <div font-size-14px class="pl-1.25em">
                   <FilterStatusDot
                     :status="filterStatusOf('expectJobInfo')"
-                    label="期望职位信息"
+                    label="期望职位"
                     test-id="filter-status-expectJobInfo"
                     @reset="resetFilterItem('expectJobInfo')"
-                  />期望职位信息
+                  />期望职位
                   <el-tooltip
                     effect="light"
                     placement="bottom"
@@ -1428,7 +1428,7 @@ const FILTER_LABELS: Record<FilterStatusKey, string> = {
   expectCityList: '工作地',
   expectSalaryTypeList: '薪资',
   expectWorkExpList: '工作经验',
-  expectJobInfo: '期望职位信息',
+  expectJobInfo: '期望职位',
   markAsNotActiveSelectedTimeRange: '活跃度'
 }
 
