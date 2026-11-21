@@ -610,6 +610,14 @@ describe('PromptWizardPanel', () => {
   })
 
   describe('活跃度拉杆（与配置页同款）', () => {
+    it('初值沿用配置页当前值（默认 7 = 本月活跃）', async () => {
+      const wrapper = mountWizard({ initialActiveRange: 7 })
+      ;(wrapper.vm as any).step = 4
+      await flushPromises()
+      expect((wrapper.vm as any).state.activeRange).toBe(7)
+      expect(wrapper.text()).toContain('半年前活跃～本月活跃')
+    })
+
     it('拉杆刻度是 BOSS 原文案，且 0 = 不筛选', async () => {
       const wrapper = mountWizard()
       ;(wrapper.vm as any).step = 4

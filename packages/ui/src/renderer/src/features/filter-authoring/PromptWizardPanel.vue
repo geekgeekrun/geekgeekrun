@@ -401,8 +401,10 @@ const props = withDefaults(
   defineProps<{
     showCompanyDescription?: boolean
     initialNotSuitConfig?: Record<string, number>
+    /** 配置页当前的「不活跃时间」档位，向导沿用而不是从「不筛选」开始 */
+    initialActiveRange?: number
   }>(),
-  { showCompanyDescription: true, initialNotSuitConfig: () => ({}) }
+  { showCompanyDescription: true, initialNotSuitConfig: () => ({}), initialActiveRange: 0 }
 )
 const emit = defineEmits<{
   finish: [conditions: WizardConditions]
@@ -538,7 +540,7 @@ const state = reactive({
   expMax: 0 as number | undefined,
   companyDescription: '',
   keywordsText: '',
-  activeRange: 0,
+  activeRange: Number(props.initialActiveRange) || 0,
   notSuit: normalizeNotSuitConfig(props.initialNotSuitConfig)
 })
 

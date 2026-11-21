@@ -379,7 +379,8 @@ describe('PromptAuthoringPanel', () => {
     await flushPromises()
     expect(openWizard).toHaveBeenCalledWith({
       showCompanyDescription: true,
-      initialNotSuitConfig: expect.objectContaining({ jobNotMatchStrategy: 2 })
+      initialNotSuitConfig: expect.objectContaining({ jobNotMatchStrategy: 2 }),
+      initialActiveRange: 0
     })
   })
 

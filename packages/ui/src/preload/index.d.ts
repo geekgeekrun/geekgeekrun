@@ -50,6 +50,7 @@ declare global {
         openWizard: (payload: {
           showCompanyDescription?: boolean
           initialNotSuitConfig?: Record<string, number>
+          initialActiveRange?: number
         }) => Promise<Record<string, unknown> | null>
       }
       /** 向导窗口页：取参数、回传结果 */
@@ -57,6 +58,7 @@ declare global {
         getParams: () => Promise<{
           showCompanyDescription: boolean
           initialNotSuitConfig: Record<string, number>
+          initialActiveRange: number
         }>
         finish: (conditions: Record<string, unknown>) => Promise<boolean>
         cancel: () => Promise<boolean>

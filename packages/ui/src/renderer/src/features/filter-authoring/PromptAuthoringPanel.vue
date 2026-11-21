@@ -260,7 +260,9 @@ async function openWizard(purpose: 'prompt' | 'rule' = 'prompt') {
   try {
     const conditions = await window.api.filterAuthoring.openWizard({
       showCompanyDescription: purpose !== 'rule',
-      initialNotSuitConfig: toIpcPlain(pickNotSuitConfig(props.form)) as Record<string, number>
+      initialNotSuitConfig: toIpcPlain(pickNotSuitConfig(props.form)) as Record<string, number>,
+      // 活跃度沿用配置页当前值（默认 7 = 本月活跃），而不是从「不筛选」开始
+      initialActiveRange: Number(props.form.markAsNotActiveSelectedTimeRange) || 0
     })
     if (conditions) handleWizardFinish(conditions as unknown as WizardConditions)
   } catch (err) {

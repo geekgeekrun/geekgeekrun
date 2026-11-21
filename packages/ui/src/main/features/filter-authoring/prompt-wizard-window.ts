@@ -4,6 +4,7 @@ import path from 'node:path'
 export interface PromptWizardWindowParams {
   showCompanyDescription: boolean
   initialNotSuitConfig: Record<string, number>
+  initialActiveRange: number
 }
 
 export type PromptWizardResult = Record<string, unknown> | null
@@ -73,7 +74,8 @@ export function openPromptWizardWindow(
 
   const onGetParams = () => ({
     showCompanyDescription: params.showCompanyDescription !== false,
-    initialNotSuitConfig: params.initialNotSuitConfig ?? {}
+    initialNotSuitConfig: params.initialNotSuitConfig ?? {},
+    initialActiveRange: Number(params.initialActiveRange) || 0
   })
   const onFinish = (_event: unknown, conditions: unknown) => {
     finish(conditions && typeof conditions === 'object' ? (conditions as Record<string, unknown>) : null)

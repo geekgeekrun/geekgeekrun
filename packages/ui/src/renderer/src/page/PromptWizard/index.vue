@@ -4,6 +4,7 @@
       v-if="params"
       :show-company-description="params.showCompanyDescription"
       :initial-not-suit-config="params.initialNotSuitConfig"
+      :initial-active-range="params.initialActiveRange"
       @finish="handleFinish"
       @cancel="handleCancel"
     />
@@ -20,6 +21,7 @@ import PromptWizardPanel, {
 interface PromptWizardParams {
   showCompanyDescription: boolean
   initialNotSuitConfig: Record<string, number>
+  initialActiveRange: number
 }
 
 const params = ref<PromptWizardParams | null>(null)

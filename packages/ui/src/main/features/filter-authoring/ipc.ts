@@ -157,12 +157,14 @@ export function registerFilterAuthoringIpc(): () => void {
     payload: {
       showCompanyDescription?: boolean
       initialNotSuitConfig?: Record<string, number>
+      initialActiveRange?: number
     } = {}
   ) =>
     openPromptWizardWindow(
       {
         showCompanyDescription: payload.showCompanyDescription !== false,
-        initialNotSuitConfig: payload.initialNotSuitConfig ?? {}
+        initialNotSuitConfig: payload.initialNotSuitConfig ?? {},
+        initialActiveRange: Number(payload.initialActiveRange) || 0
       },
       BrowserWindow.fromWebContents(event.sender)
     )

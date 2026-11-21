@@ -76,6 +76,7 @@ const api = {
     openWizard: (payload: {
       showCompanyDescription?: boolean
       initialNotSuitConfig?: Record<string, number>
+      initialActiveRange?: number
     }): Promise<Record<string, unknown> | null> =>
       ipcRenderer.invoke('filter-authoring:open-wizard', payload)
   },
@@ -85,6 +86,7 @@ const api = {
     getParams: (): Promise<{
       showCompanyDescription: boolean
       initialNotSuitConfig: Record<string, number>
+      initialActiveRange: number
     }> => ipcRenderer.invoke('prompt-wizard:get-params'),
     finish: (conditions: Record<string, unknown>): Promise<boolean> =>
       ipcRenderer.invoke('prompt-wizard:finish', conditions),

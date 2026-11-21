@@ -1078,7 +1078,8 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await keywordInput.fill(Array.from({ length: 11 }, (_, i) => `词${i}`).join('、'))
     await expect(wizard).not.toContainText('将识别为')
     await wizard.getByRole('button', { name: '下一步' }).click()
-    await expect(wizard).toContainText('将描述为：不筛选活跃度')
+    // 活跃度沿用配置页默认值（7 = 本月活跃），不是「不筛选」
+    await expect(wizard).toContainText('半年前活跃～本月活跃')
 
     const closed = wizardWindow.waitForEvent('close')
     await wizard.getByRole('button', { name: '取消' }).click()
@@ -1192,14 +1193,16 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await expect(wizard).not.toContainText('将识别为')
     await expect(wizard.locator('.wizard-keywords .el-select')).toHaveCount(0)
 
-    // 5 · 活跃度：配置页同款拉杆；拉到「本月活跃」(7)
+    // 5 · 活跃度：沿用配置页默认值（7 = 本月活跃）；拉杆仍可拖动
     await wizard.getByRole('button', { name: '下一步' }).click()
-    await expect(wizard).toContainText('将描述为：不筛选活跃度')
-    const slider = wizard.getByRole('slider')
-    await slider.focus()
-    for (let i = 0; i < 7; i += 1) await slider.press('ArrowRight')
     await expect(wizard).toContainText('半年前活跃～本月活跃')
     await expect(wizard).toContainText('至少「2周内活跃」才算活跃')
+    const slider = wizard.getByRole('slider')
+    await slider.focus()
+    for (let i = 0; i < 7; i += 1) await slider.press('ArrowLeft')
+    await expect(wizard).toContainText('将描述为：不筛选活跃度')
+    for (let i = 0; i < 7; i += 1) await slider.press('ArrowRight')
+    await expect(wizard).toContainText('半年前活跃～本月活跃')
 
     // 6 · 不合适处理：选项与配置页同源；每类条件一行，右侧范围仅在标记策略时出现
     await wizard.getByRole('button', { name: '下一步' }).click()
@@ -1727,7 +1730,7 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await wizard.getByRole('button', { name: '下一步' }).click()
     await wizard.getByPlaceholder('例如：前端、Vue、TypeScript').fill('前端')
     await wizard.getByRole('button', { name: '下一步' }).click()
-    await expect(wizard).toContainText('将描述为：不筛选活跃度')
+    await expect(wizard).toContainText('半年前活跃～本月活跃')
     await wizard.getByRole('button', { name: '下一步' }).click()
     await expect(wizard).toContainText('不合适处理')
     await expect(wizard).toContainText('当前职位名称/类型/描述不符合投递条件时')
