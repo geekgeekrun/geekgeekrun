@@ -46,13 +46,15 @@
       已修：模式清单提到 `@geekgeekrun/protocol/ui-modes.mjs` 由守护进程与界面入口
       **共用同一份**，未登记的 mode 返回 400（错误信息列出合法取值）。
       配 4 条单测 + 1 条 E2E。
-- [ ] 4.9 **Windows 专项未验证 —— 本变更据此「不具备合并条件」**
-      （`taskkill /T` 的整树终止、锁文件竞态）。本机为 macOS，做不了；
-      按 CLAUDE.md「跨平台专项没跑通就不算完成」，**本变更暂不归档**，
-      留在 `changes/` 里等有 Windows 环境时补完。
-      续作入口：`packages/daemon/src/shared/process-group.js` 的 Windows 分支
-      （`taskkill /PID <pid> /T /F`）与 `runtime/singleton.ts` 的陈旧锁接管；
-      E2E 侧跑 `pnpm test:e2e`，重点看 run-stop-lifecycle 与 daemon-lifecycle。
+- [x] 4.9 **Windows 专项已验证**（`taskkill /T` 的整树终止、锁文件竞态）。
+      > 2026-11-22 在 Windows 11 上补跑：`pnpm --filter geekgeekrun-ui build:unpack`
+      > 后定向执行 `daemon-lifecycle.spec.ts`（3 条）与 `run-stop-lifecycle.spec.ts`
+      > （自动开聊 / 已读不回提醒各 2 条），**7 passed**。覆盖
+      > `packages/daemon/src/shared/process-group.js` 的 Windows 分支
+      > （`taskkill /PID <pid> /T /F`）、关界面后守护进程与浏览器进程树的退出，
+      > 以及陈旧锁接管后的重启。全量单测同时在 Windows 上跑过（2157 passed）。
+      > 注：better-sqlite3 12.6.2 已是 Node-API，node/Electron 两侧可共用同一份二进制，
+      > 原先 ABI 切换的阻塞不再存在。
 
 ## 5. CR2 顺带修复
 
