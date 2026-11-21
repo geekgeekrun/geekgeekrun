@@ -101,12 +101,20 @@ pnpm verify:typecheck-ratchet  # 类型错误棘轮：不得超过 scripts/typec
   静态扫描：`packages/ui/src/main/utils/modal-overlay-close.test.ts`。
 - **任何 UI 交互改动都必须补 E2E**，至少覆盖：页面能渲染、相关 tab/按钮可见、点击后对话框能打开、
   关键回填/保存链路。只跑 `typecheck` 或组件单测不算完成。
-- 配置页 E2E 命令（先打包，再只跑目标 spec）：
+- **E2E 只跑改动相关用例，不跑全量**。补完用例后用 `-g "<用例名>"` 精确匹配，不要跑整个
+  spec 文件，更不要跑 `pnpm test:e2e` 全量——单 worker 跑完一个 spec 要十几分钟，
+  而改动通常只涉及一两条用例。全量只在用户明确要求回归时跑。
+- 配置页 E2E 命令（先打包，再只跑目标用例）：
   ```bash
   pnpm --filter geekgeekrun-ui build:unpack
-  env -u ELECTRON_RUN_AS_NODE pnpm exec playwright test auto-chat-config.spec.ts --workers=1
+  env -u ELECTRON_RUN_AS_NODE pnpm exec playwright test auto-chat-config.spec.ts --workers=1 -g "<用例名>"
   ```
   `ELECTRON_RUN_AS_NODE=1` 会让打包后的 GeekGeekRun 退化成 Node，拒绝 `--remote-debugging-port`。
+- **样式/视觉改动要留改动前后截图**：动手前先截一张基线，改完在相同窗口尺寸、相同滚动位置
+  再截一张，汇报时并排给出两张图的路径与差异说明（位置、间距、颜色）。截图放
+  `test-results/`（已 gitignore）或系统临时目录，**不要提交进仓库**；E2E 里可用
+  `page.screenshot({ path })` 留档，临时改样式比对时也可用截图后还原的方式，但不要把
+  临时改动留在工作区。
 - **在 Vite root（`packages/ui`）之外新增跨包文件后，dev server 可能看不到**：表现为
   `Failed to resolve import ... Does the file exist?`，但文件确实存在。`electron.vite.config.ts`
   已给 main/preload/renderer 设 `server.fs.cachedChecks: false`；如果旧进程仍在跑，重启
