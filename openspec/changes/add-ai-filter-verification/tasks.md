@@ -56,7 +56,18 @@
 - [x] 8.2 `pnpm --filter geekgeekrun-ui build:unpack` 后跑相关 E2E：两个按钮可见、打开预览、AI 多选与确认弹窗。验证：正式包 E2E 1 passed；真实批量验证与 Prompt 失效由 `verify:ai-verification-ui`（本地模型 stub）覆盖
 - [ ] 8.2b 模拟运行复用缓存的端到端 E2E（需要 daemon + LLM stub）：首次模拟写入缓存，第二次模拟命中缓存不再请求模型。当前缓存命中/回写由 `llm-job-filter-cache.test.mjs` 与 daemon 缓存测试覆盖，尚未做打包应用端到端
 - [x] 8.3 `openspec validate add-ai-filter-verification --strict` 通过
-- [x] 8.4 `pnpm test:unit` 全绿、`pnpm test:coverage` 不低于门槛、`pnpm verify` 与类型棘轮不超基线。验证：单测 2146 passed | 11 skipped；coverage 行 85.81%；verify 通过；类型棘轮 114 = 基线
+- [x] 8.4 `pnpm test:unit` 全绿、`pnpm test:coverage` 不低于门槛、`pnpm verify` 与类型棘轮不超基线。验证（11-21 基线）：单测 2146 passed | 11 skipped；coverage 行 85.81%；verify 通过；类型棘轮 114 = 基线
 - [x] 8.5 更新 `packages/mock-boss-site/README.md` 与相关文档：正式包预览入口、本地服务、daemon 快照与缓存表、LRU/失效规则、dry-run 只读边界
 - [x] 8.6 处理与 `add-prompt-and-filter-tooling` 的冲突：移除「职位匹配测试窗口」delta、取消对应任务勾选并注明由 mock 预览取代。验证：两个变更的 `openspec validate --strict` 都通过
-- [ ] 8.7 手工走查：正式包中用真实 `llm.json` 批量验证 5 个职位 → 再次验证命中缓存 → 改 Prompt 回到待验证 → 模拟运行复用缓存并在预览中看到结果 → 业务库无新增开聊/标记记录
+- [ ] 8.7 手工走查：正式包中用真实 `llm.json` 批量评估 5 个职位 → 再次评估命中缓存 → 改 Prompt 回到待AI评估 → 模拟运行复用缓存并在预览中看到结果 → 业务库无新增开聊/标记记录
+- [ ] 8.8 合并 11-22 增量提交后重跑全量单测、coverage、打包 E2E。`bfadcaef` 时全量单测因 better-sqlite3 ABI 被运行中的 Electron 占用未执行；`fix-ai-salary-interval-semantics` 3.5 仍未勾
+- [x] 8.9 复核实现与 OpenSpec 差异并回写 proposal/design/specs/tasks：缓存开关、取数顺序、缓存 key 版本、评估文案、unknown 缓存。验证：`openspec validate --strict` 通过
+
+## 9. 2026-11-22 增量回写
+
+- [x] 9.1 缓存开关：新增「使用缓存结果」（默认勾选）；取消勾选时 `skipCacheRead` 跳过读取、全部重新请求，新结果仍回写覆盖缓存；任务状态补 `useCache` 与 `pendingJobIds`。验证：`llm-job-filter-cache` / `ai-filter-verification` 单测通过（`dec3241f`）
+- [x] 9.2 评估文案与状态：待AI评估、AI正在评估、AI评估结果来自缓存、待详情评估、详情评估中；未使用缓存时旧结果不直接展示。验证：`verify:ai-verification-ui` 与正式包 E2E 通过（`dec3241f` / `495fa7f0`）
+- [x] 9.3 取数顺序统一：daemon 快照 → sqlite3 CLI → 随包 JSON；开发态等首个快照，正式服务监听前取一次并定期刷新。验证：`preview:check`、`smoke`、`verify:parity` 通过（`495fa7f0`）
+- [x] 9.4 缓存 key 加入 `LLM_FILTER_PROMPT_VERSION`：只改 system 判定口径时旧结果不再命中。验证：`llm-job-filter-cache` / `ai-filter-verification-cache` 单测通过（`bfadcaef`）
+- [x] 9.5 信息不足（unknown）也写入验证缓存；业务侧 `ai_match_record` 仍不落 unknown。验证：缓存包装层单测覆盖
+- [x] 9.6 将上述决策回写 proposal/design/specs/tasks，并保留代码/接口/表名中的 `verification` 标识。验证：`openspec validate --strict` 通过
