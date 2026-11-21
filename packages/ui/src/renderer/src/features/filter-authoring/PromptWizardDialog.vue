@@ -1,6 +1,7 @@
 <template>
   <el-dialog
     :model-value="modelValue"
+    :close-on-click-modal="false"
     title="Prompt 生成向导"
     width="1000px"
     @update:model-value="emit('update:modelValue', $event)"

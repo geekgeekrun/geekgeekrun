@@ -976,6 +976,18 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await expect(review).toHaveValue(/1000-1200元\/周/)
   })
 
+  test('Prompt 生成向导：点击遮罩不会关闭对话框', async () => {
+    await launchWithBoss()
+    await page.getByRole('tab', { name: 'AI匹配' }).click()
+    await page.getByRole('button', { name: '用向导生成 Prompt' }).click()
+    const wizard = page.getByRole('dialog', { name: 'Prompt 生成向导' })
+    await expect(wizard).toBeVisible()
+
+    // getByRole('dialog') 解析到遮罩容器；点左上角（对话框居中，那里一定是遮罩）
+    await wizard.click({ position: { x: 5, y: 5 } })
+    await expect(wizard).toBeVisible()
+  })
+
   test('Prompt 生成向导：薪资钳到量级上限、下限大于上限拦住、经验类型控制输入', async () => {
     await launchWithBoss()
     await page.getByRole('tab', { name: 'AI匹配' }).click()

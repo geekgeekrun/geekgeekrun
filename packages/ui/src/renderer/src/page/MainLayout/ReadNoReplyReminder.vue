@@ -490,6 +490,7 @@ async function checkIsCanRun() {
       await ElMessageBox.confirm(`简历内容无效；您需要编辑一下您的简历`, {
         cancelButtonText: '取消',
         confirmButtonText: '好的，去编辑我的简历',
+        closeOnClickModal: false,
         dangerouslyUseHTMLString: true
       })
       gtagRenderer('invalid_rc_dialog_click_confirm')
@@ -634,6 +635,7 @@ const handleSubmit = async () => {
           {
             cancelButtonText: '不，我再看看',
             confirmButtonText: '是的，继续运行',
+            closeOnClickModal: false,
             dangerouslyUseHTMLString: true
           }
         )

@@ -1,6 +1,7 @@
 <template>
   <el-dialog
     :model-value="modelValue"
+    :close-on-click-modal="false"
     title="筛选条件解读"
     width="760px"
     @update:model-value="emit('update:modelValue', $event)"

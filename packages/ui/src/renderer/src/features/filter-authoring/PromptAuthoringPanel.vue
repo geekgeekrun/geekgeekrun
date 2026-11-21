@@ -22,6 +22,7 @@
     <el-dialog
       v-if="section !== 'rule'"
       v-model="previewVisible"
+      :close-on-click-modal="false"
       title="Prompt 预览"
       width="680px"
       @closed="previewNotSuitConfig = null"
@@ -51,6 +52,7 @@
     <el-dialog
       v-if="section !== 'prompt'"
       v-model="manualRuleVisible"
+      :close-on-click-modal="false"
       title="输入 Prompt 生成正则"
       width="680px"
       @closed="persistManualRulePrompt"
@@ -88,6 +90,7 @@
     <el-dialog
       v-if="section !== 'prompt'"
       v-model="ruleVisible"
+      :close-on-click-modal="false"
       title="生成的正则/字符串预览"
       width="900px"
     >

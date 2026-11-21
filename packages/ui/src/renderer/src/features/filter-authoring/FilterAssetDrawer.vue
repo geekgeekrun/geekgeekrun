@@ -1,6 +1,7 @@
 <template>
   <el-drawer
     :model-value="modelValue"
+    :close-on-click-modal="false"
     :title="drawerTitle"
     direction="rtl"
     size="560px"
