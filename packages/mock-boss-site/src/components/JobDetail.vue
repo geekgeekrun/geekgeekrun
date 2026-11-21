@@ -19,6 +19,22 @@
         </div>
       </div>
 
+      <div v-if="aiVerification" class="ai-verification-detail">
+        <div class="ai-verification-detail-head">
+          <span class="mock-tag" :class="aiVerificationClass">{{ aiVerificationLabel }}</span>
+          <span v-if="aiVerification.cached" class="mock-tag mock-tag-muted">来自缓存</span>
+        </div>
+        <p v-if="aiVerification.decision?.explain">
+          <strong>AI 见解：</strong>{{ aiVerification.decision.explain }}
+        </p>
+        <p v-if="aiVerification.decision?.reason">
+          <strong>原因：</strong>{{ aiVerification.decision.reason }}
+        </p>
+        <p v-if="aiVerification.decision?.matchScore >= 0">
+          <strong>匹配度：</strong>{{ aiVerification.decision.matchScore }}
+        </p>
+      </div>
+
       <div class="job-detail-body">
         <div class="job-detail-section-head">
           <h3 class="title">职位描述</h3>
@@ -168,6 +184,17 @@ import {
   highlightWhole
 } from '../utils/filter-highlight.mjs'
 
+const AI_REASON_LABELS = {
+  company: '公司',
+  experience: '经验',
+  education: '学历',
+  salary: '薪资',
+  city: '工作地',
+  jobDetail: '职位详情',
+  active: '活跃度',
+  other: '其他'
+}
+
 export default {
   name: 'JobDetail',
   props: {
@@ -194,6 +221,10 @@ export default {
     filterFilters: {
       type: Object,
       default: () => ({})
+    },
+    aiVerification: {
+      type: Object,
+      default: null
     }
   },
   data() {
@@ -209,6 +240,33 @@ export default {
   computed: {
     fieldMatches() {
       return this.filterPreview?.fieldMatches ?? {}
+    },
+    aiVerificationLabel() {
+      const state = this.aiVerification
+      if (!state) return ''
+      if (state.status === 'needs-detail') return '待详情验证'
+      const decision = state.decision
+      if (!decision) return '待验证'
+      if (state.stage === 'list' && decision.status === 'match') return '待详情验证'
+      if (decision.status === 'match') {
+        return decision.matchScore >= 0
+          ? `AI 通过（${decision.matchScore}）`
+          : 'AI 通过'
+      }
+      if (decision.status === 'mismatch') {
+        const reason = AI_REASON_LABELS[decision.reasonType] ?? '其他'
+        return `AI 不通过（${reason}）`
+      }
+      return '信息不足'
+    },
+    aiVerificationClass() {
+      const status = this.aiVerification?.decision?.status
+      return {
+        'mock-tag-success': status === 'match',
+        'mock-tag-danger': status === 'mismatch',
+        'mock-tag-info': status === 'unknown' || this.aiVerification?.status === 'needs-detail',
+        'mock-tag-muted': !status
+      }
     },
     interestReasons() {
       return this.reasons

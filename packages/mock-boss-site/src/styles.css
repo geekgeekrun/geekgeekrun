@@ -533,6 +533,7 @@ input {
 }
 
 .job-card-wrap {
+  position: relative;
   background: #fff;
   border: 1px solid transparent;
   border-radius: 10px;
@@ -1308,4 +1309,168 @@ input {
   gap: 18px;
   color: var(--text-muted);
   font-size: 12px;
+}
+
+/* ── AI 职位验证 ─────────────────────────────────────────────── */
+.job-card-box.has-ai-select {
+  padding-left: 42px;
+}
+
+.ai-select-box {
+  position: absolute;
+  top: 16px;
+  left: 14px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+
+.ai-select-box input {
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+}
+
+.ai-verify-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  font-size: 13px;
+  color: #374151;
+}
+
+.ai-verify-selected {
+  font-weight: 600;
+  color: #111827;
+}
+
+.ai-verify-link {
+  color: #2563eb;
+  text-decoration: none;
+}
+
+.ai-verify-link:hover {
+  text-decoration: underline;
+}
+
+.ai-verify-button {
+  margin-left: auto;
+  padding: 6px 14px;
+  border: none;
+  border-radius: 6px;
+  background: #2563eb;
+  color: #fff;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.ai-verify-button:disabled {
+  background: #9ca3af;
+  cursor: not-allowed;
+}
+
+.ai-verify-progress {
+  color: #2563eb;
+}
+
+.ai-verify-banner {
+  margin: 0 0 12px;
+  padding: 8px 14px;
+  border-radius: 6px;
+  background: #fff7e6;
+  color: #ad6800;
+  font-size: 13px;
+}
+
+.ai-verify-error {
+  background: #fff1f0;
+  color: #cf1322;
+}
+
+.ai-confirm-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.ai-confirm-dialog {
+  width: 460px;
+  max-width: calc(100vw - 40px);
+  padding: 20px 24px;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.2);
+}
+
+.ai-confirm-dialog h3 {
+  margin: 0 0 12px;
+  font-size: 16px;
+}
+
+.ai-confirm-dialog p {
+  margin: 0 0 8px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: #4b5563;
+}
+
+.ai-confirm-dialog .ai-confirm-error {
+  color: #cf1322;
+}
+
+.ai-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.ai-confirm-actions button {
+  padding: 6px 16px;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  background: #fff;
+  cursor: pointer;
+}
+
+.ai-confirm-actions .ai-confirm-start {
+  border-color: #2563eb;
+  background: #2563eb;
+  color: #fff;
+}
+
+.ai-confirm-actions button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.ai-verification-detail {
+  margin: 0 0 12px;
+  padding: 12px 16px;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  background: #f8fafc;
+  font-size: 13px;
+  color: #374151;
+}
+
+.ai-verification-detail-head {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.ai-verification-detail p {
+  margin: 4px 0;
+  line-height: 1.6;
 }

@@ -47,6 +47,7 @@ export default defineConfig({
             'packages/dingtalk-plugin/**/*.{test,spec}.{ts,mjs,js}',
             'packages/laodeng/**/*.{test,spec}.{ts,mjs,js}',
             'packages/geek-auto-start-chat-with-boss/**/*.{test,spec}.{ts,mjs,js}',
+            'packages/mock-boss-site/**/*.{test,spec}.{ts,mjs,js}',
             'packages/launch-bosszhipin-login-page-with-preload-extension/**/*.{test,spec}.{ts,mjs,js}',
             'packages/ui/src/main/**/*.{test,spec}.{ts,mjs,js}',
             'packages/ui/src/preload/**/*.{test,spec}.{ts,mjs,js}',

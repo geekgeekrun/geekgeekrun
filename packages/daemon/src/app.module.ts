@@ -6,6 +6,8 @@ import { SessionRegistry } from './sessions/session-registry.js'
 import { SessionsController } from './sessions/sessions.controller.js'
 import { RecordsController } from './data/records.controller.js'
 import { FilterLibraryController } from './data/filter-library.controller.js'
+import { AiFilterVerificationCacheController } from './data/ai-filter-verification-cache.controller.js'
+import { PreviewController } from './data/preview.controller.js'
 import { ConfigController } from './config/config.controller.js'
 import { ScheduleController } from './schedules/schedule.controller.js'
 import { ScheduleService } from './schedules/schedule.service.js'
@@ -23,7 +25,7 @@ export class AppModule {
   static register(ctx: DaemonContext): DynamicModule {
     return {
       module: AppModule,
-      controllers: [HealthController, SessionsController, ExitReportController, RecordsController, FilterLibraryController, ConfigController, ScheduleController, UiRequestsController, RuntimesController, TasksController],
+      controllers: [HealthController, SessionsController, ExitReportController, RecordsController, FilterLibraryController, AiFilterVerificationCacheController, PreviewController, ConfigController, ScheduleController, UiRequestsController, RuntimesController, TasksController],
       providers: [
         ConfigService,
         ScheduleService,

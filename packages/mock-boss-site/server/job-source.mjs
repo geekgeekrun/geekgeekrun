@@ -286,7 +286,7 @@ export function buildJobs(rows, jobCount) {
   return jobs
 }
 
-function buildDataset(jobs, { source, dbPath = null } = {}) {
+export function buildDataset(jobs, { source, dbPath = null } = {}) {
   return {
     jobs,
     dbPath,
@@ -296,7 +296,7 @@ function buildDataset(jobs, { source, dbPath = null } = {}) {
   }
 }
 
-function readBundledJobs() {
+export function readBundledJobs() {
   const jobsPath = process.env.MOCK_JOBS_JSON_PATH?.trim() || BUNDLED_JOBS_PATH
   const parsed = JSON.parse(fs.readFileSync(jobsPath, 'utf8'))
   const jobs = Array.isArray(parsed?.jobs) ? parsed.jobs : []

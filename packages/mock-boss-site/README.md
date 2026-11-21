@@ -109,7 +109,10 @@ MOCK_JOBS_SOURCE=json pnpm --filter mock-boss-site dev
   复用脚本的 `filter-evaluator.mjs` / `not-suit-reasons.mjs`，不是另写一套。
   标记处置随当前列表变化：只有期望推荐 tab 的详情页有「不合适」入口，推荐 /
   搜索列表下配置成 BOSS 标记会降级为本地标记（与脚本的兜底一致），卡片上会标出降级原因。
-  `jobFilterMatchType=ai` 时本地无法预测模型结果，只展示「AI 判定」提示。
+  `jobFilterMatchType=ai` 时可在预览页勾选多个职位，点「AI 验证所选」按主流程的
+  「列表粗筛 → 详情复核」两阶段调用模型，并在卡片/详情展示通过、不通过、信息不足
+  与匹配理由；结果按内容哈希缓存在 daemon 数据库，Prompt、模型或职位字段变化后
+  自动回到待验证。
 - **字段高亮**：列表和详情的职位名称、职位类型、工作地、工作经验、薪资、公司名称、
   活跃状态，以及详情里的职位描述，按当前配置标出命中/不命中：命中淡绿、不命中淡红。
   只改背景，不改原字体颜色；公司名仍按 `expectCompanies` /
@@ -162,4 +165,52 @@ pnpm --filter mock-boss-site preview:check
 
 ```bash
 MOCK_VERIFY_FILTERS=1 pnpm --filter mock-boss-site verify:automation
+```
+
+## AI 验证与正式包预览
+
+`jobFilterMatchType=ai` 时，预览页顶部会出现多选工具栏：
+
+- 勾选单个职位、全选当前列表或清空选择；
+- 「AI 验证所选」先调预检接口，展示缓存命中数与预计新增模型调用数，确认后才开始；
+- 列表阶段通过的职位再逐条做详情判定；卡片显示结果标签，详情面板显示见解、理由与匹配度；
+- 结果按 `阶段 + 模型 + Prompt + 职位可见字段` 的哈希缓存在 daemon 的
+  `ai_filter_verification_cache` 表；同一内容再次验证不请求模型；
+- Prompt、模型或职位字段变化会得到新哈希，旧结果自动回到待验证；验证过程中
+  Prompt 变化会停止后续请求并把任务标记为已取消；
+- 缓存上限 10000 条、TTL 30 天，按 `last_used_at` 做 LRU 淘汰。
+
+「用当前配置模拟运行」在 AI 模式下会先打开预览页，再以 dry-run 启动 worker；
+worker 读写同一份缓存（`GEEKGEEKRUN_AI_FILTER_CACHE=readwrite`），命中的职位不再
+请求模型。真实运行不读写该缓存。模拟运行仍不写开聊/标记等业务记录。
+
+### 正式包中的本地预览服务
+
+`pnpm --filter mock-boss-site build:prod` 会生成：
+
+- `dist/`：Vite 静态产物；
+- `server-dist/production-server.mjs`：单文件本地服务，提供静态页面、`/wapi`
+  假后端与 `/mock/*`（含 AI 验证端点）。
+
+正式包的 `electron-builder.yml` 通过 `extraResources` 把它们与 `data/jobs.json`
+复制到 `resources/mock-boss-site/`。UI 主进程在打包环境用
+`ELECTRON_RUN_AS_NODE=1` 启动该服务；开发环境仍用 Vite dev server。两者共用
+`createMockApiHandler()`，响应一致性由 `pnpm --filter mock-boss-site verify:parity`
+校验。
+
+服务只绑定 `127.0.0.1` 与随机端口。职位数据优先向 daemon 的
+`GET /api/preview/job-snapshots` 取只读快照；daemon 不可达或没有职位时回退到
+随包的 `data/jobs.json`。
+
+### 验证脚本
+
+```bash
+# 筛选预览纯函数契约
+pnpm --filter mock-boss-site preview:check
+
+# 开发与正式本地服务响应一致性
+pnpm --filter mock-boss-site verify:parity
+
+# AI 模式多选、确认弹窗、正则模式隐藏（真实浏览器，不调用模型）
+pnpm --filter mock-boss-site verify:ai-verification-ui
 ```

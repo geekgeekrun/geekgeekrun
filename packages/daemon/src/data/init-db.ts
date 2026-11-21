@@ -7,6 +7,7 @@
 import 'reflect-metadata'
 import * as typeorm from 'typeorm'
 import { AiMatchRecord } from '../entities/AiMatchRecord.js'
+import { AiFilterVerificationCache } from '../entities/AiFilterVerificationCache.js'
 import { BossActiveStatusRecord } from '../entities/BossActiveStatusRecord.js'
 import { BossInfo } from '../entities/BossInfo.js'
 import { BossInfoChangeLog } from '../entities/BossInfoChangeLog.js'
@@ -43,6 +44,7 @@ import { AddAiMatchInsightToMarkRecordView1794100000000 } from '../migrations/17
 import { AddAiMatchInsightToChatRecordView1794200000000 } from '../migrations/1794200000000-AddAiMatchInsightToChatRecordView.js'
 import { AddFilterConditionToChatRecord1794300000000 } from '../migrations/1794300000000-AddFilterConditionToChatRecord.js'
 import { AddSalaryTypeToJobInfo1794400000000 } from '../migrations/1794400000000-AddSalaryTypeToJobInfo.js'
+import { AddAiFilterVerificationCache1794500000000 } from '../migrations/1794500000000-AddAiFilterVerificationCache.js'
 
 export function initDb(dbFilePath: string) {
   const { DataSource } = typeorm
@@ -75,7 +77,8 @@ export function initDb(dbFilePath: string) {
       JobHireStatusRecord,
       FilterConditionSnapshot,
       FilterHistory,
-      FilterFavorite
+      FilterFavorite,
+      AiFilterVerificationCache
     ],
     migrations: [
       Init1000000000000,
@@ -90,7 +93,8 @@ export function initDb(dbFilePath: string) {
       AddAiMatchInsightToMarkRecordView1794100000000,
       AddAiMatchInsightToChatRecordView1794200000000,
       AddFilterConditionToChatRecord1794300000000,
-      AddSalaryTypeToJobInfo1794400000000
+      AddSalaryTypeToJobInfo1794400000000,
+      AddAiFilterVerificationCache1794500000000
     ],
     migrationsRun: true
   })

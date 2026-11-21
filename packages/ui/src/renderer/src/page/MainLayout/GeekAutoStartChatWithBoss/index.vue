@@ -1730,7 +1730,18 @@ const mockPreviewSupported = ref(false)
 const previewOpened = ref(false)
 let previewUpdateTimer: ReturnType<typeof setTimeout> | null = null
 
+function handleWorkerExited(_event, payload: { workerId?: string }) {
+  if (payload?.workerId !== CURRENT_WORKER_ID) return
+  if (formContent.value.jobFilterMatchType === 'ai' && previewOpened.value) {
+    ElMessage.info({
+      message: 'AI 判定结果已更新到 mock 预览',
+      grouping: true
+    })
+  }
+}
+
 onMounted(async () => {
+  electron.ipcRenderer.on('worker-exited', handleWorkerExited)
   electron.ipcRenderer
     .invoke('mock-preview:supported')
     .then((supported) => {
@@ -1809,6 +1820,11 @@ const handleTestFilters = async () => {
 const handleSimulateRun = async () => {
   if (!(await ensureFormValidForRun())) return
   try {
+    if (formContent.value.jobFilterMatchType === 'ai' && mockPreviewSupported.value) {
+      // AI 判定结果只在预览里展示；先打开它，worker 写入缓存后页面会自动刷新
+      await electron.ipcRenderer.invoke('mock-preview:open', buildMockConfigPayload())
+      previewOpened.value = true
+    }
     runningOverlayRef.value?.show()
     const { runRecordId: rrId, isAlreadyRunning } = await electron.ipcRenderer.invoke(
       'simulate-geek-auto-start-chat-with-boss',
@@ -1847,6 +1863,7 @@ watch(
 )
 
 onBeforeUnmount(() => {
+  electron.ipcRenderer.removeListener('worker-exited', handleWorkerExited)
   if (previewUpdateTimer) {
     clearTimeout(previewUpdateTimer)
     previewUpdateTimer = null

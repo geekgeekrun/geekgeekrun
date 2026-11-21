@@ -61,13 +61,19 @@ import { evaluateJobForRegexFilters } from './filter-evaluator.mjs'
 import { buildFilterConditionSnapshot } from './filter-condition-snapshot.mjs'
 import {
   LlmJobFilterError,
-  classifyJobDetailWithLlm,
-  classifyJobListWithLlm,
   detailReasonTypeToHandlerKey,
   listReasonTypeToHandlerKey,
   pickUnanalyzedJobs,
   pickUsableLlmConfig
 } from './llm-job-filter.mjs'
+import {
+  createAiFilterVerificationCacheClient,
+  isAiFilterVerificationCacheEnabled
+} from './ai-filter-verification-cache.mjs'
+import {
+  classifyJobDetailWithCache,
+  classifyJobListWithCache
+} from './llm-job-filter-cache.mjs'
 import {
   NOT_SUIT_CONDITION_REASON_MAP,
   buildNotSuitConditionMap,
@@ -421,6 +427,14 @@ const isLlmJobFilterEnabled =
 const llmJobFilterConfig = isLlmJobFilterEnabled
   ? pickUsableLlmConfig(readConfigFile('llm.json'))
   : null
+/**
+ * 验证缓存只在模拟运行时开启（由 UI 主进程注入），真实运行保持现状。
+ * 缓存不是业务数据，客户端自行绕过 dry-run 的业务写入守卫。
+ */
+const isAiFilterVerificationCacheOn = isAiFilterVerificationCacheEnabled()
+const aiFilterVerificationCacheClient = isAiFilterVerificationCacheOn
+  ? createAiFilterVerificationCacheClient()
+  : null
 
 /**
  * 本次运行的筛选条件快照。配置在 worker 启动时读入后不再变化，所以只构建一次；
@@ -594,12 +608,20 @@ async function classifyLlmListJobs(jobs, hooks) {
     `[llm-job-filter] 列表判定：${pendingJobs.length} 个未分析职位（列表共 ${jobs.length} 个）`
   )
   await waitForSageTimeOrJustContinue({ tag: 'beforeLlmListFilter', hooks })
-  const decisions = await classifyJobListWithLlm({
+  const { decisions, cachedCount, requestedCount } = await classifyJobListWithCache({
     llmConfig: llmJobFilterConfig,
     prompt: jobFilterLlmPrompt,
     jobs: pendingJobs,
-    onResponse: (response) => logLlmListEvaluation(response, pendingJobs)
+    cacheClient: aiFilterVerificationCacheClient,
+    cacheEnabled: isAiFilterVerificationCacheOn,
+    onResponse: (response) =>
+      logLlmListEvaluation(response, response.jobs ?? pendingJobs)
   })
+  if (isAiFilterVerificationCacheOn) {
+    console.log(
+      `[llm-job-filter] 列表判定完成：缓存命中 ${cachedCount}，请求模型 ${requestedCount}`
+    )
+  }
   for (let index = 0; index < pendingJobs.length; index += 1) {
     const job = pendingJobs[index]
     llmListAnalyzedJobIds.add(job.encryptJobId)
@@ -1739,7 +1761,8 @@ async function toRecommendPage (hooks) {
                       throw new LlmJobFilterError('没有可用的大语言模型配置，无法执行 AI 职位筛选')
                     }
                     await waitForSageTimeOrJustContinue({ tag: 'beforeLlmDetailFilter', hooks })
-                    const detailDecision = await classifyJobDetailWithLlm({
+                    const { decision: detailDecision } = await classifyJobDetailWithCache({
+                      encryptJobId: targetJobData.jobInfo?.encryptId ?? '',
                       llmConfig: llmJobFilterConfig,
                       prompt: jobFilterLlmPrompt,
                       job: {
@@ -1752,7 +1775,9 @@ async function toRecommendPage (hooks) {
                         degree: selectedJobData?.degreeName ?? '',
                         salary: selectedJobData?.salaryDesc ?? '',
                         city: selectedJobData?.cityName ?? ''
-                      }
+                      },
+                      cacheClient: aiFilterVerificationCacheClient,
+                      cacheEnabled: isAiFilterVerificationCacheOn
                     })
 
                     // 详情阶段的 match / mismatch 是最终判定，落一条 AI 匹配记录；

@@ -9,7 +9,7 @@
   "scripts": {
     "start": "node scripts/run-build-workspace-deps.mjs && electron-vite preview",
     "dev": "node scripts/run-build-workspace-deps.mjs && electron-vite dev",
-    "build": "node scripts/run-build-workspace-deps.mjs && electron-vite build",
+    "build": "node scripts/run-build-workspace-deps.mjs --with-preview && electron-vite build",
     "format": "prettier --write .",
     "lint": "eslint . --ext .js,.jsx,.cjs,.mjs,.ts,.tsx,.cts,.mts,.vue --fix",
     "typecheck:node": "tsc --noEmit -p tsconfig.node.json --composite false",

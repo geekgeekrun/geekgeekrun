@@ -15,6 +15,14 @@ files:
   - '!node_modules/date-fns/esm/*'
   - '!node_modules/highlight.js/{styles,scss}/*'
   - '!node_modules/typeorm/browser/*'
+extraResources:
+  # 对客的「测试筛选条件 / 模拟运行」需要 mock 预览页与本地服务随包分发
+  - from: ../mock-boss-site/dist
+    to: mock-boss-site/dist
+  - from: ../mock-boss-site/server-dist
+    to: mock-boss-site/server-dist
+  - from: ../mock-boss-site/data
+    to: mock-boss-site/data
 asarUnpack:
   - 'resources/**'
   # playwright-core 在启动浏览器时读取自身运行期文件；从 asar 内运行可能失败，解包到真实磁盘。

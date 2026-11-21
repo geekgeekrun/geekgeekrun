@@ -1,0 +1,200 @@
+/**
+ * 给 AI 职位筛选加上「先查缓存、未命中才请求模型」的两阶段包装。
+ *
+ * 抽成独立模块是为了能在不加载 Puppeteer 主脚本的前提下单测缓存命中、
+ * 回写与失败降级；`index.mjs` 只负责在模拟运行时把它接进主循环。
+ */
+import {
+  classifyJobDetailWithLlm,
+  classifyJobListWithLlm
+} from './llm-job-filter.mjs'
+import {
+  buildDetailVerificationJobSnapshot,
+  buildListVerificationJobSnapshot,
+  buildVerificationCacheEntry
+} from './ai-filter-verification-cache.mjs'
+
+function buildListEntry({ llmConfig, prompt, job }) {
+  return buildVerificationCacheEntry({
+    stage: 'list',
+    llmConfig,
+    prompt,
+    encryptJobId: job.encryptJobId ?? job.encryptId ?? '',
+    jobSnapshot: buildListVerificationJobSnapshot(job)
+  })
+}
+
+function buildDetailEntry({ llmConfig, prompt, encryptJobId, job }) {
+  return buildVerificationCacheEntry({
+    stage: 'detail',
+    llmConfig,
+    prompt,
+    encryptJobId: encryptJobId ?? job.encryptJobId ?? job.encryptId ?? '',
+    jobSnapshot: buildDetailVerificationJobSnapshot(job)
+  })
+}
+
+async function readCached(cacheClient, entries, logger) {
+  try {
+    return await cacheClient.getMany(entries)
+  } catch (err) {
+    logger?.warn?.(
+      `[llm-job-filter] 缓存读取失败，按未命中处理：${err instanceof Error ? err.message : err}`
+    )
+    return new Map()
+  }
+}
+
+async function writeCached(cacheClient, entries, logger) {
+  if (!entries.length) return
+  try {
+    await cacheClient.putMany(entries)
+  } catch (err) {
+    logger?.warn?.(
+      `[llm-job-filter] 缓存写入失败，不影响本次判定：${err instanceof Error ? err.message : err}`
+    )
+  }
+}
+
+/**
+ * 列表阶段：缓存命中项直接复用，未命中项才送给模型；未命中结果成功后回写。
+ *
+ * @returns {Promise<{decisions: object[], cachedCount: number, requestedCount: number}>}
+ */
+export async function classifyJobListWithCache({
+  jobs,
+  llmConfig,
+  prompt,
+  request,
+  retries,
+  retryDelayMs,
+  logger = console,
+  cacheClient,
+  cacheEnabled = false,
+  onResponse
+}) {
+  if (!cacheEnabled || !cacheClient || jobs.length === 0) {
+    const decisions = await classifyJobListWithLlm({
+      llmConfig,
+      prompt,
+      jobs,
+      request,
+      retries,
+      retryDelayMs,
+      logger,
+      onResponse: onResponse ? (response) => onResponse({ ...response, jobs }) : undefined
+    })
+    return { decisions, cachedCount: 0, requestedCount: jobs.length }
+  }
+
+  const entries = jobs.map((job) => buildListEntry({ llmConfig, prompt, job }))
+  const cached = await readCached(cacheClient, entries, logger)
+  const decisions = new Array(jobs.length)
+  const uncached = []
+  jobs.forEach((job, index) => {
+    const entry = entries[index]
+    if (cached.has(entry.cacheKey)) {
+      decisions[index] = cached.get(entry.cacheKey)
+    } else {
+      uncached.push({ job, index, entry })
+    }
+  })
+
+  if (uncached.length) {
+    const uncachedJobs = uncached.map((item) => item.job)
+    const fresh = await classifyJobListWithLlm({
+      llmConfig,
+      prompt,
+      jobs: uncachedJobs,
+      request,
+      retries,
+      retryDelayMs,
+      logger,
+      onResponse: onResponse
+        ? (response) => onResponse({ ...response, jobs: uncachedJobs })
+        : undefined
+    })
+    const writeEntries = []
+    uncached.forEach((item, freshIndex) => {
+      const decision = fresh[freshIndex]
+      decisions[item.index] = decision
+      writeEntries.push(
+        buildVerificationCacheEntry({
+          stage: 'list',
+          llmConfig,
+          prompt,
+          encryptJobId: item.entry.encryptJobId,
+          jobSnapshot: buildListVerificationJobSnapshot(item.job),
+          decision
+        })
+      )
+    })
+    await writeCached(cacheClient, writeEntries, logger)
+  }
+
+  return {
+    decisions,
+    cachedCount: jobs.length - uncached.length,
+    requestedCount: uncached.length
+  }
+}
+
+/**
+ * 详情阶段：缓存命中直接返回，未命中请求模型成功后回写。
+ *
+ * @returns {Promise<{decision: object, cached: boolean}>}
+ */
+export async function classifyJobDetailWithCache({
+  job,
+  encryptJobId,
+  llmConfig,
+  prompt,
+  request,
+  retries,
+  retryDelayMs,
+  logger = console,
+  cacheClient,
+  cacheEnabled = false
+}) {
+  if (!cacheEnabled || !cacheClient) {
+    const decision = await classifyJobDetailWithLlm({
+      llmConfig,
+      prompt,
+      job,
+      request,
+      retries,
+      retryDelayMs
+    })
+    return { decision, cached: false }
+  }
+
+  const entry = buildDetailEntry({ llmConfig, prompt, encryptJobId, job })
+  const cached = await readCached(cacheClient, [entry], logger)
+  if (cached.has(entry.cacheKey)) {
+    return { decision: cached.get(entry.cacheKey), cached: true }
+  }
+
+  const decision = await classifyJobDetailWithLlm({
+    llmConfig,
+    prompt,
+    job,
+    request,
+    retries,
+    retryDelayMs
+  })
+  await writeCached(
+    cacheClient,
+    [
+      buildVerificationCacheEntry({
+        stage: 'detail',
+        llmConfig,
+        prompt,
+        encryptJobId: entry.encryptJobId,
+        jobSnapshot: buildDetailVerificationJobSnapshot(job),
+        decision
+      })
+    ],
+    logger
+  )
+  return { decision, cached: false }
+}

@@ -2133,4 +2133,51 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
       )
       .toBeGreaterThan(0)
   })
+
+  test('正式包中预览入口可见，AI 模式可多选并打开验证确认', async () => {
+    await launchWithBoss(
+      {
+        jobFilterMatchType: 'ai',
+        jobFilterLlmPrompt: '只看前端开发，工作地北京'
+      },
+      {
+        'llm.json': [
+          {
+            providerCompleteApiUrl: 'http://127.0.0.1:9/v1/chat/completions',
+            providerApiSecret: 'test-secret',
+            model: 'test-model'
+          }
+        ]
+      }
+    )
+
+    await expect(page.getByRole('button', { name: '测试筛选条件' })).toBeVisible()
+    await expect(page.getByRole('button', { name: '用当前配置模拟运行' })).toBeVisible()
+
+    const [previewWindow] = await Promise.all([
+      app.waitForEvent('window'),
+      page.getByRole('button', { name: '测试筛选条件' }).click()
+    ])
+    await previewWindow.waitForLoadState('domcontentloaded')
+    await expect(previewWindow.locator('.ai-verify-toolbar')).toBeVisible({
+      timeout: 30_000
+    })
+
+    const checkboxes = previewWindow.locator('.ai-select-box input')
+    await expect(checkboxes.first()).toBeVisible({ timeout: 15_000 })
+    await checkboxes.nth(0).click()
+    await checkboxes.nth(1).click()
+    await expect(previewWindow.locator('.ai-verify-selected')).toHaveText('已选 2 个')
+
+    await previewWindow.getByRole('button', { name: 'AI 验证所选' }).click()
+    const confirm = previewWindow.locator('.ai-confirm-dialog')
+    await expect(confirm).toBeVisible({ timeout: 15_000 })
+    await expect(confirm).toContainText('会消耗模型额度')
+    await expect(confirm).toContainText('缓存命中')
+    await expect(confirm).toContainText('预计新增模型调用')
+
+    await previewWindow.getByRole('button', { name: '取消' }).click()
+    await expect(confirm).toHaveCount(0)
+    await expect(previewWindow.locator('.ai-verify-selected')).toHaveText('已选 2 个')
+  })
 })

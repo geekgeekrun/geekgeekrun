@@ -4,9 +4,13 @@ import fs from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
-import { createRequire } from 'node:module'
 import { runCommon } from './run-common'
 import { buildBossConfigFromPayload } from './boss-config-from-ui'
+import {
+  buildMockServerLaunch,
+  buildSimulationExtraEnv,
+  resolveMockPackageDirFrom
+} from './mock-preview-launch'
 
 type MockServer = {
   baseUrl: string
@@ -21,19 +25,17 @@ let mockServer: MockServer | null = null
 let previewWindow: BrowserWindow | null = null
 
 function resolveMockPackageDir(): string | null {
-  const candidates = [
-    path.resolve(app.getAppPath(), '..', 'mock-boss-site'),
-    path.resolve(process.cwd(), 'packages', 'mock-boss-site')
-  ]
-  for (const dir of candidates) {
-    if (fs.existsSync(path.join(dir, 'package.json'))) return dir
-  }
-  return null
+  return resolveMockPackageDirFrom({
+    isPackaged: app.isPackaged,
+    resourcesPath: process.resourcesPath,
+    appPath: app.getAppPath(),
+    cwd: process.cwd()
+  })
 }
 
-/** 该功能依赖仓库里的 mock-boss-site 源码；打包产物里没有它。 */
+/** 预览页随包分发；开发环境用源码目录里的 Vite，正式包用本地服务 bundle。 */
 export function isMockPreviewSupported(): boolean {
-  return !app.isPackaged && resolveMockPackageDir() !== null
+  return resolveMockPackageDir() !== null
 }
 
 function getFreePort(): Promise<number> {
@@ -130,13 +132,6 @@ async function ensureMockServer(payload: Record<string, unknown>): Promise<MockS
   if (!mockPackageDir) {
     throw new Error('未找到 packages/mock-boss-site，该功能仅在开发环境可用')
   }
-  const requireFromMock = createRequire(path.join(mockPackageDir, 'package.json'))
-  const viteBin = path.join(
-    path.dirname(requireFromMock.resolve('vite/package.json')),
-    'bin',
-    'vite.js'
-  )
-
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ggr-mock-preview-'))
   const configPath = path.join(tempDir, 'boss.json')
   writePreviewConfig(configPath, payload)
@@ -144,31 +139,19 @@ async function ensureMockServer(payload: Record<string, unknown>): Promise<MockS
   const port = await getFreePort()
   const baseUrl = `http://127.0.0.1:${port}`
   const logs: string[] = []
-  const child = spawn(
-    process.execPath,
-    [
-      viteBin,
-      '--host',
-      '127.0.0.1',
-      '--port',
-      String(port),
-      '--strictPort',
-      '--clearScreen',
-      'false'
-    ],
-    {
-      cwd: mockPackageDir,
-      env: {
-        ...process.env,
-        ELECTRON_RUN_AS_NODE: '1',
-        MOCK_BOSS_CONFIG: configPath,
-        // 「测试筛选条件」一页最多加载 500 个职位（mock 读库默认只取 300）
-        MOCK_JOBS_COUNT: '500'
-      },
-      stdio: ['ignore', 'pipe', 'pipe'],
-      detached: process.platform !== 'win32'
-    }
-  )
+  const launch = buildMockServerLaunch({
+    isPackaged: app.isPackaged,
+    mockPackageDir,
+    port,
+    configPath
+  })
+
+  const child = spawn(launch.command, launch.args, {
+    cwd: mockPackageDir,
+    env: launch.env,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    detached: process.platform !== 'win32'
+  })
   const appendLog = (chunk: Buffer): void => {
     logs.push(chunk.toString())
     if (logs.length > 200) logs.shift()
@@ -237,12 +220,10 @@ export async function startMockSimulation(
   return runCommon({
     mode: 'geekAutoStartWithBossMain',
     createRunRecord: false,
-    extraEnv: {
-      GEEKGEEKRUN_MOCK_BOSS_URL: server.baseUrl,
-      GEEKGEEKRUN_BOSS_CONFIG_OVERRIDE: server.configPath,
-      GEEKGEEKRUN_DRY_RUN: '1',
-      GEEKGEEKRUN_SKIP_LOGIN_CHECK: '1'
-    }
+    extraEnv: buildSimulationExtraEnv({
+      baseUrl: server.baseUrl,
+      configPath: server.configPath
+    })
   })
 }
 

@@ -54,6 +54,36 @@
     <div class="job-recommend-result">
       <div class="recommend-result-inner">
         <div class="recommend-result-job">
+          <div v-if="aiMode" class="ai-verify-toolbar">
+            <span class="ai-verify-selected">已选 {{ selectedCount }} 个</span>
+            <a class="ai-verify-link" href="javascript:;" @click.prevent="selectAllVisible"
+              >全选当前列表</a
+            >
+            <a class="ai-verify-link" href="javascript:;" @click.prevent="clearSelection">清空</a>
+            <button
+              class="ai-verify-button"
+              :disabled="!selectedCount || verificationRunning"
+              @click.prevent="openVerificationConfirm"
+            >
+              AI 验证所选
+            </button>
+            <span v-if="verificationRunning" class="ai-verify-progress">
+              验证中 {{ verificationTask.counts.done }}/{{ verificationTask.counts.total }}
+            </span>
+            <a
+              v-if="verificationRunning"
+              class="ai-verify-link"
+              href="javascript:;"
+              @click.prevent="cancelVerification"
+              >取消</a
+            >
+          </div>
+          <div v-if="aiMode && promptChanged" class="ai-verify-banner">
+            Prompt 已变更，之前的验证结果需要重新验证
+          </div>
+          <div v-if="verificationError" class="ai-verify-banner ai-verify-error">
+            {{ verificationError }}
+          </div>
           <div class="job-list-container">
             <ul class="rec-job-list">
               <div
@@ -66,7 +96,14 @@
                   :class="{ active: currentJob && currentJob.encryptJobId === job.encryptJobId }"
                   @click="selectJob(job)"
                 >
-                  <li class="job-card-box">
+                  <li class="job-card-box" :class="{ 'has-ai-select': aiMode }">
+                    <label v-if="aiMode" class="ai-select-box" @click.stop>
+                      <input
+                        type="checkbox"
+                        :checked="isSelected(job)"
+                        @change="toggleSelect(job)"
+                      />
+                    </label>
                     <div class="job-info">
                       <div class="job-title">
                         <a
@@ -97,9 +134,30 @@
                     </div>
                     <div v-if="previewFor(job)" class="job-card-preview">
                       <template v-if="preview.mode === 'ai'">
-                        <span class="mock-tag mock-tag-ai">AI 判定</span>
-                        <span class="mock-tag mock-tag-muted">需运行脚本</span>
-                        <span class="mock-tag mock-tag-detail">详情：AI 列表判定</span>
+                        <template v-if="aiStateFor(job)">
+                          <span class="mock-tag" :class="aiStateClass(aiStateFor(job))">
+                            {{ aiStateText(aiStateFor(job)) }}
+                          </span>
+                          <span v-if="aiStateFor(job).cached" class="mock-tag mock-tag-muted"
+                            >来自缓存</span
+                          >
+                          <span
+                            v-if="aiStateFor(job).decision?.explain"
+                            class="mock-tag mock-tag-detail"
+                            >{{ aiStateFor(job).decision.explain }}</span
+                          >
+                          <span
+                            v-if="aiStateFor(job).decision?.reason"
+                            class="mock-tag mock-tag-reason"
+                            >{{ aiStateFor(job).decision.reason }}</span
+                          >
+                        </template>
+                        <span
+                          v-else-if="verificationRunning && isSelected(job)"
+                          class="mock-tag mock-tag-info"
+                          >验证中</span
+                        >
+                        <span v-else class="mock-tag mock-tag-muted">待验证</span>
                       </template>
                       <template v-else>
                         <span class="mock-tag" :class="actionTagClass(previewFor(job))">
@@ -157,10 +215,34 @@
               :show-not-suitable="mode === 'expect'"
               :filter-preview="previewFor(currentJob)"
               :filter-filters="preview.filters"
+              :ai-verification="aiStateFor(currentJob)"
               @chat="handleChat"
               @close-chat="chatVisible = false"
             />
           </div>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="confirmVisible" class="ai-confirm-mask">
+      <div class="ai-confirm-dialog" role="dialog" aria-modal="true">
+        <h3>AI 验证所选职位</h3>
+        <p>本次将验证 {{ confirmPlan.total }} 个职位，会消耗模型额度。</p>
+        <p>
+          缓存命中 {{ confirmPlan.cachedCount }} 个；预计新增模型调用：列表
+          {{ confirmPlan.requestPlan.listBatches }} 批、详情
+          {{ confirmPlan.requestPlan.detailCalls }} 次。
+        </p>
+        <p v-if="verificationError" class="ai-confirm-error">{{ verificationError }}</p>
+        <div class="ai-confirm-actions">
+          <button class="ai-confirm-cancel" @click="closeConfirm">取消</button>
+          <button
+            class="ai-confirm-start"
+            :disabled="confirmLoading"
+            @click="startVerification"
+          >
+            开始验证
+          </button>
         </div>
       </div>
     </div>
@@ -180,6 +262,16 @@ const PAGE_ENDPOINT = '/wapi/zpgeek/pc/recommend/job/list.json'
 const SEARCH_ENDPOINT = '/wapi/zpgeek/search/joblist.json'
 const DETAIL_ENDPOINT = '/wapi/zpgeek/job/detail.json'
 const ADD_FRIEND_ENDPOINT = '/wapi/zpgeek/friend/add.json'
+const AI_REASON_LABELS = {
+  company: '公司',
+  experience: '经验',
+  education: '学历',
+  salary: '薪资',
+  city: '工作地',
+  jobDetail: '职位详情',
+  active: '活跃度',
+  other: '其他'
+}
 
 async function requestJson(url, options) {
   const response = await fetch(url, {
@@ -220,14 +312,39 @@ export default {
       preview: {
         mode: 'regex',
         filters: { expectCompanies: [], blockCompanyNameRegExpStr: '' },
-        previews: {}
-      }
+        previews: {},
+        aiVerification: null
+      },
+      selectedJobIds: [],
+      confirmVisible: false,
+      confirmLoading: false,
+      confirmPlan: {
+        total: 0,
+        cachedCount: 0,
+        requestPlan: { listBatches: 0, detailCalls: 0 }
+      },
+      verificationError: '',
+      promptChanged: false,
+      lastPromptHash: '',
+      lastAiStateCount: 0
     }
   },
   computed: {
     // 让右侧详情组件随职位重建，和真实页面的切换行为一致
     detailJobKey() {
       return this.currentJob ? this.currentJob.encryptJobId : 'empty'
+    },
+    aiMode() {
+      return this.preview.mode === 'ai'
+    },
+    selectedCount() {
+      return this.selectedJobIds.length
+    },
+    verificationTask() {
+      return this.preview.aiVerification?.task ?? null
+    },
+    verificationRunning() {
+      return this.verificationTask?.status === 'running'
     }
   },
   mounted() {
@@ -260,10 +377,26 @@ export default {
         const data = await requestJson(
           `/mock/filter-preview?mode=${encodeURIComponent(this.mode)}`
         )
+        const aiVerification = data?.aiVerification ?? null
+        const nextPromptHash = aiVerification?.promptHash ?? ''
+        const nextAiStateCount = aiVerification
+          ? Object.keys(aiVerification.jobs ?? {}).length
+          : 0
+        if (
+          this.lastPromptHash &&
+          nextPromptHash &&
+          nextPromptHash !== this.lastPromptHash &&
+          this.lastAiStateCount > 0
+        ) {
+          this.promptChanged = true
+        }
+        this.lastPromptHash = nextPromptHash
+        this.lastAiStateCount = nextAiStateCount
         this.preview = {
           mode: data?.mode === 'ai' ? 'ai' : 'regex',
           filters: data?.filters ?? { expectCompanies: [], blockCompanyNameRegExpStr: '' },
-          previews: data?.previews ?? {}
+          previews: data?.previews ?? {},
+          aiVerification
         }
       } catch (err) {
         console.error('[mock-boss] 筛选预览加载失败', err)
@@ -271,6 +404,111 @@ export default {
     },
     previewFor(job) {
       return this.preview.previews[job.encryptJobId] ?? null
+    },
+    isSelected(job) {
+      return this.selectedJobIds.indexOf(job.encryptJobId) !== -1
+    },
+    toggleSelect(job) {
+      const index = this.selectedJobIds.indexOf(job.encryptJobId)
+      if (index === -1) this.selectedJobIds.push(job.encryptJobId)
+      else this.selectedJobIds.splice(index, 1)
+    },
+    selectAllVisible() {
+      this.selectedJobIds = this.jobList.map((job) => job.encryptJobId)
+    },
+    clearSelection() {
+      this.selectedJobIds = []
+    },
+    aiStateFor(job) {
+      if (!job) return null
+      return this.preview.aiVerification?.jobs?.[job.encryptJobId] ?? null
+    },
+    reasonLabel(reasonType) {
+      return AI_REASON_LABELS[reasonType] ?? '其他'
+    },
+    aiStateText(state) {
+      if (!state) return '待验证'
+      if (state.status === 'needs-detail') return '待详情验证'
+      const decision = state.decision
+      if (!decision) return '待验证'
+      if (state.stage === 'list' && decision.status === 'match') {
+        return this.verificationRunning ? '详情验证中' : '待详情验证'
+      }
+      if (decision.status === 'match') {
+        return decision.matchScore >= 0
+          ? `AI 通过（${decision.matchScore}）`
+          : 'AI 通过'
+      }
+      if (decision.status === 'mismatch') {
+        return `AI 不通过（${this.reasonLabel(decision.reasonType)}）`
+      }
+      return '信息不足'
+    },
+    aiStateClass(state) {
+      const status = state?.decision?.status
+      return {
+        'mock-tag-success': status === 'match',
+        'mock-tag-danger': status === 'mismatch',
+        'mock-tag-info': status === 'unknown' || state?.status === 'needs-detail',
+        'mock-tag-muted': !status
+      }
+    },
+    async openVerificationConfirm() {
+      if (!this.selectedCount) return
+      this.verificationError = ''
+      this.confirmVisible = true
+      this.confirmLoading = true
+      try {
+        const data = await requestJson('/mock/ai-filter-verification/preflight', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ jobIds: this.selectedJobIds })
+        })
+        this.confirmPlan = {
+          total: data?.total ?? this.selectedCount,
+          cachedCount: data?.cachedCount ?? 0,
+          requestPlan: data?.requestPlan ?? { listBatches: 0, detailCalls: 0 }
+        }
+      } catch (err) {
+        this.verificationError = err instanceof Error ? err.message : String(err)
+      } finally {
+        this.confirmLoading = false
+      }
+    },
+    closeConfirm() {
+      this.confirmVisible = false
+    },
+    async startVerification() {
+      this.confirmLoading = true
+      this.verificationError = ''
+      try {
+        await requestJson('/mock/ai-filter-verification', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ jobIds: this.selectedJobIds, scope: 'full' })
+        })
+        this.confirmVisible = false
+        this.promptChanged = false
+        await this.loadPreview()
+      } catch (err) {
+        this.verificationError = err instanceof Error ? err.message : String(err)
+      } finally {
+        this.confirmLoading = false
+      }
+    },
+    async cancelVerification() {
+      const taskId = this.verificationTask?.taskId
+      if (!taskId) return
+      try {
+        await requestJson('/mock/ai-filter-verification/cancel', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ taskId })
+        })
+        await this.loadPreview()
+      } catch (err) {
+        this.verificationError = err instanceof Error ? err.message : String(err)
+      }
     },
     fieldMatchesOf(job) {
       return job ? this.previewFor(job)?.fieldMatches ?? {} : {}
@@ -355,6 +593,8 @@ export default {
         const list = Array.isArray(data.jobList) ? data.jobList : []
         this.page = nextPage
         this.jobList = reset ? list : this.jobList.concat(list)
+        const visibleJobIds = new Set(this.jobList.map((job) => job.encryptJobId))
+        this.selectedJobIds = this.selectedJobIds.filter((id) => visibleJobIds.has(id))
         this.hasMore = Boolean(data.hasMore)
         if ((reset || !this.currentJob) && this.jobList.length) {
           this.selectJob(this.jobList[0])
