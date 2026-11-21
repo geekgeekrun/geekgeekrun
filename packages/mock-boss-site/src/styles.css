@@ -1336,7 +1336,7 @@ input {
   font-size: 12px;
 }
 
-/* ── AI 职位验证 ─────────────────────────────────────────────── */
+/* ── AI 职位评估 ─────────────────────────────────────────────── */
 .job-card-box.has-ai-select {
   padding-left: 42px;
 }
@@ -1357,7 +1357,7 @@ input {
   cursor: pointer;
 }
 
-/* AI 验证工具条：固定在左下角的浮窗，可折叠成一行标题 */
+/* AI 评估工具条：固定在左下角的浮窗，可折叠成一行标题 */
 .ai-verify-toolbar {
   position: fixed;
   left: 24px;

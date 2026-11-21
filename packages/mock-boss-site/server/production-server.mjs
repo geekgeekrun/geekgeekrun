@@ -10,8 +10,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createMockApiHandler } from './mock-api-plugin.mjs'
 import { createAiFilterVerificationService } from './ai-filter-verification.mjs'
-import { buildDataset, buildJobs, readBundledJobs, resolveRuntimeHome } from './job-source.mjs'
-import { readDaemonEndpointFromRuntime } from '../../geek-auto-start-chat-with-boss/ai-filter-verification-cache.mjs'
+import { buildDataset, readBundledJobs, startDaemonJobRefresh } from './job-source.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const staticDir = process.env.MOCK_STATIC_DIR?.trim() || path.resolve(here, '..', 'dist')
@@ -37,33 +36,17 @@ const MIME_TYPES = {
 }
 
 let dataset = buildDataset(readBundledJobs(), { source: 'json' })
-let refreshing = false
 
-function refreshDataset() {
-  if (refreshing) return
-  const endpoint = readDaemonEndpointFromRuntime(resolveRuntimeHome())
-  if (!endpoint) return
-  refreshing = true
-  fetch(`${endpoint.endpoint}/api/preview/job-snapshots?limit=${jobCount}`, {
-    headers: { authorization: `Bearer ${endpoint.token}` }
-  })
-    .then((response) => (response.ok ? response.json() : null))
-    .then((data) => {
-      const rows = Array.isArray(data?.rows) ? data.rows : []
-      if (!rows.length) return
-      const jobs = buildJobs(rows, jobCount)
-      if (jobs.length) dataset = buildDataset(jobs, { source: 'daemon' })
-    })
-    .catch(() => {
-      // 守护进程不可达时继续用随包数据
-    })
-    .finally(() => {
-      refreshing = false
-    })
-}
-
-refreshDataset()
-setInterval(refreshDataset, refreshIntervalMs).unref?.()
+// 先等一次守护进程快照再开始监听：否则预览窗口可能在快照回来之前就打开，
+// 页面只加载一次列表，会一直停在随包的兜底数据上。
+const refresh = startDaemonJobRefresh({
+  intervalMs: refreshIntervalMs,
+  jobCount,
+  onUpdate: (data) => {
+    dataset = data
+  }
+})
+await refresh.ready
 
 const aiVerification = createAiFilterVerificationService({ getDataset: () => dataset })
 const handleMockApi = createMockApiHandler({ getDataset: () => dataset, aiVerification })

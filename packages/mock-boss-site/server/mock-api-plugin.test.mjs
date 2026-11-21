@@ -149,7 +149,7 @@ describe('mock API handler', () => {
     expect(result.status).toBe(400)
     expect(result.json).toMatchObject({
       error: 'NO_VALID_JOBS',
-      message: '没有可验证的职位'
+      message: '没有可评估的职位'
     })
   })
 

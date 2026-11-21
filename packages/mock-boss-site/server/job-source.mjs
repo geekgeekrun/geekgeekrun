@@ -1,12 +1,14 @@
 /**
  * Mock 页面的职位数据源。
  *
- * 默认直接只读查询本程序的运行时职位库；库不存在、读取失败或没有可用
- * 职位时回退到 `data/jobs.json`（随仓库提交的初始数据）。只要库里有
- * 可用职位就用库；`MOCK_JOBS_MIN_COUNT`（默认 1）可调高这个下限。E2E 用
- * `MOCK_JOBS_SOURCE=json` 强制走内置数据，保证空运行时目录也能跑。
+ * 读取顺序（开发态与正式包一致）：
+ * 1. 守护进程的 `/api/preview/job-snapshots` 只读快照——不依赖 sqlite3 CLI，
+ *    Windows 上也能拿到职位库；
+ * 2. sqlite3 CLI 直接读 `public.db`（有 CLI 的环境，daemon 未启动时用）；
+ * 3. 随包的 `data/jobs.json`（空库 / 完全读不到时的兜底）。
  *
- * 每次请求命中缓存就复用，过期（默认 5s）后重新读取。
+ * `MOCK_JOBS_SOURCE=json` 强制走内置数据（E2E 空运行时目录），`=db` 只读库、
+ * 读不到直接报错。`MOCK_JOBS_MIN_COUNT`（默认 1）可调高“库里有几条才算可用”。
  *
  * 用 sqlite3 CLI 而不是 better-sqlite3：mock 的 dev server 和 daemon /
  * Electron 用的是不同 Node ABI，直接 require 原生模块会踩 ABI 不匹配。
@@ -16,6 +18,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { readDaemonEndpointFromRuntime } from '../../geek-auto-start-chat-with-boss/ai-filter-verification-cache.mjs'
 
 const BUNDLED_JOBS_PATH = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -29,6 +32,9 @@ const DEFAULT_MIN_JOBS = 1
 const DEFAULT_CACHE_MS = 5000
 
 let cache = null
+/** 守护进程快照的最新结果；开发态与正式包共用同一份读取逻辑 */
+let daemonDataset = null
+let daemonRefresh = null
 
 export function resolveRuntimeHome() {
   return process.env.GEEKGEEKRUN_HOME?.trim() || path.join(os.homedir(), '.geekgeekrun')
@@ -306,6 +312,74 @@ export function readBundledJobs() {
   return jobs
 }
 
+/**
+ * 从守护进程取一次职位库快照；没启动 / 没数据 / 超时都返回 null。
+ * 开发态与正式包都走这里，保证两种形态看到同一份数据。
+ */
+export async function fetchDaemonDataset({
+  jobCount = DEFAULT_JOB_COUNT,
+  runtimeHome = resolveRuntimeHome()
+} = {}) {
+  const endpoint = readDaemonEndpointFromRuntime(runtimeHome)
+  if (!endpoint) return null
+  try {
+    const response = await fetch(
+      `${endpoint.endpoint}/api/preview/job-snapshots?limit=${jobCount}`,
+      {
+        headers: { authorization: `Bearer ${endpoint.token}` },
+        signal: AbortSignal.timeout(3000)
+      }
+    )
+    if (!response.ok) return null
+    const data = await response.json()
+    const rows = Array.isArray(data?.rows) ? data.rows : []
+    if (!rows.length) return null
+    const jobs = buildJobs(rows, jobCount)
+    return jobs.length ? buildDataset(jobs, { source: 'daemon' }) : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * 后台定时刷新守护进程快照。返回的 `ready` 在首次尝试结束后 resolve
+ * （成功或失败都算），调用方可以据此让首个页面请求等数据就绪。
+ */
+export function startDaemonJobRefresh({
+  intervalMs = DEFAULT_CACHE_MS,
+  jobCount = DEFAULT_JOB_COUNT,
+  onUpdate
+} = {}) {
+  if (daemonRefresh) return daemonRefresh
+  let updating = false
+  const run = async () => {
+    if (updating) return
+    updating = true
+    try {
+      const data = await fetchDaemonDataset({ jobCount })
+      if (data) {
+        daemonDataset = data
+        onUpdate?.(data)
+      }
+    } finally {
+      updating = false
+    }
+  }
+  const ready = run()
+  const timer = setInterval(run, Math.max(1000, intervalMs))
+  timer.unref?.()
+  daemonRefresh = { ready, run, timer }
+  return daemonRefresh
+}
+
+function ensureDaemonRefresh() {
+  if (daemonRefresh) return
+  startDaemonJobRefresh({
+    intervalMs: Number(process.env.MOCK_JOBS_REFRESH_MS) || DEFAULT_CACHE_MS,
+    jobCount: Math.max(10, Number(process.env.MOCK_JOBS_COUNT) || DEFAULT_JOB_COUNT)
+  })
+}
+
 function resolveJobSource() {
   const raw = (process.env.MOCK_JOBS_SOURCE || 'auto').trim().toLowerCase()
   if (raw === 'auto' || raw === 'db' || raw === 'json') return raw
@@ -330,13 +404,20 @@ export function loadMockJobs() {
     0,
     Number(process.env.MOCK_JOBS_CACHE_MS) || DEFAULT_CACHE_MS
   )
-  if (cache && Date.now() - cache.at < cacheMs) {
-    return cache.data
-  }
 
   const source = resolveJobSource()
   if (source === 'json') {
     return cacheAndReturn(buildDataset(readBundledJobs(), { source: 'json' }))
+  }
+
+  // 先看守护进程快照：它和正式包看到的是同一份职位库，不依赖 sqlite3 CLI
+  ensureDaemonRefresh()
+  if (daemonDataset) {
+    return cacheAndReturn(daemonDataset)
+  }
+
+  if (cache && Date.now() - cache.at < cacheMs) {
+    return cache.data
   }
 
   const dbPath = resolveDbPath()

@@ -155,7 +155,7 @@
                           class="mock-tag mock-tag-info"
                           >AI正在评估</span
                         >
-                        <span v-else class="mock-tag mock-tag-muted">待验证</span>
+                        <span v-else class="mock-tag mock-tag-muted">待AI评估</span>
                       </template>
                       <template v-else>
                         <span class="mock-tag" :class="actionTagClass(previewFor(job))">
@@ -227,10 +227,10 @@
       :class="{ 'is-collapsed': verifyPanelCollapsed }"
     >
       <div class="ai-verify-head">
-        <span class="ai-verify-title">AI 验证</span>
+        <span class="ai-verify-title">AI 评估</span>
         <span class="ai-verify-selected">已选 {{ selectedCount }} 个</span>
         <span v-if="verificationRunning" class="ai-verify-progress">
-          验证中 {{ verificationTask.counts.done }}/{{ verificationTask.counts.total }}
+          评估中 {{ verificationTask.counts.done }}/{{ verificationTask.counts.total }}
         </span>
         <button
           type="button"
@@ -252,7 +252,7 @@
             :disabled="!selectedCount || verificationRunning"
             @click.prevent="openVerificationConfirm"
           >
-            AI 验证所选
+            AI 评估所选
           </button>
           <a
             v-if="verificationRunning"
@@ -267,7 +267,7 @@
           <span>使用缓存结果</span>
         </label>
         <div v-if="promptChanged" class="ai-verify-banner">
-          Prompt 已变更，之前的验证结果需要重新验证
+          Prompt 已变更，之前的评估结果需要重新评估
         </div>
         <div v-if="verificationError" class="ai-verify-banner ai-verify-error">
           {{ verificationError }}
@@ -359,8 +359,8 @@
 
     <div v-if="confirmVisible" class="ai-confirm-mask">
       <div class="ai-confirm-dialog" role="dialog" aria-modal="true">
-        <h3>AI 验证所选职位</h3>
-        <p>本次将验证 {{ confirmPlan.total }} 个职位，会消耗模型额度。</p>
+        <h3>AI 评估所选职位</h3>
+        <p>本次将评估 {{ confirmPlan.total }} 个职位，会消耗模型额度。</p>
         <p>
           缓存命中 {{ confirmPlan.cachedCount }} 个；预计新增模型调用：列表
           {{ confirmPlan.requestPlan.listBatches }} 批、详情
@@ -374,7 +374,7 @@
             :disabled="confirmLoading"
             @click="startVerification"
           >
-            开始验证
+            开始评估
           </button>
         </div>
       </div>
@@ -478,7 +478,7 @@ export default {
     pendingJobIds() {
       return this.verificationTask?.pendingJobIds ?? []
     },
-    /** 本次验证是否跳过了缓存读取（未勾选「使用缓存结果」） */
+    /** 本次评估是否跳过了缓存读取（未勾选「使用缓存结果」） */
     taskBypassesCache() {
       return this.verificationTask?.useCache === false
     },
@@ -620,9 +620,9 @@ export default {
     aiPendingText(job) {
       const state = this.aiStateFor(job)
       if (!state) return ''
-      if (!state.decision) return state.status === 'needs-detail' ? '待详情验证' : '待验证'
+      if (!state.decision) return state.status === 'needs-detail' ? '待详情评估' : '待AI评估'
       if (state.stage === 'list' && state.decision.status === 'match') {
-        return this.verificationRunning ? '详情验证中' : '待详情验证'
+        return this.verificationRunning ? '详情评估中' : '待详情评估'
       }
       return ''
     },

@@ -4,7 +4,7 @@
  * 请求处理与传输无关：Vite dev server 与正式本地服务都调用
  * `createMockApiHandler()`，避免开发/正式两套路由漂移。
  */
-import { loadMockJobs } from './job-source.mjs'
+import { loadMockJobs, startDaemonJobRefresh } from './job-source.mjs'
 import {
   buildAiDisposition,
   buildFilterPreview,
@@ -24,7 +24,7 @@ const runtimeState = {
 const AI_ERROR_MESSAGES = {
   AI_FILTER_NOT_ENABLED: '当前不是 AI 匹配模式，或 Prompt 为空',
   LLM_UNAVAILABLE: '没有可用的大语言模型配置，请先在主界面完成配置',
-  NO_VALID_JOBS: '没有可验证的职位',
+  NO_VALID_JOBS: '没有可评估的职位',
   DATASET_UNAVAILABLE: '职位数据不可用'
 }
 
@@ -99,7 +99,7 @@ export function createMockApiHandler({ getDataset: datasetProvider = getDataset,
     // ── AI 验证任务 ──────────────────────────────────────────────
     if (pathname === '/mock/ai-filter-verification/preflight' && req.method === 'POST') {
       if (!aiVerification) {
-        sendJson(res, 503, { code: 503, message: 'AI 验证服务未启用' })
+        sendJson(res, 503, { code: 503, message: 'AI 评估服务未启用' })
         return true
       }
       let body
@@ -127,7 +127,7 @@ export function createMockApiHandler({ getDataset: datasetProvider = getDataset,
 
     if (pathname === '/mock/ai-filter-verification' && req.method === 'POST') {
       if (!aiVerification) {
-        sendJson(res, 503, { code: 503, message: 'AI 验证服务未启用' })
+        sendJson(res, 503, { code: 503, message: 'AI 评估服务未启用' })
         return true
       }
       let body
@@ -156,7 +156,7 @@ export function createMockApiHandler({ getDataset: datasetProvider = getDataset,
 
     if (pathname === '/mock/ai-filter-verification/cancel' && req.method === 'POST') {
       if (!aiVerification) {
-        sendJson(res, 503, { code: 503, message: 'AI 验证服务未启用' })
+        sendJson(res, 503, { code: 503, message: 'AI 评估服务未启用' })
         return true
       }
       let body
@@ -173,7 +173,7 @@ export function createMockApiHandler({ getDataset: datasetProvider = getDataset,
 
     if (pathname === '/mock/ai-filter-verification' && req.method === 'GET') {
       if (!aiVerification) {
-        sendJson(res, 503, { code: 503, message: 'AI 验证服务未启用' })
+        sendJson(res, 503, { code: 503, message: 'AI 评估服务未启用' })
         return true
       }
       if (url.searchParams.get('view') === '1') {
@@ -187,7 +187,7 @@ export function createMockApiHandler({ getDataset: datasetProvider = getDataset,
       const taskId = url.searchParams.get('taskId') ?? ''
       const task = aiVerification.getTask(taskId)
       if (!task) {
-        sendJson(res, 404, { code: 404, message: '验证任务不存在' })
+        sendJson(res, 404, { code: 404, message: '评估任务不存在' })
         return true
       }
       sendJson(res, 200, { code: 0, message: 'Success', zpData: task })
@@ -391,8 +391,22 @@ export function mockBossApiPlugin(options = {}) {
         getDataset: datasetProvider,
         aiVerification
       })
+      // 开发态也优先用守护进程快照（与正式包同源）：页面首个数据请求等它一次，
+      // 避免在快照回来之前先读到随包的兜底数据。
+      const jobSource = (process.env.MOCK_JOBS_SOURCE || 'auto').trim().toLowerCase()
+      const daemonRefresh =
+        jobSource === 'json'
+          ? null
+          : startDaemonJobRefresh({
+              intervalMs: Math.max(1000, Number(process.env.MOCK_JOBS_REFRESH_MS) || 5000),
+              jobCount: Math.max(10, Number(process.env.MOCK_JOBS_COUNT) || 300)
+            })
       server.middlewares.use((req, res, next) => {
-        Promise.resolve(handler(req, res))
+        const pathname = new URL(req.url ?? '/', 'http://127.0.0.1').pathname
+        const waitForJobs =
+          daemonRefresh && (pathname.startsWith('/wapi/') || pathname.startsWith('/mock/'))
+        const ready = waitForJobs ? daemonRefresh.ready : Promise.resolve()
+        ready.then(() => handler(req, res))
           .then((handled) => {
             if (!handled) next()
           })

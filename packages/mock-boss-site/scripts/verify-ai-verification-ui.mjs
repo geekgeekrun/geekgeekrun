@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 /**
- * 预览页 AI 验证交互验收（不调用模型）。
+ * 预览页 AI 评估交互验收（不调用模型）。
  *
  * 用临时 boss.json / llm.json 起正式本地服务，真实浏览器验证：
  * - AI 模式出现多选与工具栏；正则模式隐藏
  * - 勾选多个职位后显示已选数量
- * - 「AI 验证所选」打开确认弹窗，展示缓存命中与预计调用数
+ * - 「AI 评估所选」打开确认弹窗，展示缓存命中与预计调用数
  * - 取消后弹窗关闭，不发起模型请求
  */
 import fs from 'node:fs'
@@ -174,19 +174,19 @@ async function main() {
       '关闭弹窗后应保留选择'
     )
 
-    // 真正发起一次验证：模型走本地 stub，不访问外网
+    // 真正发起一次评估：模型走本地 stub，不访问外网
     await page.click('.ai-verify-button')
     await page.waitForSelector('.ai-confirm-dialog', { timeout: 10000 })
     await page.click('.ai-confirm-start')
     await waitFor(
       async () => Boolean(await page.$('.mock-tag-success')),
-      '验证完成后卡片应显示 AI 通过',
+      '评估完成后卡片应显示 AI 通过',
       30000
     )
     assert(
       (await page.$eval('.ai-verify-selected', (el) => el.textContent.trim())) ===
         '已选 2 个',
-      '验证过程中应保留选择'
+      '评估过程中应保留选择'
     )
 
     // 卡片标签与正则模式一致：先看 AI 匹配度，再看处置；详情见解不落在卡片上
@@ -203,7 +203,7 @@ async function main() {
       30000
     )
 
-    // Prompt 变化：旧结果回到待验证，出现提示，选择仍保留
+    // Prompt 变化：旧结果回到待评估，出现提示，选择仍保留
     fs.writeFileSync(
       bossConfigPath,
       JSON.stringify({
@@ -219,7 +219,7 @@ async function main() {
         const text = await page.$eval('.ai-verify-banner', (el) => el.textContent)
         return text.includes('Prompt 已变更')
       },
-      'Prompt 变化后应提示需要重新验证',
+      'Prompt 变化后应提示需要重新评估',
       20000
     )
     assert(
@@ -239,11 +239,11 @@ async function main() {
     )
     await waitFor(
       async () => !(await page.$('.ai-verify-toolbar')),
-      '切回正则模式后不应显示 AI 验证工具栏',
+      '切回正则模式后不应显示 AI 评估工具栏',
       20000
     )
 
-    console.log('AI 验证预览交互验收通过')
+    console.log('AI 评估预览交互验收通过')
   } finally {
     await browser.close()
   }

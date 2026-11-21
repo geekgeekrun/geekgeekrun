@@ -3,10 +3,12 @@
 本地 Mock 的 BOSS 直聘职位列表页，用来调试 `geek-auto-start-chat-with-boss` 的
 自动开聊流程。页面结构、Vue 实例字段和 wapi 路径都对齐真实站点。
 
-职位数据默认由 dev server **直接只读查询本程序的运行时职位库**
-（`server/job-source.mjs`）；库不存在或没有可用记录时，回退到仓库内置的
-`data/jobs.json`（当前 62 条初始职位，E2E 的空库场景就靠它）。不写数据库；
-库里有新职位，刷新页面即可看到（默认 5 秒缓存）。
+职位数据按固定顺序读取（`server/job-source.mjs`，开发态与正式包的本地服务一致）：
+优先向守护进程要只读快照（`GET /api/preview/job-snapshots`），拿不到时用本机
+`sqlite3` CLI 直接读运行时职位库，最后才回退仓库内置的 `data/jobs.json`
+（当前 62 条初始职位，E2E 的空库场景就靠它）。不写数据库；库里有新职位，
+刷新页面即可看到（默认 5 秒刷新）。守护进程快照这条路不依赖 `sqlite3` CLI，
+Windows 上也能拿到职位库。
 
 脱敏在读取 / 生成时完成：招聘者姓名统一成「招聘者」，头像与公司 logo 丢弃，
 职位 / 招聘者 / 公司 / 地址 id 换成 `mock-*`；职位描述、经纬度、公司名、
@@ -32,7 +34,7 @@ pnpm --filter mock-boss-site dev
 
 | 变量 | 默认 | 作用 |
 |---|---|---|
-| `MOCK_JOBS_SOURCE` | `auto` | `auto` 先读库失败回退 JSON；`db` 只读库；`json` 强制用内置数据 |
+| `MOCK_JOBS_SOURCE` | `auto` | `auto` 依次尝试 daemon 快照 → `sqlite3` 读库 → JSON；`db` 只读库（daemon 优先，读不到报错）；`json` 强制用内置数据 |
 | `MOCK_JOBS_DB` | `$GEEKGEEKRUN_HOME/storage/public.db` | 直接指定要读的 `.db` 文件 |
 | `MOCK_JOBS_JSON_PATH` | `data/jobs.json` | 指定 JSON 模式读取的数据文件；测试可用临时数据集 |
 | `MOCK_BOSS_CONFIG` | 空 | 筛选预览使用的配置路径；配置页「测试筛选条件」会指向临时配置文件 |
@@ -40,7 +42,8 @@ pnpm --filter mock-boss-site dev
 | `MOCK_JOBS_MIN_COUNT` | `1` | 读库时至少要有多少条可用职位；默认 1 表示只要有职位就用库，低于该值时 `auto` 回退 JSON、`db` 模式报错 |
 | `MOCK_JOBS_CACHE_MS` | `5000` | 数据缓存时长；设为 `0` 则每次请求都重读 |
 
-> 读库依赖本机的 `sqlite3` 命令行工具；没有的话先安装（macOS 自带）。
+> daemon 快照是首选路径，不需要 `sqlite3` CLI；只有在守护进程未启动、
+> 需要兜底读库时才用到 CLI（macOS 自带，Windows 需自行安装）。
 > 数据库只读打开，不会影响正在运行的守护进程。
 
 ### 内置初始数据
@@ -109,10 +112,10 @@ MOCK_JOBS_SOURCE=json pnpm --filter mock-boss-site dev
   复用脚本的 `filter-evaluator.mjs` / `not-suit-reasons.mjs`，不是另写一套。
   标记处置随当前列表变化：只有期望推荐 tab 的详情页有「不合适」入口，推荐 /
   搜索列表下配置成 BOSS 标记会降级为本地标记（与脚本的兜底一致），卡片上会标出降级原因。
-  `jobFilterMatchType=ai` 时可在预览页勾选多个职位，点「AI 验证所选」按主流程的
+  `jobFilterMatchType=ai` 时可在预览页勾选多个职位，点「AI 评估所选」按主流程的
   「列表粗筛 → 详情复核」两阶段调用模型，并在卡片/详情展示通过、不通过、信息不足
   与匹配理由；结果按内容哈希缓存在 daemon 数据库，Prompt、模型或职位字段变化后
-  自动回到待验证。
+  自动回到待评估。
 - **字段高亮**：列表和详情的职位名称、职位类型、工作地、工作经验、薪资、公司名称、
   活跃状态，以及详情里的职位描述，按当前配置标出命中/不命中：命中淡绿、不命中淡红。
   只改背景，不改原字体颜色；公司名仍按 `expectCompanies` /
@@ -167,16 +170,16 @@ pnpm --filter mock-boss-site preview:check
 MOCK_VERIFY_FILTERS=1 pnpm --filter mock-boss-site verify:automation
 ```
 
-## AI 验证与正式包预览
+## AI 评估与正式包预览
 
 `jobFilterMatchType=ai` 时，预览页顶部会出现多选工具栏：
 
 - 勾选单个职位、全选当前列表或清空选择；
-- 「AI 验证所选」先调预检接口，展示缓存命中数与预计新增模型调用数，确认后才开始；
+- 「AI 评估所选」先调预检接口，展示缓存命中数与预计新增模型调用数，确认后才开始；
 - 列表阶段通过的职位再逐条做详情判定；卡片显示结果标签，详情面板显示见解、理由与匹配度；
 - 结果按 `阶段 + 模型 + Prompt + 职位可见字段` 的哈希缓存在 daemon 的
-  `ai_filter_verification_cache` 表；同一内容再次验证不请求模型；
-- Prompt、模型或职位字段变化会得到新哈希，旧结果自动回到待验证；验证过程中
+  `ai_filter_verification_cache` 表；同一内容再次评估不请求模型；
+- Prompt、模型或职位字段变化会得到新哈希，旧结果自动回到待评估；评估过程中
   Prompt 变化会停止后续请求并把任务标记为已取消；
 - 缓存上限 10000 条、TTL 30 天，按 `last_used_at` 做 LRU 淘汰。
 
@@ -190,7 +193,7 @@ worker 读写同一份缓存（`GEEKGEEKRUN_AI_FILTER_CACHE=readwrite`），命�
 
 - `dist/`：Vite 静态产物；
 - `server-dist/production-server.mjs`：单文件本地服务，提供静态页面、`/wapi`
-  假后端与 `/mock/*`（含 AI 验证端点）。
+  假后端与 `/mock/*`（含 AI 评估端点）。
 
 正式包的 `electron-builder.yml` 通过 `extraResources` 把它们与 `data/jobs.json`
 复制到 `resources/mock-boss-site/`。UI 主进程在打包环境用

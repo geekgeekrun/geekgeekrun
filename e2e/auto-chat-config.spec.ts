@@ -2274,7 +2274,7 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
       .toBeGreaterThan(0)
   })
 
-  test('正式包中预览入口可见，AI 模式可多选并打开验证确认', async () => {
+  test('正式包中预览入口可见，AI 模式可多选并打开评估确认', async () => {
     await launchWithBoss(
       {
         jobFilterMatchType: 'ai',
@@ -2303,7 +2303,7 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
       timeout: 30_000
     })
 
-    // AI 验证工具条固定在左下角，支持折叠与展开
+    // AI 评估工具条固定在左下角，支持折叠与展开
     const aiToolbar = previewWindow.locator('.ai-verify-toolbar')
     await expect(aiToolbar).toHaveCSS('position', 'fixed')
     const toolbarMetrics = await previewWindow.evaluate(() => {
@@ -2372,7 +2372,7 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await checkboxes.nth(1).click()
     await expect(previewWindow.locator('.ai-verify-selected')).toHaveText('已选 2 个')
 
-    await previewWindow.getByRole('button', { name: 'AI 验证所选' }).click()
+    await previewWindow.getByRole('button', { name: 'AI 评估所选' }).click()
     const confirm = previewWindow.locator('.ai-confirm-dialog')
     await expect(confirm).toBeVisible({ timeout: 15_000 })
     await expect(confirm).toContainText('会消耗模型额度')

@@ -172,10 +172,10 @@ export default {
     aiVerificationLabel() {
       const state = this.aiVerification
       if (!state) return ''
-      if (state.status === 'needs-detail') return '待详情验证'
+      if (state.status === 'needs-detail') return '待详情评估'
       const decision = state.decision
-      if (!decision) return '待验证'
-      if (state.stage === 'list' && decision.status === 'match') return '待详情验证'
+      if (!decision) return '待AI评估'
+      if (state.stage === 'list' && decision.status === 'match') return '待详情评估'
       if (decision.status === 'match') {
         return decision.matchScore >= 0
           ? `AI 通过（${decision.matchScore}）`
