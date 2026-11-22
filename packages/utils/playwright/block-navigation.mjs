@@ -1,4 +1,4 @@
-// Playwright 版导航拦截：等价 utils/puppeteer/block-navigation.mjs。
+// Playwright 版导航拦截（旧 Puppeteer 版已随自动开聊迁移删除）。
 // Puppeteer: page.setRequestInterception(true) + page.on('request', abort/continue)
 // Playwright: page.route('**/*', (route, request) => route.abort()/continue())
 //

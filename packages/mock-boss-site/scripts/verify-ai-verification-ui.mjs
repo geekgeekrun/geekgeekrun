@@ -21,7 +21,7 @@ const here = path.dirname(fileURLToPath(import.meta.url))
 const packageRoot = path.resolve(here, '..')
 const repoRoot = path.resolve(packageRoot, '..', '..')
 const requireFromRepo = createRequire(path.join(repoRoot, 'package.json'))
-const puppeteer = requireFromRepo('puppeteer')
+const { chromium } = requireFromRepo('playwright')
 
 const defaultBossConfig = JSON.parse(
   fs.readFileSync(
@@ -141,14 +141,14 @@ async function postJson(pathname, body) {
 
 async function main() {
   await waitFor(() => baseUrl, '本地预览服务未启动')
-  const browser = await puppeteer.launch({
-    headless: 'new',
+  const browser = await chromium.launch({
+    headless: true,
     args: ['--no-sandbox', '--disable-setuid-sandbox']
   })
   try {
-    const page = await browser.newPage()
-    await page.setViewport({ width: 1280, height: 900 })
-    await page.goto(`${baseUrl}/web/geek/jobs?live=1`, { waitUntil: 'networkidle2' })
+    const context = await browser.newContext({ viewport: { width: 1280, height: 900 } })
+    const page = await context.newPage()
+    await page.goto(`${baseUrl}/web/geek/jobs?live=1`, { waitUntil: 'networkidle' })
 
     await page.waitForSelector('.job-card-box', { timeout: 15000 })
     await page.waitForSelector('.ai-verify-toolbar', { timeout: 15000 })

@@ -3,7 +3,7 @@ import { test, expect } from '@playwright/test'
 // 验证 Chromium/Firefox 经 initBrowser 装配后，webdriver 未暴露、laodeng 生效。
 // 不触达 BOSS、不出网（仅打开本地 data: 空白页）。
 // @ts-expect-error —— .mjs 源码无类型声明，运行时可用
-import { initBrowser } from '../packages/launch-bosszhipin-login-page-with-preload-extension/init-browser.mjs'
+import { initBrowser } from '../packages/utils/playwright/init-browser.mjs'
 
 const BLANK = 'data:text/html,<!doctype html><meta charset=utf-8><title>anti-detection</title>'
 

@@ -1,4 +1,4 @@
-// Playwright 浏览器基座（登录路径正式引擎）——与 Puppeteer 侧的 initPuppeteer 并存，互不影响。
+// Playwright 浏览器基座（所有生产浏览器流程的唯一引擎）。
 //
 // 反检测装配（按浏览器分流，见下方「Firefox 差异」）：
 //   - Chromium：playwright-extra 复用 puppeteer-extra-plugin-stealth（与 Puppeteer 侧同一插件）

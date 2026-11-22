@@ -1,4 +1,4 @@
-// Playwright 版 localStorage 注入：等价 utils/puppeteer/local-storage.mjs。
+// Playwright 版 localStorage 注入（旧 Puppeteer 版已随自动开聊迁移删除）。
 // Puppeteer: browser.newPage() + page.setRequestInterception + r.respond 伪造响应
 // Playwright: context.newPage() + page.route + route.fulfill 伪造响应
 //

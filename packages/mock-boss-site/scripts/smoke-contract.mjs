@@ -17,9 +17,9 @@ const here = path.dirname(fileURLToPath(import.meta.url))
 const packageRoot = path.resolve(here, '..')
 const repoRoot = path.resolve(packageRoot, '..', '..')
 
-// 复用仓库根 node_modules 里的 puppeteer（mock 包本身不重复安装）
+// 复用仓库根 node_modules 里的 Playwright（mock 包本身不重复安装）
 const requireFromRepo = createRequire(path.join(repoRoot, 'package.json'))
-const puppeteer = requireFromRepo('puppeteer')
+const { chromium } = requireFromRepo('playwright')
 
 const BASE_URL = process.env.MOCK_SITE_URL || 'http://127.0.0.1:5180'
 const PAGE_URL = `${BASE_URL}/web/geek/jobs`
@@ -29,12 +29,12 @@ function assert(condition, message) {
 }
 
 async function main() {
-  const browser = await puppeteer.launch({
-    headless: 'new',
+  const browser = await chromium.launch({
+    headless: true,
     args: ['--no-sandbox', '--disable-setuid-sandbox']
   })
-  const page = await browser.newPage()
-  await page.setViewport({ width: 1280, height: 900 })
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } })
+  const page = await context.newPage()
 
   const seen = { userInfo: false, detail: false, addFriend: false, list: 0 }
   page.on('response', (response) => {
@@ -51,7 +51,7 @@ async function main() {
   })
 
   try {
-    await page.goto(PAGE_URL, { waitUntil: 'networkidle2', timeout: 30000 })
+    await page.goto(PAGE_URL, { waitUntil: 'networkidle', timeout: 30000 })
     await page.waitForSelector('.job-list-container .rec-job-list li.job-card-box')
 
     const initial = await page.evaluate(() => {

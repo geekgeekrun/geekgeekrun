@@ -1,4 +1,4 @@
-// Playwright 版 waitForPage：等价 utils/puppeteer/wait.mjs（其基于 browser.pages()）。
+// Playwright 版 waitForPage（旧 Puppeteer 版已随自动开聊迁移删除）。
 // Playwright 页面隶属 context，故以 context.pages() 轮询 + context.on('page') 事件双驱动，
 // 命中 predicate 的页面即返回；超时则 reject。从后往前遍历（优先最新页面）。
 export async function waitForPage(context, predicate, { polling = 1000, timeout = 10 * 1000 } = {}) {

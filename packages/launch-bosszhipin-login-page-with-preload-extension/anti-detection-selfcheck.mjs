@@ -11,7 +11,7 @@
 //   1. navigator.webdriver 未暴露（false / undefined）
 //   2. laodeng：被包装的 console.log 经 toString() 仍呈现 "[native code]"（未泄漏包装源码）
 //   3. Function.prototype.toString.toString() 亦呈现原生外观（劫持自身被伪装）
-import { initBrowser } from './init-browser.mjs'
+import { initBrowser } from '@geekgeekrun/utils/playwright/init-browser.mjs'
 
 const browsers = (process.env.BROWSERS ?? 'chromium,firefox').split(',').map((s) => s.trim())
 

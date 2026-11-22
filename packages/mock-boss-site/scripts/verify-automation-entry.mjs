@@ -115,7 +115,7 @@ const hooks = {
 }
 for (const name of [
   'browserInitTestPassed',
-  'puppeteerLaunched',
+  'browserLaunched',
   'pageGotten',
   'pageLoaded',
   'cookieWillSet',
@@ -157,7 +157,7 @@ try {
             if (path.isAbsolute(args.path)) return null
             // laodeng 是 CJS，打进 ESM 包会把 require 变成 esbuild 的 shim；仓库根
             // node_modules 里有它的 workspace 链接，保持 external 即可。
-            if (args.path === '@geekgeekrun/puppeteer-extra-plugin-laodeng') {
+            if (args.path.startsWith('@geekgeekrun/puppeteer-extra-plugin-laodeng')) {
               return { path: args.path, external: true }
             }
             if (args.path.startsWith('@geekgeekrun/')) return null
@@ -168,10 +168,9 @@ try {
     ]
   })
 
-  const { initPuppeteer, mainLoop } = await import(pathToFileURL(bundleFile).href)
-  await initPuppeteer()
+  const { mainLoop } = await import(pathToFileURL(bundleFile).href)
   try {
-    await mainLoop(hooks)
+    await mainLoop(hooks, { executablePath: process.env.CHROMIUM_EXECUTABLE_PATH })
     console.error('[verify-entry] mainLoop 在没有触发钩子的情况下返回了，不符合预期')
     exitCode = 1
   } catch (err) {

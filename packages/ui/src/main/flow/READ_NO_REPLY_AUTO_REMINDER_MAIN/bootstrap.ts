@@ -11,7 +11,7 @@
  *   - localStorage 注入用 Playwright 版 setDomainLocalStorage（context 级）
  */
 import type { Browser, BrowserContext, Page } from 'playwright'
-import { initBrowser } from '@geekgeekrun/launch-bosszhipin-login-page-with-preload-extension/init-browser.mjs'
+import { initBrowser } from '@geekgeekrun/utils/playwright/init-browser.mjs'
 import { readStorageFile } from '@geekgeekrun/geek-auto-start-chat-with-boss/runtime-file-utils.mjs'
 import { setDomainLocalStorage } from '@geekgeekrun/utils/playwright/local-storage.mjs'
 import { toPlaywrightCookieList } from '@geekgeekrun/utils/playwright/cookie.mjs'

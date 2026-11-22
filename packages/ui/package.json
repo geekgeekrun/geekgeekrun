@@ -42,7 +42,6 @@
     "pinia": "^3.0.2",
     "playwright": "^1.61.1",
     "playwright-extra": "^4.3.6",
-    "puppeteer": "24.19.0",
     "puppeteer-extra-plugin-stealth": "2.11.2",
     "uuid": "^11.1.0",
     "vuedraggable": "^4.1.0",

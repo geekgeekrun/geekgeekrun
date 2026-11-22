@@ -9,12 +9,13 @@
 架构在 2026-08/09 的 infra 重构中换过一次底座（蓝图 P0–P8，见
 `docs/geekgeekrund-refactor-blueprint.md`）：**一个 daemon（HTTP + WebSocket）作为唯一底座，
 UI / worker / MCP 都只是它的客户端**。原先的 `pm`（JSONL 文件管道 + worker_threads）
-与 `run-core-*`（CLI 脚手架）两个包已删除。浏览器自动化正在从 Puppeteer 迁往 Playwright
-（登录链路与已读不回催单已迁完，自动开聊核心脚本仍是 Puppeteer）。
+与 `run-core-*`（CLI 脚手架）两个包已删除。浏览器自动化已全部迁到 Playwright
+（登录、站点注入、已读不回催单、自动开聊核心）；Puppeteer 运行时依赖已移除，
+`@puppeteer/browsers` 仅用于浏览器下载与路径计算。
 
 - 语言 / 运行时：Node.js **20.16.0**（Volta 锁定），全量 **ESM**（`type: module`，多为 `.mjs`）
 - 包管理器：**pnpm 8.x**（`engines` 限制 `>=8.15.9 <9.0.0`），monorepo 使用 `pnpm-workspace.yaml`
-- 关键依赖：Puppeteer 24 + puppeteer-extra（stealth / anonymize-ua）、cheerio、dayjs、Electron、TypeORM + better-sqlite3、Vue 3 + Pinia（UI）
+- 关键依赖：Playwright + playwright-extra（stealth / laodeng）、cheerio、dayjs、Electron、TypeORM + better-sqlite3、Vue 3 + Pinia（UI）
 
 ## Monorepo 结构（`packages/*`）
 
@@ -29,9 +30,9 @@ UI / worker / MCP 都只是它的客户端**。原先的 `pm`（JSONL 文件管�
 | `landing-page` (`@geekgeekrun/landing-page`) | **用户协议页**（Vite + Vue 2.7 + Element UI 2 + IE11 legacy 构建），路由 `#/term-of-use`。安装器与首次运行界面共用同一份 `dist/page.html`；`window.checkAgreement()` 是宿主契约 |
 | `sqlite-plugin` | 数据持久化，**TypeScript**（需 `tsc` 编译到 `dist/`），基于 TypeORM |
 | `launch-bosszhipin-login-page-with-preload-extension` | 带预加载扩展的登录页启动 |
-| `laodeng` (`puppeteer-extra-plugin-laodeng`) | 自定义 puppeteer-extra 插件 |
+| `laodeng` (`puppeteer-extra-plugin-laodeng`) | 自定义反检测插件；Playwright 侧使用 `playwright.mjs` 适配器 |
 | `dingtalk-plugin` | 钉钉通知 |
-| `utils` | 共享工具（puppeteer / playwright 辅助、GPT 请求、运行时目录、退出原因上报、Windows 专用） |
+| `utils` | 共享工具（playwright 辅助、GPT 请求、运行时目录、退出原因上报、Windows 专用） |
 
 > 已删除：`pm`、`run-core-of-geek-auto-start-chat-with-boss`、`boss-auto-browse-and-chat`、
 > `run-core-of-boss-auto-browse`。看到引用它们的文档或注释，那是陈述旧状态。
@@ -191,7 +192,7 @@ pnpm verify:typecheck-ratchet  # 类型错误棘轮：不得超过 scripts/typec
 - **一律 ESM**：新文件用 `.mjs`（sqlite-plugin / ui 部分为 `.ts`）；JSON import 用 `assert { type: 'json' }`
 - **workspace 内部依赖**用 `workspace:*`，跨包引用走包名（如 `@geekgeekrun/utils/sleep.mjs`）
 - **只用 pnpm**，不要用 npm / yarn 装依赖（会破坏 workspace 与 lockfile）
-- `patches/` 下有对 `find-chrome-bin`、`puppeteer-extra-plugin-anonymize-ua` 的 pnpm patch，改依赖时留意
+- `patches/` 下只剩 `find-chrome-bin` 的 pnpm patch；anonymize-ua 补丁已随 Puppeteer 移除，改依赖时留意
 - **原生模块 `better-sqlite3`（ABI 切换）**：它**不是 N-API**，Electron 与 Node 需要各自 ABI 的二进制，同一份 `node_modules` 副本无法兼容两者：
   - **Electron 侧**（`pnpm dev` / `build` / `build:unpack` / `build:win` / E2E 打包产物）需要 electron-vXXX。`pnpm dev` 等命令的前置步骤 `scripts/steps/build-sqlite-plugin.mjs` 会在最后执行 `npx electron-builder install-app-deps`，把 better-sqlite3 重建为 Electron ABI；`build:unpack`（`npmRebuild:false`）随后把它打进 `app.asar`。
   - **Node 侧**（`pnpm start` CLI、`pnpm test:*` vitest）需要 node-vXXX。这些脚本会先跑 `rebuild:better-sqlite3:node`（`scripts/rebuild-better-sqlite3-node.mjs` → `prebuild-install --force`）切回 node ABI。

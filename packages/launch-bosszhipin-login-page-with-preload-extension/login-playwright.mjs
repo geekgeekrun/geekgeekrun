@@ -13,7 +13,7 @@ import { sleep } from '@geekgeekrun/utils/sleep.mjs'
 import { blockNavigation } from '@geekgeekrun/utils/playwright/block-navigation.mjs'
 import { toAppCookieList } from '@geekgeekrun/utils/playwright/cookie.mjs'
 import { writeStorageFile } from '@geekgeekrun/geek-auto-start-chat-with-boss/runtime-file-utils.mjs'
-import { initBrowser } from './init-browser.mjs'
+import { initBrowser } from '@geekgeekrun/utils/playwright/init-browser.mjs'
 
 export const loginEventBus = new EventEmitter()
 

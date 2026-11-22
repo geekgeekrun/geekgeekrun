@@ -42,7 +42,7 @@ import {
   ensureEditThisCookie,
   editThisCookieExtensionPath
 } from '@geekgeekrun/launch-bosszhipin-login-page-with-preload-extension/utils.mjs'
-import { initBrowser } from '@geekgeekrun/launch-bosszhipin-login-page-with-preload-extension/init-browser.mjs'
+import { initBrowser } from '@geekgeekrun/utils/playwright/init-browser.mjs'
 import { getLastUsedAndAvailableBrowser } from '../DOWNLOAD_DEPENDENCIES/utils/browser-history'
 
 /** 本任务派生的浏览器的关闭器；浏览器起来之后才有值。 */

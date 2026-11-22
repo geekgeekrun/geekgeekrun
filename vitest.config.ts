@@ -114,6 +114,9 @@ export default defineConfig({
         //    强耦合，无法脱站单测；反检测由 anti-detection-selfcheck.mjs 本地自检、登录采集由人工验收）——
         'packages/launch-bosszhipin-login-page-with-preload-extension/index.mjs',
         'packages/launch-bosszhipin-login-page-with-preload-extension/init-browser.mjs',
+        // 自动开聊迁移后基座移到 utils；仍是真实浏览器启动装配，交 anti-detection
+        // 与自动开聊 E2E 覆盖，无法脱站单测。
+        'packages/utils/playwright/init-browser.mjs',
         'packages/launch-bosszhipin-login-page-with-preload-extension/login-playwright.mjs',
         'packages/launch-bosszhipin-login-page-with-preload-extension/anti-detection-selfcheck.mjs',
         'packages/launch-bosszhipin-login-page-with-preload-extension/run-login.mjs',

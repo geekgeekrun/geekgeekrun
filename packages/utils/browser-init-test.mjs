@@ -98,14 +98,13 @@ export async function runBrowserInitTest(page, pagePath) {
  * 调用方只需要给出三件事：怎么启动、怎么开一个页面、怎么关。剩下的（写临时测试页、
  * 15 秒总时限、读标记、关页面、删临时文件）都在这里，避免某个脚本漏掉其中一步。
  *
- * 自动开聊（Puppeteer）、已读不回 / 手动逛（Playwright）用的都是这一个入口。
+ * 自动开聊、已读不回 / 手动逛（均为 Playwright）用的都是这一个入口。
  *
  * **重试与退避不由本函数负责**：它只尝试一次。自动开聊 / 已读不回把它放进
  * `launchWithBackoff`（3 次、5s/10s、耗尽后征询）；手动逛是用户点击触发的一次性动作，
  * 直接调它、失败即提示并结束——不重试，也不会有自动重启。
  *
  * **本函数不做任何浏览器装配。** `start` 必须使用各脚本已经装好插件 / UA 的引擎：
- *   - Puppeteer 侧是 `initPuppeteer()` 装配过的 puppeteer-extra（stealth / laodeng / anonymize-ua）；
  *   - Playwright 侧是 `initBrowser()`（playwright-extra stealth + laodeng `addInitScript`）。
  * 测试页因此跑在**接下来真正要用的那个浏览器配置**里，而不是另起一个裸浏览器——
  * 否则「测试页通过」证明不了实际运行环境可用。

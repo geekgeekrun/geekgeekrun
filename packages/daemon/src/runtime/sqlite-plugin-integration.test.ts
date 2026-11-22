@@ -11,7 +11,7 @@
  *   — 依赖真实的进程间通信（lock 文件 + localhost HTTP）；
  *   — 跟 worker 进程的真实行为一模一样。
  */
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -157,14 +157,17 @@ describe('sqlite-plugin handlers 真调 daemon（HTTP 端到端）', () => {
 })
 
 describe('sqlite-plugin → daemon 鉴权 — daemon-client 能感知对端异常', () => {
-  it('手动改 daemon.lock 端口 → daemon-client 发请求必然抛错', async () => {
+  it('手动改 daemon.lock 端口 → 按既定策略告警并返回 null，不抛回任务主流程', async () => {
     const backup = fs.readFileSync(lockFilePath, 'utf-8')
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     try {
       fs.writeFileSync(lockFilePath, JSON.stringify({ port: 1, token: daemonToken }))
       await expect(
         handlers.getJobHireStatusRecord(null, 'any-id')
-      ).rejects.toThrow()
+      ).resolves.toBeNull()
+      expect(warn).toHaveBeenCalled()
     } finally {
+      warn.mockRestore()
       fs.writeFileSync(lockFilePath, backup)
     }
   }, 10_000)

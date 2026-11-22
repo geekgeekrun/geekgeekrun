@@ -17,7 +17,7 @@ import attachListenerForKillSelfOnParentExited from '../../utils/attachListenerF
 import { exitWithReason } from '@geekgeekrun/utils/exit-report.mjs'
 
 /** 本任务派生的浏览器的关闭器；浏览器起来之后才有值。 */
-let ownBrowserCloser: (() => void) | null = null
+let ownBrowserCloser: (() => void | Promise<void>) | null = null
 import minimist from 'minimist'
 import SqlitePluginModule from '@geekgeekrun/sqlite-plugin'
 import gtag from '../../utils/gtag'
@@ -142,16 +142,16 @@ const runAutoChat = async () => {
     await exitWithReason('LLM_UNAVAILABLE')
     return
   }
-  let puppeteerExecutable = await getLastUsedAndAvailableBrowser()
-  if (!puppeteerExecutable) {
+  let browserExecutable = await getLastUsedAndAvailableBrowser()
+  if (!browserExecutable) {
     try {
       await requestBrowserAssistant({ autoFind: true })
     } catch (error) {
       // daemon 不可用或 spawn 失败——放弃
     }
-    puppeteerExecutable = await getLastUsedAndAvailableBrowser()
+    browserExecutable = await getLastUsedAndAvailableBrowser()
   }
-  if (!puppeteerExecutable) {
+  if (!browserExecutable) {
     try {
       await requestMessageBox({
         type: 'error',
@@ -188,9 +188,7 @@ const runAutoChat = async () => {
       runRecordId
     }
   })
-  process.env.PUPPETEER_EXECUTABLE_PATH = puppeteerExecutable.executablePath
   const {
-    initPuppeteer,
     mainLoop,
     closeBrowserWindow,
     autoStartChatEventBus,
@@ -201,17 +199,16 @@ const runAutoChat = async () => {
   setBrowserLaunchExhaustedHandler(confirmBrowserLaunchRetry)
   // 供失联收尾使用：守护进程被强杀时没人来做进程组清理，任务得自己关掉浏览器
   ownBrowserCloser = closeBrowserWindow
-  process.on('disconnect', () => {
-    closeBrowserWindow()
+  process.on('disconnect', async () => {
+    await closeBrowserWindow()
     process.exit(0)
   })
-  await initPuppeteer()
 
   const hooks = {
     // 浏览器真的能打开测试页才算初始化成功；这个钩子在通过之后触发，
     // 用来把「浏览器初始化测试页面访问」这一步点亮。
     browserInitTestPassed: new SyncHook(),
-    puppeteerLaunched: new SyncHook(['browser']),
+    browserLaunched: new SyncHook(['browser']),
     pageGotten: new SyncHook(['page']),
     pageLoaded: new SyncHook(),
     cookieWillSet: new AsyncSeriesHook(['cookies']),
@@ -252,7 +249,7 @@ const runAutoChat = async () => {
 
   while (true) {
     try {
-      await mainLoop(hooks)
+      await mainLoop(hooks, { executablePath: browserExecutable.executablePath })
     } catch (err) {
       if (err instanceof Error) {
         // 浏览器启动的退避已经用尽——不能再落回外层的「睡 5 秒重来」，
@@ -306,7 +303,7 @@ const runAutoChat = async () => {
           break
         }
       }
-      closeBrowserWindow?.()
+      await closeBrowserWindow?.()
       console.error(err)
       const shouldExit = await checkShouldExit()
       if (shouldExit) {

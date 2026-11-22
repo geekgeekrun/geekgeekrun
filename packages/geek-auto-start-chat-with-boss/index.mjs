@@ -4,12 +4,13 @@ import {
 } from '@geekgeekrun/utils/sleep.mjs'
 
 import fs from 'node:fs'
-import os from 'node:os'
 import { get__dirname } from '@geekgeekrun/utils/legacy-path.mjs';
 import path from 'node:path';
 import JSON5 from 'json5'
 import { EventEmitter } from 'node:events'
-import { setDomainLocalStorage } from '@geekgeekrun/utils/puppeteer/local-storage.mjs'
+import { initBrowser } from '@geekgeekrun/utils/playwright/init-browser.mjs'
+import { setDomainLocalStorage } from '@geekgeekrun/utils/playwright/local-storage.mjs'
+import { toAppCookieList, toPlaywrightCookieList } from '@geekgeekrun/utils/playwright/cookie.mjs'
 import {
   createBrowserLaunchBackoff,
   launchWithBackoff,
@@ -127,36 +128,12 @@ const isUiDev = process.env.NODE_ENV === 'development'
 export const autoStartChatEventBus = new EventEmitter()
 
 /**
- * @type { import("puppeteer") }
+ * 浏览器会话由 Playwright 基座创建（Chromium）。
+ * `browserContext` 是 cookie/localStorage 与页面生命周期的唯一入口。
  */
-let puppeteer
-let StealthPlugin
-let LaodengPlugin
-let AnonymizeUaPlugin
-export async function initPuppeteer () {
-  // production
-  const importResult = await Promise.all(
-    [
-      import('puppeteer-extra'),
-      import('puppeteer-extra-plugin-stealth'),
-      import('@geekgeekrun/puppeteer-extra-plugin-laodeng'),
-      import('puppeteer-extra-plugin-anonymize-ua')
-    ]
-  )
-  puppeteer = importResult[0].default
-  StealthPlugin = importResult[1].default
-  LaodengPlugin = importResult[2].default
-  AnonymizeUaPlugin = importResult[3].default
-  puppeteer.use(StealthPlugin())
-  puppeteer.use(LaodengPlugin())
-  puppeteer.use(AnonymizeUaPlugin({ makeWindows: false }))
-  return {
-    puppeteer,
-    StealthPlugin,
-    LaodengPlugin,
-    AnonymizeUaPlugin
-  }
-}
+let browser
+let browserContext
+let page
 
 /**
  * 浏览器**启动**失败的退避计数器 —— 模块级单例。
@@ -186,46 +163,33 @@ export function setBrowserLaunchExhaustedHandler (handler) {
 }
 
 /**
- * 起一次浏览器。失败时把这一次刚建的临时 profile 目录删掉。
+ * 起一次 Playwright Chromium 会话。
  *
- * 不删的代价是实测过的：浏览器起不来时每 5 秒一个目录、永不回收，
- * 一天下来 `$TMPDIR/ggr-chat-*` 有一千多个（2026-10-24：1498 个、848MB）。
+ * 启动 + 初始化测试页是一个整体（15 秒总时限）：任一环节失败都抛出去交给退避。
+ * Playwright 自己管理临时 profile；不再手工 `mkdtemp`，也不需要 `browser.process()`。
  */
-async function launchBrowserOnce (taskMarker) {
-  // 临时 profile 目录名里带上 taskId —— 进程组之外的第三道兜底。
-  //
-  // 守护进程的 killProcessesMatching(taskId) 按**命令行**匹配残骸，而 taskId 此前
-  // 只以环境变量注入（`ps -o command=` 看不到 env），所以这道兜底对本流程一直是
-  // 落空的：全仓只有登录采集把 taskId 拼进了 --user-data-dir。
-  // 这里不改变任何持久化行为：此处原本就没有 userDataDir，Puppeteer 每次都新建
-  // 临时 profile，只是名字由它自己起（`puppeteer_dev_chrome_profile-*`）。
-  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), `ggr-chat-${taskMarker}`))
-
-  try {
-    // 启动 + 初始化测试页是一个整体（15 秒总时限）：任一环节失败都抛出去交给退避。
-    return await launchBrowserWithInitTest({
-      start: () =>
-        puppeteer.launch({
-          headless: false,
+async function launchBrowserOnce (executablePath) {
+  return await launchBrowserWithInitTest({
+    start: () =>
+      initBrowser({
+        browserType: 'chromium',
+        headless: false,
+        ...(executablePath ? { executablePath } : {}),
+        launchOptions: {
+          args: isUiDev ? ['--auto-open-devtools-for-tabs'] : []
+        },
+        contextOptions: {
           ignoreHTTPSErrors: true,
-          userDataDir,
-          defaultViewport: {
-            width: 1440,
-            height: 900 - 140,
-          }
-        }),
-      openPage: (browser) => browser.newPage(),
-      close: (browser) => browser.close(),
-      onVerified: () => markBrowserLaunchInitialized()
-    })
-  } catch (err) {
-    try {
-      fs.rmSync(userDataDir, { recursive: true, force: true })
-    } catch {
-      // 删不掉就留着——让失败照常冒泡，别让清理本身变成新的失败原因
-    }
-    throw err
-  }
+          viewport: { width: 1440, height: 900 - 140 }
+        }
+      }),
+    openPage: ({ context }) => context.pages()[0] ?? context.newPage(),
+    close: async ({ browser: launchedBrowser, context }) => {
+      await context?.close().catch(() => void 0)
+      await launchedBrowser?.close().catch(() => void 0)
+    },
+    onVerified: () => markBrowserLaunchInitialized()
+  })
 }
 
 const targetCompanyList = (
@@ -489,15 +453,6 @@ const filterConditionSnapshot = buildFilterConditionSnapshot({
   staticCombineRecommendJobFilterConditions,
   isSkipEmptyConditionForCombineRecommendJobFilter
 })
-
-/**
- * @type { import('puppeteer').Browser }
- */
-let browser
-/**
- * @type { import('puppeteer').Page }
- */
-let page
 
 const blockBossNotNewChat = new Set()
 const blockBossNotActive = new Set()
@@ -869,7 +824,7 @@ async function setFilterCondition (selectedFilters) {
               continue
             }
             const firstChar = targetCityItem.firstChar
-            const targetCityCharListEntryHandle = await page.$(`xpath///*[contains(@class, "city-select-dialog")]//*[contains(@class, "city-select-wrapper")]//ul[contains(@class, "city-char-list")]//li[contains(text(), '${firstChar.toUpperCase()}')]`)
+            const targetCityCharListEntryHandle = await page.$(`xpath=//*[contains(@class, "city-select-dialog")]//*[contains(@class, "city-select-wrapper")]//ul[contains(@class, "city-char-list")]//li[contains(text(), '${firstChar.toUpperCase()}')]`)
             await targetCityCharListEntryHandle.click()
             targetCityElJsHandle = (await page.evaluateHandle((cityName) => {
               const targetCityEl = [...document.querySelectorAll('.city-select-dialog .city-select-wrapper .list-select-list a')].find(it => it.textContent.trim() === cityName) ?? null
@@ -994,7 +949,7 @@ async function toRecommendPage (hooks) {
   await sleep(3000)
   await page.waitForFunction(() => {
     return document.readyState === 'complete'
-  }, { timeout: 120 * 1000 })
+  }, null, { timeout: 120 * 1000 })
   if (
     bossSite.isSamePage(page.url(), '/web/common/403.html') ||
     bossSite.isSamePage(page.url(), '/web/common/error.html')
@@ -1004,7 +959,7 @@ async function toRecommendPage (hooks) {
 
   await page.waitForFunction(({ recommendJobPageUrl }) => {
     return location.href.startsWith(recommendJobPageUrl) && document.readyState === 'complete'
-  }, undefined, { recommendJobPageUrl })
+  }, { recommendJobPageUrl })
 
   hooks.pageLoaded?.call()
 
@@ -1227,14 +1182,14 @@ async function toRecommendPage (hooks) {
                       })
                       return o
                     })()
-                    page.off(reqHandler)
+                    page.off('request', reqHandler)
 
                     page.on(
                       'response',
                       function resHandler (response) {
                         if (response.request() === request) {
                           requestNextPagePromiseWithResolver?.resolve()
-                          page.off(resHandler)
+                          page.off('response', resHandler)
                         }
                       }
                     )
@@ -1417,7 +1372,7 @@ async function toRecommendPage (hooks) {
                     !hasReachLastPage
                   ) {
                     scrolledHeight += increase
-                    await page.mouse.wheel({deltaY: increase});
+                    await page.mouse.wheel(0, increase);
                     await sleep(100)
                     await requestNextPagePromiseWithResolver?.promise
                     hasReachLastPage = await page.evaluate(`
@@ -1458,7 +1413,7 @@ async function toRecommendPage (hooks) {
 
                   if (tempTargetJobIndexToCheckDetail === 0) {
                   } else {
-                    const recommendJobItemList = await recommendJobListElProxy.$$('ul.rec-job-list li.job-card-box')
+                    const recommendJobItemList = await recommendJobListElProxy.$$('li.job-card-box')
                     const targetJobElProxy = recommendJobItemList[tempTargetJobIndexToCheckDetail]
                     if (!targetJobElProxy) {
                       throw new Error(`CANNOT_FIND_TARGET_JOB_ELEMENT_AT_${tempTargetJobIndexToCheckDetail}`)
@@ -2059,7 +2014,7 @@ async function toRecommendPage (hooks) {
               await page.goBack()
               await page.waitForFunction((pageUrl) => {
                 return location.href.startsWith(pageUrl) && document.readyState === 'complete'
-              }, {}, recommendJobPageUrl)
+              }, recommendJobPageUrl)
               await sleepWithRandomDelay(2000)
             }
             // 弹窗在响应之后由页面渲染，等它出现再关；只查一次 page.$ 会漏掉。
@@ -2101,7 +2056,7 @@ async function toRecommendPage (hooks) {
                 tag: 'beforeJobChatStartupAfterTwiceConfirm',
                 hooks
               })
-              const confirmButton = await page.waitForSelector(`xpath///*[contains(@class, "chat-block-dialog")]//*[contains(@class, "chat-block-footer")]//*[contains(text(), "继续")]`)
+              const confirmButton = await page.waitForSelector(`xpath=//*[contains(@class, "chat-block-dialog")]//*[contains(@class, "chat-block-footer")]//*[contains(text(), "继续")]`)
               const nextResponsePromise = createAddFriendResponsePromise()
               await confirmButton.click()
               const nextRes = await waitAddFriendResponse(nextResponsePromise)
@@ -2179,10 +2134,8 @@ async function toRecommendPage (hooks) {
       hooks.noPositionFoundForCurrentJob?.call()
       hooks.noPositionFoundAfterTraverseAllJob?.call()
       await sleep((20 + 30 * Math.random()) * 1000)
-      await Promise.all([
-        page.goto(recommendJobPageUrl),
-        page.waitForNavigation()
-      ])
+      await page.goto(recommendJobPageUrl)
+      await page.waitForLoadState('load')
       currentSourceIndex = 0
     } else {
       hooks.noPositionFoundForCurrentJob?.call()
@@ -2192,22 +2145,18 @@ async function toRecommendPage (hooks) {
   }
 }
 
-export async function mainLoop (hooks) {
-  if (!puppeteer) {
-    await initPuppeteer()
-  }
+export async function mainLoop (hooks, options = {}) {
+  const executablePath =
+    options.executablePath ?? process.env.CHROMIUM_EXECUTABLE_PATH ?? null
   try {
-    const taskMarker = process.env.GEEKGEEKRUND_TASK_ID
-      ? `${process.env.GEEKGEEKRUND_TASK_ID}-`
-      : ''
     // 浏览器启动这一层有退避（见 @geekgeekrun/utils/browser-launch-backoff.mjs）：
     // 一次尝试 = 启动 + 打开初始化测试页；起不来时 5s → 10s 重试，3 次仍失败就抛 BrowserLaunchFailedError，
     // 由 worker 的 catch 上报 BROWSER_LAUNCH_FAILED 后退出——不再每 5 秒无限重来。
-    browser = await launchWithBackoff({
+    const session = await launchWithBackoff({
       backoff: browserLaunchBackoff,
       sleep,
       onExhausted: browserLaunchExhaustedHandler ?? undefined,
-      launch: () => launchBrowserOnce(taskMarker),
+      launch: () => launchBrowserOnce(executablePath),
       onRetry: ({ attempt, maxAttempts, delayMs, error }) => {
         console.error(
           `[browser-init] 第 ${attempt}/${maxAttempts} 次初始化失败（启动或测试页访问），${delayMs}ms 后重试：${
@@ -2216,22 +2165,19 @@ export async function mainLoop (hooks) {
         )
       }
     })
+    browser = session.browser
+    browserContext = session.context
     // 首次初始化完成（测试页已通过）——通知上层把「浏览器初始化测试页面访问」点亮
     hooks.browserInitTestPassed?.call()
-    hooks.puppeteerLaunched?.call(browser)
-    page = (await browser.pages())[0]
+    hooks.browserLaunched?.call(browser)
+    page = browserContext.pages()[0] ?? (await browserContext.newPage())
     hooks.pageGotten?.call(page)
     //set cookies
-    const bossCookies = readStorageFile('boss-cookies.json')
-    const bossLocalStorage = readStorageFile('boss-local-storage.json')
+    const bossCookies = readStorageFile('boss-cookies.json') ?? []
+    const bossLocalStorage = readStorageFile('boss-local-storage.json') ?? {}
     await hooks.cookieWillSet?.promise({ cookies: bossCookies, browser })
-    for(let i = 0; i < bossCookies.length; i++){
-      if (Object.hasOwn(bossCookies[i], 'sameSite')) {
-        bossCookies[i].sameSite = 'unspecified'
-      }
-      await page.setCookie(bossCookies[i]);
-    }
-    await setDomainLocalStorage(browser, localStoragePageUrl, bossLocalStorage)
+    await browserContext.addCookies(toPlaywrightCookieList(bossCookies))
+    await setDomainLocalStorage(browserContext, localStoragePageUrl, bossLocalStorage)
     await page.bringToFront()
     // __GGR_INJECT_ANTI_ANTI_DEBUGGER__
     await hooks.mainFlowWillLaunch?.promise({
@@ -2247,22 +2193,19 @@ export async function mainLoop (hooks) {
 
     // ;await browser.close()
   } catch (err) {
-    closeBrowserWindow()
+    await closeBrowserWindow()
     throw err
   }
 }
 
 export async function closeBrowserWindow () {
-  browser?.close()
-  const browserProcess = browser?.process()
-  if (browserProcess) {
-    try {
-      process.kill(browserProcess.pid)
-    }
-    catch {}
-  }
+  const context = browserContext
+  const currentBrowser = browser
+  browserContext = null
   browser = null
   page = null
+  await context?.close().catch(() => void 0)
+  await currentBrowser?.close().catch(() => void 0)
 }
 
 async function storeStorage (page) {
@@ -2271,7 +2214,7 @@ async function storeStorage (page) {
   const [
     cookies, localStorage
   ] = await Promise.all([
-    page.cookies(),
+    page.context().cookies().then(toAppCookieList),
     page.evaluate(() => {
       return JSON.stringify(window.localStorage)
     }).then(res => JSON.parse(res))

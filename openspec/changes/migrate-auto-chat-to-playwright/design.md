@@ -82,3 +82,23 @@
 ## Open Questions
 
 - 自动开聊是否需要 Playwright 持久化 context 来对齐原 Puppeteer 临时 `user-data-dir` 的存储行为？实现时先用非持久化 context 跑 mock/真实对照；若 cookie/localStorage 行为有差异，再切到临时持久化 profile，并把结论写回 tasks。
+
+## Implementation Notes（2026-11-22）
+
+- **基座搬家**：`init-browser.mjs` 从登录包移到 `packages/utils/playwright/`，避免
+  `geek-auto-start-chat-with-boss` 反向依赖登录包形成包环；登录、站点注入、提醒、
+  自动开聊统一从 utils 引用。
+- **核心接口**：`mainLoop(hooks, { executablePath })` 显式接收浏览器路径；worker
+  从 `getLastUsedAndAvailableBrowser()` 解析后传入，mock 脚本可用
+  `CHROMIUM_EXECUTABLE_PATH`。`PUPPETEER_EXECUTABLE_PATH` 已删除。
+- **实际遇到的 Playwright 差异**（均已修）：
+  - `ElementHandle.$$` 的相对选择器：`ul.rec-job-list` 上再查
+    `ul.rec-job-list li...` 查不到自身，改为 `li.job-card-box`。
+  - `page.mouse.wheel` 需要 `(deltaX, deltaY)`，不是 Puppeteer 的对象参数。
+  - `page.off` 需要 `(event, handler)`，单参数形式会抛 listener TypeError。
+  - XPath 前缀改为 Playwright 的 `xpath=//...`。
+  - `waitForFunction` 的 `(fn, options, ...args)` 改为 `(fn, arg, options)`。
+- **数据读取**：`page.evaluate` 目前返回的是 mock/真实页面的普通数据对象，Playwright
+  JSON 序列化通过；尚未逐字段收窄为白名单（tasks 3.4 保留未勾选）。
+- **依赖清理**：auto-chat 包移除 `puppeteer`/`puppeteer-extra`/anonymize-ua；
+  laodeng 的 puppeteer peer 改为可选；`@puppeteer/browsers` 仍保留用于浏览器下载。

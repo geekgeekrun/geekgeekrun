@@ -259,7 +259,7 @@ const noopHook = () => ({ call() {}, promise: async () => {} })
 const hooks = {}
 for (const name of [
   'browserInitTestPassed',
-  'puppeteerLaunched',
+  'browserLaunched',
   'pageLoaded',
   'cookieWillSet',
   'newChatWillStartup',
@@ -365,7 +365,7 @@ try {
           build.onResolve({ filter: /^[^./]/ }, (args) => {
             // 入口点是绝对路径；把它交回默认解析器，不能标记为 external
             if (path.isAbsolute(args.path)) return null
-            if (args.path === '@geekgeekrun/puppeteer-extra-plugin-laodeng') {
+            if (args.path.startsWith('@geekgeekrun/puppeteer-extra-plugin-laodeng')) {
               return { path: args.path, external: true }
             }
             if (args.path.startsWith('@geekgeekrun/')) return null
@@ -376,10 +376,9 @@ try {
     ]
   })
 
-  const { initPuppeteer, mainLoop } = await import(pathToFileURL(bundleFile).href)
-  await initPuppeteer()
+  const { mainLoop } = await import(pathToFileURL(bundleFile).href)
   try {
-    await mainLoop(hooks)
+    await mainLoop(hooks, { executablePath: process.env.CHROMIUM_EXECUTABLE_PATH })
     throw new Error('mainLoop 在遍历结束时没有返回，不符合预期')
   } catch (err) {
     if (!(err instanceof Error) || err.message !== STOP_MESSAGE) throw err
