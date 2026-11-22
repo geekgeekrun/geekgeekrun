@@ -2,7 +2,7 @@
 
 见 `proposal.md - Why`。与实现相关的现状：
 
-- 「用当前配置模拟运行」由渲染层 `GeekAutoStartChatWithBoss/index.vue` 的 `handleSimulateRun` 发起：AI 模式下先 `mock-preview:open` 打开预览，再调用 `simulate-geek-auto-start-chat-with-boss`。
+- 「用当前配置模拟运行」由渲染层 `GeekAutoStartChatWithBoss/index.vue` 的 `handleSimulateRun` 发起：AI 模式下只调用 `simulate-geek-auto-start-chat-with-boss`；预览由「测试筛选条件」单独打开。
 - 主进程 `features/mock-preview.ts` 用 `MockServer.configPath` 同时承担「预览页配置」和「worker 配置」：`updateMockPreviewConfig()` 在配置页表单变化时改写它，`startMockSimulation()` 又把同一路径作为 `GEEKGEEKRUN_BOSS_CONFIG_OVERRIDE` 注入 worker。
 - worker 的 `boss.json` 在 `packages/geek-auto-start-chat-with-boss/index.mjs` 模块顶层读取一次；守护进程重启 worker 时会重新执行模块，重新读该文件。
 - 预览页 `PageJobsMain.vue` 在 `preview.mode === 'ai'` 时无条件渲染可交互的 `.ai-verify-toolbar`；页面带 `?live=1` 时每 1 秒轮询 `/mock/filter-preview`，但 `mounted()` 不立即拉取。浮窗是 `position: fixed`，当前没有 `pointer-events` 限制。
@@ -69,7 +69,7 @@
   ```
 
   两行两列使用 grid/两列布局，分隔线在「已完成 / 共」与「来自缓存 / 全新评估」之间。字号与现有浮窗一致，避免运行前后跳动过大。
-- `mounted()` 在 `live=1` 时立即执行一次 `loadPreview()`，而不是等 1 秒定时器；`mock-preview:open` 支持 `{ simulate: true }`，主进程加载预览时带 `?live=1&simulate=1`，页面据此把初始 `simulationRunning` 视为 `true`，避免首屏露出可交互浮窗。
+- `mounted()` 在 `live=1` 时立即执行一次 `loadPreview()`，而不是等 1 秒定时器；`mock-preview:open` 仍支持可选的 `{ simulate: true }`（加载 `?live=1&simulate=1`），供需要预置运行态的场景使用；默认模拟入口不自动打开预览，页面以服务端轮询到的运行态为准。
 - 运行结束后轮询拿到 `false`，恢复可交互浮窗，并保留运行前的选中项与折叠状态。进度计数不再展示，但可通过 `/mock/state` 读取最终值用于验收。
 
 ### D4 · 进度口径与 worker 上报
@@ -101,7 +101,7 @@
 1. 现有表单校验（`ensureFormValidForRun`）；
 2. 模型配置校验：复用 `check-if-llm-config-list-valid`。失败且错误含 `CANNOT_FIND_VALID_CONFIG` 时，弹「大模型配置不存在或者包含无效配置，您是否希望查看并修正？」；用户选「是」后 `invoke('llm-config')` 打开配置窗口，然后无论用户是否修正都 `return false`。其他异常提示「大模型配置检查未通过，请重试」并返回。
 3. 额度确认：`ElMessageBox.confirm`，`cancelButtonText: '取消运行'`，`confirmButtonText: '我已了解额度会被消耗，请继续运行'`，`type: 'warning'`，并且 `closeOnClickModal: false`、`closeOnPressEscape: false`。取消则返回。
-4. 打开预览（带模拟运行标记）并启动 worker。
+4. 启动 worker（不自动打开预览；需要看结果时由「测试筛选条件」单独打开）。
 
 先校验配置再弹额度确认，是为了不在「注定启动不了」时先让用户确认消耗额度；「配置窗口关闭后不自动继续」与已读不回提醒器保持一致，用户需要重新点击入口。正则模式跳过 2、3 两步。
 

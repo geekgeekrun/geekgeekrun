@@ -10,7 +10,7 @@
 - [x] 2.1 在 `packages/mock-boss-site/server/mock-api-plugin.mjs` 的 `runtimeState` 增加 `simulationRunning`，新增 `POST /mock/simulation-state`（请求体 `{ running: boolean }`，置真时清零进度），并在 `/mock/filter-preview` 与 `/mock/state` 的响应中返回该字段；验证：`mock-api-plugin.test.mjs` 覆盖置真、置假、缺省为假与非法 body
 - [x] 2.2 在 `packages/ui/src/main/features/mock-preview.ts` 增加设置运行态的客户端函数：worker 启动成功后置真；`worker-exited` 且 `restarting !== true` 时置假；`startMockSimulation()` 返回 `isAlreadyRunning` 时不改写状态与快照；验证：主进程单测注入假 `fetch`/daemon 事件，断言状态调用次数与 `restarting` 分支
 - [x] 2.3 新增 `POST /mock/simulation-progress`：接收 `evaluating`、`pending`、`completed`、`total`、`cached`、`fresh` 六项计数，校验非负整数与两个不变量后存入 `runtimeState.simulationProgress`，并由 `/mock/filter-preview`、`/mock/state` 返回；验证：`mock-api-plugin.test.mjs` 覆盖合法快照、负数、缺字段、不变量不成立与非法 body
-- [x] 2.4 让 `mock-preview:open` 支持 `{ simulate: true }` 选项，加载 `?live=1&simulate=1`；把窗口 URL 构造抽成纯函数；验证：新增/扩展主进程单测断言两种 URL，渲染层 `handleTestFilters` 仍使用默认 URL
+- [x] 2.4 让 `mock-preview:open` 支持可选的 `{ simulate: true }` 选项，加载 `?live=1&simulate=1`；把窗口 URL 构造抽成纯函数；验证：主进程单测断言两种 URL。默认模拟入口不自动打开预览，运行态由服务端轮询获取
 - [x] 2.5 主进程注入 `GEEKGEEKRUN_SIMULATION_PROGRESS_URL=${baseUrl}/mock/simulation-progress`（仅模拟运行），并在启动时清零、退出时保留最终快照；验证：`mock-preview-launch.test.ts`/新增主进程单测断言该环境变量只出现在模拟运行
 - [x] 2.6 在 `packages/geek-auto-start-chat-with-boss` 增加仅在存在 `GEEKGEEKRUN_SIMULATION_PROGRESS_URL` 时启用的进度计数器与上报器：列表批次请求前/后、详情判定前后更新六项计数，维护「该职位是否发起过新请求」集合并按 250ms 节流上报；上报失败只记日志；验证：新增单测覆盖列表批次、详情缓存/全新、失败不中断、真实运行不上报，且断言两个不变量
 - [x] 2.7 在 `packages/mock-boss-site/src/components/PageJobsMain.vue`：从查询参数初始化 `simulationRunning`，`mounted()` 在 `live=1` 时立即 `loadPreview()`；`simulationRunning` 时渲染只读进度视图，否则渲染现有可交互浮窗；进度视图容器设 `pointer-events: none` 与 `opacity: 0.75`，按「AI评估」标题、两行两列计数、分隔线、缓存/全新计数布局，不渲染任何按钮或开关；验证：`pnpm --filter mock-boss-site verify:ai-verification-ui`（或新增契约用例）断言两种形态切换与卡片结果仍可见。偏离：类名用 `.ai-run-progress`——既有 `.ai-verify-progress` 是手动评估的进度文字，避免样式冲突
@@ -20,8 +20,8 @@
 
 - [x] 3.1 抽出可单测的 `simulate-run-guard.ts`（渲染层），提供 `checkLlmConfigOrGuide(invoke, confirm)`：调用 `check-if-llm-config-list-valid`；`CANNOT_FIND_VALID_CONFIG` 时弹「大模型配置不存在或者包含无效配置…」，确认后 `invoke('llm-config')` 并返回 `false`，取消也返回 `false`；其他异常提示「大模型配置检查未通过，请重试」并返回 `false`；验证：新增 Vitest 用例覆盖有效、无效后确认、无效后取消、检查异常四种分支
 - [x] 3.2 在同一模块提供 `confirmLlmQuota(confirm)`：`ElMessageBox.confirm` 使用「取消运行」/「我已了解额度会被消耗，请继续运行」（primary）、`type: 'warning'`、`closeOnClickModal: false`、`closeOnPressEscape: false`，正文说明会消耗真实额度并补充命中缓存不重复请求模型；验证：Vitest 断言选项与文案，取消返回 `false`、确认返回 `true`
-- [x] 3.3 在 `GeekAutoStartChatWithBoss/index.vue` 的 `handleSimulateRun` 接入顺序：表单校验 → （仅 AI 模式）LLM 校验 → 额度确认 → 打开预览（带 `simulate` 标记）→ 启动 worker；正则模式跳过前两项；已在运行时沿用「任务已在运行中」提示并返回；验证：`simulate-run-guard.test.ts` 覆盖配置分支与额度分支，定向 E2E 覆盖「取消不打开预览 / 确认后才打开预览」。偏离：未单独为 `index.vue` 写 mock IPC 的组件测试（组件过大），顺序由 E2E 断言
-- [x] 3.4 补 E2E（定向 `-g`，不跑全量）：AI 模式 + 无效 `llm.json` → 出现配置引导，确认后打开 LLM 配置窗口且无 worker 启动；AI 模式 + 有效配置 → 出现额度确认，取消后无预览窗口；确认后预览窗口出现；验证：`build:unpack` 后 `-g "模拟运行："` 2 passed（模型配置无效引导 / 额度确认取消与确认后打开预览）
+- [x] 3.3 在 `GeekAutoStartChatWithBoss/index.vue` 的 `handleSimulateRun` 接入顺序：表单校验 → （仅 AI 模式）LLM 校验 → 额度确认 → 启动 worker；正则模式跳过前两项；已在运行时沿用「任务已在运行中」提示并返回。rebase 后对齐主分支：模拟入口不自动打开预览，预览由「测试筛选条件」单独打开；验证：`simulate-run-guard.test.ts` 覆盖配置分支与额度分支，定向 E2E 覆盖「取消不启动 / 确认后启动且不自动打开预览」
+- [x] 3.4 补 E2E（定向 `-g`，不跑全量）：AI 模式 + 无效 `llm.json` → 出现配置引导，确认后打开 LLM 配置窗口且无 worker 启动；AI 模式 + 有效配置 → 出现额度确认，取消后无预览窗口；确认后启动 worker、不自动打开预览。rebase 后按主分支行为调整；验证：`build:unpack` 后 `-g "模拟运行："` 2 passed
 
 ## 4. 缓存不跳过页面操作的验证
 
@@ -29,6 +29,7 @@
 - [x] 4.2 在 `packages/geek-auto-start-chat-with-boss` 的缓存包装层测试中补断言：`skipCacheRead` 只影响是否查缓存，不影响页面操作控制流所需的判定结构；验证：`pnpm exec vitest run packages/geek-auto-start-chat-with-boss/llm-job-filter-cache.test.mjs` 通过
 - [x] 4.3 在 `llm-job-filter-cache.mjs` / `index.mjs` 的缓存接入处补注释，说明「缓存只替换模型调用，不跳过列表/详情/开聊/标记」；验证：注释与 `openspec/specs/auto-chat-core` 的 requirement 一致，类型检查与 lint 通过
 - [x] 4.4 更新 `packages/mock-boss-site/README.md`：运行快照、运行态与进度端点、运行期只读进度浮窗（不拦截点击、75% 透明度、六项计数）、启动前校验与额度确认、缓存页面操作边界；验证：文档中的命令与脚本名可执行，`pnpm --filter mock-boss-site smoke` 通过
+- [x] 4.5 rebase 到最新 `feat/nsis-modern-ui` 后发现：mock 详情是吸顶内部滚动区，开聊按钮可能被 puppeteer 默认滚动落到职位卡片上，导致偶发 30s 超时。点击前显式把详情滚回顶部并对按钮 `scrollIntoView({ block: 'center' })`；验证：`pnpm --filter mock-boss-site verify:ai-cache-page-ops` 不再超时，2 次开聊 + 1 次标记均发生
 
 ## 5. 回归与验收
 

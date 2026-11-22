@@ -2,7 +2,7 @@
 
 「用当前配置模拟运行」已经能在 mock 站点上跑完整脚本并复用 AI 评估缓存，但运行期边界和启动前校验仍是空白：
 
-- AI 模拟运行会先打开 mock 预览页，左下角「AI 评估」浮窗在运行期间仍可操作，用户可能在脚本运行的同时手动发起评估，与脚本的缓存写入、卡片状态互相干扰；同时浮窗会拦截页面点击，可能挡住脚本自己的操作；
+- AI 模拟运行期间，通过「测试筛选条件」打开的 mock 预览页左下角「AI 评估」浮窗仍可操作，用户可能在脚本运行的同时手动发起评估，与脚本的缓存写入、卡片状态互相干扰；同时浮窗会拦截页面点击，可能挡住脚本自己的操作；
 - LLM 调用由脚本自动发起，但界面上看不到「还有多少没评估、当前在评多少」，用户无法判断运行进度；
 - 预览页与 worker 共用同一份临时 `boss.json` 覆盖文件，运行中修改配置页会改写它；worker 一旦被守护进程重启，第二次启动会读到新条件，「当次运行」不再隔离；
 - 入口点击后没有任何模型额度提示，也不校验 LLM 配置：用户可能在不知情的情况下消耗真实额度，或者等脚本跑起来才因为「没有可用大语言模型」失败。
@@ -34,7 +34,7 @@
 ## Impact
 
 - **ui 主进程**：`features/mock-preview.ts` 拆分「预览配置」与「运行配置快照」，新增模拟运行状态的上报与清理；`features/mock-preview-launch.ts` 注入运行快照路径；`flow/OPEN_SETTING_WINDOW/ipc/index.ts` 在 worker 启动/退出（含自动重启）时维护运行态。
-- **ui 渲染层**：`GeekAutoStartChatWithBoss/index.vue` 的 `handleSimulateRun` 增加 LLM 配置校验、配置引导与额度确认；`mock-preview:open` 支持以「模拟运行」模式打开预览。
+- **ui 渲染层**：`GeekAutoStartChatWithBoss/index.vue` 的 `handleSimulateRun` 增加 LLM 配置校验、配置引导与额度确认；`mock-preview:open` 支持可选的运行态标记；默认模拟入口不自动打开预览，运行状态由服务端轮询获取。
 - **mock-boss-site**：`server/mock-api-plugin.mjs` 新增模拟运行状态端点、进度接收端点，并在 `/mock/filter-preview` 暴露运行态与进度；`server/filter-preview.mjs` 在运行期间读取运行快照；`PageJobsMain.vue` 依据运行态在「可交互浮窗」与「只读进度视图」之间切换，并立即拉取一次预览状态。
 - **核心脚本**：`packages/geek-auto-start-chat-with-boss/index.mjs` 的缓存接入保持不变；新增仅在模拟运行启用的进度上报（列表批次与详情判定后更新计数），补充「缓存命中不影响页面操作」的验证。
 - **测试**：预览契约脚本覆盖进度视图的布局、`pointer-events: none`、75% 透明度、计数更新与运行结束后恢复；渲染层单测覆盖配置无效、用户取消、确认后启动；E2E 覆盖入口弹窗、配置引导与运行期进度；缓存全命中时断言列表/详情/开聊/标记仍各发生一次。
