@@ -222,7 +222,7 @@
     </div>
 
     <div
-      v-if="aiMode"
+      v-if="aiMode && !preview.simulationRunning"
       class="ai-verify-toolbar"
       :class="{ 'is-collapsed': verifyPanelCollapsed }"
     >
@@ -272,6 +272,26 @@
         <div v-if="verificationError" class="ai-verify-banner ai-verify-error">
           {{ verificationError }}
         </div>
+      </div>
+    </div>
+
+    <!-- 模拟运行期间只读：不渲染任何交互控件，点击穿透，避免挡住脚本自己的操作 -->
+    <div
+      v-if="aiMode && preview.simulationRunning"
+      class="ai-run-progress"
+      aria-live="polite"
+    >
+      <div class="ai-run-progress-title">AI评估</div>
+      <div class="ai-run-progress-grid">
+        <span>正在评估 {{ progressCounts.evaluating }} 个</span>
+        <span>待评估 {{ progressCounts.pending }} 个</span>
+        <span>已完成 {{ progressCounts.completed }} 个</span>
+        <span>共 {{ progressCounts.total }} 个</span>
+      </div>
+      <div class="ai-run-progress-divider"></div>
+      <div class="ai-run-progress-grid">
+        <span>来自缓存 {{ progressCounts.cached }} 个</span>
+        <span>全新评估 {{ progressCounts.fresh }} 个</span>
       </div>
     </div>
 
@@ -439,8 +459,14 @@ export default {
         mode: 'regex',
         filters: { expectCompanies: [], blockCompanyNameRegExpStr: '' },
         previews: {},
-        aiVerification: null
+        aiVerification: null,
+        simulationRunning: false,
+        simulationProgress: null
       },
+      /** URL 带 simulate=1：首屏按运行中渲染，避免先闪一下可交互浮窗 */
+      simulateRequested: false,
+      simulationSeenRunning: false,
+      simulateStartTimer: null,
       selectedJobIds: [],
       verifyPanelCollapsed: false,
       useCacheForVerification: true,
@@ -464,6 +490,17 @@ export default {
     },
     aiMode() {
       return this.preview.mode === 'ai'
+    },
+    progressCounts() {
+      const progress = this.preview.simulationProgress ?? {}
+      return {
+        evaluating: Number(progress.evaluating) || 0,
+        pending: Number(progress.pending) || 0,
+        completed: Number(progress.completed) || 0,
+        total: Number(progress.total) || 0,
+        cached: Number(progress.cached) || 0,
+        fresh: Number(progress.fresh) || 0
+      }
     },
     selectedCount() {
       return this.selectedJobIds.length
@@ -498,8 +535,23 @@ export default {
     this.$nextTick(this.setupStickyBarObserver)
     this.loadUserInfo()
     this.loadList({ reset: true })
+    const params = new URLSearchParams(window.location.search)
+    // 模拟运行窗口带 ?simulate=1：主进程置运行态前先按运行中渲染，避免闪一下工具栏。
+    // 10 秒内仍未看到服务端运行态（启动失败等）就放弃，避免永远停在进度视图。
+    if (params.get('simulate') === '1') {
+      this.simulateRequested = true
+      this.preview.simulationRunning = true
+      this.simulateStartTimer = window.setTimeout(() => {
+        this.simulateStartTimer = null
+        if (!this.simulationSeenRunning) {
+          this.simulateRequested = false
+          this.loadPreview()
+        }
+      }, 10_000)
+    }
     // 配置页打开的预览窗口带 ?live=1：轮询筛选预览，表单改动无需手动刷新
-    if (new URLSearchParams(window.location.search).get('live') === '1') {
+    if (params.get('live') === '1') {
+      this.loadPreview()
       this.previewTimer = window.setInterval(() => this.loadPreview(), 1000)
     }
   },
@@ -510,6 +562,10 @@ export default {
     if (this.previewTimer) {
       window.clearInterval(this.previewTimer)
       this.previewTimer = null
+    }
+    if (this.simulateStartTimer) {
+      window.clearTimeout(this.simulateStartTimer)
+      this.simulateStartTimer = null
     }
   },
   methods: {
@@ -561,11 +617,34 @@ export default {
         }
         this.lastPromptHash = nextPromptHash
         this.lastAiStateCount = nextAiStateCount
+        const serverRunning = data?.simulationRunning === true
+        if (serverRunning) this.simulationSeenRunning = true
+        // 一旦服务端确认运行态，就把 URL 的一次性启动标记去掉：
+        // 之后刷新页面若运行已结束，不会又把进度视图当成「即将启动」。
+        if (serverRunning && this.simulateRequested) {
+          this.simulateRequested = false
+          if (this.simulateStartTimer) {
+            window.clearTimeout(this.simulateStartTimer)
+            this.simulateStartTimer = null
+          }
+          try {
+            const nextUrl = new URL(window.location.href)
+            nextUrl.searchParams.delete('simulate')
+            window.history.replaceState(null, '', nextUrl.toString())
+          } catch {
+            // 仅影响刷新后的初始形态，忽略即可
+          }
+        }
         this.preview = {
           mode: data?.mode === 'ai' ? 'ai' : 'regex',
           filters: data?.filters ?? { expectCompanies: [], blockCompanyNameRegExpStr: '' },
           previews: data?.previews ?? {},
-          aiVerification
+          aiVerification,
+          // 服务端还没置运行态时，保留 URL 的「即将运行」判断；一旦看到过运行态，
+          // 后续 false 就是真的结束，恢复可交互浮窗。
+          simulationRunning:
+            serverRunning || (this.simulateRequested && !this.simulationSeenRunning),
+          simulationProgress: data?.simulationProgress ?? null
         }
       } catch (err) {
         console.error('[mock-boss] 筛选预览加载失败', err)

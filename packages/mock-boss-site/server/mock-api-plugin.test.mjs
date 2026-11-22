@@ -1,10 +1,13 @@
 import http from 'node:http'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createMockApiHandler } from './mock-api-plugin.mjs'
+import { resetSimulationProgress, setSimulationRunning } from './simulation-state.mjs'
 
 let server = null
 
 afterEach(async () => {
+  setSimulationRunning(false)
+  resetSimulationProgress()
   if (!server) return
   await new Promise((resolve) => server.close(resolve))
   server = null
@@ -172,6 +175,81 @@ describe('mock API handler', () => {
       mode: 'ai',
       jobs: {}
     })
+  })
+
+  it('模拟运行状态默认关闭，可由主进程置真/置假', async () => {
+    const baseUrl = await startServer(createHandler())
+    const initial = await requestJson(baseUrl, '/mock/filter-preview')
+    expect(initial.json.zpData.simulationRunning).toBe(false)
+
+    const started = await requestJson(baseUrl, '/mock/simulation-state', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ running: true })
+    })
+    expect(started.status).toBe(200)
+    expect(started.json.zpData.running).toBe(true)
+
+    const running = await requestJson(baseUrl, '/mock/filter-preview')
+    expect(running.json.zpData.simulationRunning).toBe(true)
+
+    const stopped = await requestJson(baseUrl, '/mock/simulation-state', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ running: false })
+    })
+    expect(stopped.status).toBe(200)
+    expect(stopped.json.zpData.running).toBe(false)
+  })
+
+  it('非法的模拟运行状态请求返回 400', async () => {
+    const baseUrl = await startServer(createHandler())
+    const result = await requestJson(baseUrl, '/mock/simulation-state', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ running: 'yes' })
+    })
+    expect(result.status).toBe(400)
+  })
+
+  it('接收并回显满足不变量的评估进度', async () => {
+    const baseUrl = await startServer(createHandler())
+    await requestJson(baseUrl, '/mock/simulation-state', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ running: true })
+    })
+    const progress = { evaluating: 2, pending: 3, completed: 5, total: 10, cached: 2, fresh: 3 }
+    const posted = await requestJson(baseUrl, '/mock/simulation-progress', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(progress)
+    })
+    expect(posted.status).toBe(200)
+    expect(posted.json.zpData).toEqual(progress)
+
+    const preview = await requestJson(baseUrl, '/mock/filter-preview')
+    expect(preview.json.zpData.simulationProgress).toEqual(progress)
+    const state = await requestJson(baseUrl, '/mock/state')
+    expect(state.json.simulationProgress).toEqual(progress)
+  })
+
+  it('拒绝负数、缺字段与不变量不成立的进度', async () => {
+    const baseUrl = await startServer(createHandler())
+    const invalidList = [
+      { evaluating: -1, pending: 0, completed: 1, total: 1, cached: 1, fresh: 0 },
+      { evaluating: 0, pending: 0, completed: 0, total: 0, cached: 0 },
+      { evaluating: 1, pending: 0, completed: 1, total: 1, cached: 1, fresh: 0 },
+      { evaluating: 0, pending: 0, completed: 2, total: 1, cached: 2, fresh: 0 }
+    ]
+    for (const progress of invalidList) {
+      const result = await requestJson(baseUrl, '/mock/simulation-progress', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(progress)
+      })
+      expect(result.status).toBe(400)
+    }
   })
 
   it('保留 mock 状态与 wapi 端点', async () => {

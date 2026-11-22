@@ -153,6 +153,7 @@ describe('classifyJobListWithCache', () => {
     expect(requests).toHaveLength(1)
     expect(result.cachedCount).toBe(1)
     expect(result.requestedCount).toBe(1)
+    expect(result.sources).toEqual(['cache', 'fresh'])
     expect(result.decisions[0]).toMatchObject({ status: 'mismatch', matchScore: 20 })
     expect(result.decisions[1]).toMatchObject({ status: 'match', matchScore: 80 })
     expect(cache.calls.putMany).toHaveLength(1)
@@ -173,6 +174,7 @@ describe('classifyJobListWithCache', () => {
     })
     expect(requests).toHaveLength(0)
     expect(result).toMatchObject({ cachedCount: 2, requestedCount: 0 })
+    expect(result.sources).toEqual(['cache', 'cache'])
     expect(cache.calls.putMany).toHaveLength(0)
   })
 
@@ -211,6 +213,7 @@ describe('classifyJobListWithCache', () => {
     expect(cache.calls.getMany).toHaveLength(0)
     expect(requests).toHaveLength(1)
     expect(result).toMatchObject({ cachedCount: 0, requestedCount: 2 })
+    expect(result.sources).toEqual(['fresh', 'fresh'])
     expect(cache.calls.putMany).toHaveLength(1)
     expect(cache.calls.putMany[0]).toHaveLength(2)
     // 新结果覆盖旧缓存

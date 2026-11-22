@@ -8,14 +8,19 @@ import { runCommon } from './run-common'
 import { buildBossConfigFromPayload } from './boss-config-from-ui'
 import {
   buildMockServerLaunch,
+  buildPreviewWindowUrl,
   buildSimulationExtraEnv,
   resolveMockPackageDirFrom
 } from './mock-preview-launch'
+import { createMockRunStateClient } from './mock-preview-run-state'
 
 type MockServer = {
   baseUrl: string
   port: number
+  /** 预览页读的配置：跟随配置页表单变化 */
   configPath: string
+  /** 模拟运行的不可变快照：worker 与运行期预览都读它 */
+  runConfigPath: string
   tempDir: string
   child: ChildProcess
   logs: string[]
@@ -23,6 +28,9 @@ type MockServer = {
 
 let mockServer: MockServer | null = null
 let previewWindow: BrowserWindow | null = null
+const mockRunState = createMockRunStateClient({
+  getBaseUrl: () => mockServer?.baseUrl ?? null
+})
 
 function resolveMockPackageDir(): string | null {
   return resolveMockPackageDirFrom({
@@ -54,10 +62,23 @@ function getFreePort(): Promise<number> {
   })
 }
 
-function writePreviewConfig(configPath: string, payload: Record<string, unknown>): void {
+function writeBossConfigFile(configPath: string, payload: Record<string, unknown>): void {
   const config = buildBossConfigFromPayload(payload)
   fs.mkdirSync(path.dirname(configPath), { recursive: true })
   fs.writeFileSync(configPath, JSON.stringify(config, null, 2))
+}
+
+function writePreviewConfig(configPath: string, payload: Record<string, unknown>): void {
+  writeBossConfigFile(configPath, payload)
+}
+
+function writeRunConfigSnapshot(configPath: string, payload: Record<string, unknown>): void {
+  writeBossConfigFile(configPath, payload)
+}
+
+/** worker 退出时恢复预览页；守护进程自动重启时保持运行态。 */
+export function notifySimulationWorkerExited(message?: { restarting?: boolean }): void {
+  mockRunState.notifyWorkerExited(message)
 }
 
 async function stopProcessTree(child: ChildProcess): Promise<void> {
@@ -134,6 +155,7 @@ async function ensureMockServer(payload: Record<string, unknown>): Promise<MockS
   }
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ggr-mock-preview-'))
   const configPath = path.join(tempDir, 'boss.json')
+  const runConfigPath = path.join(tempDir, 'run-boss.json')
   writePreviewConfig(configPath, payload)
 
   const port = await getFreePort()
@@ -143,7 +165,8 @@ async function ensureMockServer(payload: Record<string, unknown>): Promise<MockS
     isPackaged: app.isPackaged,
     mockPackageDir,
     port,
-    configPath
+    configPath,
+    runConfigPath
   })
 
   const child = spawn(launch.command, launch.args, {
@@ -169,18 +192,22 @@ async function ensureMockServer(payload: Record<string, unknown>): Promise<MockS
     )
   }
 
-  mockServer = { baseUrl, port, configPath, tempDir, child, logs }
+  mockServer = { baseUrl, port, configPath, runConfigPath, tempDir, child, logs }
   return mockServer
 }
 
-export async function openMockPreviewWindow(payload: Record<string, unknown>): Promise<void> {
+export async function openMockPreviewWindow(
+  payload: Record<string, unknown>,
+  options: { simulate?: boolean } = {}
+): Promise<void> {
   if (!isMockPreviewSupported()) {
     throw new Error('该功能仅在开发环境可用（未找到 mock-boss-site）')
   }
   const server = await ensureMockServer(payload)
+  const url = buildPreviewWindowUrl(server.baseUrl, { simulate: options.simulate === true })
 
   if (previewWindow && !previewWindow.isDestroyed()) {
-    previewWindow.webContents.reload()
+    await previewWindow.loadURL(url)
     previewWindow.show()
     previewWindow.focus()
     return
@@ -199,7 +226,7 @@ export async function openMockPreviewWindow(payload: Record<string, unknown>): P
   previewWindow.on('closed', () => {
     previewWindow = null
   })
-  await previewWindow.loadURL(`${server.baseUrl}/web/geek/jobs?live=1`)
+  await previewWindow.loadURL(url)
 }
 
 /** 配置页改动时调用；预览页会轮询 /mock/filter-preview 自动刷新。 */
@@ -216,16 +243,28 @@ export async function startMockSimulation(
     throw new Error('该功能仅在开发环境可用（未找到 mock-boss-site）')
   }
   const server = await ensureMockServer(payload)
+  // 预览表单立即跟随当前配置；worker 读的快照要等确认没有同名任务后再写，
+  // 否则第二次点击会把正在运行实例的快照覆盖掉。
   writePreviewConfig(server.configPath, payload)
 
-  return runCommon({
-    mode: 'geekAutoStartWithBossMain',
-    createRunRecord: false,
-    extraEnv: buildSimulationExtraEnv({
-      baseUrl: server.baseUrl,
-      configPath: server.configPath
+  try {
+    return await runCommon({
+      mode: 'geekAutoStartWithBossMain',
+      createRunRecord: false,
+      extraEnv: buildSimulationExtraEnv({
+        baseUrl: server.baseUrl,
+        runConfigPath: server.runConfigPath
+      }),
+      beforeStart: async () => {
+        writeRunConfigSnapshot(server.runConfigPath, payload)
+        await mockRunState.setRunning(true)
+      }
     })
-  })
+  } catch (err) {
+    // 启动失败时把预览从运行态恢复，避免进度视图一直挂着
+    await mockRunState.setRunning(false)
+    throw err
+  }
 }
 
 app.on('before-quit', () => {

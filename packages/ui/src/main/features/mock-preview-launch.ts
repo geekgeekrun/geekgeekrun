@@ -34,20 +34,31 @@ export function resolveMockPackageDirFrom({
 
 export function buildSimulationExtraEnv({
   baseUrl,
-  configPath,
+  runConfigPath,
   cacheEnabled = true
 }: {
   baseUrl: string
-  configPath: string
+  /** 点击「用当前配置模拟运行」时生成的不可变快照，worker 只读它 */
+  runConfigPath: string
   cacheEnabled?: boolean
 }): Record<string, string> {
   return {
     GEEKGEEKRUN_MOCK_BOSS_URL: baseUrl,
-    GEEKGEEKRUN_BOSS_CONFIG_OVERRIDE: configPath,
+    GEEKGEEKRUN_BOSS_CONFIG_OVERRIDE: runConfigPath,
+    // 只有模拟运行会注入：worker 据此上报只读进度浮窗需要的计数
+    GEEKGEEKRUN_SIMULATION_PROGRESS_URL: `${baseUrl}/mock/simulation-progress`,
     GEEKGEEKRUN_DRY_RUN: '1',
     GEEKGEEKRUN_SKIP_LOGIN_CHECK: '1',
     ...(cacheEnabled ? { GEEKGEEKRUN_AI_FILTER_CACHE: 'readwrite' } : {})
   }
+}
+
+/** 预览窗口 URL；simulate=1 让页面在首次轮询前就按「运行中」渲染只读进度。 */
+export function buildPreviewWindowUrl(
+  baseUrl: string,
+  { simulate = false }: { simulate?: boolean } = {}
+): string {
+  return `${baseUrl}/web/geek/jobs?live=1${simulate ? '&simulate=1' : ''}`
 }
 
 export function buildMockServerLaunch({
@@ -55,6 +66,7 @@ export function buildMockServerLaunch({
   mockPackageDir,
   port,
   configPath,
+  runConfigPath,
   execPath = process.execPath,
   baseEnv = process.env
 }: {
@@ -62,6 +74,7 @@ export function buildMockServerLaunch({
   mockPackageDir: string
   port: number
   configPath: string
+  runConfigPath: string
   execPath?: string
   baseEnv?: NodeJS.ProcessEnv
 }): { command: string; args: string[]; env: NodeJS.ProcessEnv } {
@@ -69,6 +82,7 @@ export function buildMockServerLaunch({
     ...baseEnv,
     ELECTRON_RUN_AS_NODE: '1',
     MOCK_BOSS_CONFIG: configPath,
+    MOCK_RUN_CONFIG: runConfigPath,
     // 「测试筛选条件」一页最多加载 500 个职位（mock 读库默认只取 300）
     MOCK_JOBS_COUNT: '500'
   }

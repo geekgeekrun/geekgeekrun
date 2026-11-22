@@ -74,6 +74,7 @@ import {
   classifyJobDetailWithCache,
   classifyJobListWithCache
 } from './llm-job-filter-cache.mjs'
+import { createSimulationProgressReporter } from './simulation-progress.mjs'
 import {
   NOT_SUIT_CONDITION_REASON_MAP,
   buildNotSuitConditionMap,
@@ -435,6 +436,11 @@ const isAiFilterVerificationCacheOn = isAiFilterVerificationCacheEnabled()
 const aiFilterVerificationCacheClient = isAiFilterVerificationCacheOn
   ? createAiFilterVerificationCacheClient()
   : null
+/**
+ * 模拟运行的只读进度上报。未注入 `GEEKGEEKRUN_SIMULATION_PROGRESS_URL`
+ * （真实运行）时它不会发任何请求。
+ */
+const simulationProgress = createSimulationProgressReporter()
 
 /**
  * 本次运行的筛选条件快照。配置在 worker 启动时读入后不再变化，所以只构建一次；
@@ -599,6 +605,7 @@ function getLlmListNotMatchStrategy(reasonType) {
  */
 async function classifyLlmListJobs(jobs, hooks) {
   if (!isLlmJobFilterEnabled) return
+  simulationProgress.discover(jobs.map((job) => job.encryptJobId))
   const pendingJobs = pickUnanalyzedJobs(jobs, llmListAnalyzedJobIds)
   if (pendingJobs.length === 0) return
   if (!llmJobFilterConfig) {
@@ -608,15 +615,31 @@ async function classifyLlmListJobs(jobs, hooks) {
     `[llm-job-filter] 列表判定：${pendingJobs.length} 个未分析职位（列表共 ${jobs.length} 个）`
   )
   await waitForSageTimeOrJustContinue({ tag: 'beforeLlmListFilter', hooks })
-  const { decisions, cachedCount, requestedCount } = await classifyJobListWithCache({
-    llmConfig: llmJobFilterConfig,
-    prompt: jobFilterLlmPrompt,
-    jobs: pendingJobs,
-    cacheClient: aiFilterVerificationCacheClient,
-    cacheEnabled: isAiFilterVerificationCacheOn,
-    onResponse: (response) =>
-      logLlmListEvaluation(response, response.jobs ?? pendingJobs)
-  })
+  const pendingJobIds = pendingJobs.map((job) => job.encryptJobId)
+  simulationProgress.startList(pendingJobIds)
+  let listResult
+  try {
+    listResult = await classifyJobListWithCache({
+      llmConfig: llmJobFilterConfig,
+      prompt: jobFilterLlmPrompt,
+      jobs: pendingJobs,
+      cacheClient: aiFilterVerificationCacheClient,
+      cacheEnabled: isAiFilterVerificationCacheOn,
+      onResponse: (response) =>
+        logLlmListEvaluation(response, response.jobs ?? pendingJobs)
+    })
+  } catch (err) {
+    simulationProgress.abortList(pendingJobIds)
+    throw err
+  }
+  const { decisions, cachedCount, requestedCount, sources } = listResult
+  simulationProgress.finishList(
+    pendingJobs.map((job, index) => ({
+      jobId: job.encryptJobId,
+      decision: decisions[index],
+      source: sources?.[index]
+    }))
+  )
   if (isAiFilterVerificationCacheOn) {
     console.log(
       `[llm-job-filter] 列表判定完成：缓存命中 ${cachedCount}，请求模型 ${requestedCount}`
@@ -1785,23 +1808,35 @@ async function toRecommendPage (hooks) {
                       throw new LlmJobFilterError('没有可用的大语言模型配置，无法执行 AI 职位筛选')
                     }
                     await waitForSageTimeOrJustContinue({ tag: 'beforeLlmDetailFilter', hooks })
-                    const { decision: detailDecision } = await classifyJobDetailWithCache({
-                      encryptJobId: targetJobData.jobInfo?.encryptId ?? '',
-                      llmConfig: llmJobFilterConfig,
-                      prompt: jobFilterLlmPrompt,
-                      job: {
-                        company: selectedJobData?.brandName ?? '',
-                        jobName: targetJobData.jobInfo?.jobName ?? '',
-                        positionName: targetJobData.jobInfo?.positionName ?? '',
-                        postDescription: targetJobData.jobInfo?.postDescription ?? '',
-                        activeTimeDesc: targetJobData.bossInfo?.activeTimeDesc ?? '',
-                        experience: selectedJobData?.jobExperience ?? '',
-                        degree: selectedJobData?.degreeName ?? '',
-                        salary: selectedJobData?.salaryDesc ?? '',
-                        city: selectedJobData?.cityName ?? ''
-                      },
-                      cacheClient: aiFilterVerificationCacheClient,
-                      cacheEnabled: isAiFilterVerificationCacheOn
+                    const detailJobId = targetJobData.jobInfo?.encryptId ?? ''
+                    simulationProgress.startDetail(detailJobId)
+                    let detailResult
+                    try {
+                      detailResult = await classifyJobDetailWithCache({
+                        encryptJobId: detailJobId,
+                        llmConfig: llmJobFilterConfig,
+                        prompt: jobFilterLlmPrompt,
+                        job: {
+                          company: selectedJobData?.brandName ?? '',
+                          jobName: targetJobData.jobInfo?.jobName ?? '',
+                          positionName: targetJobData.jobInfo?.positionName ?? '',
+                          postDescription: targetJobData.jobInfo?.postDescription ?? '',
+                          activeTimeDesc: targetJobData.bossInfo?.activeTimeDesc ?? '',
+                          experience: selectedJobData?.jobExperience ?? '',
+                          degree: selectedJobData?.degreeName ?? '',
+                          salary: selectedJobData?.salaryDesc ?? '',
+                          city: selectedJobData?.cityName ?? ''
+                        },
+                        cacheClient: aiFilterVerificationCacheClient,
+                        cacheEnabled: isAiFilterVerificationCacheOn
+                      })
+                    } catch (err) {
+                      simulationProgress.abortDetail(detailJobId)
+                      throw err
+                    }
+                    const { decision: detailDecision } = detailResult
+                    simulationProgress.finishDetail(detailJobId, {
+                      cached: detailResult.cached === true
                     })
                     // 详情阶段的 match / mismatch 是最终判定，落一条 AI 匹配记录；
                     // unknown 只是「信息不足」，不构成判定，不落库。

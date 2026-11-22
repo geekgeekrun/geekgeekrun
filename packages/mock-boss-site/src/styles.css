@@ -1466,6 +1466,43 @@ input {
   color: #2563eb;
 }
 
+/* 模拟运行期间：只读进度视图。点击穿透，避免挡住脚本自己的列表/详情操作 */
+.ai-run-progress {
+  position: fixed;
+  left: 24px;
+  bottom: 24px;
+  z-index: 200;
+  width: 380px;
+  max-width: calc(100vw - 48px);
+  padding: 10px 14px;
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.16);
+  font-size: 13px;
+  color: #374151;
+  pointer-events: none;
+  opacity: 0.75;
+}
+
+.ai-run-progress-title {
+  margin-bottom: 8px;
+  font-weight: 600;
+  color: #111827;
+}
+
+.ai-run-progress-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 18px;
+  line-height: 1.6;
+}
+
+.ai-run-progress-divider {
+  margin: 8px 0;
+  border-top: 1px solid #e5e7eb;
+}
+
 .ai-verify-banner {
   margin: 10px 0 0;
   padding: 8px 14px;

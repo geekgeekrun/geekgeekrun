@@ -18,6 +18,7 @@ import {
   StrategyScopeOptionWhenMarkJobNotMatch
 } from '@geekgeekrun/sqlite-plugin/dist/enums.js'
 import { evaluateJobForRegexFilters } from '../../geek-auto-start-chat-with-boss/filter-evaluator.mjs'
+import { simulationState } from './simulation-state.mjs'
 import { matchesWorkExperience } from '../../geek-auto-start-chat-with-boss/work-exp-filter.mjs'
 import {
   NOT_SUIT_CONDITION_REASON_MAP,
@@ -74,7 +75,10 @@ const defaultConfigPath = path.resolve(
 )
 
 export function resolveBossConfigPath() {
-  const override = process.env.MOCK_BOSS_CONFIG?.trim()
+  // 模拟运行期间预览与 worker 共用同一份运行快照；配置页的改动只写 MOCK_BOSS_CONFIG，
+  // 不能影响当次运行，也不能让预览标签与脚本判定对不上。
+  const runOverride = simulationState.running ? process.env.MOCK_RUN_CONFIG?.trim() : ''
+  const override = runOverride || process.env.MOCK_BOSS_CONFIG?.trim()
   if (override) return override
   return path.join(resolveRuntimeHome(), 'config', 'boss.json')
 }

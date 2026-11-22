@@ -436,6 +436,20 @@ export function createAiFilterVerificationService({
       return { ok: true }
     },
 
+    /**
+     * 模拟运行优先级更高：启动时取消仍在跑的手动评估，避免两个写入方同时改缓存与预览状态。
+     */
+    cancelRunningTasks() {
+      let cancelled = 0
+      for (const task of tasks.values()) {
+        if (task.status !== 'running') continue
+        task.status = 'cancelled'
+        task.updatedAt = new Date().toISOString()
+        cancelled += 1
+      }
+      return { cancelled }
+    },
+
     async getPreviewState() {
       const context = currentContext()
       if (getDataset) {

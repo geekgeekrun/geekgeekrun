@@ -72,6 +72,20 @@ describe('runCommon —— 任务已在运行', () => {
     )
     expect(startWorkerCall).toBeUndefined()
   })
+
+  it('已有 worker 时不调用 beforeStart（不覆盖运行快照）', async () => {
+    sendToDaemon.mockImplementation(async (payload: { type: string }) => {
+      if (payload.type === 'get-status') {
+        return { workers: [{ workerId: 'auto-chat', args: ['--run-record-id=42'] }] }
+      }
+      return undefined
+    })
+    const beforeStart = vi.fn()
+
+    await runCommon({ mode: 'auto-chat', beforeStart })
+
+    expect(beforeStart).not.toHaveBeenCalled()
+  })
 })
 
 describe('runCommon —— 新任务编排', () => {
@@ -113,6 +127,25 @@ describe('runCommon —— 新任务编排', () => {
     process.env.NODE_ENV = 'production'
     await runCommon({ mode: 'auto-chat' })
     expect(ensureDaemonReady).toHaveBeenCalledTimes(1)
+  })
+
+  it('beforeStart 在 start-worker 之前执行', async () => {
+    process.env.NODE_ENV = 'production'
+    const order: string[] = []
+    sendToDaemon.mockImplementation(async (payload: { type: string }) => {
+      if (payload.type === 'get-status') return { workers: [] }
+      if (payload.type === 'start-worker') order.push('start-worker')
+      return undefined
+    })
+
+    await runCommon({
+      mode: 'auto-chat',
+      beforeStart: () => {
+        order.push('beforeStart')
+      }
+    })
+
+    expect(order).toEqual(['beforeStart', 'start-worker'])
   })
 
   it('开发模式：args 前置由 getReLaunchEntryArgs 给出的绝对入口路径', async () => {

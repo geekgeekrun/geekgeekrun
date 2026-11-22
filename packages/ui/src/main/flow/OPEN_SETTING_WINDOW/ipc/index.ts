@@ -45,6 +45,7 @@ import { writeConfig } from '../../../features/config-store'
 import { buildBossConfigFromPayload } from '../../../features/boss-config-from-ui'
 import {
   isMockPreviewSupported,
+  notifySimulationWorkerExited,
   openMockPreviewWindow,
   startMockSimulation,
   updateMockPreviewConfig
@@ -88,8 +89,8 @@ export default function initIpc() {
 
   ipcMain.handle('mock-preview:supported', () => isMockPreviewSupported())
 
-  ipcMain.handle('mock-preview:open', async (_ev, payload) => {
-    await openMockPreviewWindow(JSON.parse(payload))
+  ipcMain.handle('mock-preview:open', async (_ev, payload, options) => {
+    await openMockPreviewWindow(JSON.parse(payload), options ?? {})
   })
 
   ipcMain.handle('mock-preview:update-config', async (_ev, payload) => {
@@ -104,6 +105,7 @@ export default function initIpc() {
         return
       }
       if (message.type === 'worker-exited') {
+        notifySimulationWorkerExited(message)
         mainWindow?.webContents.send('worker-exited', message)
       }
     })

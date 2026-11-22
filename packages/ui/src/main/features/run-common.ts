@@ -8,11 +8,18 @@ import minimist from 'minimist'
 export async function runCommon({
   mode,
   extraEnv = {},
-  createRunRecord = true
+  createRunRecord = true,
+  beforeStart
 }: {
   mode: string
   extraEnv?: Record<string, string>
   createRunRecord?: boolean
+  /**
+   * 已确认没有同名 worker、即将启动时调用。
+   * 模拟运行用它在启动前写运行快照并置预览为运行态；已存在 worker 时不会调用，
+   * 避免覆盖正在跑的实例。
+   */
+  beforeStart?: () => void | Promise<void>
 }) {
   // 守护进程可能已被强杀 / 崩溃（锁文件仍指向旧端口）。启动任务前先探活并重连，
   // 否则 get-status / start-worker 都会打到死端口上，界面表现为「点了没反应」。
@@ -41,6 +48,7 @@ export async function runCommon({
       isAlreadyRunning: true
     }
   }
+  await beforeStart?.()
   // 创建运行记录改走守护进程 HTTP（P4 3.4）：此前这条唯一的写入跟着旧
   // worker_threads 读通道走，它是删除旧通道前最后一个消费方。
   const endpoint = readDaemonEndpoint()

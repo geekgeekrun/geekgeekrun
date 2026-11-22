@@ -59,7 +59,7 @@ async function writeCached(cacheClient, entries, logger) {
 /**
  * 列表阶段：缓存命中项直接复用，未命中项才送给模型；未命中结果成功后回写。
  *
- * @returns {Promise<{decisions: object[], cachedCount: number, requestedCount: number}>}
+ * @returns {Promise<{decisions: object[], cachedCount: number, requestedCount: number, sources: ('cache'|'fresh')[]}>}
  */
 export async function classifyJobListWithCache({
   jobs,
@@ -86,17 +86,25 @@ export async function classifyJobListWithCache({
       logger,
       onResponse: onResponse ? (response) => onResponse({ ...response, jobs }) : undefined
     })
-    return { decisions, cachedCount: 0, requestedCount: jobs.length }
+    // 进度展示要知道每个职位是缓存还是新请求；未开缓存时全部算新请求
+    return {
+      decisions,
+      cachedCount: 0,
+      requestedCount: jobs.length,
+      sources: jobs.map(() => 'fresh')
+    }
   }
 
   const entries = jobs.map((job) => buildListEntry({ llmConfig, prompt, job }))
   const cached = skipCacheRead ? new Map() : await readCached(cacheClient, entries, logger)
   const decisions = new Array(jobs.length)
+  const sources = new Array(jobs.length)
   const uncached = []
   jobs.forEach((job, index) => {
     const entry = entries[index]
     if (cached.has(entry.cacheKey)) {
       decisions[index] = cached.get(entry.cacheKey)
+      sources[index] = 'cache'
     } else {
       uncached.push({ job, index, entry })
     }
@@ -120,6 +128,7 @@ export async function classifyJobListWithCache({
     uncached.forEach((item, freshIndex) => {
       const decision = fresh[freshIndex]
       decisions[item.index] = decision
+      sources[item.index] = 'fresh'
       writeEntries.push(
         buildVerificationCacheEntry({
           stage: 'list',
@@ -137,7 +146,8 @@ export async function classifyJobListWithCache({
   return {
     decisions,
     cachedCount: jobs.length - uncached.length,
-    requestedCount: uncached.length
+    requestedCount: uncached.length,
+    sources
   }
 }
 

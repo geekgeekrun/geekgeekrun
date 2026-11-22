@@ -2,6 +2,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   buildMockServerLaunch,
+  buildPreviewWindowUrl,
   buildSimulationExtraEnv,
   resolveMockPackageDirFrom
 } from './mock-preview-launch'
@@ -75,6 +76,7 @@ describe('buildMockServerLaunch', () => {
       mockPackageDir,
       port: 51234,
       configPath: path.join('C:', 'tmp', 'boss.json'),
+      runConfigPath: path.join('C:', 'tmp', 'run-boss.json'),
       execPath: 'electron.exe',
       baseEnv: { GEEKGEEKRUN_HOME: 'C:/runtime' }
     })
@@ -85,6 +87,7 @@ describe('buildMockServerLaunch', () => {
     expect(launch.env).toMatchObject({
       ELECTRON_RUN_AS_NODE: '1',
       MOCK_BOSS_CONFIG: path.join('C:', 'tmp', 'boss.json'),
+      MOCK_RUN_CONFIG: path.join('C:', 'tmp', 'run-boss.json'),
       MOCK_JOBS_COUNT: '500',
       PORT: '51234',
       MOCK_STATIC_DIR: path.join(mockPackageDir, 'dist'),
@@ -99,6 +102,7 @@ describe('buildMockServerLaunch', () => {
       mockPackageDir,
       port: 5180,
       configPath: path.join('C:', 'tmp', 'boss.json'),
+      runConfigPath: path.join('C:', 'tmp', 'run-boss.json'),
       execPath: 'electron.exe',
       baseEnv: {}
     })
@@ -108,19 +112,22 @@ describe('buildMockServerLaunch', () => {
     expect(launch.args).toContain('5180')
     expect(launch.env.PORT).toBeUndefined()
     expect(launch.env.MOCK_STATIC_DIR).toBeUndefined()
+    expect(launch.env.MOCK_RUN_CONFIG).toBe(path.join('C:', 'tmp', 'run-boss.json'))
   })
 })
 
 describe('buildSimulationExtraEnv', () => {
-  it('模拟运行注入缓存开关与 mock 目标', () => {
+  it('模拟运行注入缓存开关、运行快照与进度上报地址', () => {
     expect(
       buildSimulationExtraEnv({
         baseUrl: 'http://127.0.0.1:5180',
-        configPath: 'C:/tmp/boss.json'
+        runConfigPath: 'C:/tmp/run-boss.json'
       })
     ).toEqual({
       GEEKGEEKRUN_MOCK_BOSS_URL: 'http://127.0.0.1:5180',
-      GEEKGEEKRUN_BOSS_CONFIG_OVERRIDE: 'C:/tmp/boss.json',
+      GEEKGEEKRUN_BOSS_CONFIG_OVERRIDE: 'C:/tmp/run-boss.json',
+      GEEKGEEKRUN_SIMULATION_PROGRESS_URL:
+        'http://127.0.0.1:5180/mock/simulation-progress',
       GEEKGEEKRUN_DRY_RUN: '1',
       GEEKGEEKRUN_SKIP_LOGIN_CHECK: '1',
       GEEKGEEKRUN_AI_FILTER_CACHE: 'readwrite'
@@ -131,9 +138,32 @@ describe('buildSimulationExtraEnv', () => {
     expect(
       buildSimulationExtraEnv({
         baseUrl: 'http://127.0.0.1:5180',
-        configPath: 'C:/tmp/boss.json',
+        runConfigPath: 'C:/tmp/run-boss.json',
         cacheEnabled: false
       })
     ).not.toHaveProperty('GEEKGEEKRUN_AI_FILTER_CACHE')
+  })
+
+  it('运行快照与预览配置不是同一个路径', () => {
+    expect(
+      buildSimulationExtraEnv({
+        baseUrl: 'http://127.0.0.1:5180',
+        runConfigPath: 'C:/tmp/run-boss.json'
+      }).GEEKGEEKRUN_BOSS_CONFIG_OVERRIDE
+    ).not.toBe('C:/tmp/boss.json')
+  })
+})
+
+describe('buildPreviewWindowUrl', () => {
+  it('普通预览不带运行标记', () => {
+    expect(buildPreviewWindowUrl('http://127.0.0.1:5180')).toBe(
+      'http://127.0.0.1:5180/web/geek/jobs?live=1'
+    )
+  })
+
+  it('模拟运行带 simulate=1，首屏即按运行中渲染', () => {
+    expect(buildPreviewWindowUrl('http://127.0.0.1:5180', { simulate: true })).toBe(
+      'http://127.0.0.1:5180/web/geek/jobs?live=1&simulate=1'
+    )
   })
 })

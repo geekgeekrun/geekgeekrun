@@ -11,6 +11,12 @@ import {
   readBossConfig
 } from './filter-preview.mjs'
 import { createAiFilterVerificationService } from './ai-filter-verification.mjs'
+import {
+  resetSimulationProgress,
+  setSimulationProgress,
+  setSimulationRunning,
+  simulationState
+} from './simulation-state.mjs'
 
 const DEFAULT_PAGE_SIZE = 10
 const RESPONSE_DELAY_MS = 120
@@ -18,7 +24,9 @@ const MAX_BODY_BYTES = 1024 * 1024
 
 const runtimeState = {
   chatRequests: [],
-  notSuitRequests: 0
+  notSuitRequests: 0,
+  /** 脚本实际打开过的职位详情 id；验收「缓存命中仍会打开详情」用 */
+  detailRequests: []
 }
 
 const AI_ERROR_MESSAGES = {
@@ -194,6 +202,55 @@ export function createMockApiHandler({ getDataset: datasetProvider = getDataset,
       return true
     }
 
+    // ── 模拟运行状态与进度 ──────────────────────────────────────
+    // 只由 Electron 主进程与模拟 worker 调用；页面通过 /mock/filter-preview 轮询读取。
+    if (pathname === '/mock/simulation-state' && req.method === 'POST') {
+      let body
+      try {
+        body = await readJsonBody(req)
+      } catch (err) {
+        sendJson(res, 400, { code: 400, message: err instanceof Error ? err.message : String(err) })
+        return true
+      }
+      if (typeof body?.running !== 'boolean') {
+        sendJson(res, 400, { code: 400, message: 'running 必须是布尔值' })
+        return true
+      }
+      const wasRunning = simulationState.running
+      setSimulationRunning(body.running)
+      // 模拟运行开始：取消仍在跑的手动评估，避免两个写入方同时改缓存与预览状态
+      if (!wasRunning && body.running) aiVerification?.cancelRunningTasks?.()
+      sendJson(res, 200, {
+        code: 0,
+        message: 'Success',
+        zpData: {
+          running: simulationState.running,
+          progress: simulationState.progress
+        }
+      })
+      return true
+    }
+
+    if (pathname === '/mock/simulation-progress' && req.method === 'POST') {
+      let body
+      try {
+        body = await readJsonBody(req)
+      } catch (err) {
+        sendJson(res, 400, { code: 400, message: err instanceof Error ? err.message : String(err) })
+        return true
+      }
+      if (!setSimulationProgress(body)) {
+        sendJson(res, 400, {
+          code: 400,
+          message:
+            '进度必须包含非负整数 evaluating/pending/completed/total/cached/fresh，且满足 total = completed + evaluating + pending、completed = cached + fresh'
+        })
+        return true
+      }
+      sendJson(res, 200, { code: 0, message: 'Success', zpData: simulationState.progress })
+      return true
+    }
+
     // 列表卡片筛选预览：复用真实评估器，不写库
     if (pathname === '/mock/filter-preview') {
       const dataset = datasetProvider()
@@ -219,7 +276,12 @@ export function createMockApiHandler({ getDataset: datasetProvider = getDataset,
         sendJson(res, 200, {
           code: 0,
           message: 'Success',
-          zpData: { ...preview, aiVerification: aiVerificationState }
+          zpData: {
+            ...preview,
+            aiVerification: aiVerificationState,
+            simulationRunning: simulationState.running,
+            simulationProgress: simulationState.progress
+          }
         })
       } catch (err) {
         sendJson(res, 500, {
@@ -239,14 +301,21 @@ export function createMockApiHandler({ getDataset: datasetProvider = getDataset,
         error: dataset.error ?? null,
         chatRequests: runtimeState.chatRequests.length,
         notSuitRequests: runtimeState.notSuitRequests,
+        detailRequests: runtimeState.detailRequests.length,
+        detailRequestJobIds: runtimeState.detailRequests,
         lastChatJobId:
-          runtimeState.chatRequests[runtimeState.chatRequests.length - 1]?.jobId ?? null
+          runtimeState.chatRequests[runtimeState.chatRequests.length - 1]?.jobId ?? null,
+        simulationRunning: simulationState.running,
+        simulationProgress: simulationState.progress
       })
       return true
     }
     if (pathname === '/mock/reset') {
       runtimeState.chatRequests = []
       runtimeState.notSuitRequests = 0
+      runtimeState.detailRequests = []
+      setSimulationRunning(false)
+      resetSimulationProgress()
       sendJson(res, 200, { code: 0, message: 'Success', zpData: {} })
       return true
     }
@@ -322,6 +391,7 @@ export function createMockApiHandler({ getDataset: datasetProvider = getDataset,
         sendJson(res, 200, { code: 1, message: '职位不存在', zpData: null })
         return true
       }
+      runtimeState.detailRequests.push(jobId)
       withDelay(() =>
         sendJson(res, 200, { code: 0, message: 'Success', zpData: matched.detail })
       )
