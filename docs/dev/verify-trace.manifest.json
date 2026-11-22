@@ -1,0 +1,79 @@
+{
+  "name": "verify-trace",
+  "purpose": "临时诊断探针：把关键事件按 JSONL 追写到运行时目录，默认关闭",
+  "enableEnv": "GGR_VERIFY_TRACE=1",
+  "runtimeHomeEnv": "GEEKGEEKRUN_HOME",
+  "output": "<GEEKGEEKRUN_HOME>/log/verify-trace.jsonl",
+  "patch": "docs/dev/patches/verify-trace.patch",
+  "moduleTemplate": "docs/dev/verify-trace.mjs",
+  "moduleTarget": "packages/utils/verify-trace.mjs",
+  "events": [
+    "ai-preflight",
+    "ai-eval-start",
+    "ai-eval-done",
+    "preview-prompt-state",
+    "worker-llm-list",
+    "worker-llm-detail",
+    "salary-type-gate",
+    "detail-click",
+    "detail-response",
+    "chat-dialog-close",
+    "wait-timeout",
+    "prompt-preview-open",
+    "prompt-preview-apply",
+    "prompt-preview-cancel",
+    "wizard-result",
+    "wizard-cancel",
+    "rule-preview-open",
+    "rule-preview-apply",
+    "rule-preview-cancel",
+    "rule-generate-no-llm"
+  ],
+  "waitLabels": [
+    "not-suit-reasons",
+    "not-suit-save",
+    "source-switch",
+    "job-detail",
+    "chat-add-friend"
+  ],
+  "anchors": [
+    {
+      "file": "packages/geek-auto-start-chat-with-boss/index.mjs",
+      "grep": ["classifyLlmListJobs", "markJobAsNotSuitInRecommendPage", "toRecommendPage", "waitAndHandleChatSuccess"],
+      "events": [
+        "worker-llm-list",
+        "worker-llm-detail",
+        "salary-type-gate",
+        "detail-click",
+        "detail-response",
+        "chat-dialog-close",
+        "wait-timeout"
+      ]
+    },
+    {
+      "file": "packages/mock-boss-site/server/ai-filter-verification.mjs",
+      "grep": ["preflight(", "createTask(", "runTask(", "getPreviewState("],
+      "events": ["ai-preflight", "ai-eval-start", "ai-eval-done", "preview-prompt-state"]
+    },
+    {
+      "file": "packages/ui/src/main/index.ts",
+      "grep": ["ipcMain.on('verify-trace'"],
+      "events": []
+    },
+    {
+      "file": "packages/ui/src/renderer/src/features/filter-authoring/PromptAuthoringPanel.vue",
+      "grep": ["buildPrompt", "applyPreview", "openWizard", "requestRules", "applyRules"],
+      "events": [
+        "prompt-preview-open",
+        "prompt-preview-apply",
+        "prompt-preview-cancel",
+        "wizard-result",
+        "wizard-cancel",
+        "rule-preview-open",
+        "rule-preview-apply",
+        "rule-preview-cancel",
+        "rule-generate-no-llm"
+      ]
+    }
+  ]
+}

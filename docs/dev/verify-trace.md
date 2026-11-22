@@ -9,6 +9,9 @@
 默认运行时目录是 `~/.geekgeekrun`。探针**只在** `GGR_VERIFY_TRACE=1` 时生效；未设置时
 只是一次空函数调用，不影响生产行为。源码里**没有**保留这套探针。
 
+机器可读清单：[`verify-trace.manifest.json`](./verify-trace.manifest.json)（事件名、
+等待标签、各文件的函数锚点）。AI Coding 工具恢复前先读它。
+
 ## ⚠️ 补丁是快照，位置会漂移
 
 [`verify-trace.patch`](./patches/verify-trace.patch) 是按 2026-11-22 的代码上下文生成的。
@@ -30,6 +33,87 @@
    用
    `diff -u --strip-trailing-cr --label a/<path> --label b/<path> 干净版 探针版`
    重新拼出补丁，并 `git apply --check` 验证。
+
+## 给 AI Coding 工具的恢复指南
+
+如果用户要求“恢复 verify-trace 探针”，按本节执行；不要凭记忆凭行号直接改。
+
+可复制的提示词：
+
+> 请恢复 verify-trace 调试探针。先读 `docs/dev/verify-trace.md`、
+> `docs/dev/verify-trace.manifest.json`、`docs/dev/verify-trace.mjs` 和
+> `docs/dev/patches/verify-trace.patch`。优先 `git apply --3way`；若补丁因代码漂移
+> 失败，**不要**用 `--reject` 留半套，改按文档「手工补回清单」与 manifest 的
+> `anchors` 用 grep 定位函数名，先建 `packages/utils/verify-trace.mjs`，再加 import、
+> `tracedWait` 与各 `verifyTrace` 调用。只加探针，不改业务行为；`tracedWait` 的
+> promise 必须在 `click()` 之前创建。完成后按「恢复完整性自检」验证，并在调试结束
+> 后撤回探针，不要提交应用后的状态。
+
+### 执行顺序
+
+1. 读文档、manifest、模块模板、补丁。
+2. `git apply --check docs/dev/patches/verify-trace.patch`；通过则 `git apply`（或
+   `git apply --3way`）。
+3. 补丁失败时：
+   - 不要 `git apply --reject`，也不要只加一半；
+   - 把 `docs/dev/verify-trace.mjs` 复制为 `packages/utils/verify-trace.mjs`；
+   - 按 manifest 的 `anchors` 用 `grep -n "<函数名>"` 定位，逐处补 import / 辅助函数 /
+     调用（事件名与字段见「事件一览」和「手工补回清单」）；
+   - 行号会变，**函数名和注释锚点才是稳定入口**。
+4. 只改探针相关行。`git diff` 里应只有 import、`tracedWait`、`verifyTrace` 调用
+   （以及主进程 IPC 的 `verify-trace` channel）；不应出现业务逻辑变化。
+5. 跑「恢复完整性自检」。
+6. 调试完撤销：`git apply -R`，或按清单逐处删除；**不要把应用后的探针状态提交**。
+
+### 锚点（用 grep 找，不要用行号）
+
+| 文件 | grep 锚点 |
+|---|---|
+| `packages/geek-auto-start-chat-with-boss/index.mjs` | `classifyLlmListJobs`、`markJobAsNotSuitInRecommendPage`、`toRecommendPage`、`waitAndHandleChatSuccess` |
+| `packages/mock-boss-site/server/ai-filter-verification.mjs` | `preflight(`、`createTask(`、`runTask(`、`getPreviewState(` |
+| `packages/ui/src/main/index.ts` | 顶层 `ipcMain.on('verify-trace'` |
+| `PromptAuthoringPanel.vue` | `buildPrompt`、`applyPreview`、`openWizard`、`requestRules`、`applyRules` |
+
+### 恢复完整性自检
+
+```bash
+# 1) 模块存在
+test -f packages/utils/verify-trace.mjs
+
+# 2) 事件调用：与 manifest.events 对照；缺哪个补哪个
+grep -R "verifyTrace('" \
+  packages/geek-auto-start-chat-with-boss/index.mjs \
+  packages/mock-boss-site/server/ai-filter-verification.mjs \
+  packages/ui/src/renderer/src/features/filter-authoring/PromptAuthoringPanel.vue
+
+# 3) 五个等待标签都在
+grep -o "tracedWait(.\{0,40\}" packages/geek-auto-start-chat-with-boss/index.mjs
+
+# 4) 语法与静态检查
+node --check packages/geek-auto-start-chat-with-boss/index.mjs
+pnpm verify
+pnpm verify:typecheck-ratchet
+
+# 5) 重新打包并实跑：确认 JSONL 有事件、业务行为没变
+pnpm --filter geekgeekrun-ui build:unpack
+GGR_VERIFY_TRACE=1 ./packages/ui/dist/win-unpacked/geekgeekrun.exe
+grep -c '"event"' ~/.geekgeekrun/log/verify-trace.jsonl
+```
+
+### 验收标准
+
+- `packages/utils/verify-trace.mjs` 存在，且 `GGR_VERIFY_TRACE` 未设置时零副作用；
+- manifest 里的每个事件都能在对应文件中 grep 到，5 个等待标签齐全；
+- `pnpm verify` 与类型棘轮通过；打包后实跑能生成 `verify-trace.jsonl`；
+- `git diff` 无业务逻辑改动；
+- 调试结束后探针已撤回，工作区不含探针状态。
+
+### 不要做
+
+- 不要 `--reject` 后带着不完整的探针继续；
+- 不要把探针提交、不要把它留在生产分支；
+- 不要在日志里写 Prompt 正文、Cookie、密钥或模型思考内容；
+- 不要为了“让补丁好打”而移动业务代码。
 
 ## 应用与撤销
 
