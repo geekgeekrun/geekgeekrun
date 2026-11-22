@@ -226,6 +226,14 @@ const detailEntries = jobs.slice(1).map((job) =>
 
 const cacheClient = createAiFilterVerificationCacheClient({
   readEndpoint: () => readDaemonEndpointFromRuntime(runtimeDir),
+  fetchImpl: async (url, init) => {
+    const response = await fetch(url, init)
+    if (!response.ok) {
+      const body = await response.clone().text().catch(() => '')
+      console.warn('[cache]', url, response.status, body.slice(0, 1000))
+    }
+    return response
+  },
   logger: { warn: (message) => console.warn(message) }
 })
 await cacheClient.putMany([...listEntries, ...detailEntries])
@@ -285,20 +293,46 @@ hooks.pageGotten = {
 }
 hooks.newChatStartup = {
   call() {},
-  promise: async () => {
+  promise: async (payload) => {
     chats += 1
+    console.log('[hook] newChatStartup', payload?.jobInfo?.encryptId ?? '')
+  }
+}
+hooks.newChatWillStartup = {
+  call() {},
+  promise: async (payload) => {
+    const jobId = payload?.jobInfo?.encryptId ?? ''
+    console.log('[hook] newChatWillStartup', jobId)
+    try {
+      const dom = await workerPage.evaluate(() => ({
+        detailId:
+          document.querySelector('.job-detail-box')?.__vue__?.data?.jobInfo?.encryptId ?? '',
+        chatText: document
+          .querySelector('.job-detail-box .op-btn.op-btn-chat')
+          ?.innerHTML.trim(),
+        greetDialog: Boolean(document.querySelector('.greet-boss-dialog')),
+        notSuitDialog: Boolean(document.querySelector('.zp-feedback-dialog')),
+        activeCard:
+          document.querySelector('.job-card-wrap.active .job-name')?.textContent?.trim() ?? ''
+      }))
+      console.log('[dom before chat]', JSON.stringify(dom))
+    } catch (err) {
+      console.log('[dom before chat] failed', err instanceof Error ? err.message : err)
+    }
   }
 }
 hooks.jobMarkedAsNotSuit = {
   call() {},
-  promise: async () => {
+  promise: async (payload) => {
     marks += 1
+    console.log('[hook] jobMarkedAsNotSuit', payload?.jobInfo?.encryptId ?? '')
   }
 }
 hooks.jobDetailIsGetFromRecommendList = {
   call() {},
-  promise: async () => {
+  promise: async (payload) => {
     detailPayloads += 1
+    console.log('[hook] jobDetailIsGetFromRecommendList', payload?.jobInfo?.encryptId ?? '')
   }
 }
 hooks.noPositionFoundAfterTraverseAllJob = {

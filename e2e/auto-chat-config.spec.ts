@@ -2503,7 +2503,7 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     expect(titles.some((title) => title.includes('Mock BOSS'))).toBe(false)
   })
 
-  test('模拟运行：额度确认可取消；确认后打开预览', async () => {
+  test('模拟运行：额度确认可取消；确认后启动但不自动打开预览', async () => {
     await launchWithBoss(
       {
         jobFilterMatchType: 'ai',
@@ -2533,22 +2533,20 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     let titles = await Promise.all(app.windows().map((win) => win.title().catch(() => '')))
     expect(titles.some((title) => title.includes('Mock BOSS'))).toBe(false)
 
-    // 再次点击并确认额度：先打开预览，再启动 worker
-    const [previewWindow] = await Promise.all([
-      app.waitForEvent('window'),
-      (async () => {
-        await page.getByRole('button', { name: '用当前配置模拟运行' }).click()
-        const quotaDialog = page.locator('.el-message-box')
-        await expect(quotaDialog).toBeVisible({ timeout: 10_000 })
-        await quotaDialog
-          .getByRole('button', { name: '我已了解额度会被消耗，请继续运行' })
-          .click()
-      })()
-    ])
-    await previewWindow.waitForLoadState('domcontentloaded')
-    await expect(previewWindow.locator('.job-card-box').first()).toBeVisible({
-      timeout: 30_000
+    // 再次点击并确认额度：启动 worker，但不自动打开 Electron 预览
+    await page.getByRole('button', { name: '用当前配置模拟运行' }).click()
+    const quotaDialog = page.locator('.el-message-box')
+    await expect(quotaDialog).toBeVisible({ timeout: 10_000 })
+    await quotaDialog
+      .getByRole('button', { name: '我已了解额度会被消耗，请继续运行' })
+      .click()
+    await expect(page.locator('.el-overlay.running-overlay__modal')).toBeVisible({
+      timeout: 10_000
     })
-    expect(await previewWindow.title()).toContain('Mock BOSS')
+    await page.waitForTimeout(1500)
+    const titlesAfterConfirm = await Promise.all(
+      app.windows().map((win) => win.title().catch(() => ''))
+    )
+    expect(titlesAfterConfirm.some((title) => title.includes('Mock BOSS'))).toBe(false)
   })
 })

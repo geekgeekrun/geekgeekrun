@@ -206,6 +206,10 @@ test.describe('模拟运行：AI 验证缓存命中', () => {
 
     // ---- 第一次运行：缓存为空，列表 + 详情各请求一次模型 ----
     await page.getByRole('button', { name: SIMULATE_BUTTON }).click()
+    // 新增的启动前额度确认：确认后才真正启动 worker
+    await page
+      .getByRole('button', { name: '我已了解额度会被消耗，请继续运行' })
+      .click()
     await expect(page.getByRole('button', { name: STOP_BUTTON, exact: false })).toBeVisible({
       timeout: 90_000
     })
@@ -249,6 +253,9 @@ test.describe('模拟运行：AI 验证缓存命中', () => {
 
     // ---- 第二次运行：同一职位/Prompt/模型，应全部命中缓存 ----
     await page.getByRole('button', { name: SIMULATE_BUTTON }).click()
+    await page
+      .getByRole('button', { name: '我已了解额度会被消耗，请继续运行' })
+      .click()
     await expect(page.getByRole('button', { name: STOP_BUTTON, exact: false })).toBeVisible({
       timeout: 90_000
     })
