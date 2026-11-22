@@ -1,17 +1,20 @@
 ## 1. 运行配置快照与预览配置分离
 
-- [ ] 1.1 在 `packages/ui/src/main/features/mock-preview-launch.ts` 增加 `runConfigPath` / `simulationStatePath` 的纯路径构造与 `buildSimulationExtraEnv` 参数改造：worker 的 `GEEKGEEKRUN_BOSS_CONFIG_OVERRIDE` 指向运行快照，预览仍用 `MOCK_BOSS_CONFIG`；验证：更新 `mock-preview-launch.test.ts`，断言两者不是同一路径，且 `buildSimulationExtraEnv` 不再接收预览配置路径
+- [ ] 1.1 在 `packages/ui/src/main/features/mock-preview-launch.ts` 增加 `runConfigPath` 的纯路径构造与 `buildSimulationExtraEnv` 参数改造：worker 的 `GEEKGEEKRUN_BOSS_CONFIG_OVERRIDE` 指向运行快照，预览仍用 `MOCK_BOSS_CONFIG`；验证：更新 `mock-preview-launch.test.ts`，断言两者不是同一路径，且 `buildSimulationExtraEnv` 不再接收预览配置路径
 - [ ] 1.2 在 `packages/ui/src/main/features/mock-preview.ts` 的 `MockServer` 上增加 `runConfigPath`，`startMockSimulation()` 把当次 payload 写入运行快照后再注入 worker；`writePreviewConfig()` 只写预览配置；验证：新增主进程单测（mock `spawn` / `runCommon`）断言启动后两个文件内容分别为当次快照与预览表单
 - [ ] 1.3 在 `packages/mock-boss-site/server/filter-preview.mjs` 支持 `MOCK_RUN_CONFIG`：模拟运行状态为真时 `readBossConfig()` 读运行快照，否则读 `MOCK_BOSS_CONFIG`；验证：新增 `filter-preview` 单测覆盖两种状态，断言返回的 Prompt/筛选条件分别来自对应文件
-- [ ] 1.4 在 `buildMockServerLaunch()` 中把 `MOCK_RUN_CONFIG` 与运行态端点的路径/能力传给开发 Vite 与正式本地服务；验证：`mock-preview-launch.test.ts` 断言两种启动形态都带上该环境变量，`pnpm --filter mock-boss-site verify:parity` 仍通过
+- [ ] 1.4 在 `buildMockServerLaunch()` 中把 `MOCK_RUN_CONFIG` 传给开发 Vite 与正式本地服务；验证：`mock-preview-launch.test.ts` 断言两种启动形态都带上该环境变量，`pnpm --filter mock-boss-site verify:parity` 仍通过
 
-## 2. 模拟运行状态与浮窗隐藏
+## 2. 模拟运行状态、评估进度与只读浮窗
 
-- [ ] 2.1 在 `packages/mock-boss-site/server/mock-api-plugin.mjs` 的 `runtimeState` 增加 `simulationRunning`，新增 `POST /mock/simulation-state`（请求体 `{ running: boolean }`），并在 `/mock/filter-preview` 与 `/mock/state` 的响应中返回该字段；验证：`mock-api-plugin.test.mjs` 覆盖置真、置假、缺省为假与非法 body
+- [ ] 2.1 在 `packages/mock-boss-site/server/mock-api-plugin.mjs` 的 `runtimeState` 增加 `simulationRunning`，新增 `POST /mock/simulation-state`（请求体 `{ running: boolean }`，置真时清零进度），并在 `/mock/filter-preview` 与 `/mock/state` 的响应中返回该字段；验证：`mock-api-plugin.test.mjs` 覆盖置真、置假、缺省为假与非法 body
 - [ ] 2.2 在 `packages/ui/src/main/features/mock-preview.ts` 增加设置运行态的客户端函数：worker 启动成功后置真；`worker-exited` 且 `restarting !== true` 时置假；`startMockSimulation()` 返回 `isAlreadyRunning` 时不改写状态与快照；验证：主进程单测注入假 `fetch`/daemon 事件，断言状态调用次数与 `restarting` 分支
-- [ ] 2.3 让 `mock-preview:open` 支持 `{ simulate: true }` 选项，加载 `?live=1&simulate=1`；把窗口 URL 构造抽成纯函数；验证：新增/扩展主进程单测断言两种 URL，渲染层 `handleTestFilters` 仍使用默认 URL
-- [ ] 2.4 在 `packages/mock-boss-site/src/components/PageJobsMain.vue`：从查询参数初始化 `simulationRunning`，`mounted()` 在 `live=1` 时立即 `loadPreview()`，浮窗条件改为 `aiMode && !simulationRunning`，轮询结果覆盖初始值；验证：`pnpm --filter mock-boss-site verify:ai-verification-ui`（或新增契约用例）断言状态为真时 `.ai-verify-toolbar` 不存在、为假时存在；卡片结果仍可见
-- [ ] 2.5 模拟运行结束时恢复浮窗：契约脚本把状态从真改为假，断言浮窗重新出现且折叠状态保持；验证：定向运行该契约用例通过
+- [ ] 2.3 新增 `POST /mock/simulation-progress`：接收 `evaluating`、`pending`、`completed`、`total`、`cached`、`fresh` 六项计数，校验非负整数与两个不变量后存入 `runtimeState.simulationProgress`，并由 `/mock/filter-preview`、`/mock/state` 返回；验证：`mock-api-plugin.test.mjs` 覆盖合法快照、负数、缺字段、不变量不成立与非法 body
+- [ ] 2.4 让 `mock-preview:open` 支持 `{ simulate: true }` 选项，加载 `?live=1&simulate=1`；把窗口 URL 构造抽成纯函数；验证：新增/扩展主进程单测断言两种 URL，渲染层 `handleTestFilters` 仍使用默认 URL
+- [ ] 2.5 主进程注入 `GEEKGEEKRUN_SIMULATION_PROGRESS_URL=${baseUrl}/mock/simulation-progress`（仅模拟运行），并在启动时清零、退出时保留最终快照；验证：`mock-preview-launch.test.ts`/新增主进程单测断言该环境变量只出现在模拟运行
+- [ ] 2.6 在 `packages/geek-auto-start-chat-with-boss` 增加仅在存在 `GEEKGEEKRUN_SIMULATION_PROGRESS_URL` 时启用的进度计数器与上报器：列表批次请求前/后、详情判定前后更新六项计数，维护「该职位是否发起过新请求」集合并按 250ms 节流上报；上报失败只记日志；验证：新增单测覆盖列表批次、详情缓存/全新、失败不中断、真实运行不上报，且断言两个不变量
+- [ ] 2.7 在 `packages/mock-boss-site/src/components/PageJobsMain.vue`：从查询参数初始化 `simulationRunning`，`mounted()` 在 `live=1` 时立即 `loadPreview()`；`simulationRunning` 时渲染只读进度视图 `.ai-verify-progress`，否则渲染现有可交互浮窗；进度视图容器设 `pointer-events: none` 与 `opacity: 0.75`，按「AI评估」标题、两行两列计数、分隔线、缓存/全新计数布局，不渲染任何按钮或开关；验证：`pnpm --filter mock-boss-site verify:ai-verification-ui`（或新增契约用例）断言两种形态切换与卡片结果仍可见
+- [ ] 2.8 补契约用例：状态为真时只读进度视图可见且无交互控件，计算样式为 `pointer-events: none`、`opacity: 0.75`；写入一组进度后六项文案与两个不变量成立；状态改为假后恢复可交互浮窗并保留折叠状态；验证：定向运行该契约用例通过
 
 ## 3. 入口的启动前校验与额度确认
 
@@ -22,15 +25,15 @@
 
 ## 4. 缓存不跳过页面操作的验证
 
-- [ ] 4.1 在 `packages/mock-boss-site` 增加自动化验证脚本（如 `verify-ai-cache-page-ops.mjs`）：预置全量列表/详情缓存，注入假模型响应，跑一次模拟运行；断言列表遍历、每个待判定职位的 `/wapi/zpgeek/job/detail.json`、开聊 `/wapi/zpgeek/friend/add.json`、标记 `/wapi/zpgeek/negativefeedback/save.json` 都按判定发生，且模型请求为 0、`cachedCount` 等于职位数；验证：脚本退出码 0，并在脚本内比较有/无缓存两次运行的页面请求计数一致（仅模型调用不同）
+- [ ] 4.1 在 `packages/mock-boss-site` 增加自动化验证脚本（如 `verify-ai-cache-page-ops.mjs`）：预置全量列表/详情缓存，注入假模型响应，跑一次模拟运行；断言列表遍历、每个待判定职位的 `/wapi/zpgeek/job/detail.json`、开聊 `/wapi/zpgeek/friend/add.json`、标记 `/wapi/zpgeek/negativefeedback/save.json` 都按判定发生，且模型请求为 0、`cachedCount` 等于职位数、进度最终满足 `已完成 = 来自缓存`；验证：脚本退出码 0，并在脚本内比较有/无缓存两次运行的页面请求计数一致（仅模型调用不同）
 - [ ] 4.2 在 `packages/geek-auto-start-chat-with-boss` 的缓存包装层测试中补断言：`skipCacheRead` 只影响是否查缓存，不影响页面操作控制流所需的判定结构；验证：`pnpm exec vitest run packages/geek-auto-start-chat-with-boss/llm-job-filter-cache.test.mjs` 通过
 - [ ] 4.3 在 `llm-job-filter-cache.mjs` / `index.mjs` 的缓存接入处补注释，说明「缓存只替换模型调用，不跳过列表/详情/开聊/标记」；验证：注释与 `openspec/specs/auto-chat-core` 的 requirement 一致，类型检查与 lint 通过
-- [ ] 4.4 更新 `packages/mock-boss-site/README.md`：运行快照、运行态端点、浮窗隐藏、启动前校验与额度确认、缓存页面操作边界；验证：文档中的命令与脚本名可执行，`pnpm --filter mock-boss-site smoke` 通过
+- [ ] 4.4 更新 `packages/mock-boss-site/README.md`：运行快照、运行态与进度端点、运行期只读进度浮窗（不拦截点击、75% 透明度、六项计数）、启动前校验与额度确认、缓存页面操作边界；验证：文档中的命令与脚本名可执行，`pnpm --filter mock-boss-site smoke` 通过
 
 ## 5. 回归与验收
 
 - [ ] 5.1 `openspec validate harden-simulate-run-boundaries --strict` 通过
 - [ ] 5.2 退出 Electron 后跑 `pnpm test:unit`、`pnpm test:coverage`（行覆盖率不低于门槛）、`pnpm verify`、`pnpm verify:typecheck-ratchet`；验证：全部通过且类型错误数不超过基线
 - [ ] 5.3 `pnpm --filter geekgeekrun-ui build` 与 `pnpm --filter mock-boss-site verify:parity` 通过；涉及打包产物的按 3.4 跑定向 E2E，并记录未跑全量 E2E 的原因
-- [ ] 5.4 手工走查：AI 模式全量缓存命中时运行仍遍历列表/详情并按判定开聊或标记，浮窗全程隐藏，运行结束后恢复；运行中修改筛选条件后当次运行与预览均不变；LLM 配置无效时引导配置且不自动继续；确认额度后才启动；验证：在任务中记录实际观察结果与截图路径（放 `test-results/`，不提交）
+- [ ] 5.4 手工走查：AI 模式运行期间浮窗切换为只读进度视图，点击可穿透、整体透明度 75%、六项计数随批次/详情更新且两个不变量成立，运行结束后恢复可交互浮窗；全量缓存命中时运行仍遍历列表/详情并按判定开聊或标记；运行中修改筛选条件后当次运行与预览均不变；LLM 配置无效时引导配置且不自动继续；确认额度后才启动；验证：在任务中记录实际观察结果与截图路径（放 `test-results/`，不提交）
 - [ ] 5.5 归档前检查与 `add-ai-filter-verification` 的 delta 关系：若对方先归档，按其 `auto-chat-core` 的「模拟运行的 AI 判定缓存」requirement rebase 本变更，scenario 名称逐字保留；验证：两份变更的 `openspec validate --strict` 都通过
