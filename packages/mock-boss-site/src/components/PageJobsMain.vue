@@ -213,6 +213,7 @@
               :filter-preview="previewFor(currentJob)"
               :filter-filters="preview.filters"
               :ai-verification="aiMode ? aiStateFor(currentJob) : null"
+              :ai-mode="aiMode"
               @chat="handleChat"
               @not-suitable="openNotSuitableDialog"
             />
@@ -406,6 +407,7 @@
 import FilterBar from './FilterBar.vue'
 import JobDetail from './JobDetail.vue'
 import {
+  aiDecisionFieldMatches,
   highlightCompanyName,
   highlightRegex,
   highlightWhole
@@ -770,9 +772,16 @@ export default {
       }
     },
     fieldMatchesOf(job) {
-      return job ? this.previewFor(job)?.fieldMatches ?? {} : {}
+      if (!job) return {}
+      const base = this.previewFor(job)?.fieldMatches ?? {}
+      if (this.preview.mode !== 'ai') return base
+      // AI 模式下字段高亮由 AI 判定决定；公司白/黑名单仍沿用服务端的确定性结果
+      return { ...base, ...aiDecisionFieldMatches(this.aiStateFor(job)) }
     },
     highlightJobName(job) {
+      if (this.preview.mode === 'ai') {
+        return highlightWhole(job.jobName, this.fieldMatchesOf(job).jobName)
+      }
       return highlightRegex(
         job.jobName,
         this.preview.filters.expectJobNameRegExpStr,
@@ -780,6 +789,9 @@ export default {
       )
     },
     highlightJobType(job) {
+      if (this.preview.mode === 'ai') {
+        return highlightWhole(job.positionName, this.fieldMatchesOf(job).jobType)
+      }
       return highlightRegex(
         job.positionName,
         this.preview.filters.expectJobTypeRegExpStr,

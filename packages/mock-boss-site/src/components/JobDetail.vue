@@ -114,6 +114,7 @@
 
 <script>
 import {
+  aiDecisionFieldMatches,
   highlightCompanyName,
   highlightRegex,
   highlightWhole
@@ -157,6 +158,10 @@ export default {
     aiVerification: {
       type: Object,
       default: null
+    },
+    aiMode: {
+      type: Boolean,
+      default: false
     }
   },
   data() {
@@ -167,7 +172,10 @@ export default {
   },
   computed: {
     fieldMatches() {
-      return this.filterPreview?.fieldMatches ?? {}
+      const base = this.filterPreview?.fieldMatches ?? {}
+      if (!this.aiMode) return base
+      // AI 模式下字段高亮由 AI 判定决定；公司白/黑名单仍沿用服务端的确定性结果
+      return { ...base, ...aiDecisionFieldMatches(this.aiVerification) }
     },
     aiVerificationLabel() {
       const state = this.aiVerification
@@ -210,6 +218,9 @@ export default {
       this.$emit('chat', this.data)
     },
     highlightJobName() {
+      if (this.aiMode) {
+        return highlightWhole(this.data.jobInfo.jobName, this.fieldMatches.jobName)
+      }
       return highlightRegex(
         this.data.jobInfo.jobName,
         this.filterFilters.expectJobNameRegExpStr,
@@ -229,6 +240,10 @@ export default {
       return highlightWhole(this.data.bossInfo.activeTimeDesc, this.fieldMatches.active)
     },
     highlightDescription() {
+      if (this.aiMode) {
+        // 通过时保持中性；jobDetail 不通过时整段标红
+        return highlightWhole(this.data.jobInfo.postDescription, this.fieldMatches.jobDesc)
+      }
       return highlightRegex(
         this.data.jobInfo.postDescription,
         this.filterFilters.expectJobDescRegExpStr,

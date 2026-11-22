@@ -63,6 +63,7 @@
 | KI-44 | 🟠 中高 | 模拟运行逐个职位处理时每 1–2 分钟抛一次 `TimeoutError: Timed out after waiting 30000ms`，被主循环捕获后重启浏览器：看起来像中断，实际每次重来 | FIXED（2026-11-22） | 见正文 |
 | KI-45 | 🟠 中高 | AI 筛选把区间相交的工作经验判成不符合：用户要求 2-10 年、职位 1-3 年，被按「上限低于下限」误杀 | FIXED（2026-11-22） | `fix-ai-filter-experience-and-direction` |
 | KI-46 | 🟠 中高 | AI 筛选只看职位类型/名称匹配：描述实际指向另一职业方向（游戏客户端标成前端）仍被开聊 | FIXED（2026-11-22） | `fix-ai-filter-experience-and-direction` |
+| KI-47 | 🟠 中高 | AI 模式下 mock 预览页仍用 `boss.json` 的结构化条件给城市/薪资/经验等字段上色：Prompt 含杭州但 `expectCityList` 不含时被误标红，与「AI 通过」矛盾 | FIXED（2026-11-22） | `fix-ai-preview-field-highlight` |
 
 > KI-6 ~ KI-8 由 `add-testing-infrastructure` 变更编写单测时发现，当时**用测试锁定现状**（断言当前行为，未改产品源码）。KI-5 亦在该变更中被单测复现确认。
 > 2026-09-27 修复这几条时，那些「锁定现状」的断言已一并改为断言修复后的行为——否则它们会把缺陷永久钉住。
@@ -939,3 +940,21 @@
   保持粗筛，不引入该规则。
 - **验证**：`llm-job-filter.test.mjs` 断言详情 system 含方向口径与三个字段映射、列表 system
   不含该口径；35 例通过。
+
+### KI-47 · AI 模式字段高亮误用结构化条件 🟠 · ✅ FIXED（2026-11-22）
+
+- **位置**：`packages/mock-boss-site/src/components/PageJobsMain.vue`、
+  `packages/mock-boss-site/src/components/JobDetail.vue` 的字段高亮；数据来自
+  `packages/mock-boss-site/server/filter-preview.mjs` 的 `computeFieldMatches`。
+- **现象**：AI Prompt 期望城市包含「杭州」，职位详情判定为「AI 通过 / AI匹配度 95%」，
+  但页面把杭州标成红色；同一张卡片上的结论与字段配色自相矛盾。
+- **根因**：AI 模式下 `buildFilterPreview` 仍按 `boss.json` 的 `expectCityList`、
+  `expectWorkExpList`、薪资上下限与职位正则计算 `fieldMatches`，页面直接拿这些值上色。
+  Prompt 与结构化配置不一致时（Prompt 含杭州、`expectCityList` 不含），城市就被判成不符合。
+  `filter-preview.mjs` 的注释已约定 AI 模式只展示公司等确定性高亮，但实现没有兑现。
+- **修复**：新增 `aiDecisionFieldMatches(state)`，AI 模式下由 AI 判定驱动字段高亮——
+  详情阶段 `match` 标绿（职位描述保持中性）、`mismatch` 只标 `reasonType` 指向的字段红、
+  列表阶段 `match` / `unknown` / 无判定全部中性；公司白/黑名单仍保持确定性。列表卡片与详情
+  面板共用该函数，正则模式行为不变。
+- **验证**：`filter-highlight.test.mjs` 新增 6 组用例（通过 / 各原因不通过 / 列表通过 /
+  未知 / 公司覆盖 / 公司字段不被覆盖）；定向 vitest 与 `pnpm verify:modules` 通过。

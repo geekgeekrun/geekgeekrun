@@ -167,3 +167,76 @@ export function highlightCompanyName(
   }
   return html
 }
+
+const AI_FIELD_KEYS = [
+  'jobName',
+  'jobType',
+  'jobDesc',
+  'city',
+  'experience',
+  'salary',
+  'active'
+]
+
+function neutralAiFieldMatches() {
+  return Object.fromEntries(AI_FIELD_KEYS.map((key) => [key, null]))
+}
+
+/**
+ * AI 模式下各字段的高亮依据。
+ *
+ * 不能再用结构化筛选条件（`expectCityList` 等）推断：AI 模式的用户要求是自由文本
+ * Prompt，结构化清单可能为空或已过期，会把 Prompt 里明确包含的城市误标为红。
+ *
+ * - 详情阶段 `match`：城市/薪资/经验/活跃度/职位名称/职位类型淡绿；职位描述保持
+ *   中性（长文本整段变绿会压过结论），只有 `jobDetail` 不通过时才整段标红；
+ * - `mismatch`：只把 `reasonType` 指向的字段标红，其余中性；
+ * - 列表阶段 `match` 只是「进入详情复核」，与 `unknown` / 无判定一样全部中性。
+ *
+ * 公司白/黑名单由调用方保留服务端的 `companyAllow` / `companyBlock`，本函数不覆盖。
+ */
+export function aiDecisionFieldMatches(state) {
+  const neutral = neutralAiFieldMatches()
+  const decision = state?.decision
+  if (!decision) return neutral
+  if (state.stage === 'list' && decision.status === 'match') return neutral
+  if (decision.status === 'match') {
+    return {
+      ...neutral,
+      jobName: true,
+      jobType: true,
+      city: true,
+      experience: true,
+      salary: true,
+      active: true
+    }
+  }
+  if (decision.status !== 'mismatch') return neutral
+
+  const result = { ...neutral }
+  switch (decision.reasonType) {
+    case 'city':
+      result.city = false
+      break
+    case 'salary':
+      result.salary = false
+      break
+    case 'experience':
+      result.experience = false
+      break
+    case 'active':
+      result.active = false
+      break
+    case 'jobDetail':
+      result.jobName = false
+      result.jobType = false
+      result.jobDesc = false
+      break
+    case 'company':
+      result.companyAllow = false
+      break
+    default:
+      break
+  }
+  return result
+}
