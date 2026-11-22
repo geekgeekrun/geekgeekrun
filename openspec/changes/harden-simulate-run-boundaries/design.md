@@ -55,7 +55,7 @@
 
 - `PageJobsMain.vue` 在 `aiMode` 下二选一渲染：
   - `!simulationRunning`：现有可交互浮窗，行为不变；
-  - `simulationRunning`：只读进度视图 `.ai-verify-progress`，不渲染已选、全选、清空、评估按钮、「使用缓存结果」与折叠按钮。
+  - `simulationRunning`：只读进度视图 `.ai-run-progress`，不渲染已选、全选、清空、评估按钮、「使用缓存结果」与折叠按钮。类名不复用 `.ai-verify-progress`——后者是手动评估时标题行里的「评估中 N/M」文字，复用会改到既有样式。
 - 进度视图固定在左下角，容器 `pointer-events: none`、`opacity: 0.75`；内部不出现任何可点击元素，点击直接穿透到页面，保证脚本自己点击列表/详情时不被遮住。
 - 视觉结构固定为：
 

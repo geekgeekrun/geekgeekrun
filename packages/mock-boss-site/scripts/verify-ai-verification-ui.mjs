@@ -7,6 +7,7 @@
  * - 勾选多个职位后显示已选数量
  * - 「AI 评估所选」打开确认弹窗，展示缓存命中与预计调用数
  * - 取消后弹窗关闭，不发起模型请求
+ * - 模拟运行期间工具栏切换为只读进度视图（不拦截点击、75% 透明度），结束后恢复
  */
 import fs from 'node:fs'
 import http from 'node:http'
@@ -39,14 +40,15 @@ const runtimeHome = fs.mkdtempSync(path.join(os.tmpdir(), 'ggr-ai-verify-ui-'))
 const configDir = path.join(runtimeHome, 'config')
 fs.mkdirSync(configDir, { recursive: true })
 const bossConfigPath = path.join(runtimeHome, 'boss.json')
-fs.writeFileSync(
-  bossConfigPath,
-  JSON.stringify({
-    ...defaultBossConfig,
-    jobFilterMatchType: 'ai',
-    jobFilterLlmPrompt: '只看前端开发，工作地北京'
-  })
-)
+const runBossConfigPath = path.join(runtimeHome, 'run-boss.json')
+const aiBossConfig = {
+  ...defaultBossConfig,
+  jobFilterMatchType: 'ai',
+  jobFilterLlmPrompt: '只看前端开发，工作地北京'
+}
+fs.writeFileSync(bossConfigPath, JSON.stringify(aiBossConfig))
+// 运行快照：模拟运行期间预览读它，验证它与 MOCK_BOSS_CONFIG 不是同一份
+fs.writeFileSync(runBossConfigPath, JSON.stringify(aiBossConfig))
 // 本地模型 stub：列表全部 match，详情也 match；不访问外网
 const llmServer = http.createServer((req, res) => {
   let body = ''
@@ -92,6 +94,7 @@ const server = spawn(
     env: {
       ...process.env,
       MOCK_BOSS_CONFIG: bossConfigPath,
+      MOCK_RUN_CONFIG: runBossConfigPath,
       MOCK_STATIC_DIR: path.join(packageRoot, 'dist'),
       GEEKGEEKRUN_HOME: runtimeHome,
       MOCK_JOBS_COUNT: '50',
@@ -122,6 +125,18 @@ async function waitFor(fn, message, timeoutMs = 15000) {
     await new Promise((resolve) => setTimeout(resolve, 200))
   }
   throw new Error(message)
+}
+
+async function postJson(pathname, body) {
+  const response = await fetch(`${baseUrl}${pathname}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body)
+  })
+  if (!response.ok) {
+    throw new Error(`${pathname} 返回 ${response.status}`)
+  }
+  return response.json()
 }
 
 async function main() {
@@ -226,6 +241,67 @@ async function main() {
       (await page.$eval('.ai-verify-selected', (el) => el.textContent.trim())) ===
         '已选 2 个',
       'Prompt 变化后应保留选择'
+    )
+
+    // 模拟运行：工具栏切换为只读进度视图，点击穿透；结束后恢复
+    await postJson('/mock/simulation-state', { running: true })
+    await postJson('/mock/simulation-progress', {
+      evaluating: 2,
+      pending: 3,
+      completed: 5,
+      total: 10,
+      cached: 2,
+      fresh: 3
+    })
+    await waitFor(
+      async () => Boolean(await page.$('.ai-run-progress')),
+      '运行态应显示只读进度视图',
+      10000
+    )
+    assert(!(await page.$('.ai-verify-toolbar')), '运行态不应渲染可交互工具栏')
+    const progressView = await page.$eval('.ai-run-progress', (el) => {
+      const style = getComputedStyle(el)
+      return {
+        text: el.textContent ?? '',
+        pointerEvents: style.pointerEvents,
+        opacity: style.opacity
+      }
+    })
+    assert(
+      progressView.pointerEvents === 'none',
+      `进度视图应设置 pointer-events: none，实际 ${progressView.pointerEvents}`
+    )
+    assert(
+      Number(progressView.opacity) === 0.75,
+      `进度视图透明度应为 0.75，实际 ${progressView.opacity}`
+    )
+    for (const text of [
+      'AI评估',
+      '正在评估 2 个',
+      '待评估 3 个',
+      '已完成 5 个',
+      '共 10 个',
+      '来自缓存 2 个',
+      '全新评估 3 个'
+    ]) {
+      assert(progressView.text.includes(text), `进度视图缺少「${text}」`)
+    }
+    assert(
+      (await page.$$('.ai-run-progress button, .ai-run-progress input, .ai-run-progress a'))
+        .length === 0,
+      '进度视图不应包含任何可交互控件'
+    )
+
+    await postJson('/mock/simulation-state', { running: false })
+    await waitFor(
+      async () => Boolean(await page.$('.ai-verify-toolbar')),
+      '运行结束后应恢复可交互工具栏',
+      10000
+    )
+    assert(
+      (await page.$eval('.ai-verify-selected', (el) => el.textContent.trim())) ===
+        '已选 2 个',
+      '运行结束后应保留选中项'
     )
 
     // 切回正则模式：配置页会重写临时 boss.json，预览轮询后工具栏应消失

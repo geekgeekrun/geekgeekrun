@@ -15,6 +15,7 @@
     "generate:initial-jobs": "node scripts/generate-initial-jobs.mjs",
     "preview:check": "node scripts/preview-contract.mjs",
     "verify:ai-verification-ui": "node scripts/verify-ai-verification-ui.mjs",
+    "verify:ai-cache-page-ops": "node scripts/verify-ai-cache-page-ops.mjs",
     "verify:parity": "node scripts/verify-dev-prod-parity.mjs"
   },
   "dependencies": {

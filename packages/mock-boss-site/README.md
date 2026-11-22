@@ -38,6 +38,7 @@ pnpm --filter mock-boss-site dev
 | `MOCK_JOBS_DB` | `$GEEKGEEKRUN_HOME/storage/public.db` | 直接指定要读的 `.db` 文件 |
 | `MOCK_JOBS_JSON_PATH` | `data/jobs.json` | 指定 JSON 模式读取的数据文件；测试可用临时数据集 |
 | `MOCK_BOSS_CONFIG` | 空 | 筛选预览使用的配置路径；配置页「测试筛选条件」会指向临时配置文件 |
+| `MOCK_RUN_CONFIG` | 空 | 模拟运行的不可变配置快照路径；运行期间预览优先读它，运行结束回到 `MOCK_BOSS_CONFIG` |
 | `MOCK_JOBS_COUNT` | `300` | 读库时最多取多少个职位（JSON 模式不截断）；配置页「测试筛选条件」拉起的预览实例固定取 500 |
 | `MOCK_JOBS_MIN_COUNT` | `1` | 读库时至少要有多少条可用职位；默认 1 表示只要有职位就用库，低于该值时 `auto` 回退 JSON、`db` 模式报错 |
 | `MOCK_JOBS_CACHE_MS` | `5000` | 数据缓存时长；设为 `0` 则每次请求都重读 |
@@ -157,6 +158,9 @@ pnpm --filter mock-boss-site verify:automation
 
 # 筛选预览契约：开聊 / 标记 / 跳过 / AI 模式 / 公司高亮
 pnpm --filter mock-boss-site preview:check
+
+# 全量缓存命中：页面操作仍发生、模型 0 次、进度最终全部来自缓存
+pnpm --filter mock-boss-site verify:ai-cache-page-ops
 ```
 
 `verify:automation` 会用一个临时 `GEEKGEEKRUN_HOME` 和临时浏览器 profile，
@@ -183,10 +187,21 @@ MOCK_VERIFY_FILTERS=1 pnpm --filter mock-boss-site verify:automation
   Prompt 变化会停止后续请求并把任务标记为已取消；
 - 缓存上限 10000 条、TTL 30 天，按 `last_used_at` 做 LRU 淘汰。
 
-「用当前配置模拟运行」在 AI 模式下**不会打开预览页**，只启动 worker 的浏览器；
-需要看 AI 结果时用「测试筛选条件」单独打开预览（已打开会实时刷新）。worker 读写
-同一份缓存（`GEEKGEEKRUN_AI_FILTER_CACHE=readwrite`），命中的职位不再请求模型。
-真实运行不读写该缓存。模拟运行仍不写开聊/标记等业务记录。
+「用当前配置模拟运行」在 AI 模式下会：
+
+- 先校验 `llm.json` 是否有可用模型；无效时引导打开模型配置窗口，但本次不自动继续；
+- 通过后再弹额度确认（「取消运行」/「我已了解额度会被消耗，请继续运行」）；
+- 确认后**只启动 worker 的浏览器，不自动打开 Electron 预览**；需要看 AI 结果时用
+  「测试筛选条件」单独打开预览（已打开会实时刷新）；
+- 点击时把配置写成一份独立的运行快照，worker 与运行中的预览都读它；运行期间在配置页
+  改筛选条件不会影响当次运行，worker 被守护进程重启后也继续读同一份快照；
+- worker 读写同一份缓存（`GEEKGEEKRUN_AI_FILTER_CACHE=readwrite`），命中的职位不再
+  请求模型；缓存只替换模型调用，列表遍历、打开详情、开聊/标记仍会按判定真实发生。
+
+运行期间左下角浮窗切换为只读进度视图：容器 `pointer-events: none`、整体透明度 75%，
+不拦截脚本点击，展示「正在评估 / 待评估 / 已完成 / 共」与「来自缓存 / 全新评估」六项
+计数。worker 通过 `GEEKGEEKRUN_SIMULATION_PROGRESS_URL` 上报计数；运行结束后浮窗恢复
+为可交互形态。真实运行不读写缓存，也不上报进度，仍不写开聊/标记等业务记录。
 
 ### 正式包中的本地预览服务
 

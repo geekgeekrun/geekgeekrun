@@ -153,6 +153,8 @@ try {
         name: 'externalize-third-party',
         setup(build) {
           build.onResolve({ filter: /^[^./]/ }, (args) => {
+            // 入口点是绝对路径；把它交回默认解析器，不能标记为 external
+            if (path.isAbsolute(args.path)) return null
             // laodeng 是 CJS，打进 ESM 包会把 require 变成 esbuild 的 shim；仓库根
             // node_modules 里有它的 workspace 链接，保持 external 即可。
             if (args.path === '@geekgeekrun/puppeteer-extra-plugin-laodeng') {
