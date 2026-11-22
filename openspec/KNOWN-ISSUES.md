@@ -59,6 +59,8 @@
 | KI-40 | 🟡 低 | 「不合适」原因里的职位项引用职位名称（含公司/地点后缀），应为职位类型 | FIXED（2026-11-22） | `refine-prompt-wizard-and-ai-preview` |
 | KI-41 | 🟡 低 | mock 页首屏 `previewFor(null)` 渲染报错，导致 ref 初始化被跳过 | FIXED（2026-11-22） | `refine-prompt-wizard-and-ai-preview` |
 | KI-42 | 🟠 中高 | 禁止 Esc 关闭模态框后，历史/收藏抽屉的 E2E helper 仍按 Esc 关抽屉，相关用例会超时失败；模态框不变量承诺的代表 E2E 也随向导改独立窗口被删且未补 | FIXED（2026-11-22） | `harden-modal-dismissal` |
+| KI-43 | 🟡 低 | AI 评估预检不查详情缓存：列表命中且决策为 match 的职位一律算作新详情调用，全量命中时确认框仍显示「缓存命中 0、详情 5 次」 | OPEN（2026-11-22） | `add-ai-filter-verification` |
+| KI-44 | 🟠 中高 | 模拟运行逐个职位处理时每 1–2 分钟抛一次 `TimeoutError: Timed out after waiting 30000ms`，被主循环捕获后重启浏览器：看起来像中断，实际每次重来 | FIXED（2026-11-22） | 见正文 |
 
 > KI-6 ~ KI-8 由 `add-testing-infrastructure` 变更编写单测时发现，当时**用测试锁定现状**（断言当前行为，未改产品源码）。KI-5 亦在该变更中被单测复现确认。
 > 2026-09-27 修复这几条时，那些「锁定现状」的断言已一并改为断言修复后的行为——否则它们会把缺陷永久钉住。
@@ -847,3 +849,62 @@
   （仍是 `el-dialog`、不依赖模型/网络）为代表链路。
 - **验证**：定向 E2E 4 条通过（模态框 1 条、抽屉相关 3 条）；静态扫描 2 passed；
   `openspec validate --all --strict` 27/27。
+
+### KI-43 · AI 评估预检低估缓存命中 🟡 · 🔲 OPEN（2026-11-22）
+
+- **位置**：`packages/mock-boss-site/server/ai-filter-verification.mjs` 的 `preflight()`。
+- **现象**：同 5 个职位、同 Prompt 连跑两次。第一次 `ai-eval-done` 为
+  `cached 0 / requested 10`（5 列表 + 5 详情）；第二次实际 `cached 10 / requested 0`，
+  但预检返回 `cachedCount 0 / listBatches 0 / detailCalls 5`，确认框显示
+  「缓存命中 0；预计新增：列表 0 批、详情 5 次」。
+- **根因**：预检只查列表阶段缓存；列表命中且决策为 `match` 的职位直接
+  `detailCalls += 1`，没有再用详情 key 查一次缓存。
+- **建议修复**：对列表命中的 match 职位构造详情 entry 调 `cacheClient.getMany`，
+  命中计入 `cachedCount`（按职位数），未命中才计入 `detailCalls`。
+- **验证**：同 5 职位连跑两次，第二次预检的缓存命中数应与 `ai-eval-done.counts`
+  一致（5 个职位全部命中、列表 0 批、详情 0 次）。
+
+### KI-44 · 模拟运行每 1–2 分钟超时并重启浏览器 🟠 · ✅ FIXED（2026-11-22）
+
+- **位置**：`packages/geek-auto-start-chat-with-boss/index.mjs` 逐个职位流程里的
+  `page.waitForResponse` / `waitForFunction`（默认 30s）；重点怀疑 1457（点职位卡后等
+  `/wapi/zpgeek/job/detail.json`）、1959（点「立即沟通」后等
+  `/wapi/zpgeek/friend/add.json`），以及 1996 附近招呼弹窗的关闭。
+- **现象**：模拟运行期间 worker 日志每 1–2 分钟出现
+  `[Run core main] An internal error is caught, and browser will be restarted in 5000ms.`；
+  `error.log` 对应 `TimeoutError: Timed out after waiting 30000ms`（2026-11-22
+  12:04:25 / 12:05:18 / 12:06:47 / 12:08:31 / 12:09:24 / 12:10:15）。用户看到的是
+  运行面板「中断/重来」，不是进程崩溃。
+- **已排除**：worker 进程未重启（同一 PID 持续）；mock 页 `__vue__`/分页在打包产物上
+  正常（单独验证可滚到 7 页 70 条）；缓存本身工作正常（列表 5/10 命中，详情 5/5 命中）。
+- **怀疑根因**：
+  1. 多处 `await click(); await page.waitForResponse(...)` 是**先点后挂监听**，mock
+     服务响应快（120ms 级），监听可能错过响应 → 30s 超时。来源列表切换、详情、开聊、
+     标记四处都是这个顺序。
+  2. 开聊成功后的招呼弹窗用 `page.$` 一次性检查 `.greet-boss-dialog .cancel-btn`；
+     若弹窗尚未渲染或选择器未命中，弹窗留着，下一次点职位卡被遮罩吃掉 → 详情等不到响应。
+- **建议修复**：把 `waitForResponse` 的 promise 建在 click 之前（5 处），给每一处失败加
+  可区分的错误/trace 标签；开聊后用 `waitForSelector` 等弹窗再关闭，并在每个职位开始时
+  兜底关闭残留弹窗。
+- **修复**（2026-11-22）：
+  1. 5 处 `waitForResponse` 全部改为「先建 promise、再点击」——标记原因、标记保存、
+     来源切换、详情、加好友（含两处二次确认分支）；
+  2. 详情等待按响应 URL 里的 `jobId`/`encryptJobId` 过滤，避免提前命中上一个职位
+     仍在途的响应（URL 不带 id 时退回宽松匹配，兼容真实 BOSS）；
+  3. 开聊后用 `waitForSelector` 等招呼弹窗渲染再关闭；每次点职位卡/开聊前先兜底关闭
+     残留弹窗；跳去聊天页再 `goBack` 的路径不再白等；
+  4. 每处等待挂 `wait-timeout` 探针（仅 `GGR_VERIFY_TRACE=1`），失败时能指出具体位置。
+- **验证（2026-11-22 12:31–12:45，真实 BOSS AI 模式）**：25 次详情判定（23 match /
+  2 mismatch）、23 次开聊、2 次 BOSS 标记、25 条 `ai_match_record`；`error.log` 为空，
+  `TimeoutError` 0 条、`[Run core main]` 0 条、`wait-timeout` 0 条，
+  `chat-dialog-close` 23/23 都找到了弹窗。期间 worker PID 变化一次（12:41 前后，
+  像是手动停止后重开；日志里没有崩溃/重启记录）。
+- **复跑与最终验证（2026-11-22 13:36–14:06，模拟运行 30 分钟）**：详情点击
+  `detail-click` 69 次、`detail-response` 69 次，逐条 jobId 全部匹配；31 次详情
+  （29 match / 2 mismatch）、29 次开聊、7 个列表页（前 4 页列表缓存 10/10 命中，
+  后 3 页为新职位、按预期未命中）；`wait-timeout` 0、`TimeoutError` 0、
+  `[Run core main]` 0；业务表 chats/marks/ai_match 保持不变，缓存表新增 92 行。
+  其中 13:48–14:03 有约 15 分钟没有 worker 事件，但 daemon 每 5 秒的日志持续、
+  `isSageTimeEnabled=true`，属于 SageTime 的人为停顿，不是卡死。
+- **未覆盖**：真实跑是 AI 模式、职位全是计薪类型 1；8.4 的日薪/时薪类型门槛仍需
+  用正则模式实跑验证。
