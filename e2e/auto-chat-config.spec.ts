@@ -2477,4 +2477,78 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await salaryDropdown.locator('li').nth(1).click()
     await listRefresh
   })
+
+  test('模拟运行：模型配置无效时引导配置，且不自动启动', async () => {
+    await launchWithBoss({
+      jobFilterMatchType: 'ai',
+      jobFilterLlmPrompt: '只看前端开发，工作地北京'
+    })
+
+    await page.getByRole('button', { name: '用当前配置模拟运行' }).click()
+    const dialog = page.locator('.el-message-box')
+    await expect(dialog).toBeVisible({ timeout: 10_000 })
+    await expect(dialog).toContainText('大模型配置不存在或者包含无效配置')
+
+    const [llmWindow] = await Promise.all([
+      app.waitForEvent('window'),
+      dialog.getByRole('button', { name: '是' }).click()
+    ])
+    await llmWindow.waitForLoadState('domcontentloaded')
+    // 关闭配置窗口后本次模拟不继续，用户需要重新点击入口
+    await llmWindow.close()
+    await page.waitForTimeout(1500)
+    const titles = await Promise.all(
+      app.windows().map((win) => win.title().catch(() => ''))
+    )
+    expect(titles.some((title) => title.includes('Mock BOSS'))).toBe(false)
+  })
+
+  test('模拟运行：额度确认可取消；确认后打开预览', async () => {
+    await launchWithBoss(
+      {
+        jobFilterMatchType: 'ai',
+        jobFilterLlmPrompt: '只看前端开发，工作地北京'
+      },
+      {
+        'llm.json': [
+          {
+            providerCompleteApiUrl: 'http://127.0.0.1:9/v1/chat/completions',
+            providerApiSecret: 'test-secret',
+            model: 'test-model'
+          }
+        ]
+      }
+    )
+
+    await page.getByRole('button', { name: '用当前配置模拟运行' }).click()
+    const dialog = page.locator('.el-message-box')
+    await expect(dialog).toBeVisible({ timeout: 10_000 })
+    await expect(dialog).toContainText('消耗您的模型额度')
+    await expect(
+      dialog.getByRole('button', { name: '我已了解额度会被消耗，请继续运行' })
+    ).toBeVisible()
+    await dialog.getByRole('button', { name: '取消运行' }).click()
+    await expect(dialog).toHaveCount(0)
+    await page.waitForTimeout(1000)
+    let titles = await Promise.all(app.windows().map((win) => win.title().catch(() => '')))
+    expect(titles.some((title) => title.includes('Mock BOSS'))).toBe(false)
+
+    // 再次点击并确认额度：先打开预览，再启动 worker
+    const [previewWindow] = await Promise.all([
+      app.waitForEvent('window'),
+      (async () => {
+        await page.getByRole('button', { name: '用当前配置模拟运行' }).click()
+        const quotaDialog = page.locator('.el-message-box')
+        await expect(quotaDialog).toBeVisible({ timeout: 10_000 })
+        await quotaDialog
+          .getByRole('button', { name: '我已了解额度会被消耗，请继续运行' })
+          .click()
+      })()
+    ])
+    await previewWindow.waitForLoadState('domcontentloaded')
+    await expect(previewWindow.locator('.job-card-box').first()).toBeVisible({
+      timeout: 30_000
+    })
+    expect(await previewWindow.title()).toContain('Mock BOSS')
+  })
 })

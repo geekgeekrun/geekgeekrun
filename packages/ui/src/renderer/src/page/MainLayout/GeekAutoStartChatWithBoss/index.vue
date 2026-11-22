@@ -1219,6 +1219,7 @@ import CityChooser from './components/CityChooser.vue'
 import FilterStatusRow from './components/FilterStatusRow.vue'
 import FilterStatusDot from './components/FilterStatusDot.vue'
 import { FILTER_RESET_TO_DEFAULT, type FilterStatusKey } from './filter-defaults'
+import { checkLlmConfigOrGuide, confirmLlmQuota } from './simulate-run-guard'
 import PromptAuthoringPanel from '@renderer/features/filter-authoring/PromptAuthoringPanel.vue'
 import FilterAssetDrawer from '@renderer/features/filter-authoring/FilterAssetDrawer.vue'
 import JobTypePickerDialog from '@renderer/features/filter-authoring/JobTypePickerDialog.vue'
@@ -1819,8 +1820,33 @@ const handleTestFilters = async () => {
   }
 }
 
+function isSimulationWorkerRunning(): boolean {
+  return (taskManagerStore.runningTasks ?? []).some(
+    (it) => (it as { workerId?: string } | null)?.workerId === CURRENT_WORKER_ID
+  )
+}
+
 const handleSimulateRun = async () => {
+  if (isSimulationWorkerRunning()) {
+    ElMessage.warning({
+      message: alreadyRunningMessage('求职'),
+      duration: 8000,
+      grouping: true
+    })
+    return
+  }
   if (!(await ensureFormValidForRun())) return
+  const isAiMode = formContent.value.jobFilterMatchType === 'ai'
+  if (isAiMode) {
+    // 与「已读不回提醒器」一致：配置无效时引导打开模型配置，但本次不自动继续
+    const llmReady = await checkLlmConfigOrGuide({
+      invoke: (channel, ...args) => electron.ipcRenderer.invoke(channel, ...args),
+      showError: (message) => ElMessage.error({ message, grouping: true })
+    })
+    if (!llmReady) return
+    const quotaConfirmed = await confirmLlmQuota()
+    if (!quotaConfirmed) return
+  }
   try {
     // 模拟运行只启动 worker 的浏览器；不自动打开 Electron 预览。
     // 需要看 AI 结果时，用「测试筛选条件」单独打开预览（已打开时它会实时刷新）。
