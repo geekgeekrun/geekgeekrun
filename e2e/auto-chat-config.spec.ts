@@ -1931,6 +1931,48 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await expect(page.getByText('使用固定组合条件进行遍历').first()).toBeVisible()
   })
 
+  test('Prompt 工具链：取消与生成失败不写配置、不写历史', async () => {
+    await launchWithBoss({ expectJobNameRegExpStr: '前端', expectCityList: ['北京'] })
+    const before = readSavedBoss()
+
+    // 1) 正则→Prompt：取消预览，不改 Prompt、不写配置
+    await page.getByRole('tab', { name: 'AI匹配' }).click()
+    const aiPrompt = page.locator('textarea[placeholder^="例如：只要北京"]')
+    await expect(aiPrompt).toHaveValue('')
+    await page.getByRole('button', { name: '从当前字符串/正则匹配规则生成 Prompt' }).click()
+    const preview = page.getByRole('dialog', { name: 'Prompt 预览' })
+    await expect(preview).toBeVisible()
+    await preview.getByRole('button', { name: '取消' }).click()
+    await expect(preview).toBeHidden()
+    await expect(aiPrompt).toHaveValue('')
+    expect(readSavedBoss()).toEqual(before)
+
+    // 2) 反向生成失败：只提示错误，表单与配置都不变
+    await app.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler('filter-authoring:generate-rules')
+      ipcMain.handle('filter-authoring:generate-rules', async () => {
+        throw new Error('stub generation failed')
+      })
+    })
+    await page.getByRole('tab', { name: '字符串/正则匹配' }).click()
+    await page.getByRole('button', { name: '使用大模型生成筛选条件' }).click()
+    const manual = page.getByRole('dialog', { name: '输入 Prompt 生成正则' })
+    await expect(manual).toBeVisible()
+    await manual.locator('textarea').fill('随便一段 Prompt')
+    await manual.getByRole('button', { name: '生成规则' }).click()
+    await expect(
+      page.locator('.el-message', { hasText: 'stub generation failed' }).first()
+    ).toBeVisible({ timeout: 10_000 })
+    await manual.getByRole('button', { name: '取消' }).click()
+    expect(readSavedBoss()).toEqual(before)
+
+    // 3) 取消/失败都不应写入 Prompt 历史
+    await page.getByRole('tab', { name: 'AI匹配' }).click()
+    const drawer = await openAssetDrawer('history', '历史记录 · AI匹配')
+    await expect(drawer.locator('.filter-asset-list__empty')).toHaveText('暂无记录')
+    await closeAssetDrawer('历史记录 · AI匹配')
+  })
+
   test('表单校验不通过时拦截提交：非法正则 → 提示且不调用保存', async () => {
     // 种子一个语法非法的职位名称正则（未闭合括号）
     await launchWithBoss({ expectJobNameRegExpStr: '(' })
