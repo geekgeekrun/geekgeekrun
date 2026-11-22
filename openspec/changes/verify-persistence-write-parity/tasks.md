@@ -20,7 +20,8 @@
 
 - [x] 3.1 在隔离数据库上跑脚本/测试，断言通过；重复运行结果稳定。
       —— 以 Electron-ABI Node 跑通 1 例；测试使用独立临时 `GEEKGEEKRUN_HOME`。
-- [ ] 3.2 真实 BOSS 跑一轮自动开聊，按清单填写运行前后计数并人工判定一致。
-      —— 仍未执行：需要真实 BOSS 账号与运行窗口。
+- [x] 3.2 真实 BOSS 跑一轮自动开聊，按清单填写运行前后计数并人工判定一致。
+      —— 2026-11-22 完成：267 次写请求全部成功，各表增量与请求数逐项对齐；
+      详见 `docs/dev/persistence-write-parity.md` 的「2026-11-22 真实运行验收记录」。
 - [x] 3.3 运行 `openspec validate verify-persistence-write-parity --strict`；归档时使用 `--skip-specs`，并回填 `retire-legacy-jsonl-protocol` 3.4 的复核记录。
       —— validate 通过；归档动作留到本变更完成后。

@@ -85,8 +85,8 @@ localStorage 注入与等待等页面工具，负责浏览器可执行文件的�
 
 #### Scenario: 下载子进程回传进度与看门狗
 
-- **WHEN** `downloadDependenciesForInit()` 在独立 Electron 进程中运行并经 fd 3 管道回传消息
-- **THEN** 节流（500ms）回传 `PUPPETEER_DOWNLOAD_PROGRESS`，进度停滞超过 10 秒看门狗 reject `PROGRESS_NOT_CHANGED_TOO_LONG`；成功则 `app.exit()`，失败回传错误并以退出码 `80` 退出
+- **WHEN** `downloadDependenciesForInit()` 在独立 Electron 进程中运行并经 Electron IPC 回传消息
+- **THEN** 节流（500ms）回传 `PUPPETEER_DOWNLOAD_PROGRESS`，进度停滞超过 10 秒看门狗 reject `PROGRESS_NOT_CHANGED_TOO_LONG`；成功则 `app.exit(0)`，失败回传 `PUPPETEER_DOWNLOAD_ENCOUNTER_ERROR`（含 `reason: DEPENDENCY_DOWNLOAD_FAILED`）并以统一失败退出码退出，不再使用退出码 `80`
 
 ### Requirement: 依赖补丁（find-chrome-bin 与 anonymize-ua）
 

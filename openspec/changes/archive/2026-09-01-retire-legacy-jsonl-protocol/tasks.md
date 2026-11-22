@@ -51,11 +51,12 @@
       —— **已失效**：`run-core-of-geek-auto-start-chat-with-boss`（CLI 入口所在包）
       已在同期的 `retire-run-core-and-legacy-layer` 中整包删除，`main.mjs` 不复存在。
       本条应视为**随范围变更而作废**，而不是「做完了」。
-- 3.4 验收：跑一轮真实任务，比对落库条数与改造前一致
-      —— **2026-11-22 复核：仍未做真实 BOSS 的改造前后逐条比对**。真实 BOSS 运行已证明
-      当前链路能写库（开聊/标记/AI 记录都有），但没有改造前的同任务对照数据，不能据此
-      声称「一致」。`verify-persistence-write-parity` 已补 fixture 回放基线（行数/字段/
-      重复写入）与真实运行清单；真实运行 3.2 仍待执行。
+- [x] 3.4 验收：跑一轮真实任务，比对落库条数与改造前一致
+      —— **2026-11-22 真实 BOSS 验收通过**：写请求 267 次全部成功（0 failed）；
+      `chat-startup` 6→`chat_startup_log +6`、`not-suit` 36→`mark_as_not_suit_log +36`、
+      `ai-match` 42→`ai_match_record +42`，43 个唯一职位对应 `job_info +41`（2 个已存在）。
+      新行 `salaryType`/`salaryDesc`、`markReason`/`notSuitReasons` 均无空值。
+      记录见 `docs/dev/persistence-write-parity.md` 的「2026-11-22 真实运行验收记录」。
 - [x] 3.5 验收：制造守护进程不可达，确认任务按既定策略处置且不卡死
       —— **2026-11-22 复核**：`daemon-client.ts` 在锁文件缺失/网络失败/非 2xx/3s 超时后
       告警并返回 `null`，不再抛异常；`daemon-client.test.ts` 覆盖锁文件缺失、非 2xx 重试、

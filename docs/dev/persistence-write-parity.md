@@ -32,6 +32,12 @@ ELECTRON_RUN_AS_NODE=1 ./node_modules/electron/dist/electron.exe \
   ./node_modules/vitest/vitest.mjs run packages/daemon/src/data/persistence-write-parity.test.ts
 ```
 
+只读计数快照可用 `docs/dev/persistence-counts.mjs`（运行前后各跑一次，输出 JSON）：
+
+```bash
+ELECTRON_RUN_AS_NODE=1 ./node_modules/electron/dist/electron.exe docs/dev/persistence-counts.mjs
+```
+
 ## 人工：真实 BOSS 运行前后对照
 
 真实 BOSS 流程不纳入 E2E。跑一轮自动开聊前后，对运行时库执行同一组查询，按下面
@@ -69,5 +75,32 @@ UNION ALL SELECT 'ai_match_record', COUNT(*) FROM ai_match_record;
    `sqlite-plugin` 的 `[sqlite-plugin] daemon ... 失败，按既定策略丢弃本次写入`
    告警，再查 daemon 日志。
 
-把运行前后的查询结果、任务报告数与判定结论附在该次运行的记录里；本文件不保存
-具体某次运行的数字。
+把运行前后的查询结果、任务报告数与判定结论附在该次运行的记录里。本文件只保留
+汇总数字与判定，不保存原始 payload、cookie 或简历内容。
+
+## 2026-11-22 真实运行验收记录
+
+一次真实 BOSS 自动开聊（探针 `db-write-*` + 运行前后只读计数）结果：
+
+| 表 | 运行前 | 运行后 | 增量 |
+|---|---:|---:|---:|
+| `job_info` | 155 | 196 | +41 |
+| `job_info_change_log` | 156 | 197 | +41 |
+| `boss_info` | 152 | 193 | +41 |
+| `company_info` | 139 | 172 | +33 |
+| `chat_startup_log` | 31 | 37 | +6 |
+| `mark_as_not_suit_log` | 7 | 43 | +36 |
+| `ai_match_record` | 25 | 67 | +42 |
+| `job_hire_status_record` | 155 | 196 | +41 |
+| `auto_start_chat_run_record` | 40 | 44 | +4 |
+
+写库请求（全部 `ok`，0 failed）：
+
+- `/api/records/jobs`：91 次，去重 43 个职位；43 个 `job_info` 行全部存在，`salaryType`/`salaryDesc` 无空值；每个职位一条 ChangeLog。
+- `/api/records/chat-startup`：6 次 → `chat_startup_log +6`；`salaryType`/`salaryDesc` 全部非空，`matchMethod=2`、`aiMatchRecordId` 有值。
+- `/api/records/not-suit`：36 次 → `mark_as_not_suit_log +36`；`markReason=3`、`notSuitReasons` 全部非空，`aiMatchRecordId` 有值。
+- `/api/records/ai-match`：42 次 → `ai_match_record +42`。
+- `/api/records/hire-status`：91 次（upsert）→ `job_hire_status_record +41`。
+- `/api/records/jobs` 的 91 次请求对应 43 个唯一职位：`job_info` 只增加 41 行，说明 2 个职位在运行前已存在，未重复建行。
+
+结论：本次真实运行中，写请求数与落库增量逐项对齐，没有丢写、没有空薪资/空原因，改造后的端点写入路径通过验证。注意这不是「迁移前旧实现 vs 新实现」的逐字段 diff（旧实现已删除），而是「每次成功写请求 ↔ 预期行数/字段」的等价性验收。

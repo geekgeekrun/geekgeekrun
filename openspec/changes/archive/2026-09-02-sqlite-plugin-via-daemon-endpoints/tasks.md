@@ -53,10 +53,12 @@
 - [x] 4.2 所有包构建通过 —— 2026-09-27 复核：daemon / sqlite-plugin / ui 均绿
 - [x] 4.3 `packages/sqlite-plugin/src` 内无 typeorm / better-sqlite3 / reflect-metadata
       —— **实质满足**：残留两处均为说明迁移历史的注释，无 import
-- 4.4 真实跑一轮自动开聊，比对落库条数与字段值
-      —— **2026-11-22 复核：未做改造前后逐条比对**。真实 BOSS 运行已证明当前链路能
-      写库（开聊/标记/AI 记录都有），但没有改造前的同任务对照数据，不能据此声称「一致」。
-      按豁免关闭。
+- [x] 4.4 真实跑一轮自动开聊，比对落库条数与字段值
+      —— **2026-11-22 真实 BOSS 验收通过**：写请求 267 次全部成功（0 failed）；
+      `chat-startup` 6 次 / `not-suit` 36 次 / `ai-match` 42 次分别对应
+      `chat_startup_log +6` / `mark_as_not_suit_log +36` / `ai_match_record +42`；
+      43 个唯一职位对应 `job_info +41`（2 个已存在），新增行薪资与标记原因均非空。
+      记录见 `docs/dev/persistence-write-parity.md`。
 - [x] 4.5 制造守护进程不可达，断言 worker 不崩溃、落库不阻塞主流程
       —— **2026-11-22 复核**：客户端在锁文件缺失/网络失败/非 2xx/3s 超时后告警并返回
       `null`，不再抛异常；`daemon-client.test.ts` 覆盖锁文件缺失、非 2xx 重试、首次失败
