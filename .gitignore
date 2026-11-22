@@ -23,3 +23,5 @@ packages/ui/src/renderer/public/landing-page
 .trae/
 
 *.log
+# 临时/备用打包目录（如绕文件锁时的 dist-win2）
+packages/ui/dist-*/

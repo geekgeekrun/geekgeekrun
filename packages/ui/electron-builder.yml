@@ -6,6 +6,9 @@ icon: resources/icon.png
 files:
   - '!**/.vscode/*'
   - '!src/*'
+  # 打包输出目录（含 dist-win2 之类的临时产物）绝不进 app.asar：
+  # 否则会把上一轮构建（连同调试探针）嵌套进新包，asar 体积暴涨且行为难查。
+  - '!dist*'
   - '!electron.vite.config.{js,ts,mjs,cjs}'
   - '!{.eslintignore,.eslintrc.cjs,.prettierignore,.prettierrc.yaml,dev-app-update.yml,CHANGELOG.md,README.md}'
   - '!{.env,.env.*,.npmrc,pnpm-lock.yaml}'
