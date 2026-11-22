@@ -644,8 +644,8 @@ async function markJobAsNotSuitInRecommendPage (reasonCode) {
       })
     })
     await sleep(200)
-    await notSuitableFeedbackButtonProxy.click()
-    const rawReasonResData = (await (await page.waitForResponse(
+    // 监听必须在点击之前挂：mock 站点的响应是 120ms 级，点击后再挂会错过
+    const reasonsResponsePromise = page.waitForResponse(
       response => {
         if (
           bossSite.isUrl(response.url(), '/wapi/zpgeek/negativefeedback/reasons.json')
@@ -654,7 +654,9 @@ async function markJobAsNotSuitInRecommendPage (reasonCode) {
         }
         return false
       }
-    )).json())?.zpData?.result ?? [];
+    )
+    await notSuitableFeedbackButtonProxy.click()
+    const rawReasonResData = (await (await reasonsResponsePromise).json())?.zpData?.result ?? [];
     const reasonCodeToTextMap = await readStorageFile('job-not-suit-reason-code-to-text-cache.json')
     for(const it of rawReasonResData) {
       reasonCodeToTextMap[it.code] = it.text?.content ?? ''
@@ -733,8 +735,7 @@ async function markJobAsNotSuitInRecommendPage (reasonCode) {
       if (isOptionChosen) {
         await sleepWithRandomDelay(1500)
         const confirmButtonProxy = await chooseReasonDialogProxy.$(`.zp-dialog-footer .zp-btn.zp-btn-sure`)
-        await confirmButtonProxy.click()
-        const response = await page.waitForResponse(
+        const saveResponsePromise = page.waitForResponse(
           response => {
             if (
               bossSite.isUrl(response.url(), '/wapi/zpgeek/negativefeedback/save.json')
@@ -744,6 +745,8 @@ async function markJobAsNotSuitInRecommendPage (reasonCode) {
             return false
           }
         )
+        await confirmButtonProxy.click()
+        const response = await saveResponsePromise
         /**
          * scene=4&code=41&feedbackReason=&securityId=
          */
@@ -1156,8 +1159,7 @@ async function toRecommendPage (hooks) {
         if (onPageCurrentSourceIndex === currentSourceIndex) {
           // first navigation and can immediately start chat (recommend job)
         } else {
-          await computedSourceList[currentSourceIndex].setToActiveSource()
-          await page.waitForResponse(
+          const sourceResponsePromise = page.waitForResponse(
             response => {
               if (
                 bossSite.isUrl(response.url(), '/wapi/zpgeek/pc/recommend/job/list.json') ||
@@ -1167,7 +1169,9 @@ async function toRecommendPage (hooks) {
               }
               return false
             }
-          );
+          )
+          await computedSourceList[currentSourceIndex].setToActiveSource()
+          await sourceResponsePromise
           await storeStorage(page).catch(() => void 0)
           await sleepWithRandomDelay(2000)
           await waitForSageTimeOrJustContinue({
@@ -1422,8 +1426,8 @@ async function toRecommendPage (hooks) {
                   await page.evaluate(`
                     targetEl = document.querySelector("ul.rec-job-list").children[${tempTargetJobIndexToCheckDetail}]
                     targetEl.scrollIntoView({
-                      behavior: 'smooth',
-                      block: ${Math.random() > 0.5 ? '\'center\'' : '\'end\''}
+                      behavior: 'auto',
+                      block: 'center'
                     })
                   `)
 
@@ -1433,19 +1437,39 @@ async function toRecommendPage (hooks) {
                   } else {
                     const recommendJobItemList = await recommendJobListElProxy.$$('ul.rec-job-list li.job-card-box')
                     const targetJobElProxy = recommendJobItemList[tempTargetJobIndexToCheckDetail]
+                    if (!targetJobElProxy) {
+                      throw new Error(`CANNOT_FIND_TARGET_JOB_ELEMENT_AT_${tempTargetJobIndexToCheckDetail}`)
+                    }
                     // click that element
                     await sleep(500)
-                    await targetJobElProxy.click()
-                    await page.waitForResponse(
+                    // 兜底：上一轮开聊的招呼弹窗若还开着，遮罩会吃掉这次点击
+                    const leftoverGreetDialogButton = await page.$('.greet-boss-dialog .greet-boss-footer .cancel-btn')
+                    if (leftoverGreetDialogButton) {
+                      await leftoverGreetDialogButton.click()
+                      await sleep(500)
+                    }
+                    const targetJobId = jobListData[tempTargetJobIndexToCheckDetail]?.encryptJobId
+                    const detailResponsePromise = page.waitForResponse(
                       response => {
-                        if (
-                          bossSite.isUrl(response.url(), '/wapi/zpgeek/job/detail.json')
-                        ) {
-                          return true
+                        if (!bossSite.isUrl(response.url(), '/wapi/zpgeek/job/detail.json')) {
+                          return false
                         }
-                        return false
+                        // 监听提前到点击之前后，必须排除上一个职位仍在途的详情响应
+                        let responseJobId = ''
+                        try {
+                          const responseUrl = new URL(response.url())
+                          responseJobId =
+                            responseUrl.searchParams.get('jobId') ||
+                            responseUrl.searchParams.get('encryptJobId') ||
+                            ''
+                        } catch {
+                          // URL 解析失败就退回宽松匹配
+                        }
+                        return !responseJobId || !targetJobId || responseJobId === targetJobId
                       }
-                    );
+                    )
+                    await targetJobElProxy.click()
+                    await detailResponsePromise
                     await sleepWithRandomDelay(2000)
                   }
                   await waitForSageTimeOrJustContinue({
@@ -1779,7 +1803,6 @@ async function toRecommendPage (hooks) {
                       cacheClient: aiFilterVerificationCacheClient,
                       cacheEnabled: isAiFilterVerificationCacheOn
                     })
-
                     // 详情阶段的 match / mismatch 是最终判定，落一条 AI 匹配记录；
                     // unknown 只是「信息不足」，不构成判定，不落库。
                     if (detailDecision.status !== 'unknown') {
@@ -1926,20 +1949,32 @@ async function toRecommendPage (hooks) {
           await hooks.newChatWillStartup?.promise(targetJobData)
           const startChatButtonProxy = await page.$('.job-detail-box .op-btn.op-btn-chat')
           await sleep(500)
-          //#region click the chat button
-          await startChatButtonProxy.click()
-
-          const waitAddFriendResponse = async () => {
-            const addFriendResponse = await page.waitForResponse(
-              response => {
-                if (
-                  bossSite.isUrl(response.url(), '/wapi/zpgeek/friend/add.json') && response.url().includes(`jobId=${targetJobData.jobInfo.encryptId}`)
-                ) {
-                  return true
-                }
-                return false
+          if (!startChatButtonProxy) {
+            throw new Error('CANNOT_FIND_START_CHAT_BUTTON')
+          }
+          // 兜底：上一轮的招呼弹窗若还开着，会挡住开聊按钮
+          const leftoverChatDialogButton = await page.$('.greet-boss-dialog .greet-boss-footer .cancel-btn')
+          if (leftoverChatDialogButton) {
+            await leftoverChatDialogButton.click()
+            await sleep(500)
+          }
+          /**
+           * 必须在点击之前创建 waitForResponse：mock 站点的响应是 120ms 级，
+           * 点击后再挂监听会错过响应，最终以 30s 超时收场。
+           */
+          const createAddFriendResponsePromise = () => page.waitForResponse(
+            response => {
+              if (
+                bossSite.isUrl(response.url(), '/wapi/zpgeek/friend/add.json') &&
+                response.url().includes(`jobId=${targetJobData.jobInfo.encryptId}`)
+              ) {
+                return true
               }
-            );
+              return false
+            }
+          )
+          const waitAddFriendResponse = async (responsePromise = createAddFriendResponsePromise()) => {
+            const addFriendResponse = await responsePromise
             await sleepWithRandomDelay(3000)
             let res
             try {
@@ -1956,6 +1991,9 @@ async function toRecommendPage (hooks) {
               }
             }
           }
+          //#region click the chat button（监听已在上面创建）
+          const addFriendResponsePromise = createAddFriendResponsePromise()
+          await startChatButtonProxy.click()
           const waitAndHandleChatSuccess = async ({ hasGoToChatPage = false } = {}) => {
             await hooks.newChatStartup?.promise(
               targetJobData,
@@ -1981,7 +2019,13 @@ async function toRecommendPage (hooks) {
               }, {}, recommendJobPageUrl)
               await sleepWithRandomDelay(2000)
             }
-            const closeDialogButtonProxy = await page.$('.greet-boss-dialog .greet-boss-footer .cancel-btn')
+            // 弹窗在响应之后由页面渲染，等它出现再关；只查一次 page.$ 会漏掉。
+            // 跳去聊天页再 goBack 的路径上通常没有这个弹窗，就不必等满超时。
+            const closeDialogButtonProxy = hasGoToChatPage
+              ? await page.$('.greet-boss-dialog .greet-boss-footer .cancel-btn')
+              : await page
+                  .waitForSelector('.greet-boss-dialog .greet-boss-footer .cancel-btn', { timeout: 2000 })
+                  .catch(() => null)
             if (closeDialogButtonProxy) {
               await closeDialogButtonProxy.click()
               await sleepWithRandomDelay(2000)
@@ -2001,8 +2045,9 @@ async function toRecommendPage (hooks) {
                 hooks
               })
               const confirmButton = await page.waitForSelector('.chat-block-dialog .chat-block-footer .sure-btn')
+              const nextResponsePromise = createAddFriendResponsePromise()
               await confirmButton.click()
-              const nextRes = await waitAddFriendResponse()
+              const nextRes = await waitAddFriendResponse(nextResponsePromise)
               await handleAddFriendResponse(nextRes)
             }
             else if (
@@ -2014,8 +2059,9 @@ async function toRecommendPage (hooks) {
                 hooks
               })
               const confirmButton = await page.waitForSelector(`xpath///*[contains(@class, "chat-block-dialog")]//*[contains(@class, "chat-block-footer")]//*[contains(text(), "继续")]`)
+              const nextResponsePromise = createAddFriendResponsePromise()
               await confirmButton.click()
-              const nextRes = await waitAddFriendResponse()
+              const nextRes = await waitAddFriendResponse(nextResponsePromise)
               await handleAddFriendResponse(nextRes)
             }
             else if (
@@ -2039,7 +2085,7 @@ async function toRecommendPage (hooks) {
           }
           let res
           try {
-            res = await waitAddFriendResponse()
+            res = await waitAddFriendResponse(addFriendResponsePromise)
             await handleAddFriendResponse(res)
           }
           catch (err) {
