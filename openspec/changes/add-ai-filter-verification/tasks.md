@@ -61,7 +61,11 @@
 - [x] 8.5 更新 `packages/mock-boss-site/README.md` 与相关文档：正式包预览入口、本地服务、daemon 快照与缓存表、LRU/失效规则、dry-run 只读边界
 - [x] 8.6 处理与 `add-prompt-and-filter-tooling` 的冲突：移除「职位匹配测试窗口」delta、取消对应任务勾选并注明由 mock 预览取代。验证：两个变更的 `openspec validate --strict` 都通过
 - [ ] 8.7 手工走查：正式包中用真实 `llm.json` 批量评估 5 个职位 → 再次评估命中缓存 → 改 Prompt 回到待AI评估 → 模拟运行复用缓存并在预览中看到结果 → 业务库无新增开聊/标记记录
-- [ ] 8.8 合并 11-22 增量提交后重跑全量单测、coverage、打包 E2E。`bfadcaef` 时全量单测因 better-sqlite3 ABI 被运行中的 Electron 占用未执行；`fix-ai-salary-interval-semantics` 3.5 仍未勾
+- [x] 8.8 合并 11-22 增量提交后重跑全量单测、coverage、打包 E2E。`bfadcaef` 时全量单测因 better-sqlite3 ABI 被运行中的 Electron 占用未执行；`fix-ai-salary-interval-semantics` 3.5 仍未勾。
+  > 2026-11-22 完成：退出 Electron 后 `pnpm test:unit` 196 文件、2157 passed / 11 skipped；
+  > `pnpm test:coverage` 行覆盖率 85.32%（门槛 80%）。`build:unpack` 后定向跑
+  > `正式包中预览入口可见，AI 模式可多选并打开评估确认` 1 passed（按 CLAUDE.md 不跑
+  > 全量 E2E）。模拟运行复用缓存仍单独记在 8.2b。
 - [x] 8.9 复核实现与 OpenSpec 差异并回写 proposal/design/specs/tasks：缓存开关、取数顺序、缓存 key 版本、评估文案、unknown 缓存。验证：`openspec validate --strict` 通过
 
 ## 9. 2026-11-22 增量回写
