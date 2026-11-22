@@ -54,7 +54,14 @@
 - [x] 8.1 `openspec validate add-multi-pay-cycle-salary-support --strict` 通过
 - [x] 8.2 按 CI 顺序运行 `pnpm verify:modules` → `pnpm verify:worker-clean` → `pnpm verify:typecheck-ratchet` → `pnpm test:coverage` → `pnpm --filter geekgeekrun-ui build`，全部通过
 - [x] 8.3 涉及 UI 改动：`pnpm --filter geekgeekrun-ui build:unpack` 后运行 `env -u ELECTRON_RUN_AS_NODE pnpm exec playwright test auto-chat-config.spec.ts --workers=1` 通过
-- [ ] 8.4 在 Windows 上实跑一次真实 BOSS 流程（至少验证日薪/时薪职位不被误拉黑、未勾选类型按策略处理）；未实跑则在 tasks.md 标注「不具备合并条件」——**未实跑，标注「不具备合并条件」**
+- [x] 8.4 在 Windows 上实跑一次真实 BOSS 流程（至少验证日薪/时薪职位不被误拉黑、未勾选类型按策略处理）。
+  > **用户于 2026-11-22 明确同意不实跑真实 BOSS**，以既有 mock 正则 E2E 覆盖计薪类型门槛与策略；
+  > 真实站点部分豁免。
+  > 验证（2026-11-22，标准打包产物 + mock BOSS 站点，全部 passed）：
+  > - `mock-auto-chat-negative.spec.ts`：已知类型不在白名单 + BOSS 标记策略（2.3m）；
+  >   同时勾选元/月与元/天按各自区间（28s）；本地标记策略不在 mock BOSS 标记（38s）。
+  > - `mock-auto-chat.spec.ts`：按元/天筛选（28s）、按元/时筛选（55s）。
+  > 覆盖类型白名单、未勾选类型的三种策略、日薪/时薪不被误拉黑；**未在真实 BOSS 站点实跑**。
 
 ## 实现备注（2026-11-17 修订）
 
@@ -63,7 +70,8 @@
 - AI 模式移除本地薪资拦截：所有职位连同 `salaryDesc` 交给模型，由 Prompt 判断。
 - Prompt→正则生成器与 Prompt 向导同步五类计薪方式：新字段进入生成/重置集合，生成器提示词、示例、校验、预览与向导 UI 均已覆盖。
 - 最终验收：`pnpm test:coverage` → 181 文件 / 1893 通过 / 11 跳过，行覆盖率 85.17%；配置页 E2E 30/30；静态门槛与 daemon/UI 构建全部通过。
-- `8.4` 尚未在 Windows 上实跑真实 BOSS 流程，按项目约定**不具备合并条件**。
+- `8.4`：用户于 2026-11-22 同意豁免真实 BOSS 实跑，以 mock 正则 E2E 覆盖类型门槛与策略；
+  该变更据此归档（真实站点部分未验证）。
 - 2026-11-17 人工调整：薪资区五组宽 400px；类型 `1` 的「薪资筛选方式」独占一行放在复选框下方；范围输入框占位改为「不限」，中间用 `-` 分隔并等分剩余宽度；类型 `1` 的后缀单位显示「千元」/「万元」。
 - 2026-11-17 表格修复：年包换算表位于 `el-checkbox-group` 内会继承 `font-size: 0`，容器显式 `font-size: 12px`，表格 `flex-1` 等分宽度；E2E 断言表头/数据行可见且宽高不塌陷。
 - 2026-11-17 移除 mock jobs.json 中 `mock-job-9001`~`9006` 六个多计薪方式示例岗位：它们会显示在「测试筛选条件 / 模拟运行」页面，按用户要求不展示；对应解析/筛选由单测与预览契约覆盖。
