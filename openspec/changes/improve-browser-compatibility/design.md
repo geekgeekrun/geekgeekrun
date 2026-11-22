@@ -2,9 +2,9 @@
 
 - 浏览器查找目前只存在于 Electron 主进程：`packages/ui/src/main/flow/DOWNLOAD_DEPENDENCIES/utils/puppeteer-executable/index.ts`。顺序为「记录 → CfT 缓存 → `find-chrome-bin`」，`find-chrome-bin` 只认官方 Chrome。子进程（登录、逛站、催单、自动开聊）通过 `~/.geekgeekrun/storage/last-used-browser-record` 取路径。
 - Playwright 基座 `packages/launch-bosszhipin-login-page-with-preload-extension/init-browser.mjs` 已有 `chromium` 与 `firefox` 分支，但三个 Playwright flow 全部硬编码 `browserType: 'chromium'`；WebKit 分支不存在。
-- 自动开聊核心仍是 Puppeteer，只能启动 Chromium；它与 Playwright flow 共用同一份浏览器记录，这决定了记录模型必须能区分「谁在用」。
+- 自动开聊核心已由 `migrate-auto-chat-to-playwright` 迁到 Playwright 基座，但仍固定 Chromium；它与其它 Playwright flow 共用同一份浏览器记录，这决定了记录模型必须能区分「谁在用」。
 - 打包产物内没有 Playwright 自带浏览器（Chromium 一直复用系统浏览器）；`playwright` 是从 `@geekgeekrun/launch-bosszhipin-login-page-with-preload-extension` 传递进来的运行时依赖，CLI 是否随包可执行尚未验证。
-- 浏览器下载器 `@puppeteer/browsers` 只做二进制安装与路径计算，不启动浏览器，与 Puppeteer 引擎解耦；现有 Chrome for Testing 下载路径保留不动。
+- 浏览器下载器 `@puppeteer/browsers` 只做二进制安装与路径计算，不启动浏览器，与自动化引擎解耦；现有 Chrome for Testing 下载路径保留不动。
 - 反检测插件并非都能平移到 Playwright：stealth 经 `playwright-extra` 只对 Chromium 生效；laodeng 有 `playwright.mjs` 适配器；anonymize-ua 没有适配，Playwright 侧用原生 `userAgent`。
 - Windows 是主要开发/使用平台；macOS、Linux 仅保留现有查找顺序。测试不得触达真实 BOSS 站点、不读写用户真实 `~/.geekgeekrun`。
 
@@ -13,13 +13,13 @@
 **Goals:**
 
 - 把浏览器解析做成一个**数据驱动、可单测**的流水线：浏览器清单一处维护，新增浏览器只加一条登记。
-- 让「Playwright flow 用哪个引擎」与「Puppeteer 用哪个 Chromium」成为两条互不干扰的解析路径。
+- 让「Playwright flow 用哪个引擎」与「自动开聊固定用哪个 Chromium」成为两条互不干扰的解析路径。
 - Firefox/WebKit 的缺失构建可被发现、下载、重试，且不把上百 MB 的浏览器塞进安装包。
 - 版本门槛、降级标记、探测失败都表现为**可解释的结果**，而不是静默选错浏览器。
 
 **Non-Goals:**
 
-- 不迁移自动开聊核心到 Playwright（另立项）。
+- 不改变自动开聊固定 Chromium 的约束（其 Playwright 迁移已由 `migrate-auto-chat-to-playwright` 完成）。
 - 不支持系统 Safari、系统 Firefox（技术上不可行，不是暂缓）。
 - 不在 macOS/Linux 上做国产浏览器路径探测。
 - 不为 Firefox/WebKit 复刻 stealth 的 Chromium 专属 evasion。
@@ -86,12 +86,12 @@ interface ResolvedBrowser {
 
 单独的引擎偏好放在 `~/.geekgeekrun/storage/playwright-browser-engine`（单行 `chromium|firefox|webkit`），由浏览器助手写入。**不放进记录**，因为自动开聊与 Playwright flow 需要两个不同的答案：
 
-- `resolveChromiumBrowser()`：自动开聊、以及任何 Puppeteer 路径使用。只接受 `engine === 'chromium'` 的记录；否则重新走 Chromium 五级查找。永远不会返回 Firefox/WebKit。
+- `resolveChromiumBrowser()`：自动开聊（迁移后仍固定 Chromium）及其它只接受 Chromium 的调用方使用。只接受 `engine === 'chromium'` 的记录；否则重新走 Chromium 五级查找。永远不会返回 Firefox/WebKit。
 - `resolvePlaywrightBrowser()`：登录、逛站、催单使用。先读引擎偏好：
   - `chromium` → 委托 `resolveChromiumBrowser()`；
   - `firefox` / `webkit` → 计算 Playwright 自管构建路径；缺失返回 `{ needsDownload: true }`，由调用方拉起下载。
 
-**为什么不把偏好合进记录**：单条记录无法同时表达「Chromium 主浏览器」和「Playwright 想用 Firefox」。合并后自动开聊会读到 Firefox 记录并尝试用 Puppeteer 启动它，必然失败。
+**为什么不把偏好合进记录**：单条记录无法同时表达「Chromium 主浏览器」和「Playwright 想用 Firefox」。合并后自动开聊会读到 Firefox 记录，与它固定 Chromium 的约束冲突。
 
 ### D4：Playwright 浏览器按需下载，不随包分发
 
@@ -122,13 +122,14 @@ interface ResolvedBrowser {
 
 ### D8：保留现有下载器，插件复用按引擎划边界
 
-- `@puppeteer/browsers` 继续负责 Chrome for Testing 的安装、卸载与路径计算（`computeExecutablePath`），本变更不替换、不改名；它不启动浏览器，与唯一残留的 Puppeteer 引擎没有耦合。
+- `@puppeteer/browsers` 继续负责 Chrome for Testing 的安装、卸载与路径计算（`computeExecutablePath`），本变更不替换、不改名；它不启动浏览器，与自动化引擎没有耦合。
 - Playwright 自管 Firefox/WebKit 的下载走另一条分支（D4），二者共用下载进度窗口的交互形态，但底层命令不同。
-- 反检测复用按引擎划边界：Chromium = stealth + laodeng（`playwright-extra`）；Firefox/WebKit = laodeng + 自研 evasion；anonymize-ua 只留在 Puppeteer 路径，Playwright 用 `newContext({ userAgent })`。
+- 反检测复用按引擎划边界：Chromium = stealth + laodeng（`playwright-extra`）；Firefox/WebKit = laodeng + 自研 evasion；anonymize-ua 已随自动开聊迁移退役，UA 由 Playwright 原生 `newContext({ userAgent })` 控制。
 - **备选方案**：把 `@puppeteer/browsers` 换成 Playwright 的下载器——否决。它只做二进制管理，换掉没有收益，还会丢掉现有的国内镜像与进度/看门狗链路。
 
 ## Risks / Trade-offs
 
+- **与 `migrate-auto-chat-to-playwright` 的 delta 冲突** → 两者都 MODIFY `browser-automation` 的「Playwright 浏览器基座」；该变更归档后必须重取主 spec 并 rebase 本变更的 delta，scenario 名字逐字保留。
 - **国产浏览器安装路径/注册表写法不统一** → 候选表 + 注册表补充 + 版本门槛；未命中只是回落下一级，不会选错。落地前需在真实 Windows 环境核对 360/夸克的路径（见 Open Questions）。
 - **PowerShell 被组策略禁用或超时** → 5 秒超时并跳过 2/4 级，仍有 CfT 缓存与 `find-chrome-bin` 可用；日志给出原因。
 - **打包后 Playwright CLI 不可执行** → `asarUnpack` + `build:unpack` 实测；失败时提供明确文案而不是让用户卡在「正在下载」。
@@ -139,6 +140,7 @@ interface ResolvedBrowser {
 
 ## Migration Plan
 
+0. 等 `migrate-auto-chat-to-playwright` 归档后，重取 `browser-automation` 主 spec 并 rebase 本变更的 delta（该变更已把自动开聊迁入基座并移除 Puppeteer requirement）。
 1. 合入提案/规格。
 2. 先落查找流水线与版本探测（Windows 行为变化），记录升级 v3；旧记录自动失效重查。
 3. 再落引擎偏好、`resolveChromiumBrowser` / `resolvePlaywrightBrowser` 与三个 flow 的接入。

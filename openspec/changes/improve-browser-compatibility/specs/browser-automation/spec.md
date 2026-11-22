@@ -111,6 +111,8 @@ Playwright 的 Firefox 与 WebKit 引擎 SHALL 使用 **Playwright 自带构建*
 4. **降级可用浏览器**：360 安全浏览器 ≥ 16.1.2552.64、360 极速浏览器 X ≥ 23.1.1187.64、夸克 ≥ 6.4.0.728，经其标准安装路径或注册表登记路径解析；命中 MUST 标记为降级可用。
 5. **浏览器助手**：以上全部落空时返回 `null`，由调用方拉起浏览器助手。
 
+`find-chrome-bin` SHALL 只作为第三级兜底，其内部候选顺序 MUST NOT 决定应用的整体浏览器选择；第二级与第四级的用户级优先由应用自身的候选路径顺序保证。
+
 macOS / Linux 上 SHALL 保持既有顺序：上次记录 → 期望版本缓存 → `find-chrome-bin`。
 
 版本比较 SHALL 按点分数字逐段比较（缺失段按 `0` 处理），候选版本低于门槛 MUST 视为不命中。已验证与降级清单中同一浏览器的判定门槛以**产品版本**为准，MUST NOT 用对应 Chromium 版本替代比较。单级查找失败 MUST NOT 中止后续级别。
@@ -179,7 +181,7 @@ macOS / Linux 上 SHALL 保持既有顺序：上次记录 → 期望版本缓存
 
 ### Requirement: Playwright 浏览器基座（登录路径正式引擎）
 
-系统 SHALL 提供正式的 Playwright 浏览器基座，作为登录、站点注入与已读不回催单流程的默认引擎，并与现有 Puppeteer 基座并存，不改写 Puppeteer 相关 requirement。
+系统 SHALL 提供正式的 Playwright 浏览器基座，作为登录、站点注入、已读不回催单与自动开聊核心的统一引擎。自动开聊核心已由 `migrate-auto-chat-to-playwright` 迁入本基座，但仍固定使用 Chromium；本变更不改变该约束。
 
 基座 SHALL 支持 `chromium`、`firefox`、`webkit` 三种 `browserType`，并按引擎分流装配反检测：
 
@@ -187,7 +189,7 @@ macOS / Linux 上 SHALL 保持既有顺序：上次记录 → 期望版本缓存
 - **Firefox** SHALL 使用**原生 `playwright.firefox` 引擎**（不引入 stealth 的 Chromium 专属启动参数与 evasion），叠加 laodeng（`addInitScript`）与一套**自研 evasion**（至少含 `navigator.webdriver` 隐藏）。
 - **WebKit** SHALL 使用**原生 `playwright.webkit` 引擎**，采用与 Firefox 相同的 laodeng 与自研 evasion；MUST NOT 注入 stealth 的 Chromium 专属启动参数。
 
-基座 SHALL 接收调用方传入的引擎：调用方 MUST 使用用户选定的引擎启动，MUST NOT 再硬编码 `chromium`。不支持的 `browserType` MUST 抛出明确错误，MUST NOT 静默回退到 Chromium。扩展预加载只在 Chromium 生效；Firefox / WebKit 下 MUST 忽略而非报错。
+基座 SHALL 接收调用方传入的引擎：除自动开聊外，调用方 MUST 使用用户选定的引擎启动，MUST NOT 再硬编码 `chromium`；自动开聊 SHALL 固定使用 Chromium。不支持的 `browserType` MUST 抛出明确错误，MUST NOT 静默回退到 Chromium。扩展预加载只在 Chromium 生效；Firefox / WebKit 下 MUST 忽略而非报错。
 
 基座 SHALL 复用统一的页面工具（导航拦截 / localStorage 注入 / 等待页面 / cookie 字段补齐），并 SHALL 提供**可重复运行的跨浏览器反检测自检**。
 
@@ -232,6 +234,12 @@ macOS / Linux 上 SHALL 保持既有顺序：上次记录 → 期望版本缓存
 - **THEN** 基座 MUST NOT 依赖 `puppeteer-extra-plugin-anonymize-ua`
 - **AND** 需要覆盖 UA 时 SHALL 使用原生 `newContext({ userAgent })`
 
+#### Scenario: 自动开聊复用同一基座
+
+- **WHEN** 自动开聊 worker 启动浏览器
+- **THEN** 它 SHALL 经该基座的 Chromium 分支启动，显式传入 `executablePath`
+- **AND** MUST NOT 因用户选择 Firefox/WebKit 而改变其引擎
+
 #### Scenario: 调用方使用选定引擎
 
 - **WHEN** 用户选定 Firefox，登录或催单流程启动浏览器
@@ -244,18 +252,3 @@ macOS / Linux 上 SHALL 保持既有顺序：上次记录 → 期望版本缓存
 - **THEN** 基座 MUST 抛出明确错误
 - **AND** MUST NOT 回退到 Chromium
 
-### Requirement: 依赖补丁（find-chrome-bin 与 anonymize-ua）
-
-系统 SHALL 通过 `pnpm.patchedDependencies` 在安装时自动应用两个与浏览器自动化直接相关的补丁：`find-chrome-bin@2.0.4` 补丁把 `findChromeBinaryOnWin32` 的遍历从 `forEach` 改为 `for...of` 并在首个可访问路径 `break`，使查找优先选用候选前缀顺序中第一个（`LOCALAPPDATA`，即用户级安装）的 Chrome；`puppeteer-extra-plugin-anonymize-ua@2.4.6` 补丁将原 `onPageCreated` 重命名为 `handler` 并新增遍历已存在页面的 `onBrowser` 与转调 `handler` 的新 `onPageCreated`，使插件挂载前就已存在的页面也被改写 UA。
-
-自本变更起，`find-chrome-bin` 只作为**第三级**兜底，其内部候选顺序不再决定应用的整体浏览器选择；第二级与第四级的用户级优先由应用自身的候选路径顺序保证。
-
-#### Scenario: 优先选用用户级安装的 Chrome
-
-- **WHEN** 系统存在多个可访问的 Chrome 安装路径
-- **THEN** 打补丁后的 `for...of` 在候选前缀顺序（`LOCALAPPDATA` 打头）的第一个可访问路径处 `break`，返回用户级安装而非最后一个匹配
-
-#### Scenario: 已存在页面也被改写 UA
-
-- **WHEN** anonymize-ua 插件挂载时浏览器已存在页面（如初始页）
-- **THEN** 补丁新增的 `onBrowser` 遍历所有已存在页面逐一 `handler`，对其 `stripHeadless`（把 `HeadlessChrome/` 换为 `Chrome/`）后 `setUserAgent`；因 `makeWindows: false` 保留真实平台 token 以与其它指纹保持自洽

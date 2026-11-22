@@ -1,3 +1,7 @@
+## 0. 前置协调
+
+- [ ] 0.1 `migrate-auto-chat-to-playwright` 归档后，重取 `openspec/specs/browser-automation/spec.md` 并 rebase 本变更的 MODIFIED requirement（尤其是「Playwright 浏览器基座」），scenario 名字逐字保留。验证：`openspec validate improve-browser-compatibility --strict` 通过且无遗漏 scenario。
+
 ## 1. 浏览器登记表与版本探测
 
 - [ ] 1.1 新建 `packages/ui/src/main/flow/DOWNLOAD_DEPENDENCIES/utils/browser-lookup/`，定义 `BrowserCandidate` / `ResolvedBrowser` 类型与登记表（Chrome 144.0.7559.133、Edge 144.0.3719.93、Opera 127.0.5778.14、Yandex 25.12.3.1126；360 安全 16.1.2552.64、360 极速 X 23.1.1187.64、夸克 6.4.0.728），用 Vitest 断言 id 唯一、门槛版本可解析、每项至少有一个候选路径。验证：`pnpm vitest run browser-lookup` 全绿。
@@ -19,7 +23,7 @@
 - [ ] 3.1 在 `init-browser.mjs` 增加 `webkit` 分支（原生 `playwright.webkit` + laodeng + `hideWebdriverScript`，不注入 Chromium 参数），并把未知引擎改为抛错。验证：单测/自检覆盖三种引擎，未知引擎抛错。
 - [ ] 3.2 把跨浏览器反检测自检扩展到 WebKit。验证：在有自管构建的机器上运行自检，Chromium/Firefox/WebKit 均 PASS；无构建时明确跳过而非误报 PASS。
 - [ ] 3.3 登录、`LAUNCH_BOSS_SITE`、`READ_NO_REPLY_AUTO_REMINDER_MAIN/bootstrap` 改用 `resolvePlaywrightBrowser()`，把引擎与路径一起传给 `initBrowser`。验证：`pnpm --filter geekgeekrun-ui typecheck` 通过；相关单测/现有 flow 测试全绿。
-- [ ] 3.4 自动开聊流程改用 `resolveChromiumBrowser()`，并在引擎偏好非 Chromium 时向用户说明「自动开聊仍使用 Chromium」。验证：单测覆盖记录为 firefox 时仍返回 Chromium 解析结果；手工启动自动开聊确认浏览器为 Chromium。
+- [ ] 3.4 自动开聊已迁到 Playwright 但固定 Chromium：把 worker 的 `getLastUsedAndAvailableBrowser()` 改为 `resolveChromiumBrowser()`，并在引擎偏好非 Chromium 时向用户说明「自动开聊仍使用 Chromium」。验证：单测覆盖记录为 firefox 时仍返回 Chromium 解析结果；手工启动自动开聊确认走 `initBrowser({ browserType: 'chromium' })`。
 - [ ] 3.5 登录子进程从记录与偏好解析同一启动规格，不依赖父进程环境变量。验证：单测覆盖父进程未注入路径时子进程仍能按偏好启动对应引擎。
 
 ## 4. Playwright 自管浏览器下载

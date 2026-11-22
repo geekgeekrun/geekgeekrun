@@ -40,16 +40,16 @@
 - `initBrowser` 增加 `webkit` 分支；`browserType` 从 `'chromium' | 'firefox'` 扩展为 `'chromium' | 'firefox' | 'webkit'`。WebKit 沿用 Firefox 的「原生引擎 + laodeng + 自研 `navigator.webdriver` evasion」路线，不引入 stealth 的 Chromium 专属参数。
 - 新增浏览器引擎配置（Playwright 流程生效：登录、手动逛、已读不回催单）。浏览器助手提供引擎选择，并标注各平台可用性与下载状态。
 - Playwright 的 Firefox/WebKit **必须使用 Playwright 自带构建**（系统 Firefox 缺少 juggler，无法被 Playwright 驱动；系统 Safari 不被 Playwright 支持）。因此新增**运行时下载**：把 Playwright 自管的 Firefox/WebKit 安装到 `~/.geekgeekrun/browser/playwright`，复用现有下载进度窗口的交互形态，支持取消与失败重试。
-- **现有 Chrome for Testing 下载器保持不变**：`@puppeteer/browsers` 只负责二进制的安装、卸载与路径计算，与自动化引擎无关；登录/逛站/催单取到的 Chromium 路径仍由它供给。Playwright 自管浏览器下载是新增分支，MUST NOT 替换该下载器。
-- **反检测插件按引擎划边界**：Chromium 继续复用 `puppeteer-extra-plugin-stealth`（经 `playwright-extra`）与 laodeng（经 `playwright.mjs` 适配器）；Firefox/WebKit 只用 laodeng + 自研 evasion，不套用 stealth；`anonymize-ua` 没有 Playwright 适配，Playwright 侧继续用原生 `userAgent`。
-- 自动开聊核心（`geek-auto-start-chat-with-boss`）仍是 Puppeteer，**不在本次跨引擎范围内**：该流程固定使用 Chromium，界面明确告知用户「自动开聊暂只支持 Chromium 内核浏览器」。
+- **现有 Chrome for Testing 下载器保持不变**：`@puppeteer/browsers` 只负责二进制的安装、卸载与路径计算，与自动化引擎无关；登录/逛站/催单/自动开聊取到的 Chromium 路径仍由它供给。Playwright 自管浏览器下载是新增分支，MUST NOT 替换该下载器。
+- **反检测插件按引擎划边界**：Chromium 继续复用 `puppeteer-extra-plugin-stealth`（经 `playwright-extra`）与 laodeng（经 `playwright.mjs` 适配器）；Firefox/WebKit 只用 laodeng + 自研 evasion，不套用 stealth；`anonymize-ua` 已随自动开聊迁移退役，Playwright 侧用原生 `userAgent`。
+- 自动开聊核心已由独立变更 `migrate-auto-chat-to-playwright` 迁到 Playwright 基座，但仍**固定使用 Chromium**（该变更的明确非目标是不支持 Firefox/WebKit）。因此本次跨引擎只覆盖登录、逛站、催单；界面明确告知用户「自动开聊暂只支持 Chromium 内核浏览器」。
 
 ### 非目标
 
 - 不驱动系统 Safari 应用、不驱动系统 Firefox（Playwright 不支持）。
 - 不把 Chrome for Testing 以外的 Playwright 浏览器随安装包分发（改为首次使用时下载）。
 - 不替换或移除现有 `@puppeteer/browsers` 下载器；它只负责下载与路径计算，不参与浏览器启动。
-- 不迁移自动开聊核心到 Playwright——需要单独立项。
+- 不重复处理自动开聊的 Playwright 迁移——已由 `migrate-auto-chat-to-playwright` 完成；本次不改变其「固定 Chromium」的约束。
 - 不改变 macOS/Linux 的现有查找路径（本次 Windows 专项优化；两平台仍保留记录/缓存/`find-chrome-bin`）。
 
 ## Capabilities
