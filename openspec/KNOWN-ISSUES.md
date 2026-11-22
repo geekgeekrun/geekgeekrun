@@ -59,7 +59,7 @@
 | KI-40 | 🟡 低 | 「不合适」原因里的职位项引用职位名称（含公司/地点后缀），应为职位类型 | FIXED（2026-11-22） | `refine-prompt-wizard-and-ai-preview` |
 | KI-41 | 🟡 低 | mock 页首屏 `previewFor(null)` 渲染报错，导致 ref 初始化被跳过 | FIXED（2026-11-22） | `refine-prompt-wizard-and-ai-preview` |
 | KI-42 | 🟠 中高 | 禁止 Esc 关闭模态框后，历史/收藏抽屉的 E2E helper 仍按 Esc 关抽屉，相关用例会超时失败；模态框不变量承诺的代表 E2E 也随向导改独立窗口被删且未补 | FIXED（2026-11-22） | `harden-modal-dismissal` |
-| KI-43 | 🟡 低 | AI 评估预检不查详情缓存：列表命中且决策为 match 的职位一律算作新详情调用，全量命中时确认框仍显示「缓存命中 0、详情 5 次」 | OPEN（2026-11-22） | `add-ai-filter-verification` |
+| KI-43 | 🟡 低 | AI 评估预检不查详情缓存：列表命中且决策为 match 的职位一律算作新详情调用，全量命中时确认框仍显示「缓存命中 0、详情 5 次」 | FIXED（2026-11-22） | `fix-ai-preflight-cache-count` |
 | KI-44 | 🟠 中高 | 模拟运行逐个职位处理时每 1–2 分钟抛一次 `TimeoutError: Timed out after waiting 30000ms`，被主循环捕获后重启浏览器：看起来像中断，实际每次重来 | FIXED（2026-11-22） | 见正文 |
 | KI-45 | 🟠 中高 | AI 筛选把区间相交的工作经验判成不符合：用户要求 2-10 年、职位 1-3 年，被按「上限低于下限」误杀 | FIXED（2026-11-22） | `fix-ai-filter-experience-and-direction` |
 | KI-46 | 🟠 中高 | AI 筛选只看职位类型/名称匹配：描述实际指向另一职业方向（游戏客户端标成前端）仍被开聊 | FIXED（2026-11-22） | `fix-ai-filter-experience-and-direction` |
@@ -853,7 +853,7 @@
 - **验证**：定向 E2E 4 条通过（模态框 1 条、抽屉相关 3 条）；静态扫描 2 passed；
   `openspec validate --all --strict` 27/27。
 
-### KI-43 · AI 评估预检低估缓存命中 🟡 · 🔲 OPEN（2026-11-22）
+### KI-43 · AI 评估预检低估缓存命中 🟡 · ✅ FIXED（2026-11-22）
 
 - **位置**：`packages/mock-boss-site/server/ai-filter-verification.mjs` 的 `preflight()`。
 - **现象**：同 5 个职位、同 Prompt 连跑两次。第一次 `ai-eval-done` 为
@@ -862,10 +862,11 @@
   「缓存命中 0；预计新增：列表 0 批、详情 5 次」。
 - **根因**：预检只查列表阶段缓存；列表命中且决策为 `match` 的职位直接
   `detailCalls += 1`，没有再用详情 key 查一次缓存。
-- **建议修复**：对列表命中的 match 职位构造详情 entry 调 `cacheClient.getMany`，
-  命中计入 `cachedCount`（按职位数），未命中才计入 `detailCalls`。
-- **验证**：同 5 职位连跑两次，第二次预检的缓存命中数应与 `ai-eval-done.counts`
-  一致（5 个职位全部命中、列表 0 批、详情 0 次）。
+- **修复**：对列表命中的 match 职位构造详情 entry 调 `cacheClient.getMany`，详情命中计入
+  `cachedCount`（按职位数），未命中才计入 `detailCalls`；列表命中且非 match 的职位直接计入
+  缓存命中；列表未命中只计入列表批次，不猜详情调用。
+- **验证**：`ai-filter-verification.test.mjs` 新增 6 例（列表+详情都命中、列表命中 match
+  详情未命中、列表命中 mismatch、列表未命中、缓存读取失败、不勾选缓存）；15 例全部通过。
 
 ### KI-44 · 模拟运行每 1–2 分钟超时并重启浏览器 🟠 · ✅ FIXED（2026-11-22）
 

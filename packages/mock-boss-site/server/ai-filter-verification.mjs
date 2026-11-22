@@ -223,9 +223,23 @@ export function createAiFilterVerificationService({
         const entries = buildEntries(jobs, context, 'list')
         const cached = await cacheClient.getMany(entries)
         listRequestCount = jobs.length - cached.size
-        for (const decision of cached.values()) {
-          if (decision.status === 'match') detailCalls += 1
-          else cachedCount += 1
+        const keyToJob = new Map(entries.map((entry, index) => [entry.cacheKey, jobs[index]]))
+        const detailCandidates = []
+        for (const [cacheKey, decision] of cached) {
+          if (decision.status === 'match') {
+            const job = keyToJob.get(cacheKey)
+            if (job) detailCandidates.push(job)
+          } else {
+            cachedCount += 1
+          }
+        }
+        // 列表命中 match 只表示「进入详情复核」：详情也命中才算完全命中，
+        // 否则才是一次真实的新增详情调用（KI-43）。
+        if (detailCandidates.length) {
+          const detailEntries = buildEntries(detailCandidates, context, 'detail')
+          const cachedDetail = await cacheClient.getMany(detailEntries)
+          cachedCount += cachedDetail.size
+          detailCalls += detailCandidates.length - cachedDetail.size
         }
       } catch {
         // 预检失败只影响提示里的数字，不阻止验证

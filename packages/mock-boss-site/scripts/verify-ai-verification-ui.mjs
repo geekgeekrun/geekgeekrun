@@ -189,6 +189,24 @@ async function main() {
       '关闭弹窗后应保留选择'
     )
 
+    // 未勾选「使用缓存结果」时不应展示「缓存命中 0 个」，详情调用应说明待定
+    await page.click('.ai-verify-cache-option input')
+    await page.click('.ai-verify-button')
+    await page.waitForSelector('.ai-confirm-dialog', { timeout: 10000 })
+    const noCacheText = await page.$eval('.ai-confirm-dialog', (el) => el.textContent)
+    assert(!noCacheText.includes('缓存命中'), '未勾选缓存时不应展示缓存命中数')
+    assert(!noCacheText.includes('详情 0 次'), '未勾选缓存时不应把详情调用固定为 0 次')
+    assert(
+      noCacheText.includes('详情调用待列表判定后确定'),
+      '未勾选缓存时应说明详情调用待定'
+    )
+    await page.click('.ai-confirm-cancel')
+    await waitFor(
+      async () => !(await page.$('.ai-confirm-dialog')),
+      '取消后确认弹窗应关闭'
+    )
+    await page.click('.ai-verify-cache-option input') // 恢复默认勾选
+
     // 真正发起一次评估：模型走本地 stub，不访问外网
     await page.click('.ai-verify-button')
     await page.waitForSelector('.ai-confirm-dialog', { timeout: 10000 })

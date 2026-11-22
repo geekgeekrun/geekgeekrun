@@ -382,10 +382,13 @@
       <div class="ai-confirm-dialog" role="dialog" aria-modal="true">
         <h3>AI 评估所选职位</h3>
         <p>本次将评估 {{ confirmPlan.total }} 个职位，会消耗模型额度。</p>
-        <p>
+        <p v-if="useCacheForVerification">
           缓存命中 {{ confirmPlan.cachedCount }} 个；预计新增模型调用：列表
           {{ confirmPlan.requestPlan.listBatches }} 批、详情
           {{ confirmPlan.requestPlan.detailCalls }} 次。
+        </p>
+        <p v-else>
+          预计新增模型调用：列表 {{ confirmPlan.requestPlan.listBatches }} 批；详情调用待列表判定后确定。
         </p>
         <p v-if="verificationError" class="ai-confirm-error">{{ verificationError }}</p>
         <div class="ai-confirm-actions">

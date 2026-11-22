@@ -356,3 +356,91 @@ describe('AI 验证任务', () => {
     })
   })
 })
+
+describe('AI 评估预检缓存计数', () => {
+  it('列表与详情都命中：缓存命中按职位数计，不产生新增调用', async () => {
+    const cache = createFakeCache([
+      listEntry(jobs[0], { status: 'match', matchScore: 80 }),
+      detailEntry(jobs[0], { status: 'match', matchScore: 90 }),
+      listEntry(jobs[1], { status: 'mismatch', matchScore: 20, reasonType: 'city' })
+    ])
+    const service = createService({ cache, request: async () => ({}), state: {} })
+    const plan = await service.preflight({ jobIds: ['j1', 'j2'], useCache: true })
+    expect(plan).toMatchObject({
+      total: 2,
+      cachedCount: 2,
+      requestPlan: { listBatches: 0, detailCalls: 0 }
+    })
+  })
+
+  it('列表命中通过但详情未命中：计入新增详情调用', async () => {
+    const cache = createFakeCache([
+      listEntry(jobs[0], { status: 'match', matchScore: 80 })
+    ])
+    const service = createService({ cache, request: async () => ({}), state: {} })
+    const plan = await service.preflight({ jobIds: ['j1'], useCache: true })
+    expect(plan).toMatchObject({
+      total: 1,
+      cachedCount: 0,
+      requestPlan: { listBatches: 0, detailCalls: 1 }
+    })
+  })
+
+  it('列表命中不通过或信息不足：计入缓存命中且没有详情调用', async () => {
+    const cache = createFakeCache([
+      listEntry(jobs[1], { status: 'mismatch', matchScore: 20, reasonType: 'city' })
+    ])
+    const service = createService({ cache, request: async () => ({}), state: {} })
+    const plan = await service.preflight({ jobIds: ['j2'], useCache: true })
+    expect(plan).toMatchObject({
+      total: 1,
+      cachedCount: 1,
+      requestPlan: { listBatches: 0, detailCalls: 0 }
+    })
+  })
+
+  it('列表未命中：只计入列表批次，不猜详情调用', async () => {
+    const cache = createFakeCache()
+    const service = createService({ cache, request: async () => ({}), state: {} })
+    const plan = await service.preflight({ jobIds: ['j1'], useCache: true })
+    expect(plan).toMatchObject({
+      total: 1,
+      cachedCount: 0,
+      requestPlan: { listBatches: 1, detailCalls: 0 }
+    })
+  })
+
+  it('缓存读取失败：按未命中处理，不阻断预检', async () => {
+    const failingCache = {
+      async getMany() {
+        throw new Error('boom')
+      },
+      async putMany() {}
+    }
+    const service = createService({
+      cache: failingCache,
+      request: async () => ({}),
+      state: {}
+    })
+    const plan = await service.preflight({ jobIds: ['j1'], useCache: true })
+    expect(plan).toMatchObject({
+      total: 1,
+      cachedCount: 0,
+      requestPlan: { listBatches: 1, detailCalls: 0 }
+    })
+  })
+
+  it('不勾选使用缓存：不读缓存，全部按新增列表批次计', async () => {
+    const cache = createFakeCache([
+      listEntry(jobs[0], { status: 'match', matchScore: 80 }),
+      detailEntry(jobs[0], { status: 'match', matchScore: 90 })
+    ])
+    const service = createService({ cache, request: async () => ({}), state: {} })
+    const plan = await service.preflight({ jobIds: ['j1'], useCache: false })
+    expect(plan).toMatchObject({
+      total: 1,
+      cachedCount: 0,
+      requestPlan: { listBatches: 1, detailCalls: 0 }
+    })
+  })
+})
