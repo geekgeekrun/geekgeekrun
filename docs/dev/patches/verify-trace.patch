@@ -1,0 +1,523 @@
+--- a/packages/geek-auto-start-chat-with-boss/index.mjs
++++ b/packages/geek-auto-start-chat-with-boss/index.mjs
+@@ -74,6 +74,16 @@
+   classifyJobDetailWithCache,
+   classifyJobListWithCache
+ } from './llm-job-filter-cache.mjs'
++import { verifyTrace } from '@geekgeekrun/utils/verify-trace.mjs'
++
++/**
++ * 给 `page.waitForResponse` 挂一个超时探针（仅 GGR_VERIFY_TRACE=1 时落盘）。
++ * 注意：promise 必须在触发点击**之前**创建，否则快响应（mock 站点）会被漏掉。
++ */
++function tracedWait(promise, label, data = {}) {
++  promise.catch(() => verifyTrace('wait-timeout', { label, ...data }))
++  return promise
++}
+ import {
+   NOT_SUIT_CONDITION_REASON_MAP,
+   buildNotSuitConditionMap,
+@@ -622,6 +632,12 @@
+       `[llm-job-filter] 列表判定完成：缓存命中 ${cachedCount}，请求模型 ${requestedCount}`
+     )
+   }
++  verifyTrace('worker-llm-list', {
++    jobs: pendingJobs.length,
++    cached: cachedCount,
++    requested: requestedCount,
++    cacheEnabled: isAiFilterVerificationCacheOn
++  })
+   for (let index = 0; index < pendingJobs.length; index += 1) {
+     const job = pendingJobs[index]
+     llmListAnalyzedJobIds.add(job.encryptJobId)
+@@ -645,15 +661,18 @@
+     })
+     await sleep(200)
+     // 监听必须在点击之前挂：mock 站点的响应是 120ms 级，点击后再挂会错过
+-    const reasonsResponsePromise = page.waitForResponse(
+-      response => {
+-        if (
+-          bossSite.isUrl(response.url(), '/wapi/zpgeek/negativefeedback/reasons.json')
+-        ) {
+-          return true
++    const reasonsResponsePromise = tracedWait(
++      page.waitForResponse(
++        response => {
++          if (
++            bossSite.isUrl(response.url(), '/wapi/zpgeek/negativefeedback/reasons.json')
++          ) {
++            return true
++          }
++          return false
+         }
+-        return false
+-      }
++      ),
++      'not-suit-reasons'
+     )
+     await notSuitableFeedbackButtonProxy.click()
+     const rawReasonResData = (await (await reasonsResponsePromise).json())?.zpData?.result ?? [];
+@@ -735,15 +754,18 @@
+       if (isOptionChosen) {
+         await sleepWithRandomDelay(1500)
+         const confirmButtonProxy = await chooseReasonDialogProxy.$(`.zp-dialog-footer .zp-btn.zp-btn-sure`)
+-        const saveResponsePromise = page.waitForResponse(
+-          response => {
+-            if (
+-              bossSite.isUrl(response.url(), '/wapi/zpgeek/negativefeedback/save.json')
+-            ) {
+-              return true
++        const saveResponsePromise = tracedWait(
++          page.waitForResponse(
++            response => {
++              if (
++                bossSite.isUrl(response.url(), '/wapi/zpgeek/negativefeedback/save.json')
++              ) {
++                return true
++              }
++              return false
+             }
+-            return false
+-          }
++          ),
++          'not-suit-save'
+         )
+         await confirmButtonProxy.click()
+         const response = await saveResponsePromise
+@@ -1159,16 +1181,20 @@
+         if (onPageCurrentSourceIndex === currentSourceIndex) {
+           // first navigation and can immediately start chat (recommend job)
+         } else {
+-          const sourceResponsePromise = page.waitForResponse(
+-            response => {
+-              if (
+-                bossSite.isUrl(response.url(), '/wapi/zpgeek/pc/recommend/job/list.json') ||
+-                bossSite.isUrl(response.url(), '/wapi/zpgeek/search/joblist.json')
+-              ) {
+-                return true
++          const sourceResponsePromise = tracedWait(
++            page.waitForResponse(
++              response => {
++                if (
++                  bossSite.isUrl(response.url(), '/wapi/zpgeek/pc/recommend/job/list.json') ||
++                  bossSite.isUrl(response.url(), '/wapi/zpgeek/search/joblist.json')
++                ) {
++                  return true
++                }
++                return false
+               }
+-              return false
+-            }
++            ),
++            'source-switch',
++            { sourceIndex: currentSourceIndex }
+           )
+           await computedSourceList[currentSourceIndex].setToActiveSource()
+           await sourceResponsePromise
+@@ -1242,6 +1268,17 @@
+                   ...salaryFilterConfig,
+                   expectSalaryNotMatchStrategy
+                 })
++                verifyTrace('salary-type-gate', {
++                  mode: isLlmJobFilterEnabled ? 'ai' : 'regex',
++                  allowedTypes: expectSalaryTypeList,
++                  strategy: expectSalaryNotMatchStrategy,
++                  candidates: salaryTypeMismatchIds.length,
++                  applied: !isLlmJobFilterEnabled,
++                  sample: salaryTypeMismatchIds.slice(0, 5).map((id) => {
++                    const job = jobListData.find((it) => it?.encryptJobId === id)
++                    return { jobId: id, salaryDesc: job?.salaryDesc ?? '' }
++                  })
++                })
+                 if (!isLlmJobFilterEnabled) {
+                   if (expectSalaryNotMatchStrategy === MarkAsNotSuitOp.NO_OP) {
+                     for (const id of salaryTypeMismatchIds) {
+@@ -1449,25 +1486,38 @@
+                       await sleep(500)
+                     }
+                     const targetJobId = jobListData[tempTargetJobIndexToCheckDetail]?.encryptJobId
+-                    const detailResponsePromise = page.waitForResponse(
+-                      response => {
+-                        if (!bossSite.isUrl(response.url(), '/wapi/zpgeek/job/detail.json')) {
+-                          return false
+-                        }
+-                        // 监听提前到点击之前后，必须排除上一个职位仍在途的详情响应
+-                        let responseJobId = ''
+-                        try {
+-                          const responseUrl = new URL(response.url())
+-                          responseJobId =
+-                            responseUrl.searchParams.get('jobId') ||
+-                            responseUrl.searchParams.get('encryptJobId') ||
+-                            ''
+-                        } catch {
+-                          // URL 解析失败就退回宽松匹配
++                    const detailResponsePromise = tracedWait(
++                      page.waitForResponse(
++                        response => {
++                          if (!bossSite.isUrl(response.url(), '/wapi/zpgeek/job/detail.json')) {
++                            return false
++                          }
++                          verifyTrace('detail-response', {
++                            target: targetJobId,
++                            url: response.url()
++                          })
++                          // 监听提前到点击之前后，必须排除上一个职位仍在途的详情响应
++                          let responseJobId = ''
++                          try {
++                            const responseUrl = new URL(response.url())
++                            responseJobId =
++                              responseUrl.searchParams.get('jobId') ||
++                              responseUrl.searchParams.get('encryptJobId') ||
++                              ''
++                          } catch {
++                            // URL 解析失败就退回宽松匹配
++                          }
++                          return !responseJobId || !targetJobId || responseJobId === targetJobId
+                         }
+-                        return !responseJobId || !targetJobId || responseJobId === targetJobId
+-                      }
++                      ),
++                      'job-detail',
++                      { jobId: targetJobId }
+                     )
++                    verifyTrace('detail-click', {
++                      jobId: targetJobId,
++                      index: tempTargetJobIndexToCheckDetail,
++                      cardCount: recommendJobItemList.length
++                    })
+                     await targetJobElProxy.click()
+                     await detailResponsePromise
+                     await sleepWithRandomDelay(2000)
+@@ -1785,7 +1835,10 @@
+                       throw new LlmJobFilterError('没有可用的大语言模型配置，无法执行 AI 职位筛选')
+                     }
+                     await waitForSageTimeOrJustContinue({ tag: 'beforeLlmDetailFilter', hooks })
+-                    const { decision: detailDecision } = await classifyJobDetailWithCache({
++                    const {
++                      decision: detailDecision,
++                      cached: detailCached
++                    } = await classifyJobDetailWithCache({
+                       encryptJobId: targetJobData.jobInfo?.encryptId ?? '',
+                       llmConfig: llmJobFilterConfig,
+                       prompt: jobFilterLlmPrompt,
+@@ -1803,6 +1856,12 @@
+                       cacheClient: aiFilterVerificationCacheClient,
+                       cacheEnabled: isAiFilterVerificationCacheOn
+                     })
++                    verifyTrace('worker-llm-detail', {
++                      jobId: targetJobData.jobInfo?.encryptId ?? '',
++                      cached: Boolean(detailCached),
++                      status: detailDecision?.status ?? null
++                    })
++
+                     // 详情阶段的 match / mismatch 是最终判定，落一条 AI 匹配记录；
+                     // unknown 只是「信息不足」，不构成判定，不落库。
+                     if (detailDecision.status !== 'unknown') {
+@@ -1962,16 +2021,20 @@
+            * 必须在点击之前创建 waitForResponse：mock 站点的响应是 120ms 级，
+            * 点击后再挂监听会错过响应，最终以 30s 超时收场。
+            */
+-          const createAddFriendResponsePromise = () => page.waitForResponse(
+-            response => {
+-              if (
+-                bossSite.isUrl(response.url(), '/wapi/zpgeek/friend/add.json') &&
+-                response.url().includes(`jobId=${targetJobData.jobInfo.encryptId}`)
+-              ) {
+-                return true
++          const createAddFriendResponsePromise = () => tracedWait(
++            page.waitForResponse(
++              response => {
++                if (
++                  bossSite.isUrl(response.url(), '/wapi/zpgeek/friend/add.json') &&
++                  response.url().includes(`jobId=${targetJobData.jobInfo.encryptId}`)
++                ) {
++                  return true
++                }
++                return false
+               }
+-              return false
+-            }
++            ),
++            'chat-add-friend',
++            { jobId: targetJobData.jobInfo.encryptId }
+           )
+           const waitAddFriendResponse = async (responsePromise = createAddFriendResponsePromise()) => {
+             const addFriendResponse = await responsePromise
+@@ -2026,6 +2089,7 @@
+               : await page
+                   .waitForSelector('.greet-boss-dialog .greet-boss-footer .cancel-btn', { timeout: 2000 })
+                   .catch(() => null)
++            verifyTrace('chat-dialog-close', { found: Boolean(closeDialogButtonProxy) })
+             if (closeDialogButtonProxy) {
+               await closeDialogButtonProxy.click()
+               await sleepWithRandomDelay(2000)
+--- a/packages/mock-boss-site/server/ai-filter-verification.mjs
++++ b/packages/mock-boss-site/server/ai-filter-verification.mjs
+@@ -21,6 +21,7 @@
+ import { pickUsableLlmConfig } from '../../geek-auto-start-chat-with-boss/llm-job-filter.mjs'
+ import { readBossConfig } from './filter-preview.mjs'
+ import { resolveRuntimeHome } from './job-source.mjs'
++import { verifyTrace } from '../../utils/verify-trace.mjs'
+ 
+ const DEFAULT_BATCH_SIZE = 20
+ const DEFAULT_DETAIL_DELAY_MS = 100
+@@ -128,6 +129,8 @@
+   const tasks = new Map()
+   const jobStateByJobId = new Map()
+   let lastCacheRefreshAt = 0
++  /** 临时验收探针：记录上一次看到的 promptHash，用于识别 Prompt 变更 */
++  let lastPreviewPromptHash = null
+ 
+   function currentContext() {
+     const config = readConfig() ?? {}
+@@ -331,6 +334,15 @@
+       logger?.warn?.(`[mock-ai-verify] 验证任务失败：${task.error}`)
+     } finally {
+       task.updatedAt = new Date().toISOString()
++      verifyTrace('ai-eval-done', {
++        taskId: task.taskId,
++        status: task.status,
++        scope: task.scope,
++        useCache: task.useCache !== false,
++        promptHash: task.promptHash,
++        counts: task.counts,
++        error: task.error
++      })
+     }
+   }
+ 
+@@ -355,6 +367,14 @@
+       const resolved = resolveJobs(context, jobIds)
+       if (resolved.error) return { error: resolved.error }
+       const plan = await preflight(context, resolved.jobs, useCache !== false)
++      verifyTrace('ai-preflight', {
++        total: resolved.jobs.length,
++        useCache: useCache !== false,
++        promptHash: context.promptHash,
++        cachedCount: plan.cachedCount,
++        listBatches: plan.requestPlan?.listBatches,
++        detailCalls: plan.requestPlan?.detailCalls
++      })
+       return {
+         promptHash: context.promptHash,
+         total: resolved.jobs.length,
+@@ -413,6 +433,16 @@
+         const oldest = tasks.keys().next().value
+         tasks.delete(oldest)
+       }
++      verifyTrace('ai-eval-start', {
++        taskId,
++        total: jobs.length,
++        scope,
++        useCache: useCacheEnabled,
++        promptHash: context.promptHash,
++        cachedCount: plan.cachedCount,
++        listBatches: plan.requestPlan?.listBatches,
++        detailCalls: plan.requestPlan?.detailCalls
++      })
+       void runTask(task, context, jobs)
+       return {
+         taskId,
+@@ -438,10 +468,19 @@
+ 
+     async getPreviewState() {
+       const context = currentContext()
++      const promptHashChanged = context.promptHash !== lastPreviewPromptHash
++      if (promptHashChanged) lastPreviewPromptHash = context.promptHash
+       if (getDataset) {
+         const dataset = getDataset()
+         await refreshVisibleStates(context, dataset?.jobs ?? [])
+       }
++      if (promptHashChanged) {
++        verifyTrace('preview-prompt-state', {
++          promptHash: context.promptHash,
++          matchType: context.matchType,
++          jobsWithResult: Object.keys(currentJobStates(context.promptHash)).length
++        })
++      }
+       let latestTask = null
+       for (const task of tasks.values()) {
+         if (task.promptHash === context.promptHash) latestTask = task
+--- a/packages/ui/src/main/index.ts
++++ b/packages/ui/src/main/index.ts
+@@ -8,10 +8,16 @@
+ import minimist from 'minimist'
+ import { runCommon } from './features/run-common'
+ import { launchDaemon } from './flow/OPEN_SETTING_WINDOW/launch-daemon'
+-import { app } from 'electron'
++import { app, ipcMain } from 'electron'
+ import { prepareStandaloneProcess } from './features/standalone-bootstrap'
+ import { startWorkerHeartbeat } from './utils/worker-heartbeat'
+ import { installUnexpectedQuitGuard } from './utils/unexpected-quit-guard'
++import { verifyTrace } from '@geekgeekrun/utils/verify-trace.mjs'
++
++// 临时验收探针：渲染层点关键按钮时把事件写给主进程落盘（GGR_VERIFY_TRACE=1 时生效）
++ipcMain.on('verify-trace', (_event, event, data) => {
++  verifyTrace(String(event), (data ?? {}) as Record<string, unknown>)
++})
+ 
+ const isUiDev = process.env.NODE_ENV === 'development'
+ const enableLogToFile = process.env.GEEKGEEKRUN_ENABLE_LOG_TO_FILE === String(1)
+--- a/packages/ui/src/renderer/src/features/filter-authoring/PromptAuthoringPanel.vue
++++ b/packages/ui/src/renderer/src/features/filter-authoring/PromptAuthoringPanel.vue
+@@ -36,7 +36,7 @@
+             AI 润色
+           </el-button>
+           <div>
+-            <el-button @click="previewVisible = false">取消</el-button>
++            <el-button @click="cancelPreview">取消</el-button>
+             <el-button type="primary" @click="applyPreview">应用到 Prompt</el-button>
+           </div>
+         </div>
+@@ -150,7 +150,7 @@
+             </span>
+           </el-tooltip>
+           <div class="rule-preview__actions">
+-            <el-button @click="ruleVisible = false">取消</el-button>
++            <el-button @click="cancelRulePreview">取消</el-button>
+             <el-button type="primary" :disabled="!ruleEntries.length" @click="applyRules"
+               >应用到表单</el-button
+             >
+@@ -187,6 +187,15 @@
+   { section: 'all' }
+ )
+ 
++/** 临时验收探针：只在 GGR_VERIFY_TRACE=1 时由主进程落盘，失败不影响界面 */
++function trace(event: string, data: Record<string, unknown> = {}) {
++  try {
++    window.electron.ipcRenderer.send('verify-trace', event, data)
++  } catch {
++    // 探针失败不影响界面
++  }
++}
++
+ const generating = ref(false)
+ const polishing = ref(false)
+ const previewVisible = ref(false)
+@@ -212,6 +221,12 @@
+     previewWarning.value = result.warning
+     previewNotSuitConfig.value = notSuitConfig
+     previewVisible.value = true
++    trace('prompt-preview-open', {
++      length: result.prompt.length,
++      fromWizard: Boolean(payload.wizard),
++      fromForm: Boolean(payload.form),
++      warning: Boolean(result.warning)
++    })
+   } catch (err) {
+     ElMessage.error(err instanceof Error ? err.message : '生成 Prompt 失败')
+   } finally {
+@@ -248,10 +263,16 @@
+   }
+   props.form.jobFilterLlmPrompt = previewPrompt.value.trim()
+   previewVisible.value = false
++  trace('prompt-preview-apply', { length: props.form.jobFilterLlmPrompt.length })
+   void savePromptHistory(props.form.jobFilterLlmPrompt)
+   ElMessage.success('已回填 Prompt')
+ }
+ 
++function cancelPreview() {
++  trace('prompt-preview-cancel', { length: previewPrompt.value.length })
++  previewVisible.value = false
++}
++
+ // ---- 向导（独立 Electron 窗口，窗口生命周期用 Promise 表示） ----
+ const wizardPurpose = ref<'prompt' | 'rule'>('prompt')
+ 
+@@ -264,7 +285,15 @@
+       // 活跃度沿用配置页当前值（默认 7 = 本月活跃），而不是从「不筛选」开始
+       initialActiveRange: Number(props.form.markAsNotActiveSelectedTimeRange) || 0
+     })
+-    if (conditions) handleWizardFinish(conditions as unknown as WizardConditions)
++    if (conditions) {
++      trace('wizard-result', {
++        purpose: wizardPurpose.value,
++        keys: Object.keys(conditions).length
++      })
++      handleWizardFinish(conditions as unknown as WizardConditions)
++    } else {
++      trace('wizard-cancel', { purpose: wizardPurpose.value })
++    }
+   } catch (err) {
+     ElMessage.error(err instanceof Error ? err.message : '打开向导失败')
+   }
+@@ -328,6 +357,10 @@
+   ruleErrors.value = result.errors
+   ruleReasoning.value = result.reasoning ?? ''
+   ruleVisible.value = true
++  trace('rule-preview-open', {
++    fields: Object.keys(result.fields ?? {}).length,
++    errors: result.errors?.length ?? 0
++  })
+ }
+ 
+ async function generateRulesForPrompt(
+@@ -344,6 +377,7 @@
+         await window.electron.ipcRenderer.invoke('llm-config')
+         await requestRules(prompt, notSuitConfig)
+       } catch {
++        trace('rule-generate-no-llm')
+         ElMessage.warning('未配置大语言模型，已取消生成')
+       }
+     } else {
+@@ -387,10 +421,16 @@
+   })
+   ruleVisible.value = false
+   manualRuleVisible.value = false
++  trace('rule-preview-apply', { applied: applied.length })
+   void saveRegexHistory(props.form)
+   ElMessage.success(`已应用 ${applied.length} 个字段`)
+ }
+ 
++function cancelRulePreview() {
++  trace('rule-preview-cancel', { fields: Object.keys(ruleFields.value).length })
++  ruleVisible.value = false
++}
++
+ onMounted(() => {
+   if (props.section !== 'prompt') manualRulePrompt.value = readFilterRulePromptDraft()
+ })
+--- /dev/null
++++ b/packages/utils/verify-trace.mjs
+@@ -0,0 +1,41 @@
++/**
++ * 临时验证探针：把关键事件按 JSONL 追加到 `<运行时目录>/log/verify-trace.jsonl`。
++ *
++ * 只在环境变量 `GGR_VERIFY_TRACE=1` 时生效；默认关闭，且任何异常都不得影响主流程。
++ * 用途是对 OpenSpec 变更的手工验收留痕（AI 评估预检/开始、worker 缓存命中、
++ * 计薪类型门槛、Prompt 工具链的打开/应用/取消等），验收结束后删除。
++ */
++import fs from 'node:fs'
++import os from 'node:os'
++import path from 'node:path'
++
++const MAX_TRACE_BYTES = 8 * 1024 * 1024
++
++export function isVerifyTraceEnabled() {
++  return process.env.GGR_VERIFY_TRACE === '1'
++}
++
++export function verifyTrace(event, data = {}) {
++  if (!isVerifyTraceEnabled()) return
++  try {
++    const home =
++      process.env.GEEKGEEKRUN_HOME?.trim() || path.join(os.homedir(), '.geekgeekrun')
++    const dir = path.join(home, 'log')
++    fs.mkdirSync(dir, { recursive: true })
++    const file = path.join(dir, 'verify-trace.jsonl')
++    try {
++      if (fs.statSync(file).size > MAX_TRACE_BYTES) return
++    } catch {
++      // 文件还不存在
++    }
++    const line = JSON.stringify({
++      ts: new Date().toISOString(),
++      pid: process.pid,
++      event,
++      ...data
++    })
++    fs.appendFileSync(file, line + '\n')
++  } catch {
++    // 探针失败不影响主流程
++  }
++}
