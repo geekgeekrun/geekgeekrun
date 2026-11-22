@@ -219,5 +219,12 @@ test.describe('自动开聊：AI 模式薪资原文与投递', () => {
     await expect(page.getByRole('button', { name: STOP_BUTTON, exact: false })).toBeHidden({
       timeout: 20_000
     })
+
+    // 真实开聊与模拟运行共用同一个 workerId。真实开聊结束（这里是用户主动结束）
+    // 不得弹出「模拟运行结束」的提示——那是模拟运行专属的收尾提示。
+    await page.waitForTimeout(1_500)
+    await expect(
+      page.locator('.el-message').filter({ hasText: '模拟运行结束' })
+    ).toHaveCount(0)
   })
 })

@@ -245,6 +245,10 @@ test.describe('模拟运行：AI 验证缓存命中', () => {
     await expect(page.getByRole('button', { name: STOP_BUTTON, exact: false })).toBeHidden({
       timeout: 30_000
     })
+    // 模拟运行结束才提示「模拟运行结束」；真实开聊结束不得提示（见 mock-auto-chat-ai）
+    await expect(
+      page.locator('.el-message').filter({ hasText: '模拟运行结束' })
+    ).toBeVisible({ timeout: 10_000 })
     // 给回写留出落库时间（worker 已停止，不会再有新请求）
     await page.waitForTimeout(1_500)
 

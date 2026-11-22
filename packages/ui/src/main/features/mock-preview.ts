@@ -81,6 +81,27 @@ export function notifySimulationWorkerExited(message?: { restarting?: boolean })
   mockRunState.notifyWorkerExited(message)
 }
 
+/**
+ * 当前退出/在跑的 worker 是否来自「模拟运行」。
+ *
+ * 模拟运行与真实开聊共用 `geekAutoStartWithBossMain`，渲染层无法从
+ * `worker-exited` 里分辨；由启动方在退出事件上打标，渲染层据此决定是否提示
+ * 「模拟运行结束」。
+ */
+export function isSimulationWorkerRunning(): boolean {
+  return mockRunState.isRunning()
+}
+
+/**
+ * 真实开聊实际启动时清掉模拟运行状态。
+ *
+ * 若上一次模拟运行的退出事件没有被观察到（启动后立刻失败等竞态），本地状态
+ * 会残留为「模拟运行中」；此后真实开聊结束就会被误标成模拟运行结束。
+ */
+export function clearSimulationRunState(): void {
+  void mockRunState.setRunning(false)
+}
+
 async function stopProcessTree(child: ChildProcess): Promise<void> {
   if (child.exitCode !== null) return
   if (process.platform === 'win32') {

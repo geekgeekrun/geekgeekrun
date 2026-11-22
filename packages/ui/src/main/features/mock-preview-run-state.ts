@@ -31,12 +31,22 @@ export function createMockRunStateClient({
     }
   }
 
-  function setRunning(running: boolean): Promise<boolean> {
-    return post('/mock/simulation-state', { running })
+  /**
+   * 本地记录「模拟运行是否在跑」。不能只看预览服务是否可达：模拟运行的
+   * worker 与真实开聊共用同一个 workerId，只有启动方知道这次是哪一种运行。
+   */
+  let running = false
+
+  function setRunning(next: boolean): Promise<boolean> {
+    running = next
+    return post('/mock/simulation-state', { running: next })
   }
 
   return {
     setRunning,
+    isRunning(): boolean {
+      return running
+    },
     /** worker 退出时恢复预览页；守护进程自动重启时保持运行态。 */
     notifyWorkerExited(message?: { restarting?: boolean }): void {
       if (message?.restarting) return

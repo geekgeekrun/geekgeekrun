@@ -1731,8 +1731,14 @@ const mockPreviewSupported = ref(false)
 const previewOpened = ref(false)
 let previewUpdateTimer: ReturnType<typeof setTimeout> | null = null
 
-function handleWorkerExited(_event, payload: { workerId?: string }) {
+function handleWorkerExited(
+  _event,
+  payload: { workerId?: string; isSimulation?: boolean; restarting?: boolean }
+) {
   if (payload?.workerId !== CURRENT_WORKER_ID) return
+  // 「真实开聊」与「模拟运行」共用同一个 workerId，只有主进程知道这次是哪种。
+  // 真实开聊结束（包括用户主动结束）不应提示「模拟运行结束」。
+  if (!payload?.isSimulation || payload.restarting) return
   if (formContent.value.jobFilterMatchType === 'ai') {
     ElMessage.info({
       message: previewOpened.value
