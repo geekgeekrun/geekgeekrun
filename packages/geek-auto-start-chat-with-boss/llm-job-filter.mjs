@@ -46,13 +46,49 @@ export const SALARY_MATCH_RULE_TEXT =
   '职位薪资文案解析不出区间时，不要据此判为不符合。'
 
 /**
+ * 工作经验的统一口径，列表 / 详情两阶段共用。
+ *
+ * BOSS 的经验要求是区间文案（如「1-3年」「3-5年」「10年以上」），用户在向导里
+ * 填的是年数区间（如「2-10 年」）。只把两者原样交给模型时，它会按字面把「职位
+ * 上限 3 年」读成「低于期望下限 2 年」，把区间相交的职位判成不符合。与薪资同理，
+ * 把区间语义写进两阶段 system，避免 AI 模式比用户意图更严。
+ */
+export const EXPERIENCE_MATCH_RULE_TEXT =
+  '工作经验按区间相交判定（边界含端点）：「A-B 年」视为 [A, B]，「N 年以上」视为 [N, 正无穷)，「N 年以内」视为 [0, N]；' +
+  '职位的经验要求区间与用户期望区间有任何重叠（包括只在端点相等）就算经验符合；用户给出多个经验区间时，与其中任意一个区间相交即算符合。' +
+  '例如用户要求「2-10 年」、职位标注「1-3 年」，两者在 2-3 年相交，应判经验符合；' +
+  '只有职位上限低于用户下限（如要求 2-10 年、职位「1 年以内」）或职位下限高于用户上限时，才算经验不符合。' +
+  '「经验不限」「在校/应届」等不含年数的经验文案视为不设经验限制，不要据此判为不符合；' +
+  '职位经验文案解析不出年数区间时，也不要据此判为不符合。'
+
+/**
+ * 职位方向的判定口径，仅详情阶段使用。
+ *
+ * 列表阶段看不到职位描述，只能按职位名称/类型粗筛；到了详情阶段，职位描述才是
+ * 实际职责与工作内容的依据。招聘者选错 BOSS 职位类型的情况真实存在（例如把游戏
+ * 客户端岗位标成「前端开发工程师」），只看类型/名称会把这类职位误开聊。
+ * 列表阶段不引入这段规则：否则会在没有描述时误杀名称不标准的职位。
+ *
+ * 口径不写死「技术栈」：本工具的受众不只有研发，销售、行政、产品等非技术岗位
+ * 同样适用，所以统一用「实际职责与工作内容」，技术岗位看技术栈、非技术岗位看
+ * 业务方向与职能范围。
+ */
+export const JOB_DIRECTION_RULE_TEXT =
+  '字段对应关系：jobName 是职位名称，positionName 是 BOSS 职位类型分类，postDescription 是职位描述。' +
+  '职位类型与职位名称只是招聘者填写的标签，可能选错或笼统填写；判断职位是否属于用户要求的职业方向时，以职位描述里的实际职责与工作内容为主要依据（技术岗位看技术栈，销售、行政、产品等非技术岗位看业务方向、职能范围等）。' +
+  '当用户要求了职业方向（职位关键词、职位类型或职位名称），而职位类型或名称看起来匹配、职位描述的实际职责与工作内容却明显属于另一个职业方向时，应判为不符合（reasonType 用 jobDetail），不要因为类型/名称匹配就判为符合。' +
+  '例如用户要求 Web 前端，职位类型写「前端开发工程师」，但职位描述是游戏客户端 / Unity / C++ 开发、没有 Web 前端职责，应判为不符合；同理，用户要求销售、行政或产品方向时，职位描述里的实际业务与职能才是依据。' +
+  '职位描述里偶然出现一次目标方向的关键词，不足以证明方向匹配，要看主要职责与工作内容。' +
+  '职位描述过短或没有有效信息、无法判断实际方向时，不要据此判为不符合，应结合其它字段判断。'
+
+/**
  * 筛选 system prompt 的语义版本，写进缓存 key。
  *
  * 只改 system 里的判定口径、不改用户 Prompt 时，用户 Prompt 的哈希不变，
  * 旧缓存会一直命中旧口径。改动 `buildListFilterMessages` /
  * `buildDetailFilterMessages` 的 system 正文后必须 +1，让旧结果自然失效。
  */
-export const LLM_FILTER_PROMPT_VERSION = 2
+export const LLM_FILTER_PROMPT_VERSION = 3
 
 export class LlmJobFilterError extends Error {
   constructor(message, { cause } = {}) {
@@ -145,6 +181,7 @@ export function buildListFilterMessages({ prompt, jobs }) {
         '列表阶段是粗筛：详情页才有的信息（BOSS 活跃度、职位描述、职位类型等）不参与列表判定；不要因为缺少这些信息、或用户筛选要求里提到这些条件，就把职位放进 unknown 或 mismatch。',
         'match 表示“进入详情复核”，不是最终通过：只要列表可见字段没有明确违反用户要求，就放进 match，由详情阶段继续判断活跃度、职位描述等条件。',
         SALARY_MATCH_RULE_TEXT,
+        EXPERIENCE_MATCH_RULE_TEXT,
         '输出必须是 JSON（不要 markdown 代码块、不要解释），结构：',
         '{"match":[{"index":0,"score":85,"explain":"...","reason":"..."}],"mismatch":[{"index":1,"score":20,"reasonType":"company|experience|education|salary|city|other","explain":"...","reason":"...","shouldMarkNotSuit":true}],"unknown":[2]}',
         'index 是本次 jobs 数组的 0-based 下标，不是职位 id。',
@@ -172,6 +209,8 @@ export function buildDetailFilterMessages({ prompt, job }) {
         '你是职位筛选器。只依据用户要求和职位详情判断，不要臆测。',
         '当前阶段依据：职位名称、职位类型、职位描述、BOSS 活跃度（也可参考公司、经验、学历、薪资、工作地）。',
         SALARY_MATCH_RULE_TEXT,
+        EXPERIENCE_MATCH_RULE_TEXT,
+        JOB_DIRECTION_RULE_TEXT,
         '输出必须是 JSON（不要 markdown 代码块、不要解释），结构：',
         '{"match":true,"score":85,"reasonType":"jobDetail|active|other","explain":"...","reason":"...","shouldMarkNotSuit":false}',
         'match 只能是 true / false / null：null 表示信息不足、没有明确把握，调用方会跳过。',

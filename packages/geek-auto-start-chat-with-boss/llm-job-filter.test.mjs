@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   DEFAULT_JOB_FILTER_MAX_TOKENS,
+  EXPERIENCE_MATCH_RULE_TEXT,
+  JOB_DIRECTION_RULE_TEXT,
   LlmJobFilterError,
   SALARY_MATCH_RULE_TEXT,
   buildDetailFilterMessages,
@@ -82,6 +84,9 @@ describe('prompt 构造与解析', () => {
     expect(messages[0].content).toContain('缺详情信息不算 unknown')
     expect(messages[0].content).toContain('进入详情复核')
     expect(messages[0].content).toContain(SALARY_MATCH_RULE_TEXT)
+    expect(messages[0].content).toContain(EXPERIENCE_MATCH_RULE_TEXT)
+    // 列表阶段没有职位描述，不能按方向口径误杀名称不标准的职位
+    expect(messages[0].content).not.toContain(JOB_DIRECTION_RULE_TEXT)
     const userPayload = JSON.parse(messages[1].content)
     expect(userPayload.用户筛选要求).toBe('只看北京')
     expect(userPayload.职位列表[0]).toMatchObject({
@@ -156,6 +161,8 @@ describe('prompt 构造与解析', () => {
       }
     })
     expect(messages[0].content).toContain(SALARY_MATCH_RULE_TEXT)
+    expect(messages[0].content).toContain(EXPERIENCE_MATCH_RULE_TEXT)
+    expect(messages[0].content).toContain(JOB_DIRECTION_RULE_TEXT)
     const payload = JSON.parse(messages[1].content)
     expect(payload.职位详情).toMatchObject({
       jobName: '前端',
@@ -172,6 +179,32 @@ describe('prompt 构造与解析', () => {
     expect(SALARY_MATCH_RULE_TEXT).toContain('20-40K')
     expect(SALARY_MATCH_RULE_TEXT).toContain('端点')
     expect(SALARY_MATCH_RULE_TEXT).toContain('年包')
+  })
+
+  it('经验口径按区间相交：2-10 年与 1-3 年相交应判符合', () => {
+    // 职位「1-3 年」与期望「2-10 年」在 2-3 年相交，不能按「上限 3 年 < 下限 2 年」误判
+    expect(EXPERIENCE_MATCH_RULE_TEXT).toContain('区间相交')
+    expect(EXPERIENCE_MATCH_RULE_TEXT).toContain('2-10 年')
+    expect(EXPERIENCE_MATCH_RULE_TEXT).toContain('1-3 年')
+    expect(EXPERIENCE_MATCH_RULE_TEXT).toContain('端点')
+    expect(EXPERIENCE_MATCH_RULE_TEXT).toContain('经验不限')
+    // 正则表单允许勾多个离散经验选项，任一区间相交即符合
+    expect(EXPERIENCE_MATCH_RULE_TEXT).toContain('多个经验区间')
+  })
+
+  it('方向口径：以职位描述的实际职责/技术栈为准，优先于职位类型/名称', () => {
+    // 招聘者可能选错 BOSS 职位类型；类型/名称匹配但描述属于另一方向时必须判不符
+    expect(JOB_DIRECTION_RULE_TEXT).toContain('jobName')
+    expect(JOB_DIRECTION_RULE_TEXT).toContain('positionName')
+    expect(JOB_DIRECTION_RULE_TEXT).toContain('postDescription')
+    expect(JOB_DIRECTION_RULE_TEXT).toContain('jobDetail')
+    expect(JOB_DIRECTION_RULE_TEXT).toContain('实际职责')
+    expect(JOB_DIRECTION_RULE_TEXT).toContain('选错')
+    expect(JOB_DIRECTION_RULE_TEXT).toContain('游戏客户端')
+    // 受众不只有研发：口径不能写死「技术栈」，要覆盖销售/行政/产品等非技术岗位
+    expect(JOB_DIRECTION_RULE_TEXT).toContain('工作内容')
+    expect(JOB_DIRECTION_RULE_TEXT).toContain('非技术岗位')
+    expect(JOB_DIRECTION_RULE_TEXT).toContain('业务方向')
   })
 
   it('兼容 markdown 围栏与前后解释', () => {
