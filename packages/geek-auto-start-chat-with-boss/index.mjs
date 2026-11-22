@@ -2028,6 +2028,14 @@ async function toRecommendPage (hooks) {
           }
           //#region click the chat button（监听已在上面创建）
           const addFriendResponsePromise = createAddFriendResponsePromise()
+          // 详情面板是吸顶内部滚动区：显式滚到顶部并让开聊按钮进入视口，
+          // 避免 puppeteer 默认滚动把点击落到职位卡片上（模拟运行偶发 30s 超时）
+          await startChatButtonProxy.evaluate((el) => {
+            const container = el.closest('.job-detail-container')
+            if (container instanceof HTMLElement) container.scrollTop = 0
+            el.scrollIntoView({ block: 'center' })
+          })
+          await sleep(300)
           await startChatButtonProxy.click()
           const waitAndHandleChatSuccess = async ({ hasGoToChatPage = false } = {}) => {
             await hooks.newChatStartup?.promise(
