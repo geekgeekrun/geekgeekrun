@@ -325,3 +325,34 @@ MUST 命中同一个 id；相同内容 MUST 只保留一行。快照内容 SHALL
 
 - **WHEN** 一条元/周职位产生开聊记录与不合适记录
 - **THEN** `v_chat_startup_log` 与 `v_mark_as_not_suit_log` 查询结果 MUST 带出 `salaryType=3` 与原始 `salaryDesc`
+
+### Requirement: 筛选条件历史与收藏的持久化
+
+守护进程 SHALL 提供 `filter_history` 与 `filter_favorite` 两张表的读写端点，分别持久化 Prompt/正则的历史与收藏：
+
+- 两张表字段一致：`id`、`kind`、`content`、`createdAt`、`updatedAt`、`lastUsedAt`；
+- `id` MUST 为 `sha256(kind + '\n' + canonicalJson(content))`，在同一张表内实现内容去重；
+- `kind` MUST 为 `prompt` 或 `regex`；
+- `content` MUST 保存 Prompt 原文或正则字段集合的规范化 JSON；
+- 两张表各自按 `lastUsedAt DESC` 排序；历史与收藏之间 MUST NOT 互相删除或覆盖；
+- 端点 MUST NOT 接收或返回 cookie、密钥、简历正文等凭据内容。
+
+#### Scenario: 保存相同内容去重
+
+- **WHEN** 客户端两次保存内容相同（键序可不同）的 Prompt 到历史表
+- **THEN** 历史表中 MUST 只有一行，`lastUsedAt`/`updatedAt` 取较新的一次
+
+#### Scenario: 删除历史不影响收藏
+
+- **WHEN** 一条 Prompt 同时存在于历史表与收藏表，用户请求删除历史
+- **THEN** 历史表中该行 MUST 被删除，收藏表 MUST 保留同内容记录
+
+#### Scenario: 两张表独立查询
+
+- **WHEN** 客户端请求 Prompt 收藏
+- **THEN** 端点 MUST 只查询 `filter_favorite` 且 `kind=prompt`，MUST NOT 混入历史表或 `kind=regex` 的记录
+
+#### Scenario: 正则记录按字段回填
+
+- **WHEN** 客户端保存一组只含城市与薪资字段的正则规则
+- **THEN** `content` MUST 以字段名为键保存这些字段，未涉及的字段 MUST NOT 被写入或清空

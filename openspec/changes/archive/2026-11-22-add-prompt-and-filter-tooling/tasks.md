@@ -76,7 +76,12 @@
 
 - [x] 8.1 `pnpm test:unit` 全绿、`pnpm test:coverage` 不低于 80%、`pnpm verify` 与类型棘轮不超基线
 - [x] 8.2 `pnpm --filter geekgeekrun-ui build` 通过；`build:unpack` + `auto-chat-config.spec.ts` / `common-job-condition.spec.ts` 已在 macOS 本机通过（Windows 专项仍待 Windows 验收）
-- [ ] 8.3 手工走查：正则→Prompt→向导→反向生成→收藏/回填完整闭环；确认取消/失败不写配置、不写数据库
+- [x] 8.3 手工走查：正则→Prompt→向导→反向生成→收藏/回填完整闭环；确认取消/失败不写配置、不写数据库。
+  > 2026-11-22 以自动化 E2E 替代手工走查（用户要求自动化验收）：
+  > 既有用例 14 条通过（正则→Prompt 1、向导 6、反向生成 4、历史/收藏/回填 3）；
+  > 新增「Prompt 工具链：取消与生成失败不写配置、不写历史」1 条通过
+  > （`auto-chat-config.spec.ts`）。反向生成在 E2E 中以 IPC stub 返回固定字段，
+  > 真实模型的输出质量仍由 `gpt-request` 单测与人工抽查覆盖。
 - [x] 8.4 `openspec validate add-prompt-and-filter-tooling --strict` 通过，任务勾选与实现一致
 
 ## 9. 职位类型枚举（增量）
