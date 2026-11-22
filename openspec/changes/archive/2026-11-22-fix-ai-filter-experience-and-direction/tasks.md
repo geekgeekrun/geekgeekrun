@@ -11,10 +11,9 @@
 ## 2. 职位方向口径
 
 - [x] 2.1 在 `llm-job-filter.mjs` 新增 `JOB_DIRECTION_RULE_TEXT`：职位类型/名称只是线索、
-  以职位描述的实际职责与工作内容为准（技术岗位看技术栈，销售/行政/产品等非技术岗位看业务方向、
-  职能范围）、类型匹配但描述指向另一方向判 `mismatch`（`jobDetail`）、偶发一次关键词不算匹配、
-  描述信息不足不据此淘汰；验证：详情 prompt 用例断言 system 包含该常量及 `工作内容` /
-  `非技术岗位` / `业务方向`
+  以职位描述的实际职责、工作内容与所需技能为准（不限行业）、类型匹配但描述指向另一方向判
+  `mismatch`（`jobDetail`）、偶发一次关键词不算匹配、描述信息不足不据此淘汰；验证：详情 prompt
+  用例断言 system 包含该常量及 `工作内容` / `所需技能` / `销售` / `行政`
 - [x] 2.2 详情 system 显式映射 `jobName`（职位名称）/ `positionName`（职位类型）/
   `postDescription`（职位描述）；验证：详情 prompt 用例断言三个字段名都出现在
   `JOB_DIRECTION_RULE_TEXT` 中

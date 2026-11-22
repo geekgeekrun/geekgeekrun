@@ -192,7 +192,7 @@ describe('prompt 构造与解析', () => {
     expect(EXPERIENCE_MATCH_RULE_TEXT).toContain('多个经验区间')
   })
 
-  it('方向口径：以职位描述的实际职责/技术栈为准，优先于职位类型/名称', () => {
+  it('方向口径：以职位描述的实际职责/工作内容/所需技能为准，优先于职位类型/名称', () => {
     // 招聘者可能选错 BOSS 职位类型；类型/名称匹配但描述属于另一方向时必须判不符
     expect(JOB_DIRECTION_RULE_TEXT).toContain('jobName')
     expect(JOB_DIRECTION_RULE_TEXT).toContain('positionName')
@@ -201,10 +201,11 @@ describe('prompt 构造与解析', () => {
     expect(JOB_DIRECTION_RULE_TEXT).toContain('实际职责')
     expect(JOB_DIRECTION_RULE_TEXT).toContain('选错')
     expect(JOB_DIRECTION_RULE_TEXT).toContain('游戏客户端')
-    // 受众不只有研发：口径不能写死「技术栈」，要覆盖销售/行政/产品等非技术岗位
+    // 受众不只有研发：口径不能绑定 IT 行业术语，要覆盖销售/行政/产品等岗位
     expect(JOB_DIRECTION_RULE_TEXT).toContain('工作内容')
-    expect(JOB_DIRECTION_RULE_TEXT).toContain('非技术岗位')
-    expect(JOB_DIRECTION_RULE_TEXT).toContain('业务方向')
+    expect(JOB_DIRECTION_RULE_TEXT).toContain('所需技能')
+    expect(JOB_DIRECTION_RULE_TEXT).toContain('销售')
+    expect(JOB_DIRECTION_RULE_TEXT).toContain('行政')
   })
 
   it('兼容 markdown 围栏与前后解释', () => {
