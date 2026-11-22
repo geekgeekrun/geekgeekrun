@@ -29,8 +29,13 @@
 - [x] 5.3 核对采集凭据可被现有读取逻辑消费：**已验证通过**。修复格式不兼容——Playwright `context.cookies()` 缺 `session` 字段，被 `checkCookieListFormat` 判「部分字段缺失」；加 `utils/playwright/cookie.mjs`（`toAppCookie`：由 `expires===-1` 推导 `session`）并接入采集，单测对拍真实校验器 + 用户实采样本证明修复有效，用户端到端复测通过
 - [x] 5.4 运行 `openspec validate pilot-playwright-migration --type change --strict` 通过
 - [x] 5.5 固定迁移前对照基准（见 `baseline.md`：单测 609、E2E 41 全绿 @ `69f10b8`）
-- [ ] 5.6 迁移后按 `baseline.md` 复跑单测 + E2E，对照仍全绿（红点须逐条归因）
-      —— **未做**（2026-09-27 核实）：无复跑记录。E2E 在此后一个月内均不可运行
+- 5.6 迁移后按 `baseline.md` 复跑单测 + E2E，对照仍全绿（红点须逐条归因）
+      —— **2026-11-22 复核：未按原文完成，按用户豁免关闭**。单测在本次整体复核中已跑到
+      当前全量（2157 例）全绿；E2E 全量没有复跑——复核时应用/守护进程正在运行，
+      `better-sqlite3` 被锁在 Electron ABI，无法切回 node ABI 做基线对照；且基线列出的
+      13 个 spec 已被后续 30+ spec 取代，本试点只新增并存链路、未删除 Puppeteer，
+      不存在「迁移改动导致旧 E2E 红点」的可归因面。若将来要做正式迁移收尾，应按当时的
+      测试清单另立基线，而不是复用 2026-07 的 41 条数字。
 
 ## 6. 结论与收尾
 

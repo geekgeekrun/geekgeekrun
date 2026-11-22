@@ -64,6 +64,7 @@
 | KI-45 | 🟠 中高 | AI 筛选把区间相交的工作经验判成不符合：用户要求 2-10 年、职位 1-3 年，被按「上限低于下限」误杀 | FIXED（2026-11-22） | `fix-ai-filter-experience-and-direction` |
 | KI-46 | 🟠 中高 | AI 筛选只看职位类型/名称匹配：描述实际指向另一职业方向（游戏客户端标成前端）仍被开聊 | FIXED（2026-11-22） | `fix-ai-filter-experience-and-direction` |
 | KI-47 | 🟠 中高 | AI 模式下 mock 预览页仍用 `boss.json` 的结构化条件给城市/薪资/经验等字段上色：Prompt 含杭州但 `expectCityList` 不含时被误标红，与「AI 通过」矛盾 | FIXED（2026-11-22） | `fix-ai-preview-field-highlight` |
+| KI-48 | 🟡 低 | MCP 读不到任务结束后的退出原因：`worker-exited` 只经 WS 广播且随即从 daemon 内存删除，`get_task_status` 在任务退出后返回 404 | OPEN（2026-11-22 复核） | `mcp-server-and-skill` tasks 5.2 |
 
 > KI-6 ~ KI-8 由 `add-testing-infrastructure` 变更编写单测时发现，当时**用测试锁定现状**（断言当前行为，未改产品源码）。KI-5 亦在该变更中被单测复现确认。
 > 2026-09-27 修复这几条时，那些「锁定现状」的断言已一并改为断言修复后的行为——否则它们会把缺陷永久钉住。
@@ -959,3 +960,20 @@
   面板共用该函数，正则模式行为不变。
 - **验证**：`filter-highlight.test.mjs` 新增 6 组用例（通过 / 各原因不通过 / 列表通过 /
   未知 / 公司覆盖 / 公司字段不被覆盖）；定向 vitest 与 `pnpm verify:modules` 通过。
+
+### KI-48 · MCP 读不到任务结束后的退出原因 🟡 · OPEN（2026-11-22 复核）
+
+- **位置**：`packages/mcp-server/src/session.ts`、`packages/mcp-server/src/tools/index.ts`；
+  对照 `packages/daemon/src/tasks/task-manager.service.ts` 的 exit handler。
+- **问题**：`mcp-server-and-skill` 的验收闭环要求「任务结束读退出原因」，但 daemon 只把
+  `worker-exited`（含 `reason.code/message/detail`）经 WS 广播一次，随后就从 `workers`
+  Map 与 `exitReports` 里删掉；MCP 的 `session.ts` 只消费 `session-established`，没有缓存
+  退出事件，`get_task_status` 在任务退出后直接 404。结果是 Agent 只能看到「任务没了」，
+  读不到 `USER_STOPPED` / `BROWSER_LAUNCH_FAILED` / `USER_REFUSED_CONTINUE` 等具体原因。
+- **影响**：不影响任务启动、回收与运行中轮询；影响的是「结束后归因」这一条交互模式，
+  `skills/geekgeekrun/SKILL.md` 里「失败时读 detail」的承诺对 MCP 不成立。
+- **修复方向**：MCP 在会话建立后订阅 `worker-exited` 事件，按 workerId/taskId 缓存最近一次
+  退出原因（带 TTL），`get_task_status` 在 daemon 返回 404 时回退读取缓存；补一条
+  「短命任务退出后能读到原因」的集成测试。
+- **现状**：已记录在 `openspec/changes/archive/2026-09-01-mcp-server-and-skill/tasks.md`
+  的 5.2（未勾选），不在本次归档复核中实现。

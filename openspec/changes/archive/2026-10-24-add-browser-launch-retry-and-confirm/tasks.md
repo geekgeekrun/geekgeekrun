@@ -52,5 +52,10 @@
 - [x] 5.1 `openspec validate add-browser-launch-retry-and-confirm --strict` 通过
 - [x] 5.2 全量单测：1370 passed / 8 failed——8 条均为本机沙箱禁 `ps` 的既有环境失败，与本变更无关
 - [x] 5.3 `pnpm verify`、`pnpm verify:typecheck-ratchet`（117/117）通过
-- [ ] 5.4 真机手动验收：以「存在但非浏览器」的可执行文件触发，确认 base=500ms 时约 15.5 秒后弹窗、倒计时到点默认继续、点「中止」后终态退出且不重启
-      —— **未做**：本机沙箱起不了 Electron。行为已由上述单测覆盖；真机验证记录留在 `KNOWN-ISSUES.md` 的 KI-29，不阻塞本 delta 并入主 spec
+- 5.4 真机手动验收：以「存在但非浏览器」的可执行文件触发，确认 base=500ms 时弹窗、倒计时到点默认继续、点「中止」后终态退出且不重启
+      —— **2026-11-22 复核：未做真机手工验收**（复核时应用正在运行，无法切换到隔离 runtime 做
+      破坏性浏览器配置）。行为已由 `browser-launch-backoff.test.mjs`（17 例，含 base=500ms、
+      3 次耗尽、继续/中止）、`ui-request-client.test.ts`（文案与退出码）、
+      `standalone-assistant.spec.ts` 6.4（daemon 派生 messageBox 并回传 exitCode）覆盖；
+      真机记录见 KI-29。按用户豁免关闭，不勾选。
+      注：原文「约 15.5 秒」对应旧的 6 次尝试；2026-10-24 已降为 3 次尝试，base=500ms 时约 1.5 秒。

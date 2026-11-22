@@ -2,6 +2,10 @@
 /**
  * P5 组 6.1 静态断言：worker 入口的传递依赖中禁止出现 Electron UI 创建 API。
  *
+ * P6 组 3.6 追加：任务入口及其传递依赖不得按「当前运行时是什么」分叉
+ * （`process.versions.deno/bun/electron`、`typeof Deno/Bun`）——运行时差异只允许
+ * 出现在 daemon 的派生方 `resolveRuntimeSync`。
+ *
  * 用法：
  *   node scripts/verify-p5-worker-clean.mjs          # 检查全部 worker
  *   node scripts/verify-p5-worker-clean.mjs --strict # 严格模式：连 app.whenReady / app.dock 也禁止（P6 纯 Node 化时开）
@@ -220,13 +224,44 @@ function checkFile(fileInfo) {
       }
     }
 
+    // 5. P6 3.6：任务代码不得按「当前运行时是什么」分叉。
+    //    运行时差异只允许出现在 daemon 的派生方（resolveRuntimeSync），
+    //    任务入口保持单一形态，才能让换运行时只影响 spawn 参数。
+    if (
+      ts.isPropertyAccessExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      ts.isIdentifier(node.expression.expression) &&
+      node.expression.expression.text === 'process' &&
+      node.expression.name.text === 'versions' &&
+      ['electron', 'node', 'bun', 'deno'].includes(node.name.text)
+    ) {
+      violations.push({
+        file: fileInfo.rel,
+        line,
+        type: 'RUNTIME_BRANCH',
+        detail: `process.versions.${node.name.text}`
+      })
+    }
+    if (
+      ts.isTypeOfExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      ['Deno', 'Bun'].includes(node.expression.text)
+    ) {
+      violations.push({
+        file: fileInfo.rel,
+        line,
+        type: 'RUNTIME_BRANCH',
+        detail: `typeof ${node.expression.text}`
+      })
+    }
+
     ts.forEachChild(node, checkNode)
   }
   checkNode(sf)
 }
 
 // —— 主流程 ——
-console.log(`\n🔍 P5 组 6.1 静态断言${strict ? '（严格模式）' : '（宽松模式）'}`)
+console.log(`\n🔍 P5 组 6.1 静态断言${strict ? '（严格模式）' : '（宽松模式）'} + P6 3.6 运行时分支检查`)
 console.log(`Worker 入口数: ${WORKER_ENTRIES.length}`)
 console.log(``)
 

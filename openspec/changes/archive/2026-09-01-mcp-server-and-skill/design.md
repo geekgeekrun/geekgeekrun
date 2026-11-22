@@ -61,3 +61,20 @@ Agent 看到一个工具就会尝试用它；用了报错就会换个说法再�
 ## Open Questions
 
 - **写权限的开启方式**：命令行开关、配置文件、还是首次调用时经界面确认？三者都不影响 spec（requirement 只约束「默认关闭、显式开启」）与工具设计，可在实现时决定。经界面确认最安全但需要 P5 的 `messageBox` 模式配合。
+
+## 2026-11-22 复核记录
+
+- **D2（服务端脱敏）未按原文落地**：没有引入「可信客户端 / 外部客户端」两套端点。
+  MCP 与 UI 共用同一令牌、同一组端点，边界改由 MCP 工具白名单（不暴露
+  `GET /api/config/:name`）、已知 worker 白名单（`POST /api/tasks/known`）与 MCP 侧
+  `redact()` 三层约束。`/api/config/:name` 仍可向持令牌者返回 `resumes.json` 正文，
+  这是当前已知且接受的缺口；若将来新增 MCP 配置读取工具，必须先补端点分级或内容脱敏。
+- **写权限 Open Question 的实际选择**：环境变量 `GGR_MCP_WRITE_ENABLED=true` 或命令行
+  `--write`（`packages/mcp-server/src/index.ts` 的 `parseArgs`）；默认只读，写类工具
+  不出现在工具列表中。
+- **拉起路径的偏离**：MCP 是独立 Node CLI，没有 Electron 可复用，因此直接
+  `spawn(process.execPath, [packages/daemon/dist/index.js])`，而不是界面的
+  `--mode=launchDaemon` 链路。这是有意偏离，不是漏做。
+- **退出原因读取缺口**：MCP 未缓存 WS `worker-exited` 事件，因此任务结束后
+  `get_task_status` 无法再给出退出原因。当前闭环验收只覆盖到运行中的轮询与停止；
+  该缺口记录在 tasks 5.2，未勾选。
