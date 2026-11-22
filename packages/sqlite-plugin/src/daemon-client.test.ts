@@ -31,6 +31,7 @@ beforeEach(() => {
 
 afterEach(() => {
   globalThis.fetch = realFetch
+  vi.restoreAllMocks()
   if (prevRuntimeDir === undefined) delete process.env[RUNTIME_DIR_ENV_KEY]
   else process.env[RUNTIME_DIR_ENV_KEY] = prevRuntimeDir
   fs.rmSync(runtimeDir, { recursive: true, force: true })
@@ -59,9 +60,12 @@ describe('readDaemonEndpoint', () => {
 })
 
 describe('daemonGet / daemonPost', () => {
-  it('守护进程未启动时抛出可读的错误', async () => {
-    await expect(daemonGet('/api/x')).rejects.toThrow(/daemon 未启动/)
-    await expect(daemonPost('/api/x', {})).rejects.toThrow(/daemon 未启动/)
+  it('守护进程未启动时告警并返回 null，不向任务主流程抛错', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await expect(daemonGet('/api/x')).resolves.toBeNull()
+    await expect(daemonPost('/api/x', {})).resolves.toBeNull()
+    expect(warn).toHaveBeenCalledTimes(2)
+    expect(String(warn.mock.calls[0][0])).toMatch(/daemon 未启动/)
   })
 
   it('GET 带上 Bearer 令牌并解析 JSON', async () => {
@@ -76,6 +80,18 @@ describe('daemonGet / daemonPost', () => {
     expect(spy).toHaveBeenCalledOnce()
   })
 
+  it('GET 请求带 3s 超时信号', async () => {
+    writeLock(41234, 'tok')
+    let signal: AbortSignal | undefined
+    globalThis.fetch = (async (_url: string, init: RequestInit) => {
+      signal = init.signal as AbortSignal
+      return new Response(JSON.stringify({ ok: 1 }), { status: 200 })
+    }) as never
+    await daemonGet('/api/records/x')
+    expect(signal).toBeInstanceOf(AbortSignal)
+    expect(signal?.aborted).toBe(false)
+  })
+
   it('GET 空响应体返回 null 而不是抛错', async () => {
     writeLock(41234, 'tok')
     globalThis.fetch = (async () => new Response('', { status: 200 })) as never
@@ -88,10 +104,27 @@ describe('daemonGet / daemonPost', () => {
     await expect(daemonGet('/api/records/x')).resolves.toBeNull()
   })
 
-  it('GET 非 2xx 时抛错，且错误信息里带上状态码与响应体', async () => {
+  it('GET 非 2xx 时重试一次后返回 null，告警里带上状态码与响应体', async () => {
     writeLock(41234, 'tok')
-    globalThis.fetch = (async () => new Response('boom', { status: 500 })) as never
-    await expect(daemonGet('/api/records/x')).rejects.toThrow(/HTTP 500 boom/)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const spy = vi.fn(async () => new Response('boom', { status: 500 }))
+    globalThis.fetch = spy as never
+    await expect(daemonGet('/api/records/x')).resolves.toBeNull()
+    expect(spy).toHaveBeenCalledTimes(2)
+    expect(String(warn.mock.calls[0][0])).toMatch(/HTTP 500 boom/)
+  })
+
+  it('第一次失败、重试成功时不丢弃', async () => {
+    writeLock(41234, 'tok')
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const spy = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('ECONNREFUSED'))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: 1 }), { status: 200 }))
+    globalThis.fetch = spy as never
+    await expect(daemonGet('/api/records/x')).resolves.toEqual({ ok: 1 })
+    expect(spy).toHaveBeenCalledTimes(2)
+    expect(warn).not.toHaveBeenCalled()
   })
 
   it('POST 送出 JSON body 与 Content-Type', async () => {
@@ -105,10 +138,14 @@ describe('daemonGet / daemonPost', () => {
     await expect(daemonPost('/api/records/y', { a: 1 })).resolves.toEqual({ ok: true })
   })
 
-  it('POST 非 2xx 时抛错', async () => {
+  it('POST 非 2xx 时重试一次后返回 null', async () => {
     writeLock(41234, 'tok')
-    globalThis.fetch = (async () => new Response('nope', { status: 400 })) as never
-    await expect(daemonPost('/api/records/y', {})).rejects.toThrow(/HTTP 400 nope/)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const spy = vi.fn(async () => new Response('nope', { status: 400 }))
+    globalThis.fetch = spy as never
+    await expect(daemonPost('/api/records/y', {})).resolves.toBeNull()
+    expect(spy).toHaveBeenCalledTimes(2)
+    expect(String(warn.mock.calls[0][0])).toMatch(/HTTP 400 nope/)
   })
 })
 

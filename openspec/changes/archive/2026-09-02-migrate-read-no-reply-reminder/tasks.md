@@ -3,6 +3,10 @@
 > 迁移本体（1–5 组）核实**基本完整**；6–7 组的验收与收尾多为人工项，当时未做。
 > 一处重要更正见 7.1：`utils/puppeteer/` 并非「消费方归零」——
 > 漏掉了仍在用 Puppeteer 的自动开聊主脚本，删除后直接把 UI 构建打断了。
+>
+> **2026-11-22 复核**：5.3 的 predicate 已按代码核对后勾选；7.3 的 KNOWN-ISSUES
+> 已更正（KI-7 FIXED）；5.2（`__vue__` 序列化实测）、6.2（当前 HEAD 全量 E2E）、
+> 6.3/6.4（真实多轮运行与 cookie 落盘比对）仍未做，改为非勾选记录。
 
 ## 1. bootstrap.ts 换引擎
 
@@ -50,21 +54,30 @@
 
 - [x] 5.1 `page.waitForFunction` 签名核对：Puppeteer `(fn, options, ...args)` vs Playwright `(fn, arg, options)`——第 2 步在此踩过坑
       —— 依据：未见 `waitForFunction` 残留签名问题；相关代码已改写
-- [ ] 5.2 实测 `page.evaluate` 的 `__vue__` 取值（`.main-wrap .chat-user` 等）在 Playwright 下的返回值；有序列化差异则就地收窄为 JSON 可序列化子集，不改业务语义
-      —— **未做**：无实测记录。`__vue__` 取值处仍有 6 个 TS2339 类型错误（属那 121 个历史欠账）
-- [ ] 5.3 `page.waitForResponse` ×2 的 predicate 行为复核（`geetest/validate`、`historyMsg`）
-      —— **未做**：无 `waitForResponse` predicate 的复核记录
+- 5.2 实测 `page.evaluate` 的 `__vue__` 取值（`.main-wrap .chat-user` 等）在 Playwright 下的返回值；有序列化差异则就地收窄为 JSON 可序列化子集，不改业务语义
+      —— **2026-11-22 复核：仍未做真实 BOSS 实测**。代码仍直接返回 `__vue__` 对象
+      （`index.ts` 的 `userInfo` / `boss` / `records$` / `conversation$` / `selectedFriend$`），
+      没有序列化收窄，也没有 Playwright 下的实测记录；6 个 TS2339 仍在。保留为未完成项。
+- [x] 5.3 `page.waitForResponse` ×2 的 predicate 行为复核（`geetest/validate`、`historyMsg`）
+      —— **2026-11-22 复核**：两处 predicate 都只读 `response.url()` 并返回 boolean
+      （`geetest/validate` 在 `index.ts:482` 附近，`historyMsg` 在 `index.ts:630` 附近），
+      符合 Playwright `(response) => boolean` 签名，无 Puppeteer 遗留。真实 BOSS 的验证码/
+      历史消息交互未在本次跑，但 predicate 本身已核对。
 
 ## 6. 验收与回归
 
 - [x] 6.1 E2E `run-stop-lifecycle.spec.ts` 的「已读不回：运行后立即停止 / 运行中停止 → 浏览器退出且不自动重启」两条通过——它们直接卡住第 3 组的清理改写
       —— 依据：2026-09-27 实测 E2E，「已读不回：运行后立即停止 / 运行中停止」两条均通过
-- [ ] 6.2 全量 E2E 43 条全绿、跑完 0 残留进程；单测全绿；`build` 与 `build:unpack` 通过
-      —— **归档时不可能达成**：彼时构建已被 `c2db60a` 打断，E2E 跑不了。2026-09-27 修复后实测 54 passed / 0 failed / 2 skipped
-- [ ] 6.3 人工：真实运行已读不回提醒**多轮**（至少经历一次外循环重启），观察浏览器进程数不随轮次累积、反检测未被拦截
-      —— **未做**（需真实 BOSS 环境，多轮运行观察进程数与反检测）
-- [ ] 6.4 人工：核对 `storeStorage` 落盘的 `boss-cookies.json` 内容与迁移前一致（重点看是否因 `context.cookies()` 取全量而混入非 zhipin 域）
-      —— **未做**（需真实运行后比对 `boss-cookies.json`；`context.cookies()` 取全量是否混入非 zhipin 域，至今未核）
+- 6.2 全量 E2E 43 条全绿、跑完 0 残留进程；单测全绿；`build` 与 `build:unpack` 通过
+      —— **2026-11-22 复核：未在当前 HEAD 复跑全量 E2E**。归档时构建被 `c2db60a`
+      打断，E2E 跑不了；2026-09-27 修复后曾实测 54 passed / 0 failed / 2 skipped，
+      但当前测试清单已扩展，不能直接沿用该数字。按豁免关闭。
+- 6.3 人工：真实运行已读不回提醒**多轮**（至少经历一次外循环重启），观察浏览器进程数不随轮次累积、反检测未被拦截
+      —— **2026-11-22 复核：仍未做**。需要真实 BOSS 环境的多轮运行观察，本轮未执行。
+- 6.4 人工：核对 `storeStorage` 落盘的 `boss-cookies.json` 内容与迁移前一致（重点看是否因 `context.cookies()` 取全量而混入非 zhipin 域）
+      —— **2026-11-22 复核：仍未做**。`storeStorage` 仍直接
+      `ctx.cookies().then(toAppCookieList)` 全量落盘，没有按域过滤；design 约定「实测发现
+      混入无关域再收窄为 `context.cookies('https://www.zhipin.com')`」，但实测一直没做。
 - [x] 6.5 运行 `openspec validate migrate-read-no-reply-reminder --type change --strict` 通过
       —— 依据：已通过 validate 并归档
 
@@ -74,5 +87,6 @@
       —— **做了，但判断是错的**：`utils/puppeteer/wait.mjs` 等确实删了，可「消费方归零」只核了 `packages/ui`，**漏掉 `packages/geek-auto-start-chat-with-boss`**——它仍在用 `utils/puppeteer/local-storage.mjs`。删除直接导致 UI 构建 ERR_FILE_NOT_FOUND，2026-09-27 由 `restore-buildability` 恢复该文件。现 `utils/puppeteer/` 下只剩 local-storage.mjs
 - [x] 7.2 核对 `packages/ui` 剩余 Puppeteer 引用：预期只剩开聊核心（`GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN`）与刻意保留的 `@puppeteer/browsers`
       —— 依据：`packages/ui/src` 已无 `from "puppeteer"` / `puppeteer-extra` 引用
-- [ ] 7.3 归档后更新相关记录（`openspec/KNOWN-ISSUES.md` 如有相关项）
-      —— **未做**：归档时未更新 KNOWN-ISSUES（KI-7 实际已被本变更修掉，却一直挂着 OPEN，直到 2026-09-27 才更正）
+- [x] 7.3 归档后更新相关记录（`openspec/KNOWN-ISSUES.md` 如有相关项）
+      —— **2026-11-22 复核**：KI-7（`waitForPage` 命中后未 break）已在 2026-09-27
+      更正为 FIXED，并注明由本变更修掉；当前 `KNOWN-ISSUES.md` 状态仍正确。

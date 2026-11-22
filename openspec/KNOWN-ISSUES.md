@@ -27,7 +27,7 @@
 | KI-8 | 🟢 低 | `formatStaticCombineFilters(undefined)` 抛 `SyntaxError` | FIXED | `fix-block-set-dedup`（archive/2026-09-27） |
 | KI-9 | 🟡 中低 | geek-auto 隐式依赖 `@geekgeekrun/sqlite-plugin`（未声明） | FIXED | 声明补齐；幽灵依赖全量补齐见 `2026-09-27` 的整洁度提交 |
 | KI-10 | 🟢 低 | find-chrome-bin 版本正则认不出 Chrome for Testing（POSIX） | 判定暂不修（职责边界） | 见正文 |
-| KI-11 | 🟠 中高 | 落库失败处置策略从未定过，客户端抛异常沿 hook 链冒泡 | OPEN | — |
+| KI-11 | 🟠 中高 | 落库失败处置策略从未定过，客户端抛异常沿 hook 链冒泡 | FIXED（2026-11-22） | 见正文（丢弃并记录） |
 | KI-12 | 🟠 中高 | MCP 不是真会话（未接 WS），被 SIGKILL 时其任务无人回收 | FIXED（2026-10-25） | 见正文（WS 会话 + 入口 E2E） |
 | KI-13 | 🟠 中高 | 熔断的「征询用户」整条链路未接通，实际是静默自动重启 | 已随机制移除（2026-10-24） | 见正文 |
 | KI-14 | 🟡 中低 | 写入端点无 workerId 归属校验（设计要求，未实现且未记录） | OPEN | — |
@@ -226,9 +226,9 @@
 > 这五条来自对 10 个归档变更 tasks.md 的逐条核实（详见各变更的「回填说明」）。
 > 它们的共同点：**归档时被当作做完了，实际没有**。
 
-### KI-11 · 落库失败处置策略从未定过 🟠
+### KI-11 · 落库失败处置策略从未定过 🟠 · ✅ FIXED（2026-11-22）
 
-- **位置**：`packages/sqlite-plugin/src/daemon-client.ts:40/47/61`
+- **位置**：`packages/sqlite-plugin/src/daemon-client.ts`
 - **问题**：`sqlite-plugin-via-daemon-endpoints` 的 design 明写客户端「内含 3s 超时 +
   一次重试，失败时打印并返回 `null`，**不抛异常**」。实现是反的：**没有超时、没有重试、
   失败即 throw**。`retire-legacy-jsonl-protocol` 的 3.2 也把「明确落库失败处置策略」
@@ -236,8 +236,17 @@
 - **影响**：守护进程短暂不可达时，异常沿 hook 链向上冒泡进入任务主流程。
   究竟是中断本轮、还是被哪一层吞掉，没有人分析过，也没有测试覆盖
   （该变更的验收 4.5「制造守护进程不可达」也未做）。
-- **修复方向**：先定策略（丢弃并记录 / 本地缓冲补写 / 阻塞重试三选一），
-  写进代码注释，再补「守护进程不可达」的用例。
+- **已修复（2026-11-22）**：选择「**丢弃并记录**」——
+  - 每次尝试独立 3s 超时（`AbortController`），失败后等 100ms 重试一次；
+  - 两次都失败（锁文件缺失 / 网络错误 / 超时 / 非 2xx）后只 `console.warn` 一条带
+    方法、路径与原因的日志，**返回 null 而不抛异常**；
+  - 不静默、不无限阻塞、不引入 worker 侧持久化缓冲；理由写在
+    `daemon-client.ts` 文件头的「落库失败处置策略」注释里。
+- **验证**：`daemon-client.test.ts` 覆盖「守护进程未启动 → 告警并返回 null」、
+  「非 2xx 重试一次后返回 null」、「第一次失败、重试成功不丢弃」、「请求带 3s 超时信号」；
+  定向 vitest 26 例通过；`pnpm --filter @geekgeekrun/sqlite-plugin build` 通过。
+- **仍开放的相关项**：KI-14（写入端点无 workerId 归属校验）与 KI-15（依赖下载仍用退出码 80），
+  二者与本条的失败策略无关。
 
 ### KI-12 · MCP 不是真会话，硬杀时任务成孤儿 🟠 · ✅ FIXED（2026-10-25）
 

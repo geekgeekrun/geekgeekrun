@@ -85,3 +85,14 @@ P2 保留 ppid 轮询作为「连接尚未建立时」的兜底。到本变更�
 ## Open Questions
 
 - **落库失败的处置策略**：阻塞重试、丢弃并记录、还是本地缓冲后异步补写？三者的代价见 D2。它不影响 spec（requirement 只约束两条底线）与任务拆分，但**必须在实现时明确选择并写进代码注释**，不能默认成某种行为。
+
+## 2026-11-22 复核记录
+
+- **落库失败策略（Open Question）已定：丢弃并记录**。`packages/sqlite-plugin/src/daemon-client.ts`
+  现在每次尝试 3s 超时、失败重试一次，两次都失败后 `console.warn` 并返回 `null`，
+  不向任务主流程抛异常；策略与理由写在文件头注释。KI-11 已标记 FIXED。
+- **依赖下载的 fd 3 / 退出码 80 仍未迁移**：`DOWNLOAD_DEPENDENCIES` 仍写 fd 3 并
+  `app.exit(80)`（tasks 2.1/2.2，KI-15 OPEN）。本条是剩余的真实缺口，不是已废弃。
+- **ppid 轮询兜底有意保留**：`attachListenerForKillSelfOnParentExited.ts` 以 WS 断开为主判据，
+  保留 ppid 轮询覆盖「任务已派生、连接尚未建立」的窗口期；tasks 4.6 记录为设计偏离，
+  不再作为待办。

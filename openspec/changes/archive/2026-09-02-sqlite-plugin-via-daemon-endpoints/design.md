@@ -83,3 +83,18 @@
 **落库失败后，守护进程日志怎么记？** sqlite-plugin 会在请求失败时打印 `[sqlite-plugin] write failed: /api/records/job-info`，但 daemon 收到的是成功的或已经过一次重试后的请求。要不要让 daemon 侧也加一条"某 worker 发来的写入失败了"的日志？——可以实现但优先级低，先在 sqlite-plugin 侧 log 就够了。
 
 **workerId 归属校验要不要做？** 守护进程的 session registry 可以知道哪个 workerId 属于哪个 MCP 会话。但 sqlite-plugin 是 worker 进程自己调的，它带的 workerId 就是自己的，伪造自己的没意义。可能的风险是一个 worker 调另一个 workerId——但这也没什么实际危害（只是多写一条记录）。**当前方案**：做 workerId 归属校验（spec 里已经列了），但实现上只要检查 workerId 是否在 daemon 的 workers Map 里就行，不需要精确到会话归属。
+
+## 2026-11-22 复核记录
+
+- **D1 已落地（与原文的差异见下）**：`daemon-client.ts` 现在每次尝试独立 3s 超时，
+  失败后等 100ms 重试一次，两次都失败只 `console.warn` 并返回 `null`，不抛异常。
+  策略选择为「**丢弃并记录**」，理由与实现写在文件头注释里。
+- **端点来源的偏离**：实际从锁文件 `run/daemon.lock` 读端口/令牌，而不是环境变量
+  `GEEKGEEKRUND_DAEMON_PORT/TOKEN`。锁文件方案更好——daemon 重启后端口与令牌会变，
+  环境变量会拿到旧值；因此 tasks 3.2 的环境变量注入作废。
+- **守护进程侧日志（Open Question 的实际选择）**：不新增 daemon 侧「某 worker 写入失败」
+  日志。请求根本没到达 daemon 时它也无从知道；sqlite-plugin 侧的一条 warn 已包含
+  方法、路径与失败原因，足够定位。
+- **workerId 归属校验（Open Question 的实际选择）**：**没有实现**。当前边界是回环绑定
+  + 令牌；一个 worker 伪造另一个 workerId 的后果仅限于多写一条记录，精确到会话归属
+  也没有实际收益。该偏离已记为 KI-14，不假装已做。
