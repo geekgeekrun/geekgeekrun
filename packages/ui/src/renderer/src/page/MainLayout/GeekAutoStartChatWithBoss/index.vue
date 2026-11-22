@@ -1732,9 +1732,11 @@ let previewUpdateTimer: ReturnType<typeof setTimeout> | null = null
 
 function handleWorkerExited(_event, payload: { workerId?: string }) {
   if (payload?.workerId !== CURRENT_WORKER_ID) return
-  if (formContent.value.jobFilterMatchType === 'ai' && previewOpened.value) {
+  if (formContent.value.jobFilterMatchType === 'ai') {
     ElMessage.info({
-      message: 'AI 判定结果已更新到 mock 预览',
+      message: previewOpened.value
+        ? 'AI 判定结果已更新到 mock 预览'
+        : '模拟运行结束，可点「测试筛选条件」查看 AI 判定结果',
       grouping: true
     })
   }
@@ -1820,11 +1822,8 @@ const handleTestFilters = async () => {
 const handleSimulateRun = async () => {
   if (!(await ensureFormValidForRun())) return
   try {
-    if (formContent.value.jobFilterMatchType === 'ai' && mockPreviewSupported.value) {
-      // AI 判定结果只在预览里展示；先打开它，worker 写入缓存后页面会自动刷新
-      await electron.ipcRenderer.invoke('mock-preview:open', buildMockConfigPayload())
-      previewOpened.value = true
-    }
+    // 模拟运行只启动 worker 的浏览器；不自动打开 Electron 预览。
+    // 需要看 AI 结果时，用「测试筛选条件」单独打开预览（已打开时它会实时刷新）。
     runningOverlayRef.value?.show()
     const { runRecordId: rrId, isAlreadyRunning } = await electron.ipcRenderer.invoke(
       'simulate-geek-auto-start-chat-with-boss',

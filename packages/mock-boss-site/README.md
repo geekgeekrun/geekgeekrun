@@ -183,9 +183,10 @@ MOCK_VERIFY_FILTERS=1 pnpm --filter mock-boss-site verify:automation
   Prompt 变化会停止后续请求并把任务标记为已取消；
 - 缓存上限 10000 条、TTL 30 天，按 `last_used_at` 做 LRU 淘汰。
 
-「用当前配置模拟运行」在 AI 模式下会先打开预览页，再以 dry-run 启动 worker；
-worker 读写同一份缓存（`GEEKGEEKRUN_AI_FILTER_CACHE=readwrite`），命中的职位不再
-请求模型。真实运行不读写该缓存。模拟运行仍不写开聊/标记等业务记录。
+「用当前配置模拟运行」在 AI 模式下**不会打开预览页**，只启动 worker 的浏览器；
+需要看 AI 结果时用「测试筛选条件」单独打开预览（已打开会实时刷新）。worker 读写
+同一份缓存（`GEEKGEEKRUN_AI_FILTER_CACHE=readwrite`），命中的职位不再请求模型。
+真实运行不读写该缓存。模拟运行仍不写开聊/标记等业务记录。
 
 ### 正式包中的本地预览服务
 
