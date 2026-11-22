@@ -32,7 +32,7 @@
 - **mock-boss-site**：把 `server/mock-api-plugin.mjs` 的请求处理抽成与传输无关的 handler；新增生产用本地 HTTP 服务（静态资源 + `/wapi` + `/mock/*` + AI 验证任务）；`server/job-source.mjs` 支持从 daemon 预览快照取数；`src/components/PageJobsMain.vue`、`JobDetail.vue`、`styles.css` 增加多选、工具栏、结果标签、详情与进度；`scripts/preview-contract.mjs` 补契约断言与开发/正式一致性比对。
 - **daemon**：新增 `AiFilterVerificationCache` 实体、迁移、服务与控制器；新增预览职位快照端点（返回 `jobJson` / `bossJson` / `companyJson` / `activeStatus` 行，供现有构建器复用）；缓存端点支持批量 get、upsert、touch 与 LRU 清理。
 - **geek-auto-start-chat-with-boss**：新增验证缓存 key 计算与 daemon 缓存客户端（绕过 dry-run 的业务写入守卫，因为缓存不是业务数据）；`index.mjs` 在模拟运行的列表/详情阶段接入缓存；真实运行路径不变；`llm-job-filter.mjs` 的判定口径不在本变更内调整。
-- **ui**：`main/features/mock-preview.ts` 支持打包后的预览服务路径与启动方式，去掉 `!app.isPackaged` 限制；AI 模式下启动模拟运行前确保预览打开；渲染层恢复两个按钮并调整提示。
+- **ui**：`main/features/mock-preview.ts` 支持打包后的预览服务路径与启动方式，去掉 `!app.isPackaged` 限制；**模拟运行不自动打开预览**，预览由「测试筛选条件」单独打开；渲染层恢复两个按钮并调整提示。
 - **打包**：构建脚本先生成 mock 站点静态产物；`electron-builder.yml` 通过 `extraResources` 随包分发静态资源与预览服务；预览服务以纯 JS 打包产物运行，不依赖 better-sqlite3；`sqlite3` CLI 只在拿不到 daemon 快照时作可选兜底。
 - **数据 / 运行时**：新增缓存表（迁移兼容现有 `database.sqlite`）；缓存上限 10000 条、TTL 30 天，按 `last_used_at` 淘汰；不新增业务记录。
 - **测试**：缓存 key/命中/失效/LRU 单测；daemon 缓存与快照端点测试；mock 预览多选、批量验证、缓存、Prompt 失效、任务取消的契约测试；开发 Vite 与正式本地服务的响应一致性测试；正式包 E2E（两个按钮可见、AI 验证可用、模拟运行复用缓存）。

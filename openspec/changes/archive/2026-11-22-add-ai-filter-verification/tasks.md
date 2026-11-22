@@ -39,7 +39,10 @@
 - [x] 6.1 在 `electron-builder.yml` 增加 `extraResources`，随包分发 mock 静态产物与本地服务 bundle；`resolveMockPackageDir()` 在打包环境解析 `process.resourcesPath`；`isMockPreviewSupported()` 改为检查资源是否存在，不再要求 `!app.isPackaged`；验证：`build:unpack` 后目录中存在预览资源，单测覆盖打包/开发两种路径解析
 - [x] 6.2 `mock-preview.ts` 在开发环境继续 spawn Vite dev server，在打包环境 spawn 本地服务 bundle；两者的临时配置、`MOCK_JOBS_COUNT=500`、端口探测、就绪等待、窗口尺寸与标题保持一致；验证：单测用 mock 的 spawn 断言两种环境的参数与清理逻辑
 - [x] 6.3 渲染层恢复两个按钮在正式包的可见性；验证：打包后 E2E 断言按钮可见且可点击
-- [x] 6.4 模拟运行注入 `GEEKGEEKRUN_AI_FILTER_CACHE=readwrite`；AI 模式下启动前确保预览窗口已打开；运行结束提示「AI 判定结果已更新到 mock 预览」；验证：单测与渲染层测试断言 env、打开时机与提示
+- [x] 6.4 模拟运行注入 `GEEKGEEKRUN_AI_FILTER_CACHE=readwrite`；运行结束提示结果已更新；验证：单测与渲染层测试断言 env 与提示。
+  > 2026-11-22 调整：模拟运行**不再自动打开预览窗口**，只启动 worker 的浏览器；
+  > 预览改由「测试筛选条件」单独打开（已打开时仍实时刷新）。运行结束时未打开预览
+  > 会提示可点「测试筛选条件」查看。
 - [x] 6.5 应用退出或崩溃时停止本地服务与子进程；验证：单测覆盖 `before-quit` 与进程退出兜底，手工确认无遗留端口
 
 ## 7. 预览页交互
@@ -55,12 +58,24 @@
 
 - [x] 8.1 新增开发/正式一致性契约测试：同一组请求分别打到 Vite dev server 与本地服务，比较职位列表、详情、`/mock/filter-preview`、`/mock/state` 的 JSON（忽略时间戳与端口）；AI 验证在注入相同模型响应时比较判定结果。验证：`pnpm --filter mock-boss-site verify:parity` 通过
 - [x] 8.2 `pnpm --filter geekgeekrun-ui build:unpack` 后跑相关 E2E：两个按钮可见、打开预览、AI 多选与确认弹窗。验证：正式包 E2E 1 passed；真实批量验证与 Prompt 失效由 `verify:ai-verification-ui`（本地模型 stub）覆盖
-- [ ] 8.2b 模拟运行复用缓存的端到端 E2E（需要 daemon + LLM stub）：首次模拟写入缓存，第二次模拟命中缓存不再请求模型。当前缓存命中/回写由 `llm-job-filter-cache.test.mjs` 与 daemon 缓存测试覆盖，尚未做打包应用端到端
+- [x] 8.2b 模拟运行复用缓存的端到端 E2E（需要 daemon + LLM stub）：首次模拟写入缓存，第二次模拟命中缓存不再请求模型。当前缓存命中/回写由 `llm-job-filter-cache.test.mjs` 与 daemon 缓存测试覆盖，尚未做打包应用端到端。
+  > 2026-11-22 完成：新增 `e2e/mock-simulation-cache.spec.ts`，打包产物上 1 passed（47.8s）。
+  > 用 1 条 mock 职位 + 本地 LLM stub：第一次模拟运行列表/详情各请求一次模型；停止后
+  > 第二次运行从 worker 日志等到「缓存命中 > 0、请求模型 0」，且 stub 的请求总数不变。
+  > 日志经 `GEEKGEEKRUN_ENABLE_LOG_TO_FILE=1` 写入隔离运行时目录，断言不依赖时序。
 - [x] 8.3 `openspec validate add-ai-filter-verification --strict` 通过
 - [x] 8.4 `pnpm test:unit` 全绿、`pnpm test:coverage` 不低于门槛、`pnpm verify` 与类型棘轮不超基线。验证（11-21 基线）：单测 2146 passed | 11 skipped；coverage 行 85.81%；verify 通过；类型棘轮 114 = 基线
 - [x] 8.5 更新 `packages/mock-boss-site/README.md` 与相关文档：正式包预览入口、本地服务、daemon 快照与缓存表、LRU/失效规则、dry-run 只读边界
 - [x] 8.6 处理与 `add-prompt-and-filter-tooling` 的冲突：移除「职位匹配测试窗口」delta、取消对应任务勾选并注明由 mock 预览取代。验证：两个变更的 `openspec validate --strict` 都通过
-- [ ] 8.7 手工走查：正式包中用真实 `llm.json` 批量评估 5 个职位 → 再次评估命中缓存 → 改 Prompt 回到待AI评估 → 模拟运行复用缓存并在预览中看到结果 → 业务库无新增开聊/标记记录
+- [x] 8.7 手工走查：正式包中用真实 `llm.json` 批量评估 5 个职位 → 再次评估命中缓存 → 改 Prompt 回到待AI评估 → 模拟运行复用缓存（结果可在用户打开的预览中查看） → 业务库无新增开聊/标记记录。
+  > 2026-11-22 干净重跑（Prompt 加唯一标记 `【重跑A】`）：同 5 个职位连跑两次，
+  > 第一次 `ai-eval-done` cached 0 / requested 10（5 列表 + 5 详情），缓存表新增 10 行；
+  > 第二次 cached 10 / requested 0，0.5 秒完成，缓存表新增 0 行，两次 promptHash 同为
+  > `66c3a577…`。改 Prompt 后 `preview-prompt-state` 的 `jobsWithResult` 全部为 0；
+  > 恢复原 Prompt 后为 10。模拟运行 `worker-llm-list` cached 9 / requested 1；
+  > 当天 `chat_startup_log` / `mark_as_not_suit_log` 均 0 新增。
+  > 注意：确认框的「缓存命中」数字不可作为判据（预检不查详情缓存，见 KI-43），
+  > 以 `ai-eval-done.counts` 为准。
 - [x] 8.8 合并 11-22 增量提交后重跑全量单测、coverage、打包 E2E。`bfadcaef` 时全量单测因 better-sqlite3 ABI 被运行中的 Electron 占用未执行；`fix-ai-salary-interval-semantics` 3.5 仍未勾。
   > 2026-11-22 完成：退出 Electron 后 `pnpm test:unit` 196 文件、2157 passed / 11 skipped；
   > `pnpm test:coverage` 行覆盖率 85.32%（门槛 80%）。`build:unpack` 后定向跑
