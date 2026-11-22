@@ -14,6 +14,7 @@ import { z } from 'zod'
 import { KNOWN_WORKER_MODES } from '@geekgeekrun/protocol/worker-modes.mjs'
 import { DaemonClient } from '../daemon-client.js'
 import { redact } from '../redactor.js'
+import type { McpDaemonSession } from '../session.js'
 
 // ─── zod params schema ────────────────────────────────────────────────────
 
@@ -97,6 +98,13 @@ export interface RegisterOptions {
    * 宁可少一个工具，不要留一个会骗人的工具。
    */
   pendingEndpointsReady?: boolean
+  /**
+   * 当前 MCP 会话。用于两件事：
+   *  - `get_task_status` 在 daemon 404 时回退读取最近一次 `worker-exited`；
+   *  - `start_task` 成功时清掉同 workerId 的旧退出原因。
+   * 测试可省略。
+   */
+  session?: Pick<McpDaemonSession, 'getLastExit' | 'clearLastExit'>
 }
 
 // 用于测试：列出所有工具名
@@ -141,11 +149,17 @@ function fail(message: string): ToolResult {
   return { content: [{ type: 'text', text: `Error: ${redact(message)}` }] }
 }
 
+/** daemon 的「worker 不在表里」在 HTTP 层是 404；错误文本见 daemon-client。 */
+function isTaskNotFound(message: string): boolean {
+  return /\b404\b/.test(message) || /not found/i.test(message)
+}
+
 export function registerTools({
   mcp,
   client,
   writeEnabled,
-  pendingEndpointsReady = false
+  pendingEndpointsReady = false,
+  session
 }: RegisterOptions): void {
   // ─── 只读工具（恒注册） ──────────────────────────────────────────────
 
@@ -155,11 +169,30 @@ export function registerTools({
     } catch (e) { return fail((e as Error).message) }
   })
 
-  mcp.tool('get_task_status', '查询单个 worker 的状态，返回当前阶段、已运行时长、重启次数与最新截图（base64）', getTaskStatusSchema.shape, async ({ workerId }) => {
-    try {
-      return ok(await client.getTask(workerId))
-    } catch (e) { return fail((e as Error).message) }
-  })
+  mcp.tool(
+    'get_task_status',
+    '查询单个 worker 的状态，返回当前阶段、已运行时长、重启次数与最新截图（base64）。任务已退出时，若本次 MCP 会话收到过 worker-exited，会返回 status="exited" 与 lastExit（code/message/detail/at）。',
+    getTaskStatusSchema.shape,
+    async ({ workerId }) => {
+      try {
+        return ok(await client.getTask(workerId))
+      } catch (e) {
+        const message = (e as Error).message
+        if (isTaskNotFound(message)) {
+          const lastExit = session?.getLastExit(workerId)
+          if (lastExit) {
+            return ok({
+              workerId,
+              status: 'exited',
+              lastExit,
+              source: 'session-cache'
+            })
+          }
+        }
+        return fail(message)
+      }
+    }
+  )
 
   mcp.tool('query_chat_records', '按分页查询开聊记录列表。返回字段不含 cookie 等凭据内容。', queryChatRecordsSchema.shape, async ({ pageNo, pageSize }) => {
     try {
@@ -204,7 +237,10 @@ export function registerTools({
     startTaskSchema.shape,
     async ({ workerId, persistent }) => {
       try {
-        return ok(await client.startKnownTask({ workerId, persistent }))
+        const result = await client.startKnownTask({ workerId, persistent })
+        // 新任务可能复用同一个 workerId；旧退出原因不能留给这次任务
+        session?.clearLastExit(workerId)
+        return ok(result)
       } catch (e) { return fail((e as Error).message) }
     }
   )

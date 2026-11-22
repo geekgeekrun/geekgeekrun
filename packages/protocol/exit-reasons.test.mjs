@@ -9,7 +9,7 @@ import {
 const SYNTHESIZED = ['UNREPORTED_CRASH', 'USER_STOPPED', 'USER_REFUSED_CONTINUE', 'TASK_UNRESPONSIVE']
 
 describe('注册表取值', () => {
-  it('注册表 = 任务产生的原因（9 项）+ 守护进程合成的原因（4 项）', () => {
+  it('注册表 = 任务产生的原因（10 项）+ 守护进程合成的原因（4 项）', () => {
     expect(Object.keys(EXIT_REASON).sort()).toEqual(
       [
         'NORMAL',
@@ -19,6 +19,7 @@ describe('注册表取值', () => {
         'ACCESS_IS_DENIED',
         'BROWSER_NOT_FOUND',
         'BROWSER_LAUNCH_FAILED',
+        'DEPENDENCY_DOWNLOAD_FAILED',
         'LLM_UNAVAILABLE',
         'TERMINATED_EXTERNALLY',
         ...SYNTHESIZED
@@ -59,6 +60,8 @@ describe('isRestartable 判定', () => {
     expect(isRestartable('BROWSER_NOT_FOUND')).toBe(false)
     // 文件在、也能执行，但起不来：重启只是把同一轮重试再跑一遍，不会变好
     expect(isRestartable('BROWSER_LAUNCH_FAILED')).toBe(false)
+    // 下载失败由下载窗口的重试按钮负责，不让后台无限重来
+    expect(isRestartable('DEPENDENCY_DOWNLOAD_FAILED')).toBe(false)
     expect(isRestartable('LLM_UNAVAILABLE')).toBe(false)
   })
 
@@ -117,12 +120,13 @@ describe('退出码非 0（含无退出码）即异常且可重启；不重启�
     'LOGIN_STATUS_INVALID',
     'BROWSER_NOT_FOUND',
     'BROWSER_LAUNCH_FAILED',
+    'DEPENDENCY_DOWNLOAD_FAILED',
     'LLM_UNAVAILABLE',
     'USER_STOPPED',
     'USER_REFUSED_CONTINUE'
   ]
 
-  it('不可重启的原因恰好是这七条', () => {
+  it('不可重启的原因恰好是这八条', () => {
     const actual = Object.values(EXIT_REASON)
       .filter((r) => !r.restartable)
       .map((r) => r.code)

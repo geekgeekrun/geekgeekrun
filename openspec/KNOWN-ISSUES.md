@@ -31,7 +31,7 @@
 | KI-12 | 🟠 中高 | MCP 不是真会话（未接 WS），被 SIGKILL 时其任务无人回收 | FIXED（2026-10-25） | 见正文（WS 会话 + 入口 E2E） |
 | KI-13 | 🟠 中高 | 熔断的「征询用户」整条链路未接通，实际是静默自动重启 | 已随机制移除（2026-10-24） | 见正文 |
 | KI-14 | 🟡 中低 | 写入端点无 workerId 归属校验（设计要求，未实现且未记录） | OPEN | — |
-| KI-15 | 🟡 低 | 依赖下载仍用数字退出码 80，未转为退出原因上报 | OPEN | — |
+| KI-15 | 🟡 低 | 依赖下载仍用数字退出码 80，未转为退出原因上报 | FIXED（2026-11-22） | `migrate-download-dependencies-to-ipc` |
 | KI-16 | 🟡 低 | 10 份主 spec 的 Purpose 仍是 baseline 归档时的 TBD 占位 | OPEN | — |
 | KI-17 | 🟠 中高 | 开发模式下派生助手窗口得到空壳 Electron（入口参数的环境变量从无写入方） | FIXED | `fix-standalone-assistant-wiring`（archive/2026-10-01） |
 | KI-18 | 🔴 高 | `ipcMain.off(channel)` 少传 listener 必抛，cookie/浏览器助手的 IPC 一个都没注册上 | FIXED | `fix-standalone-assistant-wiring`（archive/2026-10-01） |
@@ -64,7 +64,7 @@
 | KI-45 | 🟠 中高 | AI 筛选把区间相交的工作经验判成不符合：用户要求 2-10 年、职位 1-3 年，被按「上限低于下限」误杀 | FIXED（2026-11-22） | `fix-ai-filter-experience-and-direction` |
 | KI-46 | 🟠 中高 | AI 筛选只看职位类型/名称匹配：描述实际指向另一职业方向（游戏客户端标成前端）仍被开聊 | FIXED（2026-11-22） | `fix-ai-filter-experience-and-direction` |
 | KI-47 | 🟠 中高 | AI 模式下 mock 预览页仍用 `boss.json` 的结构化条件给城市/薪资/经验等字段上色：Prompt 含杭州但 `expectCityList` 不含时被误标红，与「AI 通过」矛盾 | FIXED（2026-11-22） | `fix-ai-preview-field-highlight` |
-| KI-48 | 🟡 低 | MCP 读不到任务结束后的退出原因：`worker-exited` 只经 WS 广播且随即从 daemon 内存删除，`get_task_status` 在任务退出后返回 404 | OPEN（2026-11-22 复核） | `mcp-server-and-skill` tasks 5.2 |
+| KI-48 | 🟡 低 | MCP 读不到任务结束后的退出原因：`worker-exited` 只经 WS 广播且随即从 daemon 内存删除，`get_task_status` 在任务退出后返回 404 | FIXED（2026-11-22） | `harden-mcp-boundary-and-exit-visibility` |
 
 > KI-6 ~ KI-8 由 `add-testing-infrastructure` 变更编写单测时发现，当时**用测试锁定现状**（断言当前行为，未改产品源码）。KI-5 亦在该变更中被单测复现确认。
 > 2026-09-27 修复这几条时，那些「锁定现状」的断言已一并改为断言修复后的行为——否则它们会把缺陷永久钉住。
@@ -300,14 +300,25 @@
   风险可控，但这是一个**被设计要求、被悄悄放弃、且没有记录该决定**的安全边界。
 - **修复方向**：要么实现校验，要么在规范里明确「不做，理由是 X」。
 
-### KI-15 · 依赖下载仍用数字退出码 80 🟡
+### KI-15 · 依赖下载仍用数字退出码 80 🟡 · ✅ FIXED（2026-11-22）
 
-- **位置**：`packages/ui/src/main/flow/DOWNLOAD_DEPENDENCIES/index.ts:9`
+- **位置**：`packages/ui/src/main/flow/DOWNLOAD_DEPENDENCIES/index.ts`、
+  `packages/ui/src/main/window/browserDownloadProgressWindow.ts`。
 - **问题**：`DOWNLOAD_ERROR = 80`。`retire-legacy-jsonl-protocol` 的 2.2 要求把它
   改为退出原因上报（P5 已建好出口），未做。
 - **影响**：数字退出码这条已被判死的通道在此处存活至今，与全局「退出原因取代退出码」
   的结论不一致。
-- **修复方向**：改走 `exitWithReason`，并补一条对应的退出原因。
+- **已修复（`migrate-download-dependencies-to-ipc`）**：
+  - 子进程 ↔ 父窗口从 fd 3 JSONL 改为 Electron IPC（`process.send` / `child.on('message')`）；
+  - 协议新增 `DEPENDENCY_DOWNLOAD_FAILED`（不可重启），失败消息带 `reason`；
+  - 成功 `app.exit(0)`，失败 `app.exit(1)`，删除 `DOWNLOAD_ERROR_EXIT_CODE`；
+  - 父窗口优先采用子进程回传的 reason，未收到消息时回退为
+    `DEPENDENCY_DOWNLOAD_FAILED`，不误判成功；
+  - 保留 500ms 进度节流与 10 秒停滞看门狗。
+- **验证**：`protocol.test.ts` 覆盖失败消息、失败原因解析、成功判据与看门狗；
+  `pnpm --filter geekgeekrun-ui typecheck:node` 的改动文件无新增错误；
+  依赖下载路径已无 `fd: 3` / `stdio[3]` / `DOWNLOAD_ERROR_EXIT_CODE` 残留。
+  E2E 失败提示用例已补（`assistant-flows.spec.ts`）。
 
 ---
 
@@ -970,7 +981,7 @@
 - **验证**：`filter-highlight.test.mjs` 新增 6 组用例（通过 / 各原因不通过 / 列表通过 /
   未知 / 公司覆盖 / 公司字段不被覆盖）；定向 vitest 与 `pnpm verify:modules` 通过。
 
-### KI-48 · MCP 读不到任务结束后的退出原因 🟡 · OPEN（2026-11-22 复核）
+### KI-48 · MCP 读不到任务结束后的退出原因 🟡 · ✅ FIXED（2026-11-22）
 
 - **位置**：`packages/mcp-server/src/session.ts`、`packages/mcp-server/src/tools/index.ts`；
   对照 `packages/daemon/src/tasks/task-manager.service.ts` 的 exit handler。
@@ -981,8 +992,13 @@
   读不到 `USER_STOPPED` / `BROWSER_LAUNCH_FAILED` / `USER_REFUSED_CONTINUE` 等具体原因。
 - **影响**：不影响任务启动、回收与运行中轮询；影响的是「结束后归因」这一条交互模式，
   `skills/geekgeekrun/SKILL.md` 里「失败时读 detail」的承诺对 MCP 不成立。
-- **修复方向**：MCP 在会话建立后订阅 `worker-exited` 事件，按 workerId/taskId 缓存最近一次
-  退出原因（带 TTL），`get_task_status` 在 daemon 返回 404 时回退读取缓存；补一条
-  「短命任务退出后能读到原因」的集成测试。
-- **现状**：已记录在 `openspec/changes/archive/2026-09-01-mcp-server-and-skill/tasks.md`
-  的 5.2（未勾选），不在本次归档复核中实现。
+- **已修复（2026-11-22，`harden-mcp-boundary-and-exit-visibility`）**：
+  - `session.ts` 握手后继续消费 `worker-exited`，用 `createExitCache` 按 workerId 缓存
+    `{ code, message, detail, at, restarting }`；TTL 10 分钟、上限 100 条、同键覆盖。
+  - `get_task_status` 在 daemon 404 时回退返回 `status: "exited"` + `lastExit` +
+    `source: "session-cache"`；运行中状态优先，不读缓存；无缓存时保持原错误。
+  - `start_task` 成功后清除同 workerId 旧记录，避免旧退出原因覆盖新任务。
+  - `skills/geekgeekrun/SKILL.md` 与 `packages/mcp-server/README.md` 同步说明缓存生命周期。
+- **验证**：`session.test.ts` 覆盖缓存 TTL/上限/覆盖与 WS 事件；`tools-exit-cache.test.ts`
+  覆盖 404 回退、运行中优先、无缓存报错、start 清理；`entrypoint.e2e.test.ts` 用 150ms
+  短命任务真实验证「退出后能读到 `NORMAL`」；定向测试 48 例通过。

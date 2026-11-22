@@ -88,7 +88,11 @@ function fail(message) {
     // （例如 update_config 的校验错误），规范要求「日志与错误信息同样不泄漏凭据」。
     return { content: [{ type: 'text', text: `Error: ${redact(message)}` }] };
 }
-export function registerTools({ mcp, client, writeEnabled, pendingEndpointsReady = false }) {
+/** daemon 的「worker 不在表里」在 HTTP 层是 404；错误文本见 daemon-client。 */
+function isTaskNotFound(message) {
+    return /\b404\b/.test(message) || /not found/i.test(message);
+}
+export function registerTools({ mcp, client, writeEnabled, pendingEndpointsReady = false, session }) {
     // ─── 只读工具（恒注册） ──────────────────────────────────────────────
     mcp.tool('list_tasks', '列出所有运行中的 worker 及其状态（uptime、重启次数、最新截图时间）', listTasksSchema.shape, async () => {
         try {
@@ -98,12 +102,24 @@ export function registerTools({ mcp, client, writeEnabled, pendingEndpointsReady
             return fail(e.message);
         }
     });
-    mcp.tool('get_task_status', '查询单个 worker 的状态，返回当前阶段、已运行时长、重启次数与最新截图（base64）', getTaskStatusSchema.shape, async ({ workerId }) => {
+    mcp.tool('get_task_status', '查询单个 worker 的状态，返回当前阶段、已运行时长、重启次数与最新截图（base64）。任务已退出时，若本次 MCP 会话收到过 worker-exited，会返回 status="exited" 与 lastExit（code/message/detail/at）。', getTaskStatusSchema.shape, async ({ workerId }) => {
         try {
             return ok(await client.getTask(workerId));
         }
         catch (e) {
-            return fail(e.message);
+            const message = e.message;
+            if (isTaskNotFound(message)) {
+                const lastExit = session?.getLastExit(workerId);
+                if (lastExit) {
+                    return ok({
+                        workerId,
+                        status: 'exited',
+                        lastExit,
+                        source: 'session-cache'
+                    });
+                }
+            }
+            return fail(message);
         }
     });
     mcp.tool('query_chat_records', '按分页查询开聊记录列表。返回字段不含 cookie 等凭据内容。', queryChatRecordsSchema.shape, async ({ pageNo, pageSize }) => {
@@ -154,7 +170,10 @@ export function registerTools({ mcp, client, writeEnabled, pendingEndpointsReady
         return;
     mcp.tool('start_task', `启动一个已知 worker 任务（${KNOWN_WORKER_MODES.join(' / ')}）。立即返回 taskId——任务长时运行，用轮询 get_task_status 跟进进展。默认归属当前 MCP 会话（进程退出时自动停止）；设 persistent=true 声明常驻。`, startTaskSchema.shape, async ({ workerId, persistent }) => {
         try {
-            return ok(await client.startKnownTask({ workerId, persistent }));
+            const result = await client.startKnownTask({ workerId, persistent });
+            // 新任务可能复用同一个 workerId；旧退出原因不能留给这次任务
+            session?.clearLastExit(workerId);
+            return ok(result);
         }
         catch (e) {
             return fail(e.message);

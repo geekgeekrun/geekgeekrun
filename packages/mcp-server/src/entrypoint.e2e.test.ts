@@ -164,6 +164,51 @@ describe('MCP 入口（真实子进程）', () => {
     expect(JSON.parse(text)).toEqual({ workers: expect.any(Array) })
   })
 
+  it('短命任务退出后，get_task_status 能读到会话缓存的退出原因（KI-48）', async () => {
+    const prevEntryArgs = process.env.GEEKGEEKRUN_UI_ENTRY_ARGS
+    // 用一个 150ms 后正常退出的进程替代真实 worker；仍走 /api/tasks/known → spawn 的真实路径
+    process.env.GEEKGEEKRUN_UI_ENTRY_ARGS = JSON.stringify([
+      '-e',
+      'setTimeout(() => process.exit(0), 150)',
+      '--'
+    ])
+    try {
+      const started = textOf(
+        await client.callTool({
+          name: 'start_task',
+          arguments: { workerId: 'geekAutoStartWithBossMain' }
+        })
+      )
+      expect(started.startsWith('Error:'), started.slice(0, 300)).toBe(false)
+
+      let exitedPayload: Record<string, unknown> | null = null
+      const sawExit = await waitFor(async () => {
+        const text = textOf(
+          await client.callTool({
+            name: 'get_task_status',
+            arguments: { workerId: 'geekAutoStartWithBossMain' }
+          })
+        )
+        if (text.startsWith('Error:')) return false
+        const parsed = JSON.parse(text) as Record<string, unknown>
+        if (parsed.status !== 'exited') return false
+        exitedPayload = parsed
+        return true
+      }, 5_000)
+
+      expect(sawExit, `未读到退出原因。stderr:\n${stderrChunks.join('')}`).toBe(true)
+      expect(exitedPayload).toMatchObject({
+        workerId: 'geekAutoStartWithBossMain',
+        status: 'exited',
+        source: 'session-cache',
+        lastExit: { code: 'NORMAL' }
+      })
+    } finally {
+      if (prevEntryArgs === undefined) delete process.env.GEEKGEEKRUN_UI_ENTRY_ARGS
+      else process.env.GEEKGEEKRUN_UI_ENTRY_ARGS = prevEntryArgs
+    }
+  })
+
   it('SIGKILL 后，它启动的非常驻任务由守护进程回收（KI-12）', async () => {
     const daemonClient = new DaemonClient({ lockFilePath })
     expect(daemonClient.connect()).toBe(true)

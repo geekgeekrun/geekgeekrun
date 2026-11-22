@@ -28,15 +28,16 @@
 
 ## 2. 收编依赖下载进程
 
-- 2.1 `DOWNLOAD_DEPENDENCIES` 的进度回传与错误上报由 fd 3 改为统一通道
-      —— **2026-11-22 复核：仍未做**。`DOWNLOAD_DEPENDENCIES/index.ts` 仍
-      `fs.createWriteStream(null, { fd: 3 })`，父进程仍 `stdio[3]` + `JSONStream` 读取。
-      已记为 KI-15 的相邻问题，不是已废弃。
-- 2.2 其退出码 `80` 改为退出原因上报
-      —— **2026-11-22 复核：仍未做**。`DOWNLOAD_ERROR_EXIT_CODE.DOWNLOAD_ERROR = 80`
-      仍在（`DOWNLOAD_DEPENDENCIES/index.ts:8-9`），KI-15 OPEN。
-- 2.3 E2E：依赖下载流程行为不变
-      —— **未做**（2.1/2.2 未做，无从谈「不变」）。
+- [x] 2.1 `DOWNLOAD_DEPENDENCIES` 的进度回传与错误上报由 fd 3 改为统一通道
+      —— **2026-11-22 由 `migrate-download-dependencies-to-ipc` 完成**：子进程改用
+      `process.send`，父窗口改用 `child.on('message')`，删除 fd 3 与 `JSONStream`。
+- [x] 2.2 其退出码 `80` 改为退出原因上报
+      —— **2026-11-22 完成**：协议新增 `DEPENDENCY_DOWNLOAD_FAILED`，失败消息带
+      `reason`；成功退出 0、失败退出 1，删除 `DOWNLOAD_ERROR_EXIT_CODE`。KI-15 FIXED。
+- [x] 2.3 E2E：依赖下载流程行为不变
+      —— **2026-11-22 完成**：`e2e/assistant-flows.spec.ts` 保留下载成功用例，新增失败
+      提示用例；`protocol.test.ts` 覆盖消息/原因/成功判据/看门狗。真实下载仍由窗口重试，
+      不在 E2E 联网。
 
 ## 3. 任务写库改走端点（唯一的实质改造，单独提交）
 
@@ -51,8 +52,10 @@
       已在同期的 `retire-run-core-and-legacy-layer` 中整包删除，`main.mjs` 不复存在。
       本条应视为**随范围变更而作废**，而不是「做完了」。
 - 3.4 验收：跑一轮真实任务，比对落库条数与改造前一致
-      —— **2026-11-22 复核：仍未做改造前后逐条比对**。真实 BOSS 运行已证明当前链路
-      能写库（开聊/标记/AI 记录都有），但没有改造前的同任务对照数据，不能据此声称「一致」。
+      —— **2026-11-22 复核：仍未做真实 BOSS 的改造前后逐条比对**。真实 BOSS 运行已证明
+      当前链路能写库（开聊/标记/AI 记录都有），但没有改造前的同任务对照数据，不能据此
+      声称「一致」。`verify-persistence-write-parity` 已补 fixture 回放基线（行数/字段/
+      重复写入）与真实运行清单；真实运行 3.2 仍待执行。
 - [x] 3.5 验收：制造守护进程不可达，确认任务按既定策略处置且不卡死
       —— **2026-11-22 复核**：`daemon-client.ts` 在锁文件缺失/网络失败/非 2xx/3s 超时后
       告警并返回 `null`，不再抛异常；`daemon-client.test.ts` 覆盖锁文件缺失、非 2xx 重试、

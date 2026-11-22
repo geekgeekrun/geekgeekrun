@@ -1,0 +1,73 @@
+# 落库等价性验证（persistence write parity）
+
+本文件给两条验证路径：一条可重复的 fixture 回放（自动），一条真实 BOSS 运行后的
+计数对照（人工）。背景见归档变更 `retire-legacy-jsonl-protocol` 3.4 与
+`verify-persistence-write-parity`。
+
+## 自动：fixture 回放
+
+- 基线：`packages/daemon/test-fixtures/persistence-write-parity.json`
+- 测试：`packages/daemon/src/data/persistence-write-parity.test.ts`
+
+测试在隔离 `GEEKGEEKRUN_HOME` 里启动真实 daemon，按 fixture 写入职位、开聊、标记、
+聊天消息、LLM 用量与招聘状态，然后断言：
+
+- `job_info`、`chat_startup_log`、`mark_as_not_suit_log`、`chat_message_record`、
+  `llm_model_usage_record` 的行数；
+- 视图里的 `salaryType` / `salaryLow` / `salaryHigh` / `salaryMonth` / `salaryDesc`、
+  `markReason`、`notSuitReasons` 等关键字段；
+- 同一职位重复写入不会让快照行数膨胀。
+
+运行（Node 与 Electron 的 better-sqlite3 ABI 不同，先切到当前需要的 ABI）：
+
+```bash
+# 常规 Node 环境（pnpm test:unit 会先切 node ABI）
+pnpm exec vitest run packages/daemon/src/data/persistence-write-parity.test.ts
+```
+
+若本机 `node_modules` 当前是 Electron ABI（例如刚跑过 `pnpm dev`），用 Electron 当 Node：
+
+```bash
+ELECTRON_RUN_AS_NODE=1 ./node_modules/electron/dist/electron.exe \
+  ./node_modules/vitest/vitest.mjs run packages/daemon/src/data/persistence-write-parity.test.ts
+```
+
+## 人工：真实 BOSS 运行前后对照
+
+真实 BOSS 流程不纳入 E2E。跑一轮自动开聊前后，对运行时库执行同一组查询，按下面
+规则判定。数据库路径：`$GEEKGEEKRUN_HOME/storage/public.db`（默认
+`~/.geekgeekrun/storage/public.db`）。
+
+```sql
+-- 运行前、运行后各执行一次
+SELECT 'boss_info' AS t, COUNT(*) AS n FROM boss_info
+UNION ALL SELECT 'company_info', COUNT(*) FROM company_info
+UNION ALL SELECT 'job_info', COUNT(*) FROM job_info
+UNION ALL SELECT 'boss_info_change_log', COUNT(*) FROM boss_info_change_log
+UNION ALL SELECT 'company_info_change_log', COUNT(*) FROM company_info_change_log
+UNION ALL SELECT 'job_info_change_log', COUNT(*) FROM job_info_change_log
+UNION ALL SELECT 'chat_startup_log', COUNT(*) FROM chat_startup_log
+UNION ALL SELECT 'mark_as_not_suit_log', COUNT(*) FROM mark_as_not_suit_log
+UNION ALL SELECT 'chat_message_record', COUNT(*) FROM chat_message_record
+UNION ALL SELECT 'llm_model_usage_record', COUNT(*) FROM llm_model_usage_record
+UNION ALL SELECT 'job_hire_status_record', COUNT(*) FROM job_hire_status_record
+UNION ALL SELECT 'ai_match_record', COUNT(*) FROM ai_match_record;
+```
+
+判定规则：
+
+1. **行数增量 = 任务实际动作数**：`chat_startup_log` 增量 = 本次成功开聊数；
+   `mark_as_not_suit_log` 增量 = 本次标记数；`chat_message_record` 增量 = 本次采集到的
+   收发消息条数；`llm_model_usage_record` 增量 = 本次实际模型请求数。
+2. **同一职位不重复建快照**：同一 `encryptJobId` 连续处理两次，`job_info` 仍只有一行；
+   `job_info_change_log` 只在关键字段变化时增加。
+3. **字段抽查**：`job_info` 的 `salaryType`/`salaryLow`/`salaryHigh`/`salaryMonth`/
+   `salaryDesc` 与页面一致；`mark_as_not_suit_log` 的 `markReason`/`notSuitReasons`
+   与本次标记原因一致；`chat_startup_log` 的 `matchMethod`/`aiMatchRecordId`
+   与配置一致。
+4. **不出现空跑**：任务报告的成功数、界面显示数与上表增量一致；若不一致，先查
+   `sqlite-plugin` 的 `[sqlite-plugin] daemon ... 失败，按既定策略丢弃本次写入`
+   告警，再查 daemon 日志。
+
+把运行前后的查询结果、任务报告数与判定结论附在该次运行的记录里；本文件不保存
+具体某次运行的数字。

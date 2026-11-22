@@ -54,10 +54,11 @@
 
 - [x] 5.1 `page.waitForFunction` 签名核对：Puppeteer `(fn, options, ...args)` vs Playwright `(fn, arg, options)`——第 2 步在此踩过坑
       —— 依据：未见 `waitForFunction` 残留签名问题；相关代码已改写
-- 5.2 实测 `page.evaluate` 的 `__vue__` 取值（`.main-wrap .chat-user` 等）在 Playwright 下的返回值；有序列化差异则就地收窄为 JSON 可序列化子集，不改业务语义
-      —— **2026-11-22 复核：仍未做真实 BOSS 实测**。代码仍直接返回 `__vue__` 对象
-      （`index.ts` 的 `userInfo` / `boss` / `records$` / `conversation$` / `selectedFriend$`），
-      没有序列化收窄，也没有 Playwright 下的实测记录；6 个 TS2339 仍在。保留为未完成项。
+- [x] 5.2 实测 `page.evaluate` 的 `__vue__` 取值（`.main-wrap .chat-user` 等）在 Playwright 下的返回值；有序列化差异则就地收窄为 JSON 可序列化子集，不改业务语义
+      —— **2026-11-22 由 `harden-reminder-vue-serialization` 完成**：五类读取改为
+      `page-readers.mjs` 的显式白名单字面量；`page-readers.test.ts` 6 例与真实 Chromium
+      `page.evaluate` E2E 1 例验证 JSON 往返；reminder `index.ts` 的 6 个 TS2339 已清。
+      真实 BOSS 多轮运行仍单列在该变更 3.1，未在本次执行。
 - [x] 5.3 `page.waitForResponse` ×2 的 predicate 行为复核（`geetest/validate`、`historyMsg`）
       —— **2026-11-22 复核**：两处 predicate 都只读 `response.url()` 并返回 boolean
       （`geetest/validate` 在 `index.ts:482` 附近，`historyMsg` 在 `index.ts:630` 附近），

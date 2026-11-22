@@ -55,6 +55,17 @@ export const EXIT_REASON = Object.freeze({
     message: '未找到可用的浏览器'
   }),
   /**
+   * 依赖下载子进程失败（下载源不可达、安装失败、看门狗超时……）。
+   *
+   * 它不是 daemon 任务，原因经 Electron IPC 回传给下载窗口；不可重启——
+   * 重试由下载窗口自己的「重试」按钮发起，而不是让后台无限重来。
+   */
+  DEPENDENCY_DOWNLOAD_FAILED: Object.freeze({
+    code: 'DEPENDENCY_DOWNLOAD_FAILED',
+    restartable: false,
+    message: '浏览器依赖下载失败'
+  }),
+  /**
    * 浏览器**初始化**连续失败，worker 内的退避重试已用尽。
    *
    * 「初始化」= 启动浏览器 + 打开初始化测试页并读到约定标记；其中任一步失败都算。

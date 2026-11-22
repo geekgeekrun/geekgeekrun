@@ -49,13 +49,17 @@ export function parseArgs(argv: string[] = process.argv): { writeEnabled: boolea
   }
 }
 
-function createMcpServer(writeEnabled: boolean, client: DaemonClient): McpServer {
+function createMcpServer(
+  writeEnabled: boolean,
+  client: DaemonClient,
+  session: McpDaemonSession | null
+): McpServer {
   const mcp = new McpServer(
     { name: SERVER_INFO.name, version: SERVER_INFO.version },
     { instructions: INSTRUCTIONS, capabilities: { tools: {} } }
   )
 
-  registerTools({ mcp, client, writeEnabled })
+  registerTools({ mcp, client, writeEnabled, session: session ?? undefined })
   return mcp
 }
 
@@ -191,7 +195,7 @@ export async function main(): Promise<void> {
 
   const session = daemonConnected ? await tryJoinSession(client) : null
 
-  const mcp = createMcpServer(writeEnabled, client)
+  const mcp = createMcpServer(writeEnabled, client, session)
   const transport = new StdioServerTransport()
   await mcp.connect(transport)
 

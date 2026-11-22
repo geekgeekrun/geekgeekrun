@@ -46,9 +46,9 @@ export function parseArgs(argv = process.argv) {
         writeEnabled: process.env.GGR_MCP_WRITE_ENABLED === 'true' || argv.includes('--write')
     };
 }
-function createMcpServer(writeEnabled, client) {
+function createMcpServer(writeEnabled, client, session) {
     const mcp = new McpServer({ name: SERVER_INFO.name, version: SERVER_INFO.version }, { instructions: INSTRUCTIONS, capabilities: { tools: {} } });
-    registerTools({ mcp, client, writeEnabled });
+    registerTools({ mcp, client, writeEnabled, session: session ?? undefined });
     return mcp;
 }
 /**
@@ -172,7 +172,7 @@ export async function main() {
         daemonConnected = await tryLaunchDaemon(client);
     }
     const session = daemonConnected ? await tryJoinSession(client) : null;
-    const mcp = createMcpServer(writeEnabled, client);
+    const mcp = createMcpServer(writeEnabled, client, session);
     const transport = new StdioServerTransport();
     await mcp.connect(transport);
     // stdio 关闭 = MCP 客户端走了。必须显式退出发起进程：WS 会话是活句柄，

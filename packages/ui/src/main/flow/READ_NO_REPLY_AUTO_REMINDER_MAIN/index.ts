@@ -1,5 +1,13 @@
 import { bootstrap, launchBoss } from './bootstrap'
-import { MsgStatus, type ChatListItem } from './types'
+import { MsgStatus, type ReminderChatListItem } from './types'
+import {
+  readBossInfoFromPage,
+  readChatListFromPage,
+  readConversationFromPage,
+  readHistoryMessagesFromPage,
+  readSelectedFriendFromPage,
+  readUserInfoFromPage
+} from './page-readers.mjs'
 import type { Browser, BrowserContext, Page } from 'playwright'
 import { getGptContent, sendLookForwardReplyEmotion, sendMessage } from './boss-operation'
 import { sleep, sleepWithRandomDelay } from '@geekgeekrun/utils/sleep.mjs'
@@ -133,14 +141,11 @@ export const pageMapByName: {
 // periodPushCurrentPageScreenshot()
 
 async function saveCurrentChatRecord(page) {
-  const userInfo = await page.evaluate(
-    'document.querySelector(".main-wrap").__vue__.$store.state.userInfo'
-  )
-  const bossInfo = await page.evaluate(
-    'document.querySelector(".chat-conversation .chat-record")?.__vue__?.boss'
-  )
+  const userInfo = await page.evaluate(readUserInfoFromPage)
+  const bossInfo = await page.evaluate(readBossInfoFromPage)
+  if (!userInfo || !bossInfo) return
 
-  const ds = null
+  const ds = null as any
   // save boss info
   const bossInfoRepository = ds.getRepository(BossInfo)
   let targetBossInfo = await bossInfoRepository.findOneBy({
@@ -158,11 +163,9 @@ async function saveCurrentChatRecord(page) {
   }
 
   const rawChatRecordList =
-    (
-      await page.evaluate(
-        'document.querySelector(".message-content .chat-record").__vue__.records$'
-      )
-    )?.filter((msg) => ['received', 'sent'].includes(msg.style)) ?? []
+    (await page.evaluate(readHistoryMessagesFromPage))?.filter((msg) =>
+      ['received', 'sent'].includes(msg.style ?? '')
+    ) ?? []
   const chatRecordList = rawChatRecordList.map((it) => {
     const mappedItem = {} as InstanceType<typeof ChatMessageRecord>
     mappedItem.mid = it.mid
@@ -195,10 +198,8 @@ async function saveCurrentChatRecord(page) {
 }
 
 async function checkJobIsClosed() {
-  const encryptJobId = await pageMapByName.boss!.evaluate(() => {
-    return document.querySelector('.chat-conversation .chat-im.chat-editor')?.__vue__?.conversation$
-      .encryptJobId
-  })
+  const conversation = await pageMapByName.boss!.evaluate(readConversationFromPage)
+  const encryptJobId = conversation?.encryptJobId
   if (!encryptJobId) {
     return false
   }
@@ -546,14 +547,14 @@ const mainLoop = async (executablePath: string) => {
   // eslint-disable-next-line no-constant-condition
   while (true) {
     await pageMapByName.boss?.waitForFunction(() => {
-      return Array.isArray(document.querySelector('.main-wrap .chat-user')?.__vue__?.list)
+      return Array.isArray(
+        (document.querySelector('.main-wrap .chat-user') as any)?.__vue__?.list
+      )
     })
     // find target boss - with unread icon, or recommend system message
     const friendListData = (await pageMapByName.boss!.evaluate(
-      `
-        document.querySelector('.main-wrap .chat-user')?.__vue__?.list
-      `
-    )) as Array<ChatListItem>
+      readChatListFromPage
+    )) as ReminderChatListItem[]
     const toCheckItemAtIndex = friendListData.findIndex((it, index) => {
       return (
         index >= cursorToContinueFind &&
@@ -584,9 +585,9 @@ const mainLoop = async (executablePath: string) => {
         cursorToContinueFind = 0
         await pageMapByName.boss?.evaluate(() => {
           ;(() => {
-            document
-              .querySelector('.chat-content .user-list .user-list-content')
-              ?.__vue__.scrollToIndex(0)
+            ;(document.querySelector(
+              '.chat-content .user-list .user-list-content'
+            ) as any)?.__vue__?.scrollToIndex(0)
           })()
         })
         await sleep(10000)
@@ -594,9 +595,9 @@ const mainLoop = async (executablePath: string) => {
         cursorToContinueFind = friendListData.length - 1
         await pageMapByName.boss?.evaluate(() => {
           ;(() => {
-            document
-              .querySelector('.chat-content .user-list .user-list-content')
-              ?.__vue__.scrollToBottom()
+            ;(document.querySelector(
+              '.chat-content .user-list .user-list-content'
+            ) as any)?.__vue__?.scrollToBottom()
           })()
         })
         await sleep(3000)
@@ -606,9 +607,9 @@ const mainLoop = async (executablePath: string) => {
       cursorToContinueFind = toCheckItemAtIndex
       await pageMapByName.boss?.evaluate((toCheckItemAtIndex) => {
         ;(() => {
-          document
-            .querySelector('.chat-content .user-list .user-list-content')
-            ?.__vue__.scrollToIndex(toCheckItemAtIndex)
+          ;(document.querySelector(
+            '.chat-content .user-list .user-list-content'
+          ) as any)?.__vue__?.scrollToIndex(toCheckItemAtIndex)
         })()
       }, toCheckItemAtIndex)
       await sleep(3000)
@@ -620,7 +621,7 @@ const mainLoop = async (executablePath: string) => {
               '.main-wrap .chat-user .user-list-content ul[role=group] li[role=listitem]'
             )
             return [...jobLiEls].find((it) => {
-              return it.__vue__.source.encryptJobId === encryptJobId
+              return (it as any).__vue__.source.encryptJobId === encryptJobId
             })
           }, friendListData[toCheckItemAtIndex].encryptJobId)
         )?.asElement()
@@ -639,7 +640,7 @@ const mainLoop = async (executablePath: string) => {
     let isExpectJobTypeMatch = true
     if (onlyRemindBossWithExpectJobType) {
       const selectedFriendInfo = await pageMapByName.boss?.evaluate(
-        `document.querySelector('.chat-conversation')?.__vue__?.selectedFriend$`
+        readSelectedFriendFromPage
       )
       if (!selectedFriendInfo) {
         isExpectJobTypeMatch = false
@@ -653,16 +654,12 @@ const mainLoop = async (executablePath: string) => {
         }
       }
     }
-    const conversationInfo = await pageMapByName.boss?.evaluate(
-      `document.querySelector('.chat-conversation .chat-im.chat-editor')?.__vue__?.conversation$`
-    )
+    const conversationInfo = await pageMapByName.boss?.evaluate(readConversationFromPage)
 
     const historyMessageList =
-      (
-        await pageMapByName.boss?.evaluate(() => {
-          return document.querySelector('.message-content .chat-record')?.__vue__?.list$ ?? []
-        })
-      )?.filter(messageForSaveFilter) ?? []
+      (await pageMapByName.boss?.evaluate(readHistoryMessagesFromPage))?.filter(
+        messageForSaveFilter
+      ) ?? []
 
     const lastGeekMessageSendTime = historyMessageList.findLast((it) => it.isSelf)?.time ?? 0
     const isJobClosed = await checkJobIsClosed()

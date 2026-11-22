@@ -31,6 +31,14 @@ const handlers = new Map<string, (args: Record<string, unknown>) => Promise<Tool
 
 type ToolResult = { content: Array<{ type: string; text: string }> }
 
+/**
+ * 凭据边界回归用的哨兵值。
+ *
+ * 放进 `resumes.json` 与 cookie storage——如果哪个工具（现在或将来）把文件内容
+ * 带出来，下面的遍历会直接失败。值本身没有意义，只要够独特。
+ */
+const SENSITIVE_MARKER = 'GGR_SENSITIVE_MARKER_7f3a9c'
+
 beforeAll(async () => {
   tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ggr-mcp-contract-'))
   // 本文件独占运行时目录：这里的 update_config / upsert_schedule 会**真的写文件**，
@@ -39,6 +47,19 @@ beforeAll(async () => {
   // readScheduleCount() > 0、守护进程不再空转退出（实际踩过）。
   prevRuntimeDir = process.env[RUNTIME_DIR_ENV_KEY]
   process.env[RUNTIME_DIR_ENV_KEY] = tempDir
+
+  // 写入带哨兵值的配置文件与凭据样例。它们只用于断言「工具输出不含内容」，
+  // 不会被任何工具读取；get_config 只应返回文件名与 mtime。
+  fs.mkdirSync(path.join(tempDir, 'config'), { recursive: true })
+  fs.writeFileSync(
+    path.join(tempDir, 'config', 'resumes.json'),
+    JSON.stringify([{ content: `${SENSITIVE_MARKER}_RESUME` }])
+  )
+  fs.mkdirSync(path.join(tempDir, 'storage'), { recursive: true })
+  fs.writeFileSync(
+    path.join(tempDir, 'storage', 'boss-cookies.json'),
+    JSON.stringify([{ name: 'sessionid', value: `${SENSITIVE_MARKER}_COOKIE` }])
+  )
 
   // 已知 worker 的启动参数由「界面链路」提供。测试里没有 Electron，
   // 用 test-only 覆盖把入口参数换成一段会常驻的 node 脚本——这样 start_task
@@ -91,6 +112,12 @@ describe('注册清单', () => {
   it('registerTools 注册的就是 ALL_TOOL_NAMES，不多不少', () => {
     expect([...handlers.keys()].sort()).toEqual([...ALL_TOOL_NAMES].sort())
   })
+
+  it('不注册读取配置文件正文/凭据文件的工具', () => {
+    for (const name of ALL_TOOL_NAMES) {
+      expect(name).not.toMatch(/config_file|read_file|read_cookie|resume|export/i)
+    }
+  })
 })
 
 describe('每个已注册工具都打得通真实 daemon', () => {
@@ -136,6 +163,8 @@ describe('每个已注册工具都打得通真实 daemon', () => {
       expect(handler, `${name} 应当已注册`).toBeDefined()
       const out = textOf(await handler!(ARGS[name] ?? {}))
       expect(out.startsWith('Error:'), `${name} 返回了错误：${out.slice(0, 200)}`).toBe(false)
+      // 凭据边界：任何工具的输出（含错误信息）都不得带出哨兵值
+      expect(out, `${name} 输出了敏感样例`).not.toContain(SENSITIVE_MARKER)
     })
   }
 })

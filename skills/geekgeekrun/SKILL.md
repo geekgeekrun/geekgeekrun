@@ -14,8 +14,13 @@ geekgeekrun 的核心操作（爬开聊、投简历、抓 BOSS 直聘消息）�
 1. list_tasks     → 看有没有同类任务已经在跑。有就用它，别重复启动。
 2. start_task     → 立即返回 taskId。它可能跑 5-30 分钟。
 3. get_task_status → 每隔 15-30 秒查一次。看 uptime、已处理数量、阶段变化判断进展。
-4. 结束后           → 看 exit_report。detail 字段告诉你为什么停了，重试前先读。
+4. 结束后           → 再查一次 get_task_status。任务已退出时返回 status="exited" 与
+                      lastExit（code/message/detail/at）；detail 告诉你为什么停了，重试前先读。
 ```
+
+退出原因来自 MCP 在当前进程内缓存的 `worker-exited` 事件，只在本次 MCP 会话有效
+（TTL 10 分钟）。如果事件通道曾经断开，任务退出后仍可能查不到原因——这时如实告诉
+用户，不要编造退出原因或反复重试。
 
 **不要阻塞等待**。任务可能因为 BOSS 风控、网络抖动、验证码等原因中断——
 你需要及时发现，而不是被一个 `await` 卡死。
@@ -36,6 +41,8 @@ geekgeekrun 存着用户的 BOSS cookie 和简历原文。MCP 层**永远不会�
 - `get_config` 只返回配置文件的**清单与修改时间**，不含文件内容，因此也不会带出 cookie
 - MCP 目前**没有** `tail_logs` 工具（依赖的端点尚未实现），不要假装能读日志
 - 不存在的工具一律不要尝试编造结果：`read_cookie`、`export_resume`、`exec_sql`、`read_file` 这类工具都没有
+- 已知缺口：守护进程的 `GET /api/config/:name` 仍可返回 `resumes.json` 正文，MCP
+  **没有**调用它的工具；在服务端脱敏/端点分级完成前，不要要求或假设 Agent 能读配置正文
 
 **请不要尝试绕过**。脱敏与写权限边界做在工具层，不是文档里的礼貌要求。
 
@@ -59,7 +66,7 @@ MCP 进程启动时必须显式开写权限（`--write` 或 `GGR_MCP_WRITE_ENABL
 | 症状 | 先查什么 |
 |---|---|
 | 工具调用报连接错 | 用 `list_tasks` 试一下确认是单点还是全局；再查守护进程是否在跑、`GEEKGEEKRUN_HOME` 是否与界面一致 |
-| 任务立即退出 | `get_task_status` 的 exit_report。detail 字段通常有原因 |
+| 任务立即退出 | 再查一次 `get_task_status` 的 `lastExit`；detail 字段通常有原因 |
 | 任务反复重启 | 看守护进程日志（`~/.geekgeekrun/log/`）；MCP 目前没有 `tail_logs` 工具 |
 | Agent 进程被停后任务还在跑 | 那个任务声明了 `persistent=true`——这是预期行为，不是 bug |
 

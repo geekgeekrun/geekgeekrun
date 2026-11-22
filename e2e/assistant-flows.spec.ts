@@ -138,6 +138,33 @@ test.describe('异常/引导场景页', () => {
     expect(pageErrors, `渲染进程存在未捕获异常：\n${pageErrors.join('\n')}`).toEqual([])
   })
 
+  test('浏览器下载器：下载失败时显示失败提示，不误判成功', async ({
+    electronApp,
+    mainWindow
+  }) => {
+    const pageErrors: string[] = []
+    mainWindow.on('pageerror', (err) => pageErrors.push(String(err)))
+
+    // 打桩为始终失败：页面会重试一次（间隔 5 秒），随后弹失败提示
+    await electronApp.evaluate(({ ipcMain }) => {
+      try {
+        ipcMain.removeHandler('setup-dependencies')
+      } catch {
+        // ignore
+      }
+      ipcMain.handle('setup-dependencies', async () => {
+        throw { code: 'DEPENDENCY_DOWNLOAD_FAILED', message: '下载失败（测试打桩）' }
+      })
+    })
+
+    await openRoute(mainWindow, '#/browserDownloadProgress', '取消下载')
+    await expect(
+      mainWindow.getByText('浏览器下载失败，请重试，或使用其他方式下载')
+    ).toBeVisible({ timeout: 25_000 })
+
+    expect(pageErrors, `渲染进程存在未捕获异常：\n${pageErrors.join('\n')}`).toEqual([])
+  })
+
   test('Cookie 助手：粘贴合法 Cookie 并保存 → 写入 boss-cookies.json', async ({
     electronApp,
     mainWindow,

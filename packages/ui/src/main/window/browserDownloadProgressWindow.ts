@@ -3,8 +3,12 @@ import { BrowserWindow, ipcMain } from 'electron'
 import { getReLaunchEntryArgs } from '../utils/relaunch-args'
 import path from 'path'
 import * as childProcess from 'node:child_process'
-import * as JSONStream from 'JSONStream'
 import * as fs from 'node:fs'
+import {
+  isDownloadSuccess,
+  resolveDownloadFailure,
+  type DownloadErrorPayload
+} from '../flow/DOWNLOAD_DEPENDENCIES/protocol'
 import { cacheDir } from '../constant'
 import { EXPECT_CHROMIUM_BUILD_ID } from '../../common/constant'
 import * as puppeteerManager from '@puppeteer/browsers'
@@ -65,40 +69,42 @@ export function createBrowserDownloadProgressWindow(
       process.argv[0],
       [...getReLaunchEntryArgs(), `--mode=downloadDependenciesForInit`],
       {
-        stdio: [null, null, null, 'pipe', 'ipc']
+        // fd 3 是 IPC 通道；子进程用 process.send 回传进度/错误
+        stdio: [null, null, null, 'ipc']
       }
     )
     return new Promise((resolve, reject) => {
-      subProcessOfCheckAndDownloadDependencies!.stdio[3]!.pipe(JSONStream.parse()).on(
-        'data',
-        (raw) => {
-          const data = raw
-          switch (data.type) {
-            case 'NEED_RESETUP_DEPENDENCIES':
-            case 'PUPPETEER_DOWNLOAD_PROGRESS': {
-              browserDownloadProgressWindow?.webContents.send(data.type, data)
-              break
-            }
-            case 'PUPPETEER_DOWNLOAD_ENCOUNTER_ERROR': {
-              console.error(data)
-              break
-            }
-            default: {
-              return
-            }
+      let lastError: DownloadErrorPayload | null = null
+      subProcessOfCheckAndDownloadDependencies!.on('message', (raw) => {
+        const data =
+          raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null
+        if (!data) return
+        switch (data.type) {
+          case 'NEED_RESETUP_DEPENDENCIES':
+          case 'PUPPETEER_DOWNLOAD_PROGRESS': {
+            browserDownloadProgressWindow?.webContents.send(String(data.type), data)
+            break
+          }
+          case 'PUPPETEER_DOWNLOAD_ENCOUNTER_ERROR': {
+            lastError = data as DownloadErrorPayload
+            console.error(data)
+            break
+          }
+          default: {
+            return
           }
         }
-      )
+      })
       subProcessOfCheckAndDownloadDependencies!.once('exit', (exitCode) => {
         const executablePath = puppeteerManager.computeExecutablePath({
           browser: puppeteerManager.Browser.CHROME,
           cacheDir,
           buildId: EXPECT_CHROMIUM_BUILD_ID
         })
-        if (exitCode === 0 && fs.existsSync(executablePath)) {
+        if (isDownloadSuccess(exitCode, executablePath, fs.existsSync)) {
           resolve(executablePath)
         } else {
-          reject('PUPPETEER_DOWNLOAD_ENCOUNTER_ERROR')
+          reject(resolveDownloadFailure(lastError))
         }
         subProcessOfCheckAndDownloadDependencies = null
       })

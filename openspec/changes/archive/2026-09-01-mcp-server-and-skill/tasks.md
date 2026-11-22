@@ -16,6 +16,8 @@
       `/api/config/:name`，配置白名单也刻意排除了 `boss-cookies.json` 等 storage 文件）；
       但 `/api/config/:name` 仍会向任何持令牌者返回 `resumes.json` 正文，服务端没有做
       「可信/外部客户端」分级。实际边界改由 MCP 工具白名单约束，见 0.2 与 design 复核记录。
+      **2026-11-22 后续**：`harden-mcp-boundary-and-exit-visibility` 补了遍历全部工具的
+      凭据哨兵回归测试，并把该端点缺口写进 MCP README/SKILL；服务端分级仍未做，保留为已知缺口。
 - 0.2 区分「面向可信客户端」与「面向外部客户端」的端点集合，明确 MCP 只能访问后者
       —— **2026-11-22 已废弃（架构口径调整）**：未实现端点级集合。MCP 与 UI 共用同一令牌
       和同一组端点，边界由三层约束兜住：(a) MCP 只注册固定工具；(b) `start_task` 只接受
@@ -79,12 +81,10 @@
 
 - [x] 5.1 `pnpm test:unit` 全绿
       —— 2026-09-27 复核：1026 例全绿
-- 5.2 手工跑通一条闭环：查状态 → 起任务 → 轮询进展 → 任务结束读退出原因 → 查开聊记录
-      —— **2026-11-22 复核：未完成**。启动、轮询、停止、查询记录由
-      `entrypoint.e2e.test.ts` 与 `tool-contract.test.ts` 覆盖；但 MCP 没有读取
-      「任务结束后的退出原因」的路径——退出报告只在 WS `worker-exited` 事件里广播，
-      且随即从 daemon 内存删除，MCP 未缓存该事件。已记为 `openspec/KNOWN-ISSUES.md` 的
-      KI-48，后续改进，不勾选。
+- [x] 5.2 手工跑通一条闭环：查状态 → 起任务 → 轮询进展 → 任务结束读退出原因 → 查开聊记录
+      —— **2026-11-22 由 `harden-mcp-boundary-and-exit-visibility` 补齐**：MCP 会话缓存
+      `worker-exited`，`get_task_status` 在任务退出后返回 `status: "exited"` + `lastExit`；
+      `entrypoint.e2e.test.ts` 用 150ms 短命任务真实验证；KI-48 FIXED。
 - [x] 5.3 手工验证：MCP 进程 kill 后，它起的任务确实停止
       —— **2026-11-22 复核**：`entrypoint.e2e.test.ts` 的 SIGKILL 用例已从手工验证升级为
       真实子进程自动验证（owner 为 WS 会话 id，5 秒内任务被回收）。

@@ -54,6 +54,10 @@ MCP 是 stdio 服务，通常由 MCP 客户端（Claude Desktop、Cherry Studio 
 - **会话**：MCP 会连上守护进程的 `/events` 作为一个**真会话**。它启动的
   非 `persistent` 任务归属该会话——MCP 被 `SIGKILL` / 崩溃时，守护进程会回收
   这些任务。`persistent: true` 的任务保持常驻。
+- **任务退出原因**：MCP 在会话期间缓存 `worker-exited`（按 workerId 覆盖，
+  TTL 10 分钟）。任务退出后 `get_task_status` 会回退返回
+  `status: "exited"` 与 `lastExit`（code / message / detail / at）。缓存只在
+  当前 MCP 进程内有效；事件通道断开时读不到，工具会如实返回错误。
 - **令牌**：MCP 与守护进程共用锁文件里的本地令牌。Agent 进程被攻破等同于
   该令牌的权限，这是已写入说明的局限。
 
@@ -80,6 +84,16 @@ MCP 是 stdio 服务，通常由 MCP 客户端（Claude Desktop、Cherry Studio 
 | `upsert_schedule` | 新增/更新一条固定间隔定时任务 |
 
 `tail_logs` 依赖的 `/api/logs/tail` 端点尚未实现，因此**不会出现在工具列表里**。
+
+### 凭据边界与已知缺口
+
+MCP 没有读取配置文件正文的工具：`get_config` 只返回文件名与修改时间。
+但守护进程的 `GET /api/config/:name` 本身仍可返回 `resumes.json` 正文，它是
+**界面专用**的通用配置读取端点，服务端还没有做「可信客户端 / 外部客户端」分级。
+
+在端点分级或服务端脱敏完成前，**不要给 MCP 新增读取配置文件正文的工具**。
+`tool-contract.test.ts` 会在隔离运行时放入带哨兵值的 `resumes.json` 与 cookie
+storage，遍历全部工具输出；新增工具若把内容带出来，测试会失败。
 
 ### start_task 只接受已知 worker
 
