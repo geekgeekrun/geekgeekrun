@@ -1895,6 +1895,53 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await expect(aiPrompt).toHaveValue('只看北京的正式前端岗位')
   })
 
+  // 历史写入必须发生在「配置保存成功」提示之前。抽屉只在挂载时拉一次列表，
+  // 曾经用 `void recordFilterHistory()` 让两者赛跑：只要写入慢一点，保存后立刻打开历史
+  // 就看到「暂无记录」，且不点「刷新」就一直空着（本机与 devbox 都稳定偶发过）。
+  //
+  // 这里不靠碰运气的时序，而是**人为把写历史的 POST 拖慢 1.5s**：
+  //   - 旧实现：提示立刻出现 → 抽屉的 GET 先于 POST 落地 → 空列表 → 用例红；
+  //   - 现实现：提示等 POST 返回后才出现 → 抽屉读到的就是刚写的记录 → 用例绿。
+  // 注意不能用 `page.route`：Electron 页面里的这些请求拦不到（实测 delayedPosts 恒为 0），
+  // 所以直接在渲染进程里给 window.fetch 打补丁；client-sdk 每次调用都现取 `globalThis.fetch`，
+  // 补丁对保存路径有效。同样断言补丁确实命中，否则用例会「假绿」。
+  test('保存提示不早于历史写入：拖慢写入后，提示出现时历史已可查', async () => {
+    await launchWithBoss()
+
+    await page.evaluate(() => {
+      const w = window as unknown as {
+        fetch: typeof fetch
+        __delayedFilterHistoryPosts?: number
+      }
+      const original = w.fetch
+      w.__delayedFilterHistoryPosts = 0
+      w.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+        const method = String(init?.method ?? 'GET').toUpperCase()
+        if (method === 'POST' && /\/api\/filter\/history(\?|$)/.test(url)) {
+          w.__delayedFilterHistoryPosts = (w.__delayedFilterHistoryPosts ?? 0) + 1
+          await new Promise((resolve) => setTimeout(resolve, 1_500))
+        }
+        return original(input, init)
+      }
+    })
+
+    await page.getByRole('tab', { name: 'AI匹配' }).click()
+    await page.locator('textarea[placeholder^="例如：只要北京"]').fill('只看广州的数据岗位')
+    await page.getByRole('button', { name: '仅保存配置' }).click()
+    await expect(page.locator('.el-message', { hasText: '配置保存成功' })).toBeVisible({
+      timeout: 10_000
+    })
+
+    const delayedPosts = await page.evaluate(
+      () => (window as unknown as { __delayedFilterHistoryPosts?: number }).__delayedFilterHistoryPosts
+    )
+    expect(delayedPosts, '写历史的补丁应确实命中，否则该用例失去意义').toBeGreaterThan(0)
+
+    const drawer = await openAssetDrawer('history', '历史记录 · AI匹配')
+    await expect(drawer).toContainText('只看广州的数据岗位', { timeout: 3_000 })
+  })
+
   // 注意：这条守不住 CORS——打包产物页面是 file:// 来源，Chromium 对它不拦 DELETE 的 preflight，
   // 修复前它也是绿的（实测）。CORS 由 packages/daemon/src/service.test.ts 的 preflight 用例把关；
   // 这里补的是「删除历史 / 取消收藏」这两个按钮此前从未被真实点击过。

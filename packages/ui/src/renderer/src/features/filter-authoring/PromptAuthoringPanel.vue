@@ -242,13 +242,15 @@ async function handlePolish() {
   }
 }
 
-function applyPreview() {
+async function applyPreview() {
   if (previewNotSuitConfig.value) {
     applyFilterRuleFields(props.form, previewNotSuitConfig.value)
   }
   props.form.jobFilterLlmPrompt = previewPrompt.value.trim()
   previewVisible.value = false
-  void savePromptHistory(props.form.jobFilterLlmPrompt)
+  // 与配置页保存同一契约：历史写完再提示。历史抽屉只在挂载时拉一次，
+  // fire-and-forget 会让「回填后立刻开历史」看到「暂无记录」。
+  await savePromptHistory(props.form.jobFilterLlmPrompt)
   ElMessage.success('已回填 Prompt')
 }
 
@@ -380,14 +382,15 @@ async function generateManualRules() {
   await generateRulesForPrompt(prompt, manualNotSuitConfig.value ?? pickNotSuitConfig(props.form))
 }
 
-function applyRules() {
+async function applyRules() {
   const applied = applyFilterRuleFields(props.form, {
     ...ruleFields.value,
     ...ruleNotSuitConfig.value
   })
   ruleVisible.value = false
   manualRuleVisible.value = false
-  void saveRegexHistory(props.form)
+  // 同上：先落库再提示，避免紧接着打开正则历史看到空列表
+  await saveRegexHistory(props.form)
   ElMessage.success(`已应用 ${applied.length} 个字段`)
 }
 

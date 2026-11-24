@@ -1935,7 +1935,12 @@ function handleRegexAssetUse(asset: FilterAsset) {
 }
 
 async function recordFilterHistory() {
-  // 抽屉每次打开都会重新拉取，这里只负责写入，不必再手动刷新列表
+  // 抽屉每次打开都会重新拉取，这里只负责写入，不必再手动刷新列表。
+  //
+  // 但调用方必须 `await` 它、并把它放在「保存成功」提示之前：抽屉只在挂载时拉一次
+  // （FilterAssetList 的 onMounted(reload)），曾经的 `void recordFilterHistory()`
+  // 让写入与提示赛跑——保存后立刻打开历史抽屉会看到「暂无记录」，且不点「刷新」
+  // 就一直空着。e2e/auto-chat-config.spec.ts 的 Prompt 历史两条用例偶发失败即源于此。
   await Promise.allSettled([
     savePromptHistory(formContent.value.jobFilterLlmPrompt ?? ''),
     saveRegexHistory(formContent.value as Record<string, unknown>)
@@ -1978,7 +1983,7 @@ const handleSubmit = async () => {
   clonedFormContent.__completeCommonConfigMigration = pendingCommonConfigMigration.value
   await electron.ipcRenderer.invoke('save-config-file-from-ui', JSON.stringify(clonedFormContent))
   pendingCommonConfigMigration.value = false
-  void recordFilterHistory()
+  await recordFilterHistory()
   mittBus.emit('auto-start-chat-with-boss-config-saved')
   gtagRenderer('config_saved_and_launch_auto_start_chat', {
     has_dingtalk_robot_token: !!formContent.value?.dingtalkRobotAccessToken
@@ -2057,7 +2062,7 @@ const handleSave = async () => {
   clonedFormContent.__completeCommonConfigMigration = pendingCommonConfigMigration.value
   await electron.ipcRenderer.invoke('save-config-file-from-ui', JSON.stringify(clonedFormContent))
   pendingCommonConfigMigration.value = false
-  void recordFilterHistory()
+  await recordFilterHistory()
   mittBus.emit('auto-start-chat-with-boss-config-saved')
   ElMessage.success('配置保存成功')
   gtagRenderer('config_saved')
