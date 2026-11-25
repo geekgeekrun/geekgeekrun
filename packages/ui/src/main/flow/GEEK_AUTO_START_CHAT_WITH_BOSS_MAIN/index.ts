@@ -27,7 +27,6 @@ import { connectToDaemon, sendToDaemon } from '../OPEN_SETTING_WINDOW/connect-to
 import { checkShouldExit } from '../../utils/worker'
 import { CookieInvalidHandlePlugin } from '../../features/cookie-invalid-handle-plugin'
 import { resolveChromiumBrowser } from '../DOWNLOAD_DEPENDENCIES/utils/puppeteer-executable'
-import { getPlaywrightBrowserEngine } from '../DOWNLOAD_DEPENDENCIES/utils/browser-lookup/engine-preference'
 const { default: SqlitePlugin } = SqlitePluginModule
 
 // 读取任何配置之前先完成 boss.json 版本迁移与共享配置退役合并。
@@ -189,20 +188,12 @@ const runAutoChat = async () => {
       runRecordId
     }
   })
-  const enginePreference = await getPlaywrightBrowserEngine()
-  if (enginePreference !== 'chromium') {
-    try {
-      await requestMessageBox({
-        type: 'info',
-        message: '自动开聊仍使用 Chromium',
-        detail: '您选择的 Firefox/WebKit 仅用于登录、逛站与已读不回催单。'
-      })
-    } catch {
-      // daemon 不可用时跳过弹窗
-    }
-  }
-  const { mainLoop, closeBrowserWindow, autoStartChatEventBus, setBrowserLaunchExhaustedHandler } =
-    await import('@geekgeekrun/geek-auto-start-chat-with-boss/index.mjs')
+  const {
+    mainLoop,
+    closeBrowserWindow,
+    autoStartChatEventBus,
+    setBrowserLaunchExhaustedHandler
+  } = await import('@geekgeekrun/geek-auto-start-chat-with-boss/index.mjs')
   // 浏览器启动退避用尽时问用户一句（弹窗由守护进程派生独立 UI 进程）：
   // 「继续」= 清零重来一轮；「中止」= 以 USER_REFUSED_CONTINUE 终态退出。
   setBrowserLaunchExhaustedHandler(confirmBrowserLaunchRetry)
@@ -253,7 +244,8 @@ const runAutoChat = async () => {
 
   gtag('run_auto_chat_with_boss_main_ready')
 
-  autoStartChatEventBus.once('LOGIN_STATUS_INVALID', () => {})
+  autoStartChatEventBus.once('LOGIN_STATUS_INVALID', () => {
+  })
 
   while (true) {
     try {
@@ -265,10 +257,7 @@ const runAutoChat = async () => {
         // - BROWSER_LAUNCH_FAILED：问不到用户（或没有征询入口），自动放弃；
         // - USER_REFUSED_CONTINUE：用户在中止/继续的弹窗里选了「中止执行」。
         const launchExitCode = (err as Error & { code?: string }).code
-        if (
-          launchExitCode === 'BROWSER_LAUNCH_FAILED' ||
-          launchExitCode === 'USER_REFUSED_CONTINUE'
-        ) {
+        if (launchExitCode === 'BROWSER_LAUNCH_FAILED' || launchExitCode === 'USER_REFUSED_CONTINUE') {
           const detail = (err as Error & { detail?: Record<string, unknown> }).detail
           await exitWithReason(launchExitCode, { detail })
           break
@@ -278,7 +267,9 @@ const runAutoChat = async () => {
             await requestMessageBox({
               type: 'error',
               message: 'AI 职位筛选失败，任务已停止',
-              detail: `${err.message}\n\n` + '已重试 2 次。请检查大语言模型配置、网络或服务商状态。'
+              detail:
+                `${err.message}\n\n` +
+                '已重试 2 次。请检查大语言模型配置、网络或服务商状态。'
             })
           } catch {
             // 弹窗不可用时至少把原因写进退出报告
@@ -307,10 +298,7 @@ const runAutoChat = async () => {
           await exitWithReason('ACCESS_IS_DENIED')
           break
         }
-        if (
-          err.message.includes(`Could not find Chrome`) ||
-          err.message.includes(`no executable was found`)
-        ) {
+        if (err.message.includes(`Could not find Chrome`) || err.message.includes(`no executable was found`)) {
           await exitWithReason('BROWSER_NOT_FOUND')
           break
         }

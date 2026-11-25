@@ -9,8 +9,6 @@
 //     user-agent-override evasion（依赖 CDP）在 Firefox 抛错。故 Firefox 用原生
 //     playwright.firefox，反检测依赖 laodeng（addInitScript）+ 原生 context 选项。
 //     ——关键结论（源自迁移试点）：stealth 无法“开箱”跨到 Firefox。
-//   - WebKit：与 Firefox 同理，用原生 playwright.webkit；不注入 stealth 的 Chromium
-//     专属参数，反检测同样依赖 laodeng + 自研 evasion。
 //
 // anonymize-ua 无 playwright-extra 对应插件：统一改用原生 newContext({ userAgent })，
 // 语义对齐旧 makeWindows:false——默认不伪造平台、沿用原生（非 headless）UA，仅在需要时
@@ -18,7 +16,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { firefox, webkit } from 'playwright'
+import { firefox } from 'playwright'
 import playwrightExtra from 'playwright-extra'
 import StealthPlugin from 'puppeteer-extra-plugin-stealth'
 import { applyLaodeng } from '@geekgeekrun/puppeteer-extra-plugin-laodeng/playwright.mjs'
@@ -31,10 +29,7 @@ let chromiumStealthApplied = false
 /** 剥离 UA 中的 "Headless" 痕迹（保留其余平台/版本 token）。 */
 export function sanitizeUserAgent(ua) {
   if (typeof ua !== 'string') return ua
-  return ua
-    .replace(/HeadlessChrome/gi, 'Chrome')
-    .replace(/\bHeadless\b/gi, '')
-    .trim()
+  return ua.replace(/HeadlessChrome/gi, 'Chrome').replace(/\bHeadless\b/gi, '').trim()
 }
 
 // navigator.webdriver 隐藏：Chromium 由 stealth 覆盖；Firefox 走原生引擎，需手写此 evasion
@@ -93,15 +88,15 @@ async function loadUnpackedExtensions(browser, extensionPaths) {
 /**
  * 启动 Playwright 基座。
  * @param {object} [opts]
- * @param {'chromium'|'firefox'|'webkit'} [opts.browserType='chromium']
+ * @param {'chromium'|'firefox'} [opts.browserType='chromium']
  * @param {boolean} [opts.headless=false]
  * @param {string} [opts.executablePath] 指定浏览器可执行文件路径。用于**打包后复用用户已装
- *   Chrome**（避免依赖 Playwright 自带浏览器下载）。仅 Chromium 生效——Firefox/WebKit 需
- *   Playwright 自带构建，路径由 PLAYWRIGHT_BROWSERS_PATH 决定，无法用系统安装的版本。
+ *   Chrome**（避免依赖 Playwright 自带浏览器下载）。仅 Chromium 生效——Firefox 需 Playwright
+ *   自带的 juggler 构建，无法用任意系统 Firefox（打包内 Firefox 支持留待「浏览器管理」变更）。
  * @param {string} [opts.userAgent] 显式 UA；缺省时不覆盖（用原生非 headless UA）。
  * @param {string[]} [opts.enableExtensions] 需预加载的 Chrome 扩展目录（如 EditThisCookie）。
  *   仅 Chromium 生效：走持久化上下文 + CDP `Extensions.loadUnpacked`（见 loadUnpackedExtensions），
- *   且需非 headless。装载失败只打日志、不抛错。Firefox/WebKit 不支持 Chrome 扩展（忽略）。
+ *   且需非 headless。装载失败只打日志、不抛错。Firefox 不支持 Chrome 扩展（忽略）。
  * @param {object} [opts.launchOptions] 透传给 engine.launch 的额外参数。
  * @param {object} [opts.contextOptions] 透传给 browser.newContext 的额外参数。
  * @returns {Promise<{browser, context, browserType}>} 扩展模式下 browser 可能为 context.browser()（持久化上下文）。
@@ -172,23 +167,15 @@ export async function initBrowser({
     // 注意：executablePath 对 Firefox 无效——Playwright Firefox 需其自带 juggler 构建。
     browser = await firefox.launch({ headless, ...launchOptions })
     context = await browser.newContext({ ...uaOption, ...contextOptions })
-  } else if (browserType === 'webkit') {
-    // 原生 webkit：与 Firefox 同理，不引入 stealth 的 Chromium 专属参数。
-    // WebKit 同样必须使用 Playwright 自带构建，路径由 PLAYWRIGHT_BROWSERS_PATH 决定。
-    browser = await webkit.launch({ headless, ...launchOptions })
-    context = await browser.newContext({ ...uaOption, ...contextOptions })
   } else {
-    throw new Error(
-      `initBrowser: unsupported browserType "${browserType}" (chromium | firefox | webkit)`
-    )
+    throw new Error(`initBrowser: unsupported browserType "${browserType}" (chromium | firefox)`)
   }
 
-  // laodeng：evaluateOnNewDocument → context.addInitScript（覆盖当前/未来页面，三种引擎通用）
+  // laodeng：evaluateOnNewDocument → context.addInitScript（覆盖当前/未来页面，两浏览器通用）
   await applyLaodeng(context)
 
-  // Firefox/WebKit 原生引擎缺少 stealth 的 webdriver 隐藏，手动补一枚 evasion
-  // （Chromium 已由 stealth 覆盖）
-  if (browserType === 'firefox' || browserType === 'webkit') {
+  // Firefox 原生引擎缺少 stealth 的 webdriver 隐藏，手动补一枚 evasion（Chromium 已由 stealth 覆盖）
+  if (browserType === 'firefox') {
     await context.addInitScript(hideWebdriverScript)
   }
 

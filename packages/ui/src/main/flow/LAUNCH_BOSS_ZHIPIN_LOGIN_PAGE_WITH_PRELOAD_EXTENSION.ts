@@ -1,4 +1,7 @@
-import { requestMessageBox, requestBrowserAssistant } from '../features/ui-request-client.js'
+import {
+  requestMessageBox,
+  requestBrowserAssistant
+} from '../features/ui-request-client.js'
 import {
   mainWithPlaywright,
   loginEventBus
@@ -9,7 +12,7 @@ import {
 } from '@geekgeekrun/launch-bosszhipin-login-page-with-preload-extension/utils.mjs'
 import { pipeWriteRegardlessError } from './utils/pipe'
 import fs from 'node:fs'
-import { resolvePlaywrightBrowser } from './DOWNLOAD_DEPENDENCIES/utils/puppeteer-executable'
+import { resolveChromiumBrowser } from './DOWNLOAD_DEPENDENCIES/utils/puppeteer-executable'
 
 export const launchBossZhipinLoginPageWithPreloadExtension = async () => {
   process.on('disconnect', () => process.exit())
@@ -25,29 +28,15 @@ export const launchBossZhipinLoginPageWithPreloadExtension = async () => {
       type: 'INITIALIZE_PUPPETEER'
     }) + '\r\n'
   )
-  let resolution = await resolvePlaywrightBrowser()
-  if (!resolution.browser && !resolution.needsDownload) {
+  let browserExecutable = await resolveChromiumBrowser()
+  if (!browserExecutable) {
     try {
       await requestBrowserAssistant({ autoFind: true })
     } catch (error) {
       //
     }
-    resolution = await resolvePlaywrightBrowser()
+    browserExecutable = await resolveChromiumBrowser()
   }
-  if (resolution.needsDownload) {
-    try {
-      await requestMessageBox({
-        type: 'error',
-        message: '所选浏览器尚未安装',
-        detail: '请先在浏览器助手中下载该浏览器，或改用 Chromium。'
-      })
-    } catch {
-      // daemon 不可用时跳过弹窗，直接退出
-    }
-    process.exit(1)
-    return
-  }
-  const browserExecutable = resolution.browser
   if (!browserExecutable) {
     try {
       await requestMessageBox({
@@ -81,9 +70,11 @@ export const launchBossZhipinLoginPageWithPreloadExtension = async () => {
     console.error('EditThisCookie 扩展准备失败，将不加载扩展继续', err)
   }
 
-  // 仅走 Playwright；引擎与路径来自同一份记录/偏好，子进程自行解析。
+  // 仅走 Playwright（Chromium），复用用户已装浏览器（executablePath），不再用 Puppeteer/initPuppeteer。
+  // Firefox 打包内支持留待「浏览器管理」变更。
+  // 注意：getLastUsedAndAvailableBrowser() 返回 BrowserInfo 对象，需取其 executablePath 字符串。
   mainWithPlaywright({
-    browserType: resolution.engine,
+    browserType: 'chromium',
     executablePath: browserExecutable.executablePath,
     enableExtensions
   })

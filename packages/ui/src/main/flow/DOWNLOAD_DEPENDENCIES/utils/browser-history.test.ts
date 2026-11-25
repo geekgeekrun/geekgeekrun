@@ -72,8 +72,8 @@ describe('last-used-browser-record', () => {
     expect(fs.existsSync(lastUsedBrowserRecordFilePath)).toBe(false)
   })
 
-  it('非法引擎失效并删除', async () => {
-    await writeRecord([executablePath, 'Safari', '3', 'safari', 'verified'])
+  it('非 chromium 引擎失效并删除', async () => {
+    await writeRecord([executablePath, 'Firefox', '3', 'firefox', 'verified'])
 
     await expect(getLastUsedAndAvailableBrowser()).resolves.toBeNull()
     expect(fs.existsSync(lastUsedBrowserRecordFilePath)).toBe(false)

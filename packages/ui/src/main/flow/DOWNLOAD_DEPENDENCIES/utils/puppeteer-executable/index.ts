@@ -13,11 +13,6 @@ import { BROWSER_CANDIDATES } from '../browser-lookup/registry'
 import { findUsableWindowsBrowsers } from '../browser-lookup/paths'
 import type { ChromiumResolverDeps } from '../browser-lookup/resolve-chromium'
 import { resolveChromiumBrowserWithDeps } from '../browser-lookup/resolve-chromium'
-import { getPlaywrightBrowserEngine } from '../browser-lookup/engine-preference'
-import { applyPlaywrightBrowsersPathEnv } from '../browser-lookup/playwright-path'
-import type { PlaywrightBrowserResolution } from '../browser-lookup/resolve-playwright'
-import { resolvePlaywrightBrowserWithDeps } from '../browser-lookup/resolve-playwright'
-import { getManagedBrowserExecutablePath } from '@geekgeekrun/utils/playwright/managed-browser.mjs'
 
 const getPuppeteerManagerModule = async () => {
   const puppeteerManager = await import('@puppeteer/browsers')
@@ -141,15 +136,6 @@ export async function resolveChromiumBrowser(
   options: { ignoreCached?: boolean; noSave?: boolean } = {}
 ): Promise<BrowserInfo | null> {
   return resolveChromiumBrowserWithDeps(options, chromiumResolverDeps)
-}
-
-export async function resolvePlaywrightBrowser(): Promise<PlaywrightBrowserResolution> {
-  applyPlaywrightBrowsersPathEnv()
-  return resolvePlaywrightBrowserWithDeps({
-    getEngine: getPlaywrightBrowserEngine,
-    resolveChromium: () => resolveChromiumBrowser(),
-    getManagedExecutablePath: async (engine) => getManagedBrowserExecutablePath(engine)
-  })
 }
 
 export const getAnyAvailablePuppeteerExecutable = async (

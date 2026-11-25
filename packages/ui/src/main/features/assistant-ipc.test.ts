@@ -76,15 +76,11 @@ vi.mock('../flow/DOWNLOAD_DEPENDENCIES/utils/browser-history', () => ({
 }))
 vi.mock('../flow/DOWNLOAD_DEPENDENCIES/utils/puppeteer-executable', () => ({
   getAnyAvailablePuppeteerExecutable: vi.fn(async () => '/fake/chrome'),
-  resolvePlaywrightBrowser: vi.fn(async () => ({
+  resolveChromiumBrowser: vi.fn(async () => ({
+    browser: 'Fake Chrome',
+    executablePath: '/fake/chrome',
     engine: 'chromium',
-    needsDownload: false,
-    browser: {
-      browser: 'Fake Chrome',
-      executablePath: '/fake/chrome',
-      engine: 'chromium',
-      compatibility: 'user-specified'
-    }
+    compatibility: 'user-specified'
   }))
 }))
 vi.mock('./open-browser-download-window', () => ({

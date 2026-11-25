@@ -3,47 +3,31 @@
     <div flex-1 of-hidden w-full>
       <el-form ref="formRef" :model="formData" :rules="rules" flex flex-col of-hidden h-full>
         <div class="bg-#f6f6f6" flex-0>
-          <div class="w-90% ml-auto mr-auto pt24px pb16px">
-            <div class="font-size-14px font-500">浏览器引擎</div>
-            <el-radio-group v-model="selectedEngine" class="mt10px" @change="handleEngineChange">
-              <el-radio-button
-                v-for="item in engineStatuses"
-                :key="item.engine"
-                :value="item.engine"
-                :disabled="!item.available"
-              >
-                {{ engineLabel(item.engine) }}
-                <span v-if="item.available && !item.installed" class="color-#999 font-size-12px">
-                  （未安装）
-                </span>
-              </el-radio-button>
-            </el-radio-group>
-            <div v-if="selectedEngine !== 'chromium'" class="mt10px flex flex-items-center gap10px">
+          <el-form-item
+            class="w-90%"
+            label="浏览器可执行文件路径"
+            label-position="top"
+            prop="browserPath"
+            pt30px
+            pb30px
+            ml-auto
+            mr-auto
+            mb-0
+          >
+            <div flex flex-1>
+              <el-input v-model="formData.browserPath" />
               <el-button
-                v-if="!currentEngineInstalled"
                 type="primary"
-                :loading="isEngineDownloading"
-                @click="handleDownloadSelectedEngine"
+                :loading="isAutoDetectLoading"
+                @click="autoDetectPuppeteerExecutable"
+                >自动检测</el-button
               >
-                下载 {{ engineLabel(selectedEngine) }}
-              </el-button>
-              <span v-else class="font-size-13px color-#666">
-                已安装：{{ currentEngineStatus?.executablePath }}
-              </span>
+              <el-button :style="{ marginLeft: 0 }" @click="chooseExecutableFile"
+                >手动选择</el-button
+              >
             </div>
-            <div v-if="selectedEngine !== 'chromium'" class="font-size-13px color-#666 mt6px">
-              {{ engineLabel(selectedEngine) }} 由 Playwright 自管构建提供，首次使用需要下载。
-            </div>
-            <el-alert
-              v-if="selectedEngine !== 'chromium'"
-              class="mt10px"
-              type="info"
-              :closable="false"
-              show-icon
-              title="自动开聊目前仍只支持 Chromium 内核浏览器"
-            />
-          </div>
-          <div v-if="detection" class="w-90% ml-auto mr-auto pb16px">
+          </el-form-item>
+          <div v-if="detection" class="w-90% ml-auto mr-auto pb20px">
             <el-alert
               :type="detection.compatibility === 'degraded' ? 'warning' : 'success'"
               :closable="false"
@@ -58,28 +42,6 @@
               </div>
             </el-alert>
           </div>
-          <el-form-item
-            class="w-90% pb24px ml-auto mr-auto mb-0"
-            label="浏览器可执行文件路径"
-            label-position="top"
-            prop="browserPath"
-          >
-            <div flex flex-1>
-              <el-input v-model="formData.browserPath" :disabled="selectedEngine !== 'chromium'" />
-              <el-button
-                type="primary"
-                :loading="isAutoDetectLoading"
-                @click="autoDetectPuppeteerExecutable"
-                >自动检测</el-button
-              >
-              <el-button
-                v-if="selectedEngine === 'chromium'"
-                :style="{ marginLeft: 0 }"
-                @click="chooseExecutableFile"
-                >手动选择</el-button
-              >
-            </div>
-          </el-form-item>
         </div>
         <div flex-1 of-auto font-size-14px line-height-1.5em>
           <div mt10px ml-auto mr-auto class="w-90%">
@@ -123,10 +85,6 @@
                       >来反馈，同时请再尝试方案一。
                     </li>
                   </ul>
-                  <div>
-                    如果你选择的是 Firefox / WebKit 引擎，请先在上方点击下载；它们由 Playwright
-                    自管构建提供，不参与系统浏览器自动检测。
-                  </div>
                 </div>
               </details>
               <details class="faq-item" data-faq-id="manual-select-browser-prerequisite">
@@ -176,7 +134,7 @@
                       </ul>
                     </li>
                   </ul>
-                  <div>下列 Chromium 浏览器经过测试已明确不可用：</div>
+                  <div>下列浏览器经过测试已明确不可用：</div>
                   <ul>
                     <li>
                       <div>Windows</div>
@@ -189,22 +147,17 @@
                     </li>
                   </ul>
                   <div>
-                    本程序现在支持 Chromium、Firefox、WebKit 三种引擎。Chromium
-                    可使用上表中的系统浏览器；Firefox / WebKit 由 Playwright
-                    自管构建提供，首次使用需要下载，且仅用于登录、手动逛站与已读不回催单。自动开聊目前仍只支持
-                    Chromium 内核浏览器。对于 Chromium 内核浏览器，本程序<span color-orange
-                      >需要 {{ EXPECT_CHROMIUM_BUILD_ID }} 或更高内核版本</span
-                    >，你可以打开想要尝试的浏览器，访问 “chrome://version” 找到 “用户代理” / “User
-                    Agent” 行查看当前内核版本。
+                    本程序目前仅支持 Chromium 内核浏览器，因此 Safari、Firefox、Windows Internet
+                    Explorer、旧版 Microsoft Edge 等<span color-orange
+                      >非Chromium内核浏览器无法使用</span
+                    >；同时，对于 Chromium 内核浏览器，本程序<span color-orange
+                      >仅支持
+                      {{ EXPECT_CHROMIUM_BUILD_ID }}
+                      或更高内核版本</span
+                    >，你可以打开在你想要尝试的浏览器，访问 “chrome://version” 找到 “用户代理” /
+                    “User Agent” 行来查看当前浏览器的内核版本。<br />
+                    目前，大部分中国大陆厂商发布的基于Chromium内核的浏览器，均由于版本过低，不被本程序支持。
                   </div>
-                </div>
-              </details>
-              <details class="faq-item" data-faq-id="firefox-webkit-support">
-                <summary>Firefox / WebKit 支持哪些功能？</summary>
-                <div class="faq-answer">
-                  Firefox / WebKit 由 Playwright
-                  自管构建提供，用于登录、手动逛站与已读不回催单；首次使用需要下载。自动开聊目前仍只支持
-                  Chromium 内核浏览器。
                 </div>
               </details>
               <details
@@ -253,33 +206,27 @@
       </div>
     </div>
   </div>
+  <!-- <div class="h60px mt14px">
+      <RouterView
+        class="h100%"
+        :dependencies-status="checkDependenciesResult"
+        :process-waitee="downloadProcessWaitee"
+      ></RouterView>
+    </div> -->
 </template>
 
 <script lang="ts" setup>
 import { useRouter } from 'vue-router'
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { nextTick, onMounted, ref } from 'vue'
 import debounce from 'lodash/debounce'
 import { ElMessage } from 'element-plus'
 import { gtagRenderer as baseGtagRenderer } from '@renderer/utils/gtag'
 import { EXPECT_CHROMIUM_BUILD_ID } from '../../../../common/constant'
 import { sleep } from '@geekgeekrun/utils/sleep.mjs'
-
 const { ipcRenderer } = electron
 useRouter()
-
-type BrowserEngine = 'chromium' | 'firefox' | 'webkit'
-interface EngineStatus {
-  engine: BrowserEngine
-  available: boolean
-  installed: boolean
-  executablePath: string | null
-}
-interface BrowserDetection {
-  browser: string
-  executablePath: string
-  compatibility?: string
-  engine?: BrowserEngine
-}
+// const checkDependenciesResult = ref({})
+// const downloadProcessWaitee = ref(null)
 
 const gtagRenderer = (name, params?: object) => {
   return baseGtagRenderer(name, {
@@ -300,19 +247,14 @@ const handleOpenChromeDownloadPage = debounce(
 const formData = ref({
   browserPath: ''
 })
-const selectedEngine = ref<BrowserEngine>('chromium')
-const engineStatuses = ref<EngineStatus[]>([])
-const isEngineDownloading = ref(false)
+
+interface BrowserDetection {
+  browser: string
+  executablePath: string
+  compatibility?: string
+}
+
 const detection = ref<BrowserDetection | null>(null)
-
-const currentEngineStatus = computed(
-  () => engineStatuses.value.find((item) => item.engine === selectedEngine.value) ?? null
-)
-const currentEngineInstalled = computed(() => Boolean(currentEngineStatus.value?.installed))
-
-const engineLabel = (engine: BrowserEngine) =>
-  engine === 'chromium' ? 'Chromium' : engine === 'firefox' ? 'Firefox' : 'WebKit'
-
 const compatibilityLabel = (compatibility?: string) => {
   switch (compatibility) {
     case 'verified':
@@ -346,72 +288,9 @@ const rules = {
   }
 }
 
-const setManagedDetection = (engine: BrowserEngine, executablePath: string) => {
-  formData.value.browserPath = executablePath
-  detection.value = {
-    browser: `Playwright ${engineLabel(engine)}`,
-    executablePath,
-    compatibility: 'managed',
-    engine
-  }
-}
-
-const refreshEngineStatuses = async () => {
-  const statuses = await ipcRenderer.invoke('get-playwright-engine-statuses')
-  engineStatuses.value = Array.isArray(statuses) ? statuses : []
-  if (selectedEngine.value !== 'chromium') {
-    const current = engineStatuses.value.find((item) => item.engine === selectedEngine.value)
-    if (current?.installed && current.executablePath) {
-      setManagedDetection(selectedEngine.value, current.executablePath)
-    }
-  }
-}
-
-const handleEngineChange = async () => {
-  gtagRenderer('browser_engine_changed', { engine: selectedEngine.value })
-  if (selectedEngine.value === 'chromium') {
-    const last = await ipcRenderer.invoke('get-last-used-and-available-browser')
-    if (last?.executablePath && (last.engine ?? 'chromium') === 'chromium') {
-      formData.value.browserPath = last.executablePath
-      detection.value = {
-        browser: last.browser ?? '',
-        executablePath: last.executablePath,
-        compatibility: last.compatibility,
-        engine: 'chromium'
-      }
-    } else {
-      formData.value.browserPath = ''
-      detection.value = null
-    }
-    return
-  }
-  const current = engineStatuses.value.find((item) => item.engine === selectedEngine.value)
-  if (current?.installed && current.executablePath) {
-    setManagedDetection(selectedEngine.value, current.executablePath)
-  } else {
-    formData.value.browserPath = ''
-    detection.value = null
-  }
-}
-
 const isAutoDetectLoading = ref(false)
 async function autoDetectPuppeteerExecutable() {
   gtagRenderer('auto_detect_pptr_exe_clicked')
-  if (selectedEngine.value !== 'chromium') {
-    const current = engineStatuses.value.find((item) => item.engine === selectedEngine.value)
-    if (current?.installed && current.executablePath) {
-      setManagedDetection(selectedEngine.value, current.executablePath)
-      await nextTick()
-      await formRef.value.validateField()
-      return
-    }
-    ElMessage({
-      message: `未检测到已安装的 ${engineLabel(selectedEngine.value)}，请先点击下载`,
-      type: 'warning',
-      grouping: true
-    })
-    return
-  }
   isAutoDetectLoading.value = true
   await sleep(50)
   try {
@@ -438,8 +317,7 @@ async function autoDetectPuppeteerExecutable() {
     detection.value = {
       browser: result.browser ?? '',
       executablePath: result.executablePath,
-      compatibility: result.compatibility,
-      engine: result.engine ?? 'chromium'
+      compatibility: result.compatibility
     }
     ElMessage({
       message: '已找到可用浏览器，可执行文件路径已填入输入框',
@@ -475,8 +353,7 @@ async function chooseExecutableFile() {
   detection.value = {
     browser: '',
     executablePath: chooseResult.filePaths[0],
-    compatibility: 'user-specified',
-    engine: 'chromium'
+    compatibility: 'user-specified'
   }
   gtagRenderer('choose_pptr_exe_done', {
     executableName: chooseResult.filePaths[0]?.split(/\/|\\/).pop() ?? ''
@@ -485,30 +362,16 @@ async function chooseExecutableFile() {
   await formRef.value.validateField()
 }
 
-const handleDownloadSelectedEngine = async () => {
-  if (selectedEngine.value === 'chromium') return
-  isEngineDownloading.value = true
-  try {
-    const downloadedPath = await ipcRenderer.invoke('download-browser-with-downloader', {
-      engine: selectedEngine.value
-    })
-    if (downloadedPath) {
-      setManagedDetection(selectedEngine.value, downloadedPath)
-      await refreshEngineStatuses()
-      ElMessage({
-        message: '浏览器下载成功',
-        type: 'success',
-        grouping: true
-      })
-      gtagRenderer('browser_engine_downloaded', { engine: selectedEngine.value })
+ipcRenderer.invoke('get-last-used-and-available-browser').then((res) => {
+  formData.value.browserPath = res?.executablePath ?? ''
+  if (res?.executablePath) {
+    detection.value = {
+      browser: res.browser ?? '',
+      executablePath: res.executablePath,
+      compatibility: res.compatibility
     }
-  } catch (err) {
-    gtagRenderer('browser_engine_download_cancelled', { engine: selectedEngine.value })
-  } finally {
-    isEngineDownloading.value = false
   }
-}
-
+})
 function handleCancel() {
   gtagRenderer('cancel_clicked')
   window.close()
@@ -516,23 +379,18 @@ function handleCancel() {
 const formRef = ref()
 async function handleSave() {
   gtagRenderer('save_clicked', {
-    engine: selectedEngine.value,
     executablePath: formData.value.browserPath,
     executableName: formData.value.browserPath?.split(/\/|\\/).pop() ?? ''
   })
   try {
     await formRef.value.validate()
-    const engine = selectedEngine.value
-    await ipcRenderer.invoke('save-browser-config', {
+    await ipcRenderer.invoke('save-last-used-and-available-browser-info', {
       executablePath: formData.value.browserPath,
       browser: detection.value?.browser ?? '',
-      engine,
-      compatibility:
-        detection.value?.compatibility ?? (engine === 'chromium' ? 'user-specified' : 'managed')
+      compatibility: detection.value?.compatibility
     })
     await ipcRenderer.send('browser-config-saved')
     gtagRenderer('save_done', {
-      engine,
       executablePath: formData.value.browserPath,
       executableName: formData.value.browserPath?.split(/\/|\\/).pop() ?? ''
     })
@@ -554,13 +412,11 @@ const handleClickLaunchBrowserDownloader = async () => {
   try {
     downloadedBrowserPath = await electron.ipcRenderer.invoke('download-browser-with-downloader')
     if (downloadedBrowserPath) {
-      selectedEngine.value = 'chromium'
       formData.value.browserPath = downloadedBrowserPath
       detection.value = {
         browser: `Google Chrome for Testing ${EXPECT_CHROMIUM_BUILD_ID}`,
         executablePath: downloadedBrowserPath,
-        compatibility: 'managed',
-        engine: 'chromium'
+        compatibility: 'managed'
       }
       ElMessage({
         message: '浏览器下载成功，可执行文件路径已填入输入框',
@@ -583,28 +439,7 @@ const handleClickLaunchBrowserDownloader = async () => {
 }
 
 const faqMainRef = ref()
-onMounted(async () => {
-  const [lastBrowser, enginePreference] = await Promise.all([
-    ipcRenderer.invoke('get-last-used-and-available-browser'),
-    ipcRenderer.invoke('get-playwright-browser-engine')
-  ])
-  selectedEngine.value =
-    enginePreference === 'firefox' || enginePreference === 'webkit' ? enginePreference : 'chromium'
-  await refreshEngineStatuses()
-  if (
-    selectedEngine.value === 'chromium' &&
-    lastBrowser?.executablePath &&
-    (lastBrowser.engine ?? 'chromium') === 'chromium'
-  ) {
-    formData.value.browserPath = lastBrowser.executablePath
-    detection.value = {
-      browser: lastBrowser.browser ?? '',
-      executablePath: lastBrowser.executablePath,
-      compatibility: lastBrowser.compatibility,
-      engine: 'chromium'
-    }
-  }
-
+onMounted(() => {
   const faqItemEls = faqMainRef?.value?.querySelectorAll(`details`) ?? []
   for (const el of faqItemEls) {
     el.addEventListener('toggle', () => {

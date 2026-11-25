@@ -1,4 +1,7 @@
-import { requestMessageBox, requestBrowserAssistant } from '../../features/ui-request-client.js'
+import {
+  requestMessageBox,
+  requestBrowserAssistant
+} from '../../features/ui-request-client.js'
 import {
   readStorageFile,
   writeStorageFile
@@ -40,13 +43,14 @@ import {
   editThisCookieExtensionPath
 } from '@geekgeekrun/launch-bosszhipin-login-page-with-preload-extension/utils.mjs'
 import { initBrowser } from '@geekgeekrun/utils/playwright/init-browser.mjs'
-import { resolvePlaywrightBrowser } from '../DOWNLOAD_DEPENDENCIES/utils/puppeteer-executable'
+import { resolveChromiumBrowser } from '../DOWNLOAD_DEPENDENCIES/utils/puppeteer-executable'
 
 /** 本任务派生的浏览器的关闭器；浏览器起来之后才有值。 */
 let ownBrowserCloser: (() => Promise<void>) | null = null
 async function closeOwnBrowser() {
   await ownBrowserCloser?.()
 }
+
 
 const attachRequestsListener = async (page: Page) => {
   // FIXME: might not work
@@ -367,32 +371,18 @@ const attachRequestsListener = async (page: Page) => {
 export async function launchBossSite() {
   await ensureEditThisCookie()
 
-  // 浏览器供给：按用户选择的 Playwright 引擎解析启动规格。
-  // Playwright 不读 PUPPETEER_EXECUTABLE_PATH；记录/偏好由解析器统一读取。
+  // 浏览器供给：显式 executablePath 复用用户已装 Chrome。
+  // Playwright **不读** PUPPETEER_EXECUTABLE_PATH，故不能像 Puppeteer 时代那样靠父进程注入环境变量。
   // 常规情况下父进程 spawn 前已解析并落盘记录，此处的助手兜底只在记录中途失效时才会走到。
-  let resolution = await resolvePlaywrightBrowser()
-  if (!resolution.browser && !resolution.needsDownload) {
+  let browserExecutable = await resolveChromiumBrowser()
+  if (!browserExecutable) {
     try {
       await requestBrowserAssistant({ autoFind: true })
     } catch (error) {
       // daemon 不可用或 spawn 失败——放弃，让后续 messageBox 提示用户
     }
-    resolution = await resolvePlaywrightBrowser()
+    browserExecutable = await resolveChromiumBrowser()
   }
-  if (resolution.needsDownload) {
-    try {
-      await requestMessageBox({
-        type: 'error',
-        message: '所选浏览器尚未安装',
-        detail: '请先在浏览器助手中下载该浏览器，或改用 Chromium。'
-      })
-    } catch {
-      // daemon 不可用时跳过弹窗，直接退出
-    }
-    process.exit(1)
-    return
-  }
-  const browserExecutable = resolution.browser
   if (!browserExecutable) {
     try {
       await requestMessageBox({
@@ -425,7 +415,7 @@ export async function launchBossSite() {
     browserPair = await launchBrowserWithInitTest({
       start: () =>
         initBrowser({
-          browserType: resolution.engine,
+          browserType: 'chromium',
           executablePath: browserExecutablePath,
           enableExtensions: [editThisCookieExtensionPath]
         }),
