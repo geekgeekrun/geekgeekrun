@@ -4,11 +4,11 @@
 
 ## 1. 浏览器登记表与版本探测
 
-- [x] 1.1 新建 `packages/ui/src/main/flow/DOWNLOAD_DEPENDENCIES/utils/browser-lookup/`，定义 `BrowserCandidate` / `ResolvedBrowser` 类型与登记表（Chrome 144.0.7559.133、Edge 144.0.3719.93、Opera 127.0.5778.14、Yandex 25.12.3.1126；360 安全 16.1.2552.64、360 极速 X 23.1.1187.64、夸克 6.4.0.728），用 Vitest 断言 id 唯一、门槛版本可解析、每项至少有一个候选路径。验证：`pnpm vitest run browser-lookup` 全绿。（已实现 registry.ts / registry.test.ts；devbox 5 项通过。）
-- [x] 1.2 实现逐段数值版本比较（缺失段按 0，拒绝非数字）并覆盖边界用例：等于门槛、高于门槛、低于门槛、`144` 对 `144.0.0.0`、空值与非法值。验证：对应 `*.test.ts` 全绿。（已实现 version.ts / version.test.ts；devbox 12 项通过。）
-- [x] 1.3 实现 Windows 批量版本探测：一次 `powershell.exe -NoProfile -NonInteractive` 读取候选 `VersionInfo.ProductVersion`，候选路径经环境变量以 JSON 传入，5 秒超时；不可读/超时返回空映射。验证：单测注入假执行器，覆盖正常、部分缺失、超时、脚本报错四种情况。（已实现 probe.ts / probe.test.ts；devbox 8 项通过；真实 PowerShell 探测验证通过。）
-- [x] 1.4 实现候选路径枚举：用户级路径在前、系统级在后，合并 `App Paths` 注册表补充项，去重并保留顺序；只保留存在且版本达门槛的候选。验证：单测断言顺序、去重、门槛过滤与注册表读取失败时的降级。（已实现 paths.ts / paths.test.ts；devbox 9 项通过；真实探测命中 Chrome 158 / Edge 158。）
-- [ ] 1.5 在真实 Windows 环境核对 360 安全浏览器、360 极速浏览器 X、夸克的安装路径与注册表键名，修正登记表并记录实测结果。验证：在装有对应浏览器的机器上执行探测脚本，输出正确名称与版本。（TODO，待有对应浏览器的机器：核对 360 安全、360 极速 X、夸克、Opera、Yandex 的标准安装路径与 App Paths 键。2026-11-25 探测：devbox 仅 Chrome 158 / Edge 158；本机仅 Chrome/Edge，外加一个指向不存在文件的夸克注册表项；均未安装 360/夸克。）
+- [x] 1.1 新建 `packages/ui/src/main/flow/DOWNLOAD_DEPENDENCIES/utils/browser-lookup/`，定义 `BrowserCandidate` / `ResolvedBrowser` 类型与登记表（Chrome 144.0.7559.133、Edge 144.0.3719.93、Opera 127.0.5778.14、Yandex 25.12.3.1126；360 安全 16.1.2552.64、360 极速 X 23.1.1187.64、夸克 6.4.0.728），用 Vitest 断言 id 唯一、门槛版本可解析、每项至少有一个候选路径。验证：`pnpm vitest run browser-lookup` 全绿。（已实现 registry.ts / registry.test.ts；测试机 5 项通过。）
+- [x] 1.2 实现逐段数值版本比较（缺失段按 0，拒绝非数字）并覆盖边界用例：等于门槛、高于门槛、低于门槛、`144` 对 `144.0.0.0`、空值与非法值。验证：对应 `*.test.ts` 全绿。（已实现 version.ts / version.test.ts；测试机 12 项通过。）
+- [x] 1.3 实现 Windows 批量版本探测：一次 `powershell.exe -NoProfile -NonInteractive` 读取候选 `VersionInfo.ProductVersion`，候选路径经环境变量以 JSON 传入，5 秒超时；不可读/超时返回空映射。验证：单测注入假执行器，覆盖正常、部分缺失、超时、脚本报错四种情况。（已实现 probe.ts / probe.test.ts；测试机 8 项通过；真实 PowerShell 探测验证通过。）
+- [x] 1.4 实现候选路径枚举：用户级路径在前、系统级在后，合并 `App Paths` 注册表补充项，去重并保留顺序；只保留存在且版本达门槛的候选。验证：单测断言顺序、去重、门槛过滤与注册表读取失败时的降级。（已实现 paths.ts / paths.test.ts；测试机 9 项通过；真实探测命中 Chrome 158 / Edge 158。）
+- [x] 1.5 在真实 Windows 环境核对 360 安全浏览器、360 极速浏览器 X、夸克的安装路径与注册表键名，修正登记表并记录实测结果。验证：在装有对应浏览器的机器上执行探测脚本，输出正确名称与版本。（2026-11-26 测试机 实机：Chrome 158.0.8127.88 / Edge 158.0.4370.33 / Opera 140.0.6074.36 / Yandex 26.11.1.1152 / 360 安全 16.1.2552.64 / 360 极速 X 23.1.1312.64 / 夸克 7.5.2.1067 全部命中登记路径与 App Paths；真实 `findUsableWindowsBrowsers` 返回 7/7，无需修正登记表。）
 
 ## 2. 解析流水线与记录 v3
 
@@ -21,7 +21,7 @@
 ## 3. Playwright 基座与引擎接入
 
 - [x] 3.1 在 `init-browser.mjs` 增加 `webkit` 分支（原生 `playwright.webkit` + laodeng + `hideWebdriverScript`，不注入 Chromium 参数），并把未知引擎改为抛错。验证：单测/自检覆盖三种引擎，未知引擎抛错。（已实现 webkit 分支与抛错；init-browser.test.mjs 1 项通过；WebKit 运行时 PASS 见 3.2。）
-- [x] 3.2 把跨浏览器反检测自检扩展到 WebKit。验证：在有自管构建的机器上运行自检，Chromium/Firefox/WebKit 均 PASS；无构建时明确跳过而非误报 PASS。（devbox 安装自管构建后跑 selfcheck：chromium/firefox/webkit 均 PASS；无构建时输出 SKIP。）
+- [x] 3.2 把跨浏览器反检测自检扩展到 WebKit。验证：在有自管构建的机器上运行自检，Chromium/Firefox/WebKit 均 PASS；无构建时明确跳过而非误报 PASS。（测试机 安装自管构建后跑 selfcheck：chromium/firefox/webkit 均 PASS；无构建时输出 SKIP。）
 - [x] 3.3 登录、`LAUNCH_BOSS_SITE`、`READ_NO_REPLY_AUTO_REMINDER_MAIN/bootstrap` 改用 `resolvePlaywrightBrowser()`，把引擎与路径一起传给 `initBrowser`。验证：`pnpm --filter geekgeekrun-ui typecheck` 通过；相关单测/现有 flow 测试全绿。（三处已接入；125 项相关测试通过，改动文件无新增类型错误——无头 flow 的既有类型错误未变。）
 - [x] 3.4 自动开聊已迁到 Playwright 但固定 Chromium：把 worker 的 `getLastUsedAndAvailableBrowser()` 改为 `resolveChromiumBrowser()`，并在引擎偏好非 Chromium 时向用户说明「自动开聊仍使用 Chromium」。验证：单测覆盖记录为 firefox 时仍返回 Chromium 解析结果；手工启动自动开聊确认走 `initBrowser({ browserType: 'chromium' })`。（已改用 `resolveChromiumBrowser()`；非 Chromium 偏好时弹出信息框说明。单测在 resolve-chromium.test 覆盖 firefox 记录跳过。）
 - [x] 3.5 登录子进程从记录与偏好解析同一启动规格，不依赖父进程环境变量。验证：单测覆盖父进程未注入路径时子进程仍能按偏好启动对应引擎。（`LAUNCH_BOSS_ZHIPIN_LOGIN_PAGE_WITH_PRELOAD_EXTENSION` 自行 `resolvePlaywrightBrowser()`；cookieAssistant 父进程只做存在性检查，不再传路径。）

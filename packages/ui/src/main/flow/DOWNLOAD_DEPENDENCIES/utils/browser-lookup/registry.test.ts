@@ -3,10 +3,10 @@ import { BROWSER_CANDIDATES } from './registry'
 import { parseVersion } from './version'
 
 const env = {
-  LOCALAPPDATA: 'C:\\Users\\tester\\AppData\\Local',
-  APPDATA: 'C:\\Users\\tester\\AppData\\Roaming',
-  ProgramFiles: 'C:\\Program Files',
-  'ProgramFiles(x86)': 'C:\\Program Files (x86)'
+  LOCALAPPDATA: 'D:\\Profiles\\test-user\\AppData\\Local',
+  APPDATA: 'D:\\Profiles\\test-user\\AppData\\Roaming',
+  ProgramFiles: 'D:\\Apps',
+  'ProgramFiles(x86)': 'D:\\Apps32'
 }
 
 describe('BROWSER_CANDIDATES', () => {
@@ -51,6 +51,31 @@ describe('BROWSER_CANDIDATES', () => {
   it('每个浏览器都有注册表补充键', () => {
     for (const candidate of BROWSER_CANDIDATES) {
       expect(candidate.registryKeys.length, candidate.id).toBeGreaterThan(0)
+    }
+  })
+
+  it('候选路径完全由环境变量推导，不写死用户名或盘符', () => {
+    const customEnv = {
+      LOCALAPPDATA: 'D:\\Profiles\\custom-user\\AppData\\Local',
+      APPDATA: 'D:\\Profiles\\custom-user\\AppData\\Roaming',
+      ProgramFiles: 'D:\\Apps',
+      'ProgramFiles(x86)': 'D:\\Apps32'
+    }
+
+    for (const candidate of BROWSER_CANDIDATES) {
+      for (const path of candidate.userPaths(customEnv)) {
+        expect(
+          path.startsWith(customEnv.LOCALAPPDATA) || path.startsWith(customEnv.APPDATA),
+          `${candidate.id}: ${path}`
+        ).toBe(true)
+      }
+      for (const path of candidate.systemPaths(customEnv)) {
+        expect(
+          path.startsWith(customEnv.ProgramFiles) ||
+            path.startsWith(customEnv['ProgramFiles(x86)']),
+          `${candidate.id}: ${path}`
+        ).toBe(true)
+      }
     }
   })
 })

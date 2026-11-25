@@ -147,7 +147,7 @@ interface ResolvedBrowser {
 4. 最后落 Playwright 自管浏览器下载与助手 UI；下载能力独立，未完成时 Chromium 路径不受影响。
 5. 回滚：查找流水线可按级关闭（第 2/4 级 feature 常量）；记录读回 v2 会失效重建；引擎偏好删除即回到 Chromium。
 
-## Open Questions
+## Resolved Questions
 
-- 360 安全浏览器、360 极速浏览器 X、夸克在 Windows 上的**实际**安装路径与注册表键名，需要在安装了对应浏览器的机器上核对并按结果修正登记表（不改变流水线或规格）。2026-11-25 已在 devbox 与本机探测，均未安装 360/夸克（本机仅有一个指向不存在文件的夸克 App Paths 项），已记入 tasks.md 1.5 TODO。
-- 打包产物中 Playwright CLI 的执行方式（asar 解包后直接执行 vs 复制到临时目录）在 `build:unpack` 实测后确定（不改变「运行时下载」这一决策）。
+- 2026-11-26 测试机 实机：Opera 140 / Yandex 26.11 / 360 安全 16.1.2552.64 / 360 极速 X 23.1.1312.64 / 夸克 7.5.2.1067 均命中登记路径与 App Paths，`findUsableWindowsBrowsers` 返回 7/7，无需修正登记表。
+- 打包产物中 Playwright CLI 已验证：`asarUnpack` 后 `app.asar.unpacked/node_modules/playwright/cli.js` 可执行，`install --dry-run` 正常（第 4 步）。
