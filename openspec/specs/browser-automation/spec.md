@@ -8,28 +8,19 @@ localStorage 注入与等待等页面工具，负责浏览器可执行文件的�
 
 ## Requirements
 
-### Requirement: puppeteer-extra 插件栈装配（initPuppeteer）
-
-系统 SHALL 通过 `initPuppeteer()` 作为浏览器自动化的统一装配入口，在生产环境用并行动态 `import()` 加载 `puppeteer-extra` 与三个插件（stealth、laodeng、anonymize-ua），取各自 `default` 导出，并把 `puppeteer` 变量绑定到 puppeteer-extra 的默认导出（支持 `.use()` 插件机制的包装实例，而非原生 puppeteer）。三个插件 MUST 按 **Stealth → Laodeng → Anonymize** 的固定顺序经 `puppeteer.use(...)` 注册，其中 anonymize-ua 以 `{ makeWindows: false }` 装配，装配完成后返回引用供自动开聊核心消费。
-
-#### Scenario: 生产环境装配三插件
-
-- **WHEN** 调用方在启动浏览器前执行 `initPuppeteer()`
-- **THEN** `puppeteer-extra`、`puppeteer-extra-plugin-stealth`、`@geekgeekrun/puppeteer-extra-plugin-laodeng`、`puppeteer-extra-plugin-anonymize-ua` 被并行加载，`puppeteer` 绑定到 puppeteer-extra 默认导出，并依次注册 `StealthPlugin()`、`LaodengPlugin()`、`AnonymizeUaPlugin({ makeWindows: false })`
-
-#### Scenario: 插件在页面生命周期被回调
-
-- **WHEN** 装配后的 puppeteer 实例 `launch` 出浏览器并新建页面
-- **THEN** puppeteer-extra 按注册顺序回调各插件的 `onBrowser` / `onPageCreated` 等生命周期钩子
-
 ### Requirement: 分层反检测手段
 
-系统 SHALL 以互不重叠的三层叠加方式规避反爬检测：`StealthPlugin` 以黑盒方式（无参、无自定义配置）负责抹平浏览器指纹（如 `navigator.webdriver`、`chrome` 对象、plugins/languages）；自研 `LaodengPlugin` 负责函数源码可探测性与 `console` 探测；`AnonymizeUaPlugin` 负责 User-Agent 字符串。三层各自关注不同的检测面。
+系统 SHALL 以互不重叠的层次叠加方式规避反爬检测：Playwright Chromium 流程 SHALL 经 `playwright-extra` 装配 `puppeteer-extra-plugin-stealth`，以黑盒方式抹平浏览器指纹（如 `navigator.webdriver`、`chrome` 对象、plugins/languages）；自研 laodeng（Playwright 适配器）负责函数源码可探测性与 `console` 探测；Firefox 流程 MUST NOT 套用 Chromium 专属 stealth 参数，SHALL 使用原生引擎 + laodeng + 自研 evasion。User-Agent SHALL 由 Playwright 原生 `newContext({ userAgent })` 控制，MUST NOT 依赖 `puppeteer-extra-plugin-anonymize-ua`。
 
 #### Scenario: 三层职责分工
 
 - **WHEN** 页面在 zhipin.com 上运行并可能遭遇指纹 / 源码 / UA 三类探测
-- **THEN** Stealth 抹平 `navigator` 等指纹、Laodeng 使被 hook 的函数仍呈现 `[native code]` 并过滤 console 对象参数、Anonymize 改写 UA，三者叠加生效且互不重叠
+- **THEN** Stealth 抹平 `navigator` 等指纹、laodeng 使被 hook 的函数仍呈现 `[native code]` 并过滤 console 对象参数、原生 UA 配置控制 User-Agent，三者叠加生效且互不重叠
+
+#### Scenario: Puppeteer 专属 UA 插件不再参与
+
+- **WHEN** 检查 Chromium 与 Firefox 的浏览器启动装配
+- **THEN** MUST NOT 出现 `puppeteer-extra-plugin-anonymize-ua`；User-Agent SHALL 来自 Playwright context 配置
 
 ### Requirement: laodeng 插件劫持 toString 与过滤 console
 
@@ -49,25 +40,6 @@ localStorage 注入与等待等页面工具，负责浏览器可执行文件的�
 
 - **WHEN** 插件通过 `onBrowser`（遍历所有已存在页面）或 `onPageCreated`（新建页面）触发 `handle(page)`
 - **THEN** 对该页先 `evaluate(stealthScript)` 立即注入当前文档（失败时 try/catch 忽略），再 `evaluateOnNewDocument(stealthScript)` 注册为后续每次导航的启动脚本
-
-### Requirement: 页面级工具 block-navigation / local-storage / wait
-
-系统 SHALL 在 `packages/utils/puppeteer/` 下提供三个可复用页面级工具：`blockNavigation(page, predictor)` 开启请求拦截、对主框架导航请求按 `predictor` 决定 `abort`/`continue` 并返回带 `dispose()` 的对象；`setDomainLocalStorage(browser, url, kv)` 通过拦截并伪造 200 响应在目标 origin 下零网络地注入 localStorage；`waitForPage(browser, predicate, options)` 以 `polling` 间隔轮询 `browser.pages()`、命中 `predicate` 即 resolve、`timeout` 到点 reject。
-
-#### Scenario: 锁死站外导航
-
-- **WHEN** 登录页启动方以 `(req) => !req.url().startsWith('https://www.zhipin.com')` 调用 `blockNavigation`
-- **THEN** 主框架的站外导航请求被 `abort`，仅放行 zhipin 站内导航，用户被锁在登录流程内
-
-#### Scenario: 零网络注入 localStorage
-
-- **WHEN** 调用 `setDomainLocalStorage(browser, 'https://www.zhipin.com/desktop/', kv)`
-- **THEN** 新开页拦截其所有请求并统一伪造为 `200 text/plain` 的 `':)'` 响应，`goto` 后瞬间停在目标 origin，逐项 `localStorage.setItem(kv)` 完成后关页，全程不真正加载 zhipin 页面
-
-#### Scenario: 轮询等待目标页面
-
-- **WHEN** 调用方在点击职位后以 `predicate` 与超时调用 `waitForPage`
-- **THEN** 每 `polling` ms 从后向前遍历 `browser.pages()`，命中 `predicate` 的页面被 resolve；超时未命中则 reject 并附带超时毫秒数
 
 ### Requirement: 浏览器可执行文件解析与下载
 
@@ -90,27 +62,35 @@ localStorage 注入与等待等页面工具，负责浏览器可执行文件的�
 
 ### Requirement: 依赖补丁（find-chrome-bin 与 anonymize-ua）
 
-系统 SHALL 通过 `pnpm.patchedDependencies` 在安装时自动应用两个与浏览器自动化直接相关的补丁：`find-chrome-bin@2.0.4` 补丁把 `findChromeBinaryOnWin32` 的遍历从 `forEach` 改为 `for...of` 并在首个可访问路径 `break`，使查找优先选用候选前缀顺序中第一个（`LOCALAPPDATA`，即用户级安装）的 Chrome；`puppeteer-extra-plugin-anonymize-ua@2.4.6` 补丁将原 `onPageCreated` 重命名为 `handler` 并新增遍历已存在页面的 `onBrowser` 与转调 `handler` 的新 `onPageCreated`，使插件挂载前就已存在的页面也被改写 UA。
+系统 SHALL 通过 `pnpm.patchedDependencies` 只保留 `find-chrome-bin@2.0.4` 补丁：把 `findChromeBinaryOnWin32` 的遍历从 `forEach` 改为 `for...of` 并在首个可访问路径 `break`，使查找优先选用候选前缀顺序中第一个（`LOCALAPPDATA`，即用户级安装）的 Chrome。
+
+`puppeteer-extra-plugin-anonymize-ua` 及其补丁 SHALL 退役：Playwright 流程不再使用该插件，User-Agent 由原生 context 配置控制。
 
 #### Scenario: 优先选用用户级安装的 Chrome
 
 - **WHEN** 系统存在多个可访问的 Chrome 安装路径
 - **THEN** 打补丁后的 `for...of` 在候选前缀顺序（`LOCALAPPDATA` 打头）的第一个可访问路径处 `break`，返回用户级安装而非最后一个匹配
 
+#### Scenario: anonymize-ua 补丁不再存在
+
+- **WHEN** 检查 `pnpm.patchedDependencies` 与依赖树
+- **THEN** MUST NOT 出现 `puppeteer-extra-plugin-anonymize-ua` 或其补丁；Chromium/Firefox 的 UA 均由 Playwright context 配置提供
+
 #### Scenario: 已存在页面也被改写 UA
 
-- **WHEN** anonymize-ua 插件挂载时浏览器已存在页面（如初始页）
-- **THEN** 补丁新增的 `onBrowser` 遍历所有已存在页面逐一 `handler`，对其 `stripHeadless`（把 `HeadlessChrome/` 换为 `Chrome/`）后 `setUserAgent`；因 `makeWindows: false` 保留真实平台 token 以与其它指纹保持自洽
+- **WHEN** 浏览器启动时已存在初始页面
+- **THEN** Playwright context 的 `userAgent` 配置 SHALL 对该页面及后续新页面一致生效
+- **AND** MUST NOT 依赖 `puppeteer-extra-plugin-anonymize-ua` 的 `onBrowser` 补丁路径
 
 ### Requirement: Playwright 浏览器基座（登录路径正式引擎）
 
-系统 SHALL 提供正式的 Playwright 浏览器基座，作为**登录路径的默认引擎**（收敛自 `pilot-playwright-migration` 的试点基座）。该基座 SHALL 与现有 Puppeteer 基座并存，不改写 Puppeteer 相关 requirement。
+系统 SHALL 提供正式的 Playwright 浏览器基座，作为**所有生产浏览器流程的唯一引擎**：登录、站点注入、已读不回提醒与自动开聊核心。Puppeteer 基座 SHALL 在自动开聊迁移完成后退役，仓库 MUST NOT 再保留 Puppeteer 运行时依赖或 `PUPPETEER_EXECUTABLE_PATH` 约定。
 
 基座 SHALL 按浏览器分流装配反检测：
 - **Chromium** SHALL 经 `playwright-extra` 装配 `puppeteer-extra-plugin-stealth`，并叠加 laodeng（`addInitScript`）。
 - **Firefox** SHALL 使用**原生 `playwright.firefox` 引擎**（不引入 stealth 的 Chromium 专属启动参数与 evasion），叠加 laodeng（`addInitScript`）与一套**自研 evasion**（至少含 `navigator.webdriver` 隐藏）。
 
-基座 SHALL 复用统一的页面工具（导航拦截 / localStorage 注入 / 等待页面 / cookie 字段补齐），并 SHALL 提供**可重复运行的跨浏览器反检测自检**。
+自动开聊核心 SHALL 固定使用 Chromium；Firefox/WebKit 的引擎选择 MUST NOT 影响自动开聊。基座 SHALL 复用统一的页面工具（导航拦截 / localStorage 注入 / 等待页面 / cookie 字段补齐），并 SHALL 提供**可重复运行的跨浏览器反检测自检**。
 
 #### Scenario: Chromium 经 stealth 通过反检测自检
 
@@ -123,6 +103,12 @@ localStorage 注入与等待等页面工具，负责浏览器可执行文件的�
 - **WHEN** 以 Firefox 启动基座并打开页面
 - **THEN** 不注入 Chromium 专属启动参数（不产生多余窗口）
 - **AND** `navigator.webdriver` 未暴露、laodeng 生效
+
+#### Scenario: 自动开聊复用同一基座
+
+- **WHEN** 自动开聊 worker 启动浏览器
+- **THEN** 它 SHALL 经该 Playwright 基座的 Chromium 分支启动，显式传入 `executablePath`
+- **AND** MUST NOT 调用 `initPuppeteer()`、`puppeteer.launch` 或依赖 `PUPPETEER_EXECUTABLE_PATH`
 
 #### Scenario: 反检测自检作为迁移回归门
 
@@ -184,9 +170,9 @@ Playwright 基座 SHALL 通过浏览器级 CDP 命令 `Extensions.loadUnpacked` 
 
 #### Scenario: 不经由 Puppeteer
 
-- **WHEN** 检查该 flow 的依赖与实现
-- **THEN** 该 flow SHALL 无 `initPuppeteer` / `puppeteer.launch` / `puppeteer` 类型引用
-- **AND** 全仓 Puppeteer 依赖仍保留供未迁移路径（开聊核心、已读不回提醒）使用
+- **WHEN** 检查该 flow 与自动开聊核心的依赖和实现
+- **THEN** 两者 SHALL 无 `initPuppeteer` / `puppeteer.launch` / `puppeteer` 类型引用
+- **AND** 仓库 MUST NOT 保留 `puppeteer` 运行时依赖、`utils/puppeteer/` 或 `PUPPETEER_EXECUTABLE_PATH` 约定
 
 ### Requirement: 浏览器进程启动失败的重试与征询
 
