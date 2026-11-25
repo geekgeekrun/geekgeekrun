@@ -1,18 +1,29 @@
 import { BrowserWindow, ipcMain } from 'electron'
-import { getAnyAvailablePuppeteerExecutable } from '../../flow/DOWNLOAD_DEPENDENCIES/utils/puppeteer-executable'
+import {
+  getAnyAvailablePuppeteerExecutable,
+  resolveChromiumBrowser
+} from '../../flow/DOWNLOAD_DEPENDENCIES/utils/puppeteer-executable'
+import { getManagedBrowserExecutablePath } from '@geekgeekrun/utils/playwright/managed-browser.mjs'
 import {
   getLastUsedAndAvailableBrowser,
   saveLastUsedAndAvailableBrowserInfo,
   type BrowserInfo
 } from '../../flow/DOWNLOAD_DEPENDENCIES/utils/browser-history'
 import { openBrowserDownloadWindow } from '../open-browser-download-window'
-import { savePlaywrightBrowserEngine } from '../../flow/DOWNLOAD_DEPENDENCIES/utils/browser-lookup/engine-preference'
+import {
+  getPlaywrightBrowserEngine,
+  savePlaywrightBrowserEngine
+} from '../../flow/DOWNLOAD_DEPENDENCIES/utils/browser-lookup/engine-preference'
+import { applyPlaywrightBrowsersPathEnv } from '../../flow/DOWNLOAD_DEPENDENCIES/utils/browser-lookup/playwright-path'
 
 const channels = {
   getPuppeteerExec: 'get-any-available-puppeteer-executable',
   getLastBrowser: 'get-last-used-and-available-browser',
   saveLastBrowser: 'save-last-used-and-available-browser-info',
   downloadBrowser: 'download-browser-with-downloader',
+  getEngine: 'get-playwright-browser-engine',
+  getEngineStatuses: 'get-playwright-engine-statuses',
+  saveBrowserConfig: 'save-browser-config',
   saved: 'browser-config-saved'
 } as const
 
@@ -55,6 +66,9 @@ export function registerBrowserAssistantIpc(
   ipcMain.removeHandler(channels.getLastBrowser)
   ipcMain.removeHandler(channels.saveLastBrowser)
   ipcMain.removeHandler(channels.downloadBrowser)
+  ipcMain.removeHandler(channels.getEngine)
+  ipcMain.removeHandler(channels.getEngineStatuses)
+  ipcMain.removeHandler(channels.saveBrowserConfig)
 
   ipcMain.on(channels.saved, onSaved)
 
@@ -71,6 +85,38 @@ export function registerBrowserAssistantIpc(
 
   ipcMain.handle(channels.saveLastBrowser, async (_: unknown, payload: BrowserInfo) => {
     return await saveLastUsedAndAvailableBrowserInfo(payload)
+  })
+
+  ipcMain.handle(channels.getEngine, async () => {
+    return await getPlaywrightBrowserEngine()
+  })
+
+  ipcMain.handle(channels.getEngineStatuses, async () => {
+    applyPlaywrightBrowsersPathEnv()
+    const chromium = await resolveChromiumBrowser({ ignoreCached: true, noSave: true })
+    return [
+      {
+        engine: 'chromium',
+        available: true,
+        installed: Boolean(chromium),
+        executablePath: chromium?.executablePath ?? null
+      },
+      ...(['firefox', 'webkit'] as const).map((engine) => {
+        const executablePath = getManagedBrowserExecutablePath(engine)
+        return {
+          engine,
+          available: true,
+          installed: Boolean(executablePath),
+          executablePath
+        }
+      })
+    ]
+  })
+
+  ipcMain.handle(channels.saveBrowserConfig, async (_: unknown, payload: BrowserInfo) => {
+    const engine = payload.engine ?? 'chromium'
+    await savePlaywrightBrowserEngine(engine)
+    await saveLastUsedAndAvailableBrowserInfo({ ...payload, engine })
   })
 
   ipcMain.handle(
@@ -97,6 +143,9 @@ export function registerBrowserAssistantIpc(
       ipcMain.removeHandler(channels.getLastBrowser)
       ipcMain.removeHandler(channels.saveLastBrowser)
       ipcMain.removeHandler(channels.downloadBrowser)
+      ipcMain.removeHandler(channels.getEngine)
+      ipcMain.removeHandler(channels.getEngineStatuses)
+      ipcMain.removeHandler(channels.saveBrowserConfig)
       ipcMain.off(channels.saved, onSaved)
       if (lastRegistration === registration) {
         lastRegistration = null

@@ -86,7 +86,10 @@ export function createBrowserDownloadProgressWindow(
       }
       win.webContents.send('PLAYWRIGHT_DOWNLOAD_PROGRESS', { engine, percent })
     }
-    return path.join(playwrightBrowsersPath, `mock-${engine}`, `${engine}.exe`)
+    const mockPath = path.join(playwrightBrowsersPath, `mock-${engine}`, `${engine}.exe`)
+    fs.mkdirSync(path.dirname(mockPath), { recursive: true })
+    fs.writeFileSync(mockPath, '')
+    return mockPath
   }
 
   registerHandleWithWindow(win, 'setup-dependencies', async () => {
