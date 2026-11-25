@@ -1,14 +1,14 @@
 ## 0. 前置协调
 
-- [ ] 0.1 `migrate-auto-chat-to-playwright` 归档后，重取 `openspec/specs/browser-automation/spec.md` 并 rebase 本变更的 MODIFIED requirement（尤其是「Playwright 浏览器基座」），scenario 名字逐字保留。验证：`openspec validate improve-browser-compatibility --strict` 通过且无遗漏 scenario。
+- [x] 0.1 `migrate-auto-chat-to-playwright` 归档后，重取 `openspec/specs/browser-automation/spec.md` 并 rebase 本变更的 MODIFIED requirement（尤其是「Playwright 浏览器基座」），scenario 名字逐字保留。验证：`openspec validate improve-browser-compatibility --strict` 通过且无遗漏 scenario。（已完成：分支 rebase 到 feature/ui 16645929；归档后 strict 校验通过，delta 无需再改。）
 
 ## 1. 浏览器登记表与版本探测
 
-- [ ] 1.1 新建 `packages/ui/src/main/flow/DOWNLOAD_DEPENDENCIES/utils/browser-lookup/`，定义 `BrowserCandidate` / `ResolvedBrowser` 类型与登记表（Chrome 144.0.7559.133、Edge 144.0.3719.93、Opera 127.0.5778.14、Yandex 25.12.3.1126；360 安全 16.1.2552.64、360 极速 X 23.1.1187.64、夸克 6.4.0.728），用 Vitest 断言 id 唯一、门槛版本可解析、每项至少有一个候选路径。验证：`pnpm vitest run browser-lookup` 全绿。
-- [ ] 1.2 实现逐段数值版本比较（缺失段按 0，拒绝非数字）并覆盖边界用例：等于门槛、高于门槛、低于门槛、`144` 对 `144.0.0.0`、空值与非法值。验证：对应 `*.test.ts` 全绿。
-- [ ] 1.3 实现 Windows 批量版本探测：一次 `powershell.exe -NoProfile -NonInteractive` 读取候选 `VersionInfo.ProductVersion`，候选路径经环境变量以 JSON 传入，5 秒超时；不可读/超时返回空映射。验证：单测注入假执行器，覆盖正常、部分缺失、超时、脚本报错四种情况。
-- [ ] 1.4 实现候选路径枚举：用户级路径在前、系统级在后，合并 `App Paths` 注册表补充项，去重并保留顺序；只保留存在且版本达门槛的候选。验证：单测断言顺序、去重、门槛过滤与注册表读取失败时的降级。
-- [ ] 1.5 在真实 Windows 环境核对 360 安全浏览器、360 极速浏览器 X、夸克的安装路径与注册表键名，修正登记表并记录实测结果。验证：在装有对应浏览器的机器上执行探测脚本，输出正确名称与版本。
+- [x] 1.1 新建 `packages/ui/src/main/flow/DOWNLOAD_DEPENDENCIES/utils/browser-lookup/`，定义 `BrowserCandidate` / `ResolvedBrowser` 类型与登记表（Chrome 144.0.7559.133、Edge 144.0.3719.93、Opera 127.0.5778.14、Yandex 25.12.3.1126；360 安全 16.1.2552.64、360 极速 X 23.1.1187.64、夸克 6.4.0.728），用 Vitest 断言 id 唯一、门槛版本可解析、每项至少有一个候选路径。验证：`pnpm vitest run browser-lookup` 全绿。（已实现 registry.ts / registry.test.ts；devbox 5 项通过。）
+- [x] 1.2 实现逐段数值版本比较（缺失段按 0，拒绝非数字）并覆盖边界用例：等于门槛、高于门槛、低于门槛、`144` 对 `144.0.0.0`、空值与非法值。验证：对应 `*.test.ts` 全绿。（已实现 version.ts / version.test.ts；devbox 12 项通过。）
+- [x] 1.3 实现 Windows 批量版本探测：一次 `powershell.exe -NoProfile -NonInteractive` 读取候选 `VersionInfo.ProductVersion`，候选路径经环境变量以 JSON 传入，5 秒超时；不可读/超时返回空映射。验证：单测注入假执行器，覆盖正常、部分缺失、超时、脚本报错四种情况。（已实现 probe.ts / probe.test.ts；devbox 8 项通过；真实 PowerShell 探测验证通过。）
+- [x] 1.4 实现候选路径枚举：用户级路径在前、系统级在后，合并 `App Paths` 注册表补充项，去重并保留顺序；只保留存在且版本达门槛的候选。验证：单测断言顺序、去重、门槛过滤与注册表读取失败时的降级。（已实现 paths.ts / paths.test.ts；devbox 9 项通过；真实探测命中 Chrome 158 / Edge 158。）
+- [ ] 1.5 在真实 Windows 环境核对 360 安全浏览器、360 极速浏览器 X、夸克的安装路径与注册表键名，修正登记表并记录实测结果。验证：在装有对应浏览器的机器上执行探测脚本，输出正确名称与版本。（2026-11-25 探测：devbox 仅 Chrome 158 / Edge 158；本机仅 Chrome/Edge，外加一个指向不存在文件的夸克注册表项；未安装 360/夸克，实机核对待有对应浏览器的机器。）
 
 ## 2. 解析流水线与记录 v3
 
