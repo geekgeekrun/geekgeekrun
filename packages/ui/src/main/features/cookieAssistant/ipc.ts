@@ -3,7 +3,7 @@ import { BrowserWindow, dialog, ipcMain } from 'electron'
 import * as childProcess from 'node:child_process'
 import * as JSONStream from 'JSONStream'
 import { getReLaunchEntryArgs } from '../../utils/relaunch-args'
-import { getLastUsedAndAvailableBrowser } from '../../flow/DOWNLOAD_DEPENDENCIES/utils/browser-history'
+import { resolvePlaywrightBrowser } from '../../flow/DOWNLOAD_DEPENDENCIES/utils/puppeteer-executable'
 import { configWithBrowserAssistant } from '../config-with-browser-assistant'
 
 const channels = {
@@ -95,8 +95,8 @@ export function registerCookieAssistantIpc(
     } catch {
       //
     }
-    let puppeteerExecutable = await getLastUsedAndAvailableBrowser()
-    if (!puppeteerExecutable) {
+    let resolution = await resolvePlaywrightBrowser()
+    if (!resolution.browser && !resolution.needsDownload) {
       try {
         const parent = BrowserWindow.fromWebContents(ev.sender) || undefined
         await configWithBrowserAssistant({
@@ -110,9 +110,17 @@ export function registerCookieAssistantIpc(
       } catch (error) {
         //
       }
-      puppeteerExecutable = await getLastUsedAndAvailableBrowser()
+      resolution = await resolvePlaywrightBrowser()
     }
-    if (!puppeteerExecutable) {
+    if (resolution.needsDownload) {
+      await dialog.showMessageBox({
+        type: `error`,
+        message: `所选浏览器尚未安装`,
+        detail: `请先在浏览器助手中下载该浏览器，或改用 Chromium。`
+      })
+      return
+    }
+    if (!resolution.browser) {
       await dialog.showMessageBox({
         type: `error`,
         message: `未找到可用的浏览器`,
@@ -120,10 +128,8 @@ export function registerCookieAssistantIpc(
       })
       return
     }
-    // 子进程（launchBossZhipinLoginPageWithPreloadExtension）已迁到 Playwright，它自己经
-    // getLastUsedAndAvailableBrowser() 取 executablePath —— Playwright 不读
-    // PUPPETEER_EXECUTABLE_PATH，故不再注入该环境变量。
-    // 上面的解析仍需保留：它负责在记录缺失时拉起浏览器助手并落盘，子进程据此读到路径。
+    // 子进程（launchBossZhipinLoginPageWithPreloadExtension）自行按记录/偏好解析引擎与路径；
+    // 上面的解析只负责在记录缺失时拉起浏览器助手并落盘。
     const subProcessEnv = {
       ...process.env
     }

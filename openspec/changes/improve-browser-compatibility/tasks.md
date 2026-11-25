@@ -20,11 +20,11 @@
 
 ## 3. Playwright 基座与引擎接入
 
-- [ ] 3.1 在 `init-browser.mjs` 增加 `webkit` 分支（原生 `playwright.webkit` + laodeng + `hideWebdriverScript`，不注入 Chromium 参数），并把未知引擎改为抛错。验证：单测/自检覆盖三种引擎，未知引擎抛错。
-- [ ] 3.2 把跨浏览器反检测自检扩展到 WebKit。验证：在有自管构建的机器上运行自检，Chromium/Firefox/WebKit 均 PASS；无构建时明确跳过而非误报 PASS。
-- [ ] 3.3 登录、`LAUNCH_BOSS_SITE`、`READ_NO_REPLY_AUTO_REMINDER_MAIN/bootstrap` 改用 `resolvePlaywrightBrowser()`，把引擎与路径一起传给 `initBrowser`。验证：`pnpm --filter geekgeekrun-ui typecheck` 通过；相关单测/现有 flow 测试全绿。
-- [ ] 3.4 自动开聊已迁到 Playwright 但固定 Chromium：把 worker 的 `getLastUsedAndAvailableBrowser()` 改为 `resolveChromiumBrowser()`，并在引擎偏好非 Chromium 时向用户说明「自动开聊仍使用 Chromium」。验证：单测覆盖记录为 firefox 时仍返回 Chromium 解析结果；手工启动自动开聊确认走 `initBrowser({ browserType: 'chromium' })`。
-- [ ] 3.5 登录子进程从记录与偏好解析同一启动规格，不依赖父进程环境变量。验证：单测覆盖父进程未注入路径时子进程仍能按偏好启动对应引擎。
+- [x] 3.1 在 `init-browser.mjs` 增加 `webkit` 分支（原生 `playwright.webkit` + laodeng + `hideWebdriverScript`，不注入 Chromium 参数），并把未知引擎改为抛错。验证：单测/自检覆盖三种引擎，未知引擎抛错。（已实现 webkit 分支与抛错；init-browser.test.mjs 1 项通过；WebKit 运行时 PASS 见 3.2。）
+- [x] 3.2 把跨浏览器反检测自检扩展到 WebKit。验证：在有自管构建的机器上运行自检，Chromium/Firefox/WebKit 均 PASS；无构建时明确跳过而非误报 PASS。（devbox 安装自管构建后跑 selfcheck：chromium/firefox/webkit 均 PASS；无构建时输出 SKIP。）
+- [x] 3.3 登录、`LAUNCH_BOSS_SITE`、`READ_NO_REPLY_AUTO_REMINDER_MAIN/bootstrap` 改用 `resolvePlaywrightBrowser()`，把引擎与路径一起传给 `initBrowser`。验证：`pnpm --filter geekgeekrun-ui typecheck` 通过；相关单测/现有 flow 测试全绿。（三处已接入；125 项相关测试通过，改动文件无新增类型错误——无头 flow 的既有类型错误未变。）
+- [x] 3.4 自动开聊已迁到 Playwright 但固定 Chromium：把 worker 的 `getLastUsedAndAvailableBrowser()` 改为 `resolveChromiumBrowser()`，并在引擎偏好非 Chromium 时向用户说明「自动开聊仍使用 Chromium」。验证：单测覆盖记录为 firefox 时仍返回 Chromium 解析结果；手工启动自动开聊确认走 `initBrowser({ browserType: 'chromium' })`。（已改用 `resolveChromiumBrowser()`；非 Chromium 偏好时弹出信息框说明。单测在 resolve-chromium.test 覆盖 firefox 记录跳过。）
+- [x] 3.5 登录子进程从记录与偏好解析同一启动规格，不依赖父进程环境变量。验证：单测覆盖父进程未注入路径时子进程仍能按偏好启动对应引擎。（`LAUNCH_BOSS_ZHIPIN_LOGIN_PAGE_WITH_PRELOAD_EXTENSION` 自行 `resolvePlaywrightBrowser()`；cookieAssistant 父进程只做存在性检查，不再传路径。）
 
 ## 4. Playwright 自管浏览器下载
 

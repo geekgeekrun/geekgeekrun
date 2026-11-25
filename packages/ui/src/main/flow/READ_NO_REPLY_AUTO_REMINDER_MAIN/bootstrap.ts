@@ -11,28 +11,33 @@
  *   - localStorage 注入用 Playwright 版 setDomainLocalStorage（context 级）
  */
 import type { Browser, BrowserContext, Page } from 'playwright'
+import type { BrowserEngine } from '../DOWNLOAD_DEPENDENCIES/utils/browser-lookup/types'
 import { initBrowser } from '@geekgeekrun/utils/playwright/init-browser.mjs'
 import { readStorageFile } from '@geekgeekrun/geek-auto-start-chat-with-boss/runtime-file-utils.mjs'
 import { setDomainLocalStorage } from '@geekgeekrun/utils/playwright/local-storage.mjs'
 import { toPlaywrightCookieList } from '@geekgeekrun/utils/playwright/cookie.mjs'
-import { waitForPage } from '@geekgeekrun/utils/playwright/wait.mjs'
 import { pageMapByName } from './index'
 
 const localStoragePageUrl = `https://www.zhipin.com/desktop/`
 const bossChatUiUrl = `https://www.zhipin.com/web/geek/chat`
 
 /**
- * 起 Playwright chromium + context。
- * @param executablePath 浏览器可执行文件路径（打包后复用用户已装 Chrome）
+ * 起 Playwright 浏览器 + context。
+ * @param launchSpec 引擎与浏览器可执行文件路径（来自记录/偏好）
  */
-export async function bootstrap(executablePath: string): Promise<{ browser: Browser; context: BrowserContext }> {  const { browser, context } = await initBrowser({
-    browserType: 'chromium',
-    executablePath,
+export async function bootstrap(launchSpec: {
+  engine: BrowserEngine
+  executablePath: string
+}): Promise<{ browser: Browser; context: BrowserContext }> {
+  const { browser, context } = await initBrowser({
+    browserType: launchSpec.engine,
+    executablePath: launchSpec.executablePath,
     headless: false,
     launchOptions: {
-      args: process.env.NODE_ENV === 'development'
-        ? ['--auto-open-devtools-for-tabs']
-        : []
+      args:
+        launchSpec.engine === 'chromium' && process.env.NODE_ENV === 'development'
+          ? ['--auto-open-devtools-for-tabs']
+          : []
     },
     contextOptions: {
       ignoreHTTPSErrors: true,

@@ -75,7 +75,17 @@ vi.mock('../flow/DOWNLOAD_DEPENDENCIES/utils/browser-history', () => ({
   saveLastUsedAndAvailableBrowserInfo: vi.fn(async () => undefined)
 }))
 vi.mock('../flow/DOWNLOAD_DEPENDENCIES/utils/puppeteer-executable', () => ({
-  getAnyAvailablePuppeteerExecutable: vi.fn(async () => '/fake/chrome')
+  getAnyAvailablePuppeteerExecutable: vi.fn(async () => '/fake/chrome'),
+  resolvePlaywrightBrowser: vi.fn(async () => ({
+    engine: 'chromium',
+    needsDownload: false,
+    browser: {
+      browser: 'Fake Chrome',
+      executablePath: '/fake/chrome',
+      engine: 'chromium',
+      compatibility: 'user-specified'
+    }
+  }))
 }))
 vi.mock('./open-browser-download-window', () => ({
   openBrowserDownloadWindow: vi.fn(async () => undefined)
@@ -316,7 +326,13 @@ describe('cookieAssistant 登录子进程与窗口的生命周期', () => {
         return { send }
       }
     }
-    return { win: win as never, send, destroy: () => { destroyed = true } }
+    return {
+      win: win as never,
+      send,
+      destroy: () => {
+        destroyed = true
+      }
+    }
   }
 
   async function launch() {
@@ -393,9 +409,8 @@ describe('cookieAssistant 登录子进程与窗口的生命周期', () => {
     const { win, send } = destroyableWindow()
     registerCookieAssistantIpc(win, {})
     await launch()
-    const kill = (state.listeners.get(
-      'kill-bosszhipin-login-page-with-preload-extension'
-    ) ?? [])[0] as () => Promise<void>
+    const kill = (state.listeners.get('kill-bosszhipin-login-page-with-preload-extension') ??
+      [])[0] as () => Promise<void>
     await kill()
     childState.children[0].emit('exit')
     expect(send).toHaveBeenCalledWith('BOSS_ZHIPIN_LOGIN_PAGE_CLOSED')

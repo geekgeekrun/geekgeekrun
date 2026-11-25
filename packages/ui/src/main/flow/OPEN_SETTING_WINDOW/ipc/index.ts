@@ -10,7 +10,10 @@ import {
 import { ChildProcess } from 'child_process'
 import * as JSONStream from 'JSONStream'
 import { checkCookieListFormat } from '../../../../common/utils/cookie'
-import { getAnyAvailablePuppeteerExecutable } from '../../DOWNLOAD_DEPENDENCIES/utils/puppeteer-executable/index'
+import {
+  getAnyAvailablePuppeteerExecutable,
+  resolvePlaywrightBrowser
+} from '../../DOWNLOAD_DEPENDENCIES/utils/puppeteer-executable/index'
 import { mainWindow } from '../../../window/mainWindow'
 import { pipeWriteRegardlessError } from '../../utils/pipe'
 import { WriteStream } from 'node:fs'
@@ -259,8 +262,8 @@ export default function initIpc() {
       subProcessOfOpenBossSite.killed
     ) {
       subProcessOfOpenBossSiteDefer = Promise.withResolvers()
-      let puppeteerExecutable = await getLastUsedAndAvailableBrowser()
-      if (!puppeteerExecutable) {
+      let resolution = await resolvePlaywrightBrowser()
+      if (!resolution.browser && !resolution.needsDownload) {
         try {
           const parent = BrowserWindow.fromWebContents(ev.sender) || undefined
           await configWithBrowserAssistant({
@@ -271,12 +274,20 @@ export default function initIpc() {
               show: true
             }
           })
-          puppeteerExecutable = await getLastUsedAndAvailableBrowser()
+          resolution = await resolvePlaywrightBrowser()
         } catch (error) {
           //
         }
       }
-      if (!puppeteerExecutable) {
+      if (resolution.needsDownload) {
+        await dialog.showMessageBox({
+          type: `error`,
+          message: `所选浏览器尚未安装`,
+          detail: `请先在浏览器助手中下载该浏览器，或改用 Chromium。`
+        })
+        return
+      }
+      if (!resolution.browser) {
         await dialog.showMessageBox({
           type: `error`,
           message: `未找到可用的浏览器`,
@@ -284,9 +295,8 @@ export default function initIpc() {
         })
         return
       }
-      // 子进程（launchBossSite）已迁到 Playwright，它自己经 getLastUsedAndAvailableBrowser()
-      // 取 executablePath —— Playwright 不读 PUPPETEER_EXECUTABLE_PATH，故不再注入该环境变量。
-      // 上面的解析仍需保留：它负责在记录缺失时拉起浏览器助手并落盘，子进程据此读到路径。
+      // 子进程（launchBossSite）自行按记录/偏好解析引擎与路径；上面的解析只负责
+      // 在记录缺失时拉起浏览器助手并落盘。
       const subProcessEnv = {
         ...process.env
       }

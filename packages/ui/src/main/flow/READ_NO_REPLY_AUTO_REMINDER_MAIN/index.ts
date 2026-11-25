@@ -26,7 +26,10 @@ import {
   requestBrowserAssistant,
   requestCookieAssistant
 } from '../../features/ui-request-client.js'
-import { migrateBossConfigFile, readConfigFile } from '@geekgeekrun/geek-auto-start-chat-with-boss/runtime-file-utils.mjs'
+import {
+  migrateBossConfigFile,
+  readConfigFile
+} from '@geekgeekrun/geek-auto-start-chat-with-boss/runtime-file-utils.mjs'
 import { ChatMessageRecord } from '@geekgeekrun/sqlite-plugin/dist/entity/ChatMessageRecord'
 import {
   saveChatMessageRecord,
@@ -54,7 +57,8 @@ import { checkShouldExit } from '../../utils/worker'
 import minimist from 'minimist'
 import { checkCookieListFormat } from '../../../common/utils/cookie'
 import { exitWithReason } from '@geekgeekrun/utils/exit-report.mjs'
-import { getLastUsedAndAvailableBrowser } from '../DOWNLOAD_DEPENDENCIES/utils/browser-history'
+import { resolvePlaywrightBrowser } from '../DOWNLOAD_DEPENDENCIES/utils/puppeteer-executable'
+import type { BrowserEngine } from '../DOWNLOAD_DEPENDENCIES/utils/browser-lookup/types'
 import { DEFAULT_CONSTANT_OPEN_CONTENT_SEGS } from '../../../common/constant'
 
 // 读取任何配置之前先完成 boss.json 版本迁移与共享配置退役合并。
@@ -72,14 +76,12 @@ const rechatLlmFallback =
   readConfigFile('boss.json').autoReminder?.rechatLlmFallback ??
   RECHAT_LLM_FALLBACK.SEND_LOOK_FORWARD_EMOTION
 
-const expectJobTypeRegExpStr =
-  readConfigFile('boss.json').expectJobTypeRegExpStr ?? ''
+const expectJobTypeRegExpStr = readConfigFile('boss.json').expectJobTypeRegExpStr ?? ''
 const onlyRemindBossWithExpectJobType =
   readConfigFile('boss.json').autoReminder?.onlyRemindBossWithExpectJobType ??
   !!expectJobTypeRegExpStr
 
-const blockCompanyNameRegExpStr =
-  readConfigFile('boss.json').blockCompanyNameRegExpStr ?? ''
+const blockCompanyNameRegExpStr = readConfigFile('boss.json').blockCompanyNameRegExpStr ?? ''
 
 const blockCompanyNameRegExp = (() => {
   if (!blockCompanyNameRegExpStr?.trim()) {
@@ -304,13 +306,21 @@ const browserLaunchBackoff = createBrowserLaunchBackoff(resolveBrowserLaunchRetr
 
 /** Playwright 不暴露 browser.process()，关闭靠 browser.close()——context 会一并关闭。 */
 async function closeBrowserPair() {
-  try { await context?.close() } catch { /* 已关闭 */ }
-  try { await browser?.close() } catch { /* 已关闭 */ }
+  try {
+    await context?.close()
+  } catch {
+    /* 已关闭 */
+  }
+  try {
+    await browser?.close()
+  } catch {
+    /* 已关闭 */
+  }
   browser = null
   context = null
 }
 
-const mainLoop = async (executablePath: string) => {
+const mainLoop = async (launchSpec: { engine: BrowserEngine; executablePath: string }) => {
   // Playwright 不暴露进程句柄；用上一轮的 closeBrowserPair 已收干净，
   // 这里兜底清空引用，避免残留 browser/context 指针误操作
   if (browser || context) {
@@ -385,7 +395,7 @@ const mainLoop = async (executablePath: string) => {
     // 启动 + 初始化测试页是一个整体（15 秒总时限）：任一环节失败都抛出去交给退避。
     launch: () =>
       launchBrowserWithInitTest({
-        start: () => bootstrap(executablePath),
+        start: () => bootstrap(launchSpec),
         openPage: (pair) => pair.context.newPage(),
         close: async (pair) => {
           await pair.context.close().catch(() => void 0)
@@ -547,9 +557,7 @@ const mainLoop = async (executablePath: string) => {
   // eslint-disable-next-line no-constant-condition
   while (true) {
     await pageMapByName.boss?.waitForFunction(() => {
-      return Array.isArray(
-        (document.querySelector('.main-wrap .chat-user') as any)?.__vue__?.list
-      )
+      return Array.isArray((document.querySelector('.main-wrap .chat-user') as any)?.__vue__?.list)
     })
     // find target boss - with unread icon, or recommend system message
     const friendListData = (await pageMapByName.boss!.evaluate(
@@ -585,9 +593,9 @@ const mainLoop = async (executablePath: string) => {
         cursorToContinueFind = 0
         await pageMapByName.boss?.evaluate(() => {
           ;(() => {
-            ;(document.querySelector(
-              '.chat-content .user-list .user-list-content'
-            ) as any)?.__vue__?.scrollToIndex(0)
+            ;(
+              document.querySelector('.chat-content .user-list .user-list-content') as any
+            )?.__vue__?.scrollToIndex(0)
           })()
         })
         await sleep(10000)
@@ -595,9 +603,9 @@ const mainLoop = async (executablePath: string) => {
         cursorToContinueFind = friendListData.length - 1
         await pageMapByName.boss?.evaluate(() => {
           ;(() => {
-            ;(document.querySelector(
-              '.chat-content .user-list .user-list-content'
-            ) as any)?.__vue__?.scrollToBottom()
+            ;(
+              document.querySelector('.chat-content .user-list .user-list-content') as any
+            )?.__vue__?.scrollToBottom()
           })()
         })
         await sleep(3000)
@@ -607,9 +615,9 @@ const mainLoop = async (executablePath: string) => {
       cursorToContinueFind = toCheckItemAtIndex
       await pageMapByName.boss?.evaluate((toCheckItemAtIndex) => {
         ;(() => {
-          ;(document.querySelector(
-            '.chat-content .user-list .user-list-content'
-          ) as any)?.__vue__?.scrollToIndex(toCheckItemAtIndex)
+          ;(
+            document.querySelector('.chat-content .user-list .user-list-content') as any
+          )?.__vue__?.scrollToIndex(toCheckItemAtIndex)
         })()
       }, toCheckItemAtIndex)
       await sleep(3000)
@@ -639,9 +647,7 @@ const mainLoop = async (executablePath: string) => {
     // check if expect job type match
     let isExpectJobTypeMatch = true
     if (onlyRemindBossWithExpectJobType) {
-      const selectedFriendInfo = await pageMapByName.boss?.evaluate(
-        readSelectedFriendFromPage
-      )
+      const selectedFriendInfo = await pageMapByName.boss?.evaluate(readSelectedFriendFromPage)
       if (!selectedFriendInfo) {
         isExpectJobTypeMatch = false
       } else {
@@ -765,16 +771,41 @@ export async function runEntry() {
       runRecordId
     }
   })
-  let puppeteerExecutable = await getLastUsedAndAvailableBrowser()
-  if (!puppeteerExecutable) {
+  let resolution = await resolvePlaywrightBrowser()
+  if (!resolution.browser && !resolution.needsDownload) {
     try {
       await requestBrowserAssistant({ autoFind: true })
     } catch (error) {
       //
     }
-    puppeteerExecutable = await getLastUsedAndAvailableBrowser()
+    resolution = await resolvePlaywrightBrowser()
   }
-  if (!puppeteerExecutable) {
+  if (resolution.needsDownload) {
+    try {
+      await requestMessageBox({
+        type: 'error',
+        message: '所选浏览器尚未安装',
+        detail: '请先在浏览器助手中下载该浏览器，或改用 Chromium。'
+      })
+    } catch {
+      // daemon 不可用时跳过弹窗
+    }
+    sendToDaemon({
+      type: 'worker-to-gui-message',
+      workerId: process.env.GEEKGEEKRUND_WORKER_ID,
+      data: {
+        type: 'prerequisite-step-by-step-check',
+        step: {
+          id: 'puppeteer-executable-check',
+          status: 'rejected'
+        },
+        runRecordId
+      }
+    })
+    throw new Error(`BROWSER_NOT_FOUND`)
+  }
+  const browserExecutable = resolution.browser
+  if (!browserExecutable) {
     try {
       await requestMessageBox({
         type: 'error',
@@ -810,10 +841,13 @@ export async function runEntry() {
       runRecordId
     }
   })
-  const executablePath = puppeteerExecutable.executablePath
+  const launchSpec = {
+    engine: resolution.engine,
+    executablePath: browserExecutable.executablePath
+  }
   while (true) {
     try {
-      await mainLoop(executablePath)
+      await mainLoop(launchSpec)
     } catch (err) {
       console.error(err)
       try {
@@ -831,7 +865,10 @@ export async function runEntry() {
         // 浏览器启动退避已用尽——上报终态原因退出，不再落回外层「睡 5 秒重来」。
         // 两种收场：问不到用户（BROWSER_LAUNCH_FAILED）/ 用户选了中止（USER_REFUSED_CONTINUE）。
         const launchExitCode = (err as Error & { code?: string }).code
-        if (launchExitCode === 'BROWSER_LAUNCH_FAILED' || launchExitCode === 'USER_REFUSED_CONTINUE') {
+        if (
+          launchExitCode === 'BROWSER_LAUNCH_FAILED' ||
+          launchExitCode === 'USER_REFUSED_CONTINUE'
+        ) {
           const detail = (err as Error & { detail?: Record<string, unknown> }).detail
           await exitWithReason(launchExitCode, { detail })
           break
