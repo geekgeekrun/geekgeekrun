@@ -253,7 +253,10 @@ export async function launchStandaloneMode(
     | 'resumeEditor'
     | 'readNoReplyReminderLlmMock',
   params?: Record<string, unknown>,
-  { sharedUserDataDir }: { sharedUserDataDir?: string } = {}
+  {
+    sharedUserDataDir,
+    extraEnv
+  }: { sharedUserDataDir?: string; extraEnv?: Record<string, string> } = {}
 ): Promise<ElectronApplication> {
   const target = resolveLaunchTarget()
   const userDataDir = sharedUserDataDir ?? path.join(runtimeDir, 'electron-user-data')
@@ -262,7 +265,13 @@ export async function launchStandaloneMode(
   const extraArgs: string[] = [`--user-data-dir=${userDataDir}`, `--mode=${mode}`]
 
   // messageBox / browserAssistant 支持 param-file 参数
-  if (params && mode !== 'cookieAssistant' && mode !== 'llmConfig' && mode !== 'resumeEditor' && mode !== 'readNoReplyReminderLlmMock') {
+  if (
+    params &&
+    mode !== 'cookieAssistant' &&
+    mode !== 'llmConfig' &&
+    mode !== 'resumeEditor' &&
+    mode !== 'readNoReplyReminderLlmMock'
+  ) {
     const paramFile = path.join(runtimeDir, `${mode}-params.json`)
     fs.writeFileSync(paramFile, JSON.stringify(params))
     extraArgs.push(`--param-file=${paramFile}`)
@@ -276,7 +285,8 @@ export async function launchStandaloneMode(
     env: {
       ...process.env,
       GEEKGEEKRUN_HOME: runtimeDir,
-      GEEKGEEKRUN_ENABLE_LOG_TO_FILE: ''
+      GEEKGEEKRUN_ENABLE_LOG_TO_FILE: '',
+      ...extraEnv
     }
   })
   runtimeDirByApp.set(app, runtimeDir)

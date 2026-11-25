@@ -28,10 +28,10 @@
 
 ## 4. Playwright 自管浏览器下载
 
-- [ ] 4.1 验证打包产物中 Playwright CLI 的可执行性：为 `playwright/cli.js` 与 `playwright-core` 配置 `asarUnpack`，在 `build:unpack` 产物中跑通一次 `install --dry-run` 或等价检查，并记录实际可行方式。验证：`pnpm --filter geekgeekrun-ui build:unpack` 后手工执行成功。
-- [ ] 4.2 实现下载管理器：以 `ELECTRON_RUN_AS_NODE=1` 派生 Electron 执行 Playwright CLI，注入 `PLAYWRIGHT_BROWSERS_PATH`，解析进度、支持取消与重试、清理未完成目录。验证：单测用假子进程覆盖进度、取消、失败、重试、残留清理。
-- [ ] 4.3 复用下载进度窗口承载 Playwright 浏览器下载（解析不到百分比时显示不确定进度），并补 E2E 覆盖窗口渲染与取消。验证：`pnpm test:e2e` 对应 spec 通过。
-- [ ] 4.4 把「构建缺失 → 下载 → 以该引擎启动」串起来；下载取消或失败时不静默改用 Chromium。验证：手工取消与断网各一次，确认提示与引擎状态，且 Chromium 启动路径不受影响。
+- [x] 4.1 验证打包产物中 Playwright CLI 的可执行性：为 `playwright/cli.js` 与 `playwright-core` 配置 `asarUnpack`，在 `build:unpack` 产物中跑通一次 `install --dry-run` 或等价检查，并记录实际可行方式。验证：`pnpm --filter geekgeekrun-ui build:unpack` 后手工执行成功。（electron-builder.yml 已含 asarUnpack；build:unpack 后 `app.asar.unpacked/node_modules/playwright/cli.js` 可执行，`install --dry-run firefox` 正常输出安装位置。）
+- [x] 4.2 实现下载管理器：以 `ELECTRON_RUN_AS_NODE=1` 派生 Electron 执行 Playwright CLI，注入 `PLAYWRIGHT_BROWSERS_PATH`，解析进度、支持取消与重试、清理未完成目录。验证：单测用假子进程覆盖进度、取消、失败、重试、残留清理。（playwright-browser-downloader.ts + 11 项单测通过；覆盖进度、取消、失败、重试、残留清理。）
+- [x] 4.3 复用下载进度窗口承载 Playwright 浏览器下载（解析不到百分比时显示不确定进度），并补 E2E 覆盖窗口渲染与取消。验证：`pnpm test:e2e` 对应 spec 通过。（窗口支持 engine 参数与不确定进度；新增 e2e/playwright-browser-download.spec.ts，完成/取消 2 项通过。）
+- [x] 4.4 把「构建缺失 → 下载 → 以该引擎启动」串起来；下载取消或失败时不静默改用 Chromium。验证：手工取消与断网各一次，确认提示与引擎状态，且 Chromium 启动路径不受影响。（assistant IPC 下载成功后写入引擎偏好，`resolvePlaywrightBrowser` 随即可用；下载取消/失败抛错、不回落 Chromium。flow 自动拉起下载 UI 留组 5。）
 
 ## 5. 浏览器助手 UI 与文案
 

@@ -2,9 +2,11 @@ import { BrowserWindow, ipcMain } from 'electron'
 import { getAnyAvailablePuppeteerExecutable } from '../../flow/DOWNLOAD_DEPENDENCIES/utils/puppeteer-executable'
 import {
   getLastUsedAndAvailableBrowser,
-  saveLastUsedAndAvailableBrowserInfo
+  saveLastUsedAndAvailableBrowserInfo,
+  type BrowserInfo
 } from '../../flow/DOWNLOAD_DEPENDENCIES/utils/browser-history'
 import { openBrowserDownloadWindow } from '../open-browser-download-window'
+import { savePlaywrightBrowserEngine } from '../../flow/DOWNLOAD_DEPENDENCIES/utils/browser-lookup/engine-preference'
 
 const channels = {
   getPuppeteerExec: 'get-any-available-puppeteer-executable',
@@ -56,27 +58,38 @@ export function registerBrowserAssistantIpc(
 
   ipcMain.on(channels.saved, onSaved)
 
-  ipcMain.handle(channels.getPuppeteerExec, async (_: unknown, opts: { ignoreCached?: boolean; noSave?: boolean } = {}) => {
-    return await getAnyAvailablePuppeteerExecutable(opts)
-  })
+  ipcMain.handle(
+    channels.getPuppeteerExec,
+    async (_: unknown, opts: { ignoreCached?: boolean; noSave?: boolean } = {}) => {
+      return await getAnyAvailablePuppeteerExecutable(opts)
+    }
+  )
 
   ipcMain.handle(channels.getLastBrowser, async () => {
     return await getLastUsedAndAvailableBrowser()
   })
 
-  ipcMain.handle(channels.saveLastBrowser, async (_: unknown, payload: unknown) => {
+  ipcMain.handle(channels.saveLastBrowser, async (_: unknown, payload: BrowserInfo) => {
     return await saveLastUsedAndAvailableBrowserInfo(payload)
   })
 
-  ipcMain.handle(channels.downloadBrowser, async () => {
-    return await openBrowserDownloadWindow({
-      windowOption: {
-        parent: win,
-        modal: true,
-        show: true
+  ipcMain.handle(
+    channels.downloadBrowser,
+    async (_: unknown, options: { engine?: 'firefox' | 'webkit' } = {}) => {
+      const downloadedPath = await openBrowserDownloadWindow({
+        windowOption: {
+          parent: win,
+          modal: true,
+          show: true
+        },
+        engine: options.engine
+      })
+      if (options.engine) {
+        await savePlaywrightBrowserEngine(options.engine)
       }
-    })
-  })
+      return downloadedPath
+    }
+  )
 
   const registration: BrowserAssistantIpcResult = {
     unregister() {

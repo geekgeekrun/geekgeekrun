@@ -12,6 +12,17 @@ import {
 import { cacheDir } from '../constant'
 import { EXPECT_CHROMIUM_BUILD_ID } from '../../common/constant'
 import * as puppeteerManager from '@puppeteer/browsers'
+import {
+  PLAYWRIGHT_DOWNLOAD_ERROR,
+  PlaywrightBrowserDownloader,
+  PlaywrightBrowserDownloadError,
+  type ManagedBrowserEngine
+} from '../flow/DOWNLOAD_DEPENDENCIES/utils/playwright-browser-downloader'
+import { playwrightBrowsersPath } from '../flow/DOWNLOAD_DEPENDENCIES/utils/browser-lookup/playwright-path'
+
+export interface BrowserDownloadProgressWindowOptions {
+  engine?: ManagedBrowserEngine
+}
 
 export let browserDownloadProgressWindow: BrowserWindow | null = null
 
@@ -25,15 +36,16 @@ const registerHandleWithWindow = (
 }
 
 export function createBrowserDownloadProgressWindow(
-  opt?: Electron.BrowserWindowConstructorOptions
+  opt?: Electron.BrowserWindowConstructorOptions,
+  options: BrowserDownloadProgressWindowOptions = {}
 ): BrowserWindow {
   // Create the browser window.
   if (browserDownloadProgressWindow) {
     browserDownloadProgressWindow!.close()
   }
-  browserDownloadProgressWindow = new BrowserWindow({
+  const win = new BrowserWindow({
     width: 600,
-    height: 200,
+    height: 220,
     resizable: false,
     show: false,
     autoHideMenuBar: true,
@@ -43,25 +55,62 @@ export function createBrowserDownloadProgressWindow(
     },
     ...opt
   })
+  browserDownloadProgressWindow = win
 
-  browserDownloadProgressWindow.on('ready-to-show', () => {
-    browserDownloadProgressWindow!.show()
+  win.on('ready-to-show', () => {
+    win.show()
   })
 
+  const route = options.engine
+    ? `#/browserDownloadProgress?engine=${options.engine}`
+    : '#/browserDownloadProgress'
   // HMR for renderer base on electron-vite cli.
   // Load the remote URL for development or the local html file for production.
   if (process.env.NODE_ENV === 'development' && process.env['ELECTRON_RENDERER_URL']) {
-    browserDownloadProgressWindow.loadURL(
-      process.env['ELECTRON_RENDERER_URL'] + '#/browserDownloadProgress'
-    )
+    win.loadURL(process.env['ELECTRON_RENDERER_URL'] + route)
   } else {
-    browserDownloadProgressWindow.loadURL(
-      'file://' + path.join(__dirname, '../renderer/index.html') + '#/browserDownloadProgress'
-    )
+    win.loadURL('file://' + path.join(__dirname, '../renderer/index.html') + route)
   }
 
   let subProcessOfCheckAndDownloadDependencies: ChildProcess | null = null
-  registerHandleWithWindow(browserDownloadProgressWindow, 'setup-dependencies', async () => {
+  let playwrightDownloader: PlaywrightBrowserDownloader | null = null
+  let mockCancelled = false
+
+  const runMockPlaywrightDownload = async (engine: ManagedBrowserEngine): Promise<string> => {
+    mockCancelled = false
+    win.webContents.send('PLAYWRIGHT_DOWNLOAD_PROGRESS', { engine, percent: null })
+    for (const percent of [25, 50, 75, 100]) {
+      await new Promise((resolve) => setTimeout(resolve, 1000))
+      if (mockCancelled || win.isDestroyed()) {
+        throw new PlaywrightBrowserDownloadError(PLAYWRIGHT_DOWNLOAD_ERROR.USER_CANCELLED)
+      }
+      win.webContents.send('PLAYWRIGHT_DOWNLOAD_PROGRESS', { engine, percent })
+    }
+    return path.join(playwrightBrowsersPath, `mock-${engine}`, `${engine}.exe`)
+  }
+
+  registerHandleWithWindow(win, 'setup-dependencies', async () => {
+    const engine = options.engine
+    if (engine) {
+      if (playwrightDownloader) return
+      if (process.env.GEEKGEEKRUN_PLAYWRIGHT_DOWNLOAD_MOCK === '1') {
+        return await runMockPlaywrightDownload(engine)
+      }
+      playwrightDownloader = new PlaywrightBrowserDownloader({
+        onProgress: (percent) => {
+          win.webContents.send('PLAYWRIGHT_DOWNLOAD_PROGRESS', {
+            engine,
+            percent
+          })
+        }
+      })
+      try {
+        return await playwrightDownloader.download(engine)
+      } finally {
+        playwrightDownloader = null
+      }
+    }
+
     if (subProcessOfCheckAndDownloadDependencies) {
       return
     }
@@ -76,13 +125,12 @@ export function createBrowserDownloadProgressWindow(
     return new Promise((resolve, reject) => {
       let lastError: DownloadErrorPayload | null = null
       subProcessOfCheckAndDownloadDependencies!.on('message', (raw) => {
-        const data =
-          raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null
+        const data = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null
         if (!data) return
         switch (data.type) {
           case 'NEED_RESETUP_DEPENDENCIES':
           case 'PUPPETEER_DOWNLOAD_PROGRESS': {
-            browserDownloadProgressWindow?.webContents.send(String(data.type), data)
+            win.webContents.send(String(data.type), data)
             break
           }
           case 'PUPPETEER_DOWNLOAD_ENCOUNTER_ERROR': {
@@ -112,6 +160,9 @@ export function createBrowserDownloadProgressWindow(
   })
 
   const killHandler = async () => {
+    mockCancelled = true
+    playwrightDownloader?.cancel()
+    playwrightDownloader = null
     try {
       subProcessOfCheckAndDownloadDependencies?.kill()
     } catch {
@@ -120,12 +171,14 @@ export function createBrowserDownloadProgressWindow(
       subProcessOfCheckAndDownloadDependencies = null
     }
   }
-  browserDownloadProgressWindow.once('closed', () => {
+  win.once('closed', () => {
     killHandler()
   })
-  browserDownloadProgressWindow.once('closed', () => {
-    browserDownloadProgressWindow = null
+  win.once('closed', () => {
+    if (browserDownloadProgressWindow === win) {
+      browserDownloadProgressWindow = null
+    }
   })
 
-  return browserDownloadProgressWindow!
+  return win
 }
