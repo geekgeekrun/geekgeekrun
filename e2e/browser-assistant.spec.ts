@@ -7,9 +7,10 @@ import { resolveDetectableChromePath, readLastUsedBrowserRecord } from './fixtur
 /**
  * 浏览器助手（自动检测）E2E。
  *
- * 背景：应用自身的自动检测走 find-chrome-bin，它只认**用户经官方渠道安装的 Google
- * Chrome**（主版本 ≥ EXPECT_CHROMIUM_BUILD_ID 主版本 + 1），不认 Edge；但会优先读
- * 环境变量 CHROMIUM_EXECUTABLE_PATH。本用例即把该变量指向一个检测器认可的 Chrome，
+ * 背景：应用自身的自动检测按五级解析（运行时记录 → CfT 缓存 → 已验证清单 →
+ * find-chrome-bin → 降级清单）。find-chrome-bin 只认**用户经官方渠道安装的 Google
+ * Chrome**（主版本 ≥ EXPECT_CHROMIUM_BUILD_ID 主版本 + 1），并会优先读环境变量
+ * CHROMIUM_EXECUTABLE_PATH。本用例把该变量指向一个检测器认可的 Chrome，
  * 从而“驱动应用真实的浏览器自动检测”，而非硬塞路径。
  *
  * 为什么不用 Playwright 自带的 Chromium（resolveTestChromiumPath）：那是 Chrome for
@@ -19,7 +20,8 @@ import { resolveDetectableChromePath, readLastUsedBrowserRecord } from './fixtur
  * 详见 fixtures/browser-runtime.ts 的 resolveDetectableChromePath 注释。
  *
  * 首启时 BootstrapSplash 会调用 pre-enter-setting-ui → getAnyAvailablePuppeteerExecutable
- * → 命中 CHROMIUM_EXECUTABLE_PATH → saveLastUsedAndAvailableBrowserInfo 落盘。
+ * → 解析到可用浏览器（未命中已验证清单时由 find-chrome-bin 读 CHROMIUM_EXECUTABLE_PATH）
+ * → saveLastUsedAndAvailableBrowserInfo 落盘。
  * 断言该 last-used-browser-record 被正确写入，即证明浏览器助手的“自动检测 + 持久化”
  * 端到端可用。
  *
@@ -36,8 +38,10 @@ test.describe('浏览器助手：自动检测', () => {
 
   test('首启自动检测到可用浏览器并持久化 last-used-browser-record', async () => {
     const runtimeDir = createIsolatedRuntimeDir()
-    // 关键：用应用自身的浏览器解析逻辑（find-chrome-bin 读 CHROMIUM_EXECUTABLE_PATH）
-    const app = await launchApp(runtimeDir, { CHROMIUM_EXECUTABLE_PATH: chromePath! })
+    // 关键：用应用自身的浏览器解析逻辑；未命中已验证清单时由 find-chrome-bin 读该环境变量
+    const app = await launchApp(runtimeDir, {
+      CHROMIUM_EXECUTABLE_PATH: chromePath!
+    })
     try {
       const recordPath = path.join(runtimeDir, 'storage', 'last-used-browser-record')
       await expect
@@ -49,8 +53,9 @@ test.describe('浏览器助手：自动检测', () => {
 
       const record = readLastUsedBrowserRecord(runtimeDir)
       expect(record?.executablePath).toBe(chromePath)
-      // CONFIG_VERSION 必须为 2，否则应用读回时会判为失效并删除
-      expect(record?.version).toBe('2')
+      // CONFIG_VERSION 必须为 3，否则应用读回时会判为失效并删除
+      expect(record?.version).toBe('3')
+      expect(record?.engine).toBe('chromium')
     } finally {
       await closeApp(app)
       try {

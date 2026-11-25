@@ -9,13 +9,21 @@ import {
 import gtag from '../../../../utils/gtag'
 import { EXPECT_CHROMIUM_BUILD_ID } from '../../../../../common/constant'
 import { cacheDir } from '../../../../constant'
+import { BROWSER_CANDIDATES } from '../browser-lookup/registry'
+import { findUsableWindowsBrowsers } from '../browser-lookup/paths'
+import type { ChromiumResolverDeps } from '../browser-lookup/resolve-chromium'
+import { resolveChromiumBrowserWithDeps } from '../browser-lookup/resolve-chromium'
+import { getPlaywrightBrowserEngine } from '../browser-lookup/engine-preference'
+import { applyPlaywrightBrowsersPathEnv } from '../browser-lookup/playwright-path'
+import type { PlaywrightBrowserResolution } from '../browser-lookup/resolve-playwright'
+import { resolvePlaywrightBrowserWithDeps } from '../browser-lookup/resolve-playwright'
+import { getManagedBrowserExecutablePath } from '@geekgeekrun/utils/playwright/managed-browser.mjs'
 
 const getPuppeteerManagerModule = async () => {
   const puppeteerManager = await import('@puppeteer/browsers')
 
   return puppeteerManager
 }
-
 
 const getExpectCachedPuppeteerExecutable = async (): Promise<BrowserInfo> => {
   const puppeteerManager = await getPuppeteerManagerModule()
@@ -33,7 +41,9 @@ const getExpectCachedPuppeteerExecutable = async (): Promise<BrowserInfo> => {
     EXPECT_CHROMIUM_BUILD_ID
   return {
     executablePath,
-    browser
+    browser,
+    engine: 'chromium',
+    compatibility: 'managed'
   }
 }
 
@@ -83,51 +93,8 @@ export const checkAndDownloadPuppeteerExecutable = async (
       })
     ).find((it) => it.buildId === EXPECT_CHROMIUM_BUILD_ID)!
   }
-  // await saveLastUsedAndAvailableBrowserInfo({
-  //   executablePath: installedBrowser.executablePath,
-  //   browser:
-  //     installedBrowser.browser[0].toUpperCase() +
-  //     installedBrowser.browser.slice(1) +
-  //     ' ' +
-  //     EXPECT_CHROMIUM_BUILD_ID
-  // })
 
   return installedBrowser
-}
-
-export const getAnyAvailablePuppeteerExecutable = async ({
-  ignoreCached = false,
-  noSave = false
-}: {
-  ignoreCached?: boolean
-  noSave?: boolean
-} = {}): Promise<BrowserInfo | null> => {
-  if (!ignoreCached) {
-    const lastUsedOne = await getLastUsedAndAvailableBrowser()
-    if (lastUsedOne) {
-      return lastUsedOne
-    }
-  }
-  // find existed browser - the fallback one
-  if (await checkCachedPuppeteerExecutable()) {
-    const cachedOne = await getExpectCachedPuppeteerExecutable()
-    !noSave && (await saveLastUsedAndAvailableBrowserInfo(cachedOne))
-
-    return cachedOne
-  }
-  // find existed browser - the one maybe actively installed by user or ship with os like Edge on windows
-  try {
-    const existedOne = await findAndLocateUserInstalledChromiumExecutableSync()
-    !noSave && (await saveLastUsedAndAvailableBrowserInfo(existedOne))
-    // save its path
-    return existedOne
-  } catch (err) {
-    console.error(err)
-    console.log('no existed browser path found')
-  }
-  // if no one available, then return null and remove last used browser
-  await removeLastUsedAndAvailableBrowserPath()
-  return null
 }
 
 export async function findAndLocateUserInstalledChromiumExecutableSync(): Promise<BrowserInfo> {
@@ -142,6 +109,49 @@ export async function findAndLocateUserInstalledChromiumExecutableSync(): Promis
   }
   return {
     executablePath: targetBrowser.executablePath,
-    browser: targetBrowser.browser
+    browser: targetBrowser.browser,
+    engine: 'chromium',
+    compatibility: 'verified'
   }
 }
+
+const verifiedCandidates = BROWSER_CANDIDATES.filter((candidate) => candidate.tier === 'verified')
+const degradedCandidates = BROWSER_CANDIDATES.filter((candidate) => candidate.tier === 'degraded')
+
+const chromiumResolverDeps: ChromiumResolverDeps = {
+  getRecord: getLastUsedAndAvailableBrowser,
+  getCached: async () => {
+    if (!(await checkCachedPuppeteerExecutable())) return null
+    return await getExpectCachedPuppeteerExecutable()
+  },
+  getVerified: async () => findUsableWindowsBrowsers({ candidates: verifiedCandidates }),
+  getChromeBin: async () => {
+    try {
+      return await findAndLocateUserInstalledChromiumExecutableSync()
+    } catch {
+      return null
+    }
+  },
+  getDegraded: async () => findUsableWindowsBrowsers({ candidates: degradedCandidates }),
+  saveRecord: saveLastUsedAndAvailableBrowserInfo,
+  removeRecord: removeLastUsedAndAvailableBrowserPath
+}
+
+export async function resolveChromiumBrowser(
+  options: { ignoreCached?: boolean; noSave?: boolean } = {}
+): Promise<BrowserInfo | null> {
+  return resolveChromiumBrowserWithDeps(options, chromiumResolverDeps)
+}
+
+export async function resolvePlaywrightBrowser(): Promise<PlaywrightBrowserResolution> {
+  applyPlaywrightBrowsersPathEnv()
+  return resolvePlaywrightBrowserWithDeps({
+    getEngine: getPlaywrightBrowserEngine,
+    resolveChromium: () => resolveChromiumBrowser(),
+    getManagedExecutablePath: async (engine) => getManagedBrowserExecutablePath(engine)
+  })
+}
+
+export const getAnyAvailablePuppeteerExecutable = async (
+  options: { ignoreCached?: boolean; noSave?: boolean } = {}
+): Promise<BrowserInfo | null> => resolveChromiumBrowser(options)

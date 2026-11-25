@@ -85,9 +85,10 @@ function readExpectChromiumMajorVersion(): number {
 }
 
 /**
- * 写入 <runtimeDir>/storage/last-used-browser-record（三行：可执行路径 / 展示名 /
- * CONFIG_VERSION=2），格式见 packages/ui/src/main/flow/DOWNLOAD_DEPENDENCIES/utils/
- * browser-history.ts。用于让自动开聊直接拿到浏览器、跳过版本门槛与助手窗口，
+ * 写入 <runtimeDir>/storage/last-used-browser-record（五行：可执行路径 / 展示名 /
+ * CONFIG_VERSION=3 / 引擎 / 兼容等级），格式见
+ * packages/ui/src/main/flow/DOWNLOAD_DEPENDENCIES/utils/browser-history.ts。
+ * 用于让自动开聊直接拿到浏览器、跳过版本门槛与助手窗口，
  * 使 start/stop 用例聚焦于生命周期而非浏览器解析。
  */
 export function seedLastUsedBrowserRecord(
@@ -97,20 +98,27 @@ export function seedLastUsedBrowserRecord(
 ): void {
   const dir = path.join(runtimeDir, 'storage')
   fs.mkdirSync(dir, { recursive: true })
-  fs.writeFileSync(path.join(dir, 'last-used-browser-record'), `${executablePath}\n${label}\n2`)
+  fs.writeFileSync(
+    path.join(dir, 'last-used-browser-record'),
+    `${executablePath}\n${label}\n3\nchromium\nuser-specified`
+  )
 }
 
 /** 读取并解析 last-used-browser-record；不存在返回 null。 */
-export function readLastUsedBrowserRecord(
-  runtimeDir: string
-): { executablePath: string; browser: string; version: string } | null {
+export function readLastUsedBrowserRecord(runtimeDir: string): {
+  executablePath: string
+  browser: string
+  version: string
+  engine: string
+  compatibility: string
+} | null {
   const p = path.join(runtimeDir, 'storage', 'last-used-browser-record')
   if (!fs.existsSync(p)) return null
-  const [executablePath, browser, version] = fs
+  const [executablePath, browser, version, engine, compatibility] = fs
     .readFileSync(p, 'utf-8')
     .split('\n')
     .map((s) => s.trim())
-  return { executablePath, browser, version }
+  return { executablePath, browser, version, engine, compatibility }
 }
 
 /** 写入 <runtimeDir>/storage/boss-cookies.json。 */

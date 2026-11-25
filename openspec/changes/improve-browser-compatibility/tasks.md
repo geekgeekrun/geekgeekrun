@@ -8,15 +8,15 @@
 - [x] 1.2 实现逐段数值版本比较（缺失段按 0，拒绝非数字）并覆盖边界用例：等于门槛、高于门槛、低于门槛、`144` 对 `144.0.0.0`、空值与非法值。验证：对应 `*.test.ts` 全绿。（已实现 version.ts / version.test.ts；devbox 12 项通过。）
 - [x] 1.3 实现 Windows 批量版本探测：一次 `powershell.exe -NoProfile -NonInteractive` 读取候选 `VersionInfo.ProductVersion`，候选路径经环境变量以 JSON 传入，5 秒超时；不可读/超时返回空映射。验证：单测注入假执行器，覆盖正常、部分缺失、超时、脚本报错四种情况。（已实现 probe.ts / probe.test.ts；devbox 8 项通过；真实 PowerShell 探测验证通过。）
 - [x] 1.4 实现候选路径枚举：用户级路径在前、系统级在后，合并 `App Paths` 注册表补充项，去重并保留顺序；只保留存在且版本达门槛的候选。验证：单测断言顺序、去重、门槛过滤与注册表读取失败时的降级。（已实现 paths.ts / paths.test.ts；devbox 9 项通过；真实探测命中 Chrome 158 / Edge 158。）
-- [ ] 1.5 在真实 Windows 环境核对 360 安全浏览器、360 极速浏览器 X、夸克的安装路径与注册表键名，修正登记表并记录实测结果。验证：在装有对应浏览器的机器上执行探测脚本，输出正确名称与版本。（2026-11-25 探测：devbox 仅 Chrome 158 / Edge 158；本机仅 Chrome/Edge，外加一个指向不存在文件的夸克注册表项；未安装 360/夸克，实机核对待有对应浏览器的机器。）
+- [ ] 1.5 在真实 Windows 环境核对 360 安全浏览器、360 极速浏览器 X、夸克的安装路径与注册表键名，修正登记表并记录实测结果。验证：在装有对应浏览器的机器上执行探测脚本，输出正确名称与版本。（TODO，待有对应浏览器的机器：核对 360 安全、360 极速 X、夸克、Opera、Yandex 的标准安装路径与 App Paths 键。2026-11-25 探测：devbox 仅 Chrome 158 / Edge 158；本机仅 Chrome/Edge，外加一个指向不存在文件的夸克注册表项；均未安装 360/夸克。）
 
 ## 2. 解析流水线与记录 v3
 
-- [ ] 2.1 实现 `resolveChromiumBrowser()` 五级流水线（记录 → CfT 缓存 → 已验证清单 → `find-chrome-bin` → 降级清单 → `null`），依赖以参数注入以便单测。验证：单测覆盖每一级命中、级别顺序、单级失败不影响后续、全落空返回 `null`。
-- [ ] 2.2 把 `last-used-browser-record` 升级为 5 行（路径、显示名、记录版本、引擎、兼容等级），读取时校验路径存在、版本 ≥ 3、引擎合法；不合法即删除并继续。验证：单测覆盖 v2 记录失效、路径缺失、损坏内容、合法 v3。
-- [ ] 2.3 新增引擎偏好存储 `~/.geekgeekrun/storage/playwright-browser-engine`（单行，默认 `chromium`），非法值回落默认。验证：单测覆盖读、写、缺省、非法值。
-- [ ] 2.4 实现 `resolvePlaywrightBrowser()`：`chromium` 委托 `resolveChromiumBrowser()`；`firefox` / `webkit` 计算 Playwright 自管构建路径，缺失返回 `needsDownload`。验证：单测覆盖三种引擎与「构建缺失」分支。
-- [ ] 2.5 保留 `getAnyAvailablePuppeteerExecutable()` 作为兼容包装（内部走 `resolveChromiumBrowser()`），并让现有浏览器助手 IPC 单测继续通过。验证：`pnpm vitest run` 相关用例全绿。
+- [x] 2.1 实现 `resolveChromiumBrowser()` 五级流水线（记录 → CfT 缓存 → 已验证清单 → `find-chrome-bin` → 降级清单 → `null`），依赖以参数注入以便单测。验证：单测覆盖每一级命中、级别顺序、单级失败不影响后续、全落空返回 `null`。（已实现 browser-lookup/resolve-chromium.ts；10 项通过。）
+- [x] 2.2 把 `last-used-browser-record` 升级为 5 行（路径、显示名、记录版本、引擎、兼容等级），读取时校验路径存在、版本 ≥ 3、引擎合法；不合法即删除并继续。验证：单测覆盖 v2 记录失效、路径缺失、损坏内容、合法 v3。（browser-history.ts + 8 项测试通过；E2E fixture 与 spec 同步为 5 行/版本 3。）
+- [x] 2.3 新增引擎偏好存储 `~/.geekgeekrun/storage/playwright-browser-engine`（单行，默认 `chromium`），非法值回落默认。验证：单测覆盖读、写、缺省、非法值。（engine-preference.ts + 4 项测试通过。）
+- [x] 2.4 实现 `resolvePlaywrightBrowser()`：`chromium` 委托 `resolveChromiumBrowser()`；`firefox` / `webkit` 计算 Playwright 自管构建路径，缺失返回 `needsDownload`。验证：单测覆盖三种引擎与「构建缺失」分支。（resolve-playwright.ts + 7 项通过；托管路径辅助在 packages/utils/playwright/managed-browser.mjs，4 项通过。）
+- [x] 2.5 保留 `getAnyAvailablePuppeteerExecutable()` 作为兼容包装（内部走 `resolveChromiumBrowser()`），并让现有浏览器助手 IPC 单测继续通过。验证：`pnpm vitest run` 相关用例全绿。（已改为包装；assistant-ipc.test.ts 24 项通过。）
 
 ## 3. Playwright 基座与引擎接入
 

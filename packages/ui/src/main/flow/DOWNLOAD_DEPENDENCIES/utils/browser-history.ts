@@ -2,13 +2,30 @@ import * as path from 'path'
 import { getRuntimeFolderPath } from '@geekgeekrun/utils/runtime-dir.mjs'
 import * as fs from 'fs'
 import * as fsPromise from 'fs/promises'
+import type { BrowserCompatibility, BrowserEngine } from './browser-lookup/types'
 
 export interface BrowserInfo {
   browser: string
   executablePath: string
+  engine?: BrowserEngine
+  compatibility?: BrowserCompatibility
 }
 
-const CONFIG_VERSION = 2
+const CONFIG_VERSION = 3
+
+const BROWSER_ENGINES: BrowserEngine[] = ['chromium', 'firefox', 'webkit']
+const BROWSER_COMPATIBILITIES: BrowserCompatibility[] = [
+  'verified',
+  'degraded',
+  'managed',
+  'user-specified'
+]
+
+const isBrowserEngine = (value: string | undefined): value is BrowserEngine =>
+  Boolean(value && BROWSER_ENGINES.includes(value as BrowserEngine))
+
+const isBrowserCompatibility = (value: string | undefined): value is BrowserCompatibility =>
+  Boolean(value && BROWSER_COMPATIBILITIES.includes(value as BrowserCompatibility))
 
 const runtimeFolderPath = getRuntimeFolderPath()
 export const lastUsedBrowserRecordFilePath = path.join(
@@ -30,19 +47,24 @@ export const getLastUsedAndAvailableBrowser = async (): Promise<BrowserInfo | nu
   }
   try {
     const fileContent = (await fsPromise.readFile(lastUsedBrowserRecordFilePath)).toString()
-    const [path, browser, configVersion] = fileContent.split('\n').map((it) => it.trim())
+    const [executablePath, browser, configVersion, engine, compatibility] = fileContent
+      .split('\n')
+      .map((it) => it.trim())
     if (
-      !path ||
-      !fs.existsSync(path) ||
+      !executablePath ||
+      !fs.existsSync(executablePath) ||
       !Number(configVersion) ||
-      Number(configVersion) < CONFIG_VERSION
+      Number(configVersion) < CONFIG_VERSION ||
+      !isBrowserEngine(engine)
     ) {
       await removeLastUsedAndAvailableBrowserPath()
       return null
     }
     return {
-      executablePath: path,
-      browser
+      executablePath,
+      browser,
+      engine,
+      compatibility: isBrowserCompatibility(compatibility) ? compatibility : 'user-specified'
     }
   } catch {
     await removeLastUsedAndAvailableBrowserPath()
@@ -52,12 +74,14 @@ export const getLastUsedAndAvailableBrowser = async (): Promise<BrowserInfo | nu
 
 export const saveLastUsedAndAvailableBrowserInfo = async (browserInfo: BrowserInfo) => {
   try {
-    if (!fs.existsSync(runtimeFolderPath)) {
-      await fsPromise.mkdir(runtimeFolderPath)
-    }
+    const engine = browserInfo.engine ?? 'chromium'
+    const compatibility = browserInfo.compatibility ?? 'user-specified'
+    await fsPromise.mkdir(path.dirname(lastUsedBrowserRecordFilePath), { recursive: true })
     await fsPromise.writeFile(
       lastUsedBrowserRecordFilePath,
-      [browserInfo.executablePath, browserInfo.browser, CONFIG_VERSION].join('\n')
+      [browserInfo.executablePath, browserInfo.browser, CONFIG_VERSION, engine, compatibility].join(
+        '\n'
+      )
     )
   } catch {
     console.warn('lastUsedBrowserRecordFile write error')
