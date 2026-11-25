@@ -26,8 +26,15 @@
       —— predicate 本身兼容；修正 `page.off` 为 `page.off(event, handler)`，否则滚动翻页时抛 listener TypeError。
 - [x] 3.3 cookie/localStorage：改用 `context.addCookies(toPlaywrightCookieList(...))` 与 `utils/playwright/local-storage.mjs`；删除 `page.setCookie` 与 `utils/puppeteer/local-storage.mjs` 消费。
       —— 已替换；`utils/puppeteer/` 已删除。
-- [ ] 3.4 列表与详情读取：`page.evaluate` 的 `__vue__` 读取改为 JSON 白名单字段；取不到时按原「无候选/信息不足」路径处理。
-      —— **部分**：现有读取返回的是 mock/真实页面的普通数据对象，Playwright JSON 序列化通过；未逐字段收窄为白名单。留待后续按真实 BOSS 字段差异收窄。
+- [x] 3.4 列表与详情读取：`page.evaluate` 的 `__vue__` 读取改为 JSON 白名单字段；取不到时按原「无候选/信息不足」路径处理。
+      —— 新增 `job-page-readers.mjs`：列表 9 字段、`currentJob` 7 字段、详情
+      `jobInfo` 28 / `bossInfo` 10 / `brandComInfo` 12 字段；页面函数只返回普通对象，
+      未使用字段、`__ob__`、函数不带出。详情缺失时跳过当前职位并阻止同一 id 重试；
+      移除未使用的 `expectList` 整对象读取；剩余 `__vue__` 读取只返回 DOM handle、字符串或布尔值。
+      6 条 reader 单测；mock AI + regex E2E 8 条通过（6.8m）。
+      2026-11-25 21:40–21:42 真实 BOSS run 54（dist-e2e2 白名单构建）复核：3 个详情（1 开聊、2 标记），
+      页面读取与落库无序列化错误，mark/chat 记录正常。注：`job_info_change_log` 的完整字段来自
+      详情 API response hook（SqlitePlugin），不经过 `page.evaluate`，与本次白名单无关。
 - [x] 3.5 点击与输入：`page.$` / `ElementHandle.click` / `type` / `page.click(selector)` 改为 Playwright locator/元素 API；保留滚动进入视口与 30s 超时修复。
       —— 复用 Playwright 兼容的 ElementHandle API；修正 `recommendJobListElProxy.$$` 为相对选择器 `li.job-card-box`。
 - [x] 3.6 开聊、标记不合适、AI 判定、缓存读写的调用顺序与重试语义不变；只替换页面操作与等待实现。
@@ -62,8 +69,13 @@
       `worker-exited code=1 reason=USER_STOPPED（用户主动停止，source=synthesized, restarting=false）`。
       退出原因已取证。受控运行只新增一条 15 职位列表判定，无详情/开聊/标记数据；API 直启曾因
       runtime 替换成开发版 electron 崩溃（run 49，无业务数据），不影响本轮结论。
-- [ ] 5.5 真实 BOSS 多轮/重启场景：确认浏览器进程不累积、SIGKILL/失联收尾正常、反检测未被拦截。
-      —— 未执行：需要真实 BOSS 多轮运行。
+- [x] 5.5 真实 BOSS 多轮/重启场景：确认浏览器进程不累积、SIGKILL/失联收尾正常、反检测未被拦截。
+      —— 2026-11-25 21:18–21:23 在修复后的新构建上完成：
+      多轮 A/B（run 51/52）首批评判时各有 9 个 chrome 子进程，stop 后均为 USER_STOPPED 且进程树清空；
+      浏览器重启：强制结束 browser main 22608，worker 存活并拉起新 browser main 7368，旧树退出；
+      SIGKILL：强制结束 worker 63264，daemon 广播 code=4294967295 / UNREPORTED_CRASH / restarting=true，
+      新 worker 3304 与 browser main 68092 起来，旧 browser 7368 已退出；最终 stop 为 USER_STOPPED、
+      restarting=false，无浏览器累积。各轮 login-status-check 均 fulfilled、列表判定正常，反检测未被拦截。
 
 ## 6. 清理与规范
 
@@ -78,7 +90,8 @@
 - [x] 6.5 运行 `pnpm verify`、`pnpm verify:typecheck-ratchet`、`openspec validate migrate-auto-chat-to-playwright --strict`。
       —— `pnpm verify` 通过，typecheck 100/100，validate 通过。
 - [x] 6.6 回填实际做法与偏离原因；若实现改变设计，同步修订 `design.md` 并重新校验。
-      —— `design.md` 增加「Implementation Notes」：基座搬家、executablePath、选择器/mouse.wheel/page.off/XPath 差异、3.4 的保留项。
+      —— `design.md` 增加「Implementation Notes」：基座搬家、executablePath、选择器/mouse.wheel/page.off/XPath 差异，
+      以及 3.4 的 `__vue__` 白名单收窄（2026-11-25 完成）。
 
 ## 7. 真实运行回归修复
 
@@ -88,6 +101,6 @@
       —— `llm-job-filter-cache.mjs` 新增 `splitIntoBatches` 与 `batchSize`；5 条分批/缓存混合/单批失败单测通过；mock 验证服务同步 15 条批大小。
 - [x] 7.3 mock 多页 E2E：25 条职位、前两页全不匹配、目标在第 3 页；断言列表判定至少 3 批且单批不超过页大小。
       —— `e2e/mock-auto-chat-ai.spec.ts` 新增用例；两条 AI 用例在最终构建上通过（30.4s / 50.5s）。
-- [ ] 7.4 修复后重跑 5.4 与 5.5。
+- [x] 7.4 修复后重跑 5.4 与 5.5。
       —— 5.4 已于 2026-11-23 01:19–01:31 在新构建上跑通，2026-11-25 受控停止补证
-      `USER_STOPPED`；5.5 多轮/重启/失联收尾尚未执行。
+      `USER_STOPPED`；5.5 多轮/浏览器重启/SIGKILL 于 2026-11-25 21:18–21:23 验证通过。

@@ -77,6 +77,16 @@ import {
   classifyJobListWithCache
 } from './llm-job-filter-cache.mjs'
 import { createNextJobListPageWaiter } from './job-list-page-waiter.mjs'
+import {
+  JOB_CURRENT_ITEM_FIELDS,
+  JOB_DETAIL_BOSS_INFO_FIELDS,
+  JOB_DETAIL_BRAND_COM_INFO_FIELDS,
+  JOB_DETAIL_JOB_INFO_FIELDS,
+  JOB_LIST_ITEM_FIELDS,
+  readCurrentJobFromPage,
+  readJobDetailFromPage,
+  readJobListFromPage
+} from './job-page-readers.mjs'
 import { createSimulationProgressReporter } from './simulation-progress.mjs'
 import {
   NOT_SUIT_CONDITION_REASON_MAP,
@@ -1091,7 +1101,6 @@ async function toRecommendPage (hooks) {
       combineRecommendJobFilterType === CombineRecommendJobFilterType.STATIC_COMBINE
         ? formatStaticCombineFilters(staticCombineRecommendJobFilterConditions)
           : combineFiltersWithConstraintsGenerator(anyCombineRecommendJobFilter)
-    let expectJobList
     let filterConditionIndex = -1
     iterateFilterCondition: for (
       const filterCondition of filterConditions
@@ -1136,7 +1145,6 @@ async function toRecommendPage (hooks) {
           sleep(4000)
           continue iterateFilterCondition
         }
-        expectJobList = await page.evaluate(`document.querySelector('.c-expect-select')?.__vue__?.expectList`)
         if (onPageCurrentSourceIndex === currentSourceIndex) {
           // first navigation and can immediately start chat (recommend job)
         } else {
@@ -1185,7 +1193,7 @@ async function toRecommendPage (hooks) {
               }
               let jobListData = []
               async function updateJobListData () {
-                jobListData = await page.evaluate(`document.querySelector('.page-jobs-main')?.__vue__?.jobList`)
+                jobListData = await page.evaluate(readJobListFromPage, JOB_LIST_ITEM_FIELDS)
                 // due to city can get from list immediately
                 // so just set those job which city is not suit to blockJobNotSuit
                 // to skip view detail
@@ -1447,8 +1455,30 @@ async function toRecommendPage (hooks) {
                     tag: 'afterJobDetailFetched',
                     hooks
                   })
-                  targetJobData = await page.evaluate('document.querySelector(".job-detail-box").__vue__.data')
-                  selectedJobData = await page.evaluate('document.querySelector(".page-jobs-main").__vue__.currentJob')
+                  targetJobData = await page.evaluate(readJobDetailFromPage, {
+                    jobInfo: JOB_DETAIL_JOB_INFO_FIELDS,
+                    bossInfo: JOB_DETAIL_BOSS_INFO_FIELDS,
+                    brandComInfo: JOB_DETAIL_BRAND_COM_INFO_FIELDS
+                  })
+                  selectedJobData = await page.evaluate(
+                    readCurrentJobFromPage,
+                    JOB_CURRENT_ITEM_FIELDS
+                  )
+                  if (!targetJobData?.jobInfo?.encryptId || !selectedJobData) {
+                    // 详情页没加载出可用的白名单数据：按「无候选/信息不足」跳过，
+                    // 不把空对象送进持久化，也不让同一职位无限重试。
+                    const skippedJobId =
+                      jobListData[tempTargetJobIndexToCheckDetail]?.encryptJobId
+                    console.log(
+                      `[job-detail] 详情数据不完整，跳过：${skippedJobId ?? 'unknown'}`
+                    )
+                    if (!skippedJobId) {
+                      throw new Error('CANNOT_READ_JOB_DETAIL')
+                    }
+                    blockJobNotSuit.add(skippedJobId)
+                    llmListSkippedJobIds.add(skippedJobId)
+                    continue continueFind
+                  }
                   // save the job detail info
                   await hooks.jobDetailIsGetFromRecommendList?.promise(targetJobData)
 

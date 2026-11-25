@@ -115,3 +115,10 @@
   - 回归测试：`job-list-page-waiter.test.mjs` 5 条；`llm-job-filter-cache.test.mjs`
     新增分批/缓存混合/单批失败 5 条；`mock-auto-chat-ai.spec.ts` 多页用例
     （25 条 / 3 页，断言列表判定至少 3 批且单批不超过页大小）。
+- **3.4 完成（2026-11-25）**：新增 `job-page-readers.mjs`，页面函数按显式字段白名单
+  返回普通对象：列表 9 字段、`currentJob` 7 字段、详情 `jobInfo` 28 / `bossInfo` 10 /
+  `brandComInfo` 12 字段。`__ob__`、函数、未使用字段不再跨 `page.evaluate`；详情取不到
+  时跳过当前职位并阻止同一 id 重试。剩余 `__vue__` 读取只返回 DOM handle、字符串或
+  布尔值，不涉及对象序列化。补 6 条 reader 单测，mock E2E 覆盖列表/详情读取。
+  2026-11-25 真实 BOSS 复核（run 54）处理 3 个详情、1 开聊、2 标记无异常。注意详情 API response
+  hook 也会把完整 `zpData` 写入 `job_info_change_log`；它不经过 `page.evaluate`，与页面白名单无关。
