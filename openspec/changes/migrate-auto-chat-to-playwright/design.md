@@ -102,3 +102,16 @@
   JSON 序列化通过；尚未逐字段收窄为白名单（tasks 3.4 保留未勾选）。
 - **依赖清理**：auto-chat 包移除 `puppeteer`/`puppeteer-extra`/anonymize-ua；
   laodeng 的 puppeteer peer 改为可选；`@puppeteer/browsers` 仍保留用于浏览器下载。
+- **真实运行回归（2026-11-23）**：
+  - 旧代码 `page.off(reqHandler)` 在 Puppeteer 下是空操作，`request` 监听器整轮保留；
+    迁移时改为 Playwright 要求的 `page.off('request', reqHandler)` 后监听器真的被移除，
+    第二页之后不再等待 `joblist` 响应，列表从 30 条一路滚到 385 条。现改为每页创建
+    `job-list-page-waiter.mjs` 的 waiter，拿到该页响应后释放；连续 30 秒没有新页请求
+    抛 `JOB_LIST_NEXT_PAGE_TIMEOUT`，禁止无等待滚到底部。
+  - 列表阶段 AI 判定新增 15 条/批的分批请求。344 条一次性请求会超过
+    `explanationMaxTokens`（推理模型的思考 token 也计入），表现为缺少
+    match/mismatch/unknown 数组或没有可解析 JSON。分批后每批独立重试、按原下标
+    合并决策、逐批回写缓存。
+  - 回归测试：`job-list-page-waiter.test.mjs` 5 条；`llm-job-filter-cache.test.mjs`
+    新增分批/缓存混合/单批失败 5 条；`mock-auto-chat-ai.spec.ts` 多页用例
+    （25 条 / 3 页，断言列表判定至少 3 批且单批不超过页大小）。

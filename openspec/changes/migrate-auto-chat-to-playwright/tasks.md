@@ -52,8 +52,16 @@
       —— Lines 85.54%；`utils/playwright/init-browser.mjs` 作为真实浏览器装配加入排除项（交 E2E），门槛通过。
 - [x] 5.3 `pnpm --filter geekgeekrun-ui build:unpack` 后跑目标 E2E：mock 开聊、mock 负向、run-stop-lifecycle 自动开聊两条；全绿。
       —— mock 开聊 6、负向 9、组合 1、生命周期 2，共 18 条通过。
-- [ ] 5.4 真实 BOSS 同配置跑一轮：对照 1.1 基线的职位处理、开聊、标记、落库条数与退出原因；差异逐条归因。
-      —— 未执行：需要真实 BOSS 账号。
+- [x] 5.4 真实 BOSS 同配置跑一轮：对照 1.1 基线的职位处理、开聊、标记、落库条数与退出原因；差异逐条归因。
+      —— 2026-11-23 01:19–01:31 用修复后的新构建跑一轮：34 个职位、16 次开聊、17 个标记、33 条 AI 匹配、1 次运行；
+      列表判定 19 批、73 个职位，最大单批 15，未出现 344 条大批；无 LLM JSON 错误/超时/messageBox，
+      `error.log` 无新增、Windows 事件日志无崩溃。数量差异归因为本轮在 33 个详情后停止、候选池不同，
+      非迁移回归（此前 00:12–00:22 的旧构建运行曾因 344 条单批失败，已由第 7 组修复）。
+      2026-11-25 21:14 受控停止补证：从界面启动 run 50，首批评判后调用
+      `POST /api/tasks/geekAutoStartWithBossMain/stop`；daemon 广播
+      `worker-exited code=1 reason=USER_STOPPED（用户主动停止，source=synthesized, restarting=false）`。
+      退出原因已取证。受控运行只新增一条 15 职位列表判定，无详情/开聊/标记数据；API 直启曾因
+      runtime 替换成开发版 electron 崩溃（run 49，无业务数据），不影响本轮结论。
 - [ ] 5.5 真实 BOSS 多轮/重启场景：确认浏览器进程不累积、SIGKILL/失联收尾正常、反检测未被拦截。
       —— 未执行：需要真实 BOSS 多轮运行。
 
@@ -71,3 +79,15 @@
       —— `pnpm verify` 通过，typecheck 100/100，validate 通过。
 - [x] 6.6 回填实际做法与偏离原因；若实现改变设计，同步修订 `design.md` 并重新校验。
       —— `design.md` 增加「Implementation Notes」：基座搬家、executablePath、选择器/mouse.wheel/page.off/XPath 差异、3.4 的保留项。
+
+## 7. 真实运行回归修复
+
+- [x] 7.1 列表翻页逐页等待：每页注册/注销 `joblist` request/response waiter；连续滚动超过 60 秒仍无新页请求时报错，禁止无等待滚到底部。
+      —— `job-list-page-waiter.mjs` 承接生命周期；`index.mjs` 每页创建、`finally` 释放；5 条 fake EventEmitter 单测通过。
+- [x] 7.2 列表 AI 判定分批：未分析职位按 15 条/批拆分请求，决策按原下标合并，缓存逐批回写。
+      —— `llm-job-filter-cache.mjs` 新增 `splitIntoBatches` 与 `batchSize`；5 条分批/缓存混合/单批失败单测通过；mock 验证服务同步 15 条批大小。
+- [x] 7.3 mock 多页 E2E：25 条职位、前两页全不匹配、目标在第 3 页；断言列表判定至少 3 批且单批不超过页大小。
+      —— `e2e/mock-auto-chat-ai.spec.ts` 新增用例；两条 AI 用例在最终构建上通过（30.4s / 50.5s）。
+- [ ] 7.4 修复后重跑 5.4 与 5.5。
+      —— 5.4 已于 2026-11-23 01:19–01:31 在新构建上跑通，2026-11-25 受控停止补证
+      `USER_STOPPED`；5.5 多轮/重启/失联收尾尚未执行。

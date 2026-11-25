@@ -15,6 +15,7 @@ import {
   createAiFilterVerificationCacheClient
 } from '../../geek-auto-start-chat-with-boss/ai-filter-verification-cache.mjs'
 import {
+  DEFAULT_LLM_LIST_BATCH_SIZE,
   classifyJobDetailWithCache,
   classifyJobListWithCache
 } from '../../geek-auto-start-chat-with-boss/llm-job-filter-cache.mjs'
@@ -22,7 +23,7 @@ import { pickUsableLlmConfig } from '../../geek-auto-start-chat-with-boss/llm-jo
 import { readBossConfig } from './filter-preview.mjs'
 import { resolveRuntimeHome } from './job-source.mjs'
 
-const DEFAULT_BATCH_SIZE = 20
+const DEFAULT_BATCH_SIZE = DEFAULT_LLM_LIST_BATCH_SIZE
 const DEFAULT_DETAIL_DELAY_MS = 100
 const CACHE_REFRESH_INTERVAL_MS = 2000
 const MAX_TASKS = 20
@@ -276,6 +277,7 @@ export function createAiFilterVerificationService({
           // 不勾选「使用缓存结果」时跳过读取，但新结果仍回写缓存
           cacheEnabled: true,
           skipCacheRead: task.useCache === false,
+          batchSize,
           logger
         })
         task.counts.cached += result.cachedCount

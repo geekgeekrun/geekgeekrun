@@ -56,6 +56,7 @@ test.describe('自动开聊：AI 模式薪资原文与投递', () => {
   let app: ElectronApplication | undefined
   let page: Page
   const listPayloads: any[] = []
+  let listMatchMode: 'all' | 'tail-only' = 'all'
 
   test.beforeAll(async () => {
     jobsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ggr-ai-jobs-'))
@@ -94,13 +95,19 @@ test.describe('自动开聊：AI 模式薪资原文与投递', () => {
       clone.detail.brandComInfo = { ...clone.detail.brandComInfo, encryptBrandId: brandId }
       return clone
     }
+    // 25 条 / mock 站点每页 10 条 = 3 页。前 20 条（8001-8020）在
+    // 「tail-only」用例里全部不匹配，目标落在第 3 页，强制走两次翻页。
+    const allJobs = [
+      ...picks.map((job, index) => retag(job, index + 1)),
+      ...Array.from({ length: 20 }, (_, index) => retag(picks[0], index + 6))
+    ]
     const jobsPath = path.join(jobsDir, 'jobs.json')
     fs.writeFileSync(
       jobsPath,
       JSON.stringify({
         seed: 0,
-        counts: { other: picks.length },
-        jobs: picks.map((job, index) => retag(job, index + 1))
+        counts: { other: allJobs.length },
+        jobs: allJobs
       })
     )
     mockSite = await startMockBossSite({ jobsPath })
@@ -117,15 +124,32 @@ test.describe('自动开聊：AI 模式薪资原文与投递', () => {
         let decision: unknown
         if (Array.isArray(payload.职位列表)) {
           listPayloads.push(payload)
-          decision = {
-            match: payload.职位列表.map((_: unknown, index: number) => ({
-              index,
-              score: 90,
-              explain: '测试 stub 全部匹配',
-              reason: '测试'
-            })),
-            mismatch: [],
-            unknown: []
+          if (listMatchMode === 'tail-only') {
+            const match: unknown[] = []
+            const mismatch: unknown[] = []
+            payload.职位列表.forEach((job: any, index: number) => {
+              const isTail = Number(String(job.id).slice(-4)) > 8020
+              const entry = {
+                index,
+                score: isTail ? 90 : 10,
+                explain: isTail ? '测试 stub 尾部命中' : '测试 stub 前两页不匹配',
+                reason: '测试'
+              }
+              if (isTail) match.push(entry)
+              else mismatch.push(entry)
+            })
+            decision = { match, mismatch, unknown: [] }
+          } else {
+            decision = {
+              match: payload.职位列表.map((_: unknown, index: number) => ({
+                index,
+                score: 90,
+                explain: '测试 stub 全部匹配',
+                reason: '测试'
+              })),
+              mismatch: [],
+              unknown: []
+            }
           }
         } else {
           decision = { match: true, score: 90, explain: '测试 stub 详情匹配', reason: '测试' }
@@ -148,9 +172,10 @@ test.describe('自动开聊：AI 模式薪资原文与投递', () => {
 
   test.beforeEach(async () => {
     listPayloads.length = 0
+    listMatchMode = 'all'
     const state = await mockSite.state()
     expect(state.source).toBe('json')
-    expect(state.total).toBe(5)
+    expect(state.total).toBe(25)
     expect(state.error).toBeNull()
     await mockSite.reset()
   })
@@ -226,5 +251,38 @@ test.describe('自动开聊：AI 模式薪资原文与投递', () => {
     await expect(
       page.locator('.el-message').filter({ hasText: '模拟运行结束' })
     ).toHaveCount(0)
+  })
+
+  test('列表超过一页时逐页等待，模型单批不超过一页', async () => {
+    listMatchMode = 'tail-only'
+    await launchForAi()
+    await page.getByRole('button', { name: START_BUTTON, exact: false }).click()
+    await expect(page.getByRole('button', { name: STOP_BUTTON, exact: false })).toBeVisible({
+      timeout: 60_000
+    })
+
+    // 前两页全部不匹配，worker 必须翻到第 3 页才开聊。
+    await expect
+      .poll(async () => (await mockSite.state()).chatRequests, {
+        timeout: 240_000,
+        intervals: [1_000],
+        message: '等待 worker 翻到第 3 页并完成一次开聊'
+      })
+      .toBeGreaterThan(0)
+
+    const state = await mockSite.state()
+    expect(Number(String(state.lastChatJobId).slice(-4))).toBeGreaterThan(8020)
+
+    // 25 条 / 每页 10 条 = 3 页。修复前会一路滚到底，模型收到一批 25 条；
+    // 修复后每页一次请求，单批不超过页大小。
+    expect(listPayloads.length).toBeGreaterThanOrEqual(3)
+    for (const payload of listPayloads) {
+      expect(payload.职位列表.length).toBeLessThanOrEqual(10)
+    }
+
+    await page.getByRole('button', { name: STOP_BUTTON, exact: false }).click()
+    await expect(page.getByRole('button', { name: STOP_BUTTON, exact: false })).toBeHidden({
+      timeout: 20_000
+    })
   })
 })

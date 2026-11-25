@@ -72,9 +72,11 @@ import {
   isAiFilterVerificationCacheEnabled
 } from './ai-filter-verification-cache.mjs'
 import {
+  DEFAULT_LLM_LIST_BATCH_SIZE,
   classifyJobDetailWithCache,
   classifyJobListWithCache
 } from './llm-job-filter-cache.mjs'
+import { createNextJobListPageWaiter } from './job-list-page-waiter.mjs'
 import { createSimulationProgressReporter } from './simulation-progress.mjs'
 import {
   NOT_SUIT_CONDITION_REASON_MAP,
@@ -566,8 +568,9 @@ async function classifyLlmListJobs(jobs, hooks) {
   if (!llmJobFilterConfig) {
     throw new LlmJobFilterError('没有可用的大语言模型配置，无法执行 AI 职位筛选')
   }
+  const listBatchCount = Math.ceil(pendingJobs.length / DEFAULT_LLM_LIST_BATCH_SIZE)
   console.log(
-    `[llm-job-filter] 列表判定：${pendingJobs.length} 个未分析职位（列表共 ${jobs.length} 个）`
+    `[llm-job-filter] 列表判定：${pendingJobs.length} 个未分析职位（列表共 ${jobs.length} 个），分 ${listBatchCount} 批`
   )
   await waitForSageTimeOrJustContinue({ tag: 'beforeLlmListFilter', hooks })
   const pendingJobIds = pendingJobs.map((job) => job.encryptJobId)
@@ -1166,36 +1169,9 @@ async function toRecommendPage (hooks) {
         try {
           const { targetJobIndex, targetJobData, currentAiMatchRecordId } = await new Promise(async (resolve, reject) => {
             try {
-              let requestNextPagePromiseWithResolver = null
-              page.on(
-                'request',
-                function reqHandler (request) {
-                  if (
-                    bossSite.isUrl(request.url(), '/wapi/zpgeek/pc/recommend/job/list.json') ||
-                    bossSite.isUrl(request.url(), '/wapi/zpgeek/search/joblist.json')
-                  ) {
-                    requestNextPagePromiseWithResolver = (() => {
-                      const o = {}
-                      o.promise = new Promise((resolve, reject) => {
-                        o.resolve = resolve
-                        o.reject = reject
-                      })
-                      return o
-                    })()
-                    page.off('request', reqHandler)
-
-                    page.on(
-                      'response',
-                      function resHandler (response) {
-                        if (response.request() === request) {
-                          requestNextPagePromiseWithResolver?.resolve()
-                          page.off('response', resHandler)
-                        }
-                      }
-                    )
-                  }
-                }
-              )
+              const isJobListRequest = (request) =>
+                bossSite.isUrl(request.url(), '/wapi/zpgeek/pc/recommend/job/list.json') ||
+                bossSite.isUrl(request.url(), '/wapi/zpgeek/search/joblist.json')
               // job list
               let  recommendJobListElProxy
               try {
@@ -1366,23 +1342,40 @@ async function toRecommendPage (hooks) {
                   )
                   let scrolledHeight = 0
                   const increase = 40 + Math.floor(30 * Math.random())
-
-                  while (
-                    !requestNextPagePromiseWithResolver &&
-                    !hasReachLastPage
-                  ) {
-                    scrolledHeight += increase
-                    await page.mouse.wheel(0, increase);
-                    await sleep(100)
-                    await requestNextPagePromiseWithResolver?.promise
-                    hasReachLastPage = await page.evaluate(`
-                      !(document.querySelector('.page-jobs-main')?.__vue__?.hasMore)
-                    `)
-                    if (hasReachLastPage) {
-                      console.log(`Arrive the terminal of the job list.`)
+                  // 一次下滚最多等 60 秒（100ms × 600）。没有新页请求却还在
+                  // 继续滚，说明等待链路坏了——报错退出，不能一路滚到列表底部。
+                  const maxScrollTicksWithoutNextPage = 600
+                  let scrollTicksWithoutNextPage = 0
+                  // 一页一个 waiter：拿到该页 request 后只等它对应的 response。
+                  // 旧实现在 Puppeteer 下单参 page.off 是空操作，监听器会一直
+                  // 保留；迁到 Playwright 后 off 真正生效，必须在每页重新注册。
+                  const nextPageWaiter = createNextJobListPageWaiter({
+                    page,
+                    isJobListRequest
+                  })
+                  try {
+                    while (!nextPageWaiter.hasRequest && !hasReachLastPage) {
+                      if (scrollTicksWithoutNextPage >= maxScrollTicksWithoutNextPage) {
+                        throw new Error('JOB_LIST_NEXT_PAGE_TIMEOUT')
+                      }
+                      scrollTicksWithoutNextPage += 1
+                      scrolledHeight += increase
+                      await page.mouse.wheel(0, increase);
+                      await sleep(100)
+                      hasReachLastPage = await page.evaluate(`
+                        !(document.querySelector('.page-jobs-main')?.__vue__?.hasMore)
+                      `)
+                      if (hasReachLastPage) {
+                        console.log(`Arrive the terminal of the job list.`)
+                      }
                     }
+                    if (nextPageWaiter.hasRequest) {
+                      // 等到该页响应再继续，保证 updateJobListData 读到完整一页。
+                      await nextPageWaiter.promise
+                    }
+                  } finally {
+                    nextPageWaiter.dispose()
                   }
-                  requestNextPagePromiseWithResolver = null
                   await waitForSageTimeOrJustContinue({
                     tag: 'afterJobListPageFetched',
                     hooks

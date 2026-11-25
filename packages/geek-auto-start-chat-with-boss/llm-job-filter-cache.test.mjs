@@ -5,8 +5,10 @@ import {
   buildVerificationCacheEntry
 } from './ai-filter-verification-cache.mjs'
 import {
+  DEFAULT_LLM_LIST_BATCH_SIZE,
   classifyJobDetailWithCache,
-  classifyJobListWithCache
+  classifyJobListWithCache,
+  splitIntoBatches
 } from './llm-job-filter-cache.mjs'
 
 const llmConfig = {
@@ -268,6 +270,120 @@ describe('classifyJobListWithCache', () => {
       logger: { warn() {} }
     })
     expect(JSON.stringify(cache.calls.putMany[0])).not.toContain('private reasoning')
+  })
+})
+
+function makeJobs(count) {
+  return Array.from({ length: count }, (_, index) => ({
+    encryptJobId: `j${index + 1}`,
+    brandName: `公司 ${index + 1}`,
+    jobName: '前端开发',
+    jobExperience: '3-5年',
+    degreeName: '本科',
+    salaryDesc: '20-30K',
+    cityName: '北京'
+  }))
+}
+
+describe('列表判定分批', () => {
+  it('splitIntoBatches 按批大小切分，空数组返回空', () => {
+    expect(splitIntoBatches([1, 2, 3, 4, 5], 2)).toEqual([[1, 2], [3, 4], [5]])
+    expect(splitIntoBatches([], 2)).toEqual([])
+    expect(splitIntoBatches([1, 2], 0)).toEqual([[1, 2]])
+    expect(DEFAULT_LLM_LIST_BATCH_SIZE).toBe(15)
+  })
+
+  it('未开启缓存时超过一批会分多次请求，并按原顺序合并决策', async () => {
+    const many = makeJobs(30)
+    const requests = []
+    const result = await classifyJobListWithCache({
+      jobs: many,
+      llmConfig,
+      prompt,
+      request: createListRequest(requests),
+      cacheEnabled: false,
+      batchSize: 15,
+      logger: { warn() {} }
+    })
+    expect(requests).toHaveLength(2)
+    expect(
+      requests.map((messages) => JSON.parse(messages[1].content).职位列表.length)
+    ).toEqual([15, 15])
+    expect(result.requestedCount).toBe(30)
+    expect(result.decisions).toHaveLength(30)
+    expect(result.decisions.map((decision) => decision.explain)).toEqual(
+      many.map((_, index) => `命中 j${index + 1}`)
+    )
+  })
+
+  it('缓存命中项不参与分批，未命中项按批请求并逐批回写', async () => {
+    const many = makeJobs(30)
+    const cachedJobs = many.slice(0, 5)
+    const cache = createFakeCache(cachedJobs.map((job) => listCacheEntry(job)))
+    const requests = []
+    const result = await classifyJobListWithCache({
+      jobs: many,
+      llmConfig,
+      prompt,
+      request: createListRequest(requests),
+      cacheClient: cache,
+      cacheEnabled: true,
+      batchSize: 15,
+      logger: { warn() {} }
+    })
+
+    expect(requests).toHaveLength(2)
+    expect(
+      requests.map((messages) => JSON.parse(messages[1].content).职位列表.length)
+    ).toEqual([15, 10])
+    expect(result).toMatchObject({ cachedCount: 5, requestedCount: 25 })
+    expect(result.sources.slice(0, 5)).toEqual(Array(5).fill('cache'))
+    expect(result.sources.slice(5)).toEqual(Array(25).fill('fresh'))
+    expect(cache.calls.putMany).toHaveLength(2)
+    expect(cache.calls.putMany.map((entries) => entries.length)).toEqual([15, 10])
+  })
+
+  it('onResponse 每批调用一次，拿到的是该批职位', async () => {
+    const many = makeJobs(30)
+    const seenBatchSizes = []
+    await classifyJobListWithCache({
+      jobs: many,
+      llmConfig,
+      prompt,
+      request: createListRequest([]),
+      cacheEnabled: false,
+      batchSize: 15,
+      logger: { warn() {} },
+      onResponse: (response) => seenBatchSizes.push(response.jobs.length)
+    })
+    expect(seenBatchSizes).toEqual([15, 15])
+  })
+
+  it('第二批失败时整次判定抛错，已成功批次仍已回写', async () => {
+    const many = makeJobs(30)
+    const cache = createFakeCache()
+    const baseRequest = createListRequest([])
+    let call = 0
+    const request = async (...args) => {
+      call += 1
+      if (call >= 2) throw new Error('boom')
+      return baseRequest(...args)
+    }
+    await expect(
+      classifyJobListWithCache({
+        jobs: many,
+        llmConfig,
+        prompt,
+        request,
+        cacheClient: cache,
+        cacheEnabled: true,
+        batchSize: 15,
+        retryDelayMs: 0,
+        logger: { error() {}, warn() {} }
+      })
+    ).rejects.toThrow('AI 职位筛选请求失败')
+    expect(cache.calls.putMany).toHaveLength(1)
+    expect(cache.calls.putMany[0]).toHaveLength(15)
   })
 })
 

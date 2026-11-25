@@ -14,6 +14,28 @@ import {
   buildVerificationCacheEntry
 } from './ai-filter-verification-cache.mjs'
 
+/**
+ * 列表阶段单次请求的职位上限。
+ *
+ * BOSS 一页通常 15 条，列表随下滚累积；一旦等待链路失效或用户手动滚了
+ * 很多页，`pickUnanalyzedJobs` 可能一次给出几百条。把几百条塞进一次模型
+ * 请求会让输出被 max_tokens 截断（推理模型的思考也占预算），表现为
+ * 「缺少 match/mismatch/unknown 数组」或「没有可解析的 JSON」。
+ */
+export const DEFAULT_LLM_LIST_BATCH_SIZE = 15
+
+export function splitIntoBatches(items, batchSize = DEFAULT_LLM_LIST_BATCH_SIZE) {
+  const size =
+    Number.isInteger(batchSize) && batchSize > 0
+      ? batchSize
+      : DEFAULT_LLM_LIST_BATCH_SIZE
+  const batches = []
+  for (let index = 0; index < items.length; index += size) {
+    batches.push(items.slice(index, index + size))
+  }
+  return batches
+}
+
 function buildListEntry({ llmConfig, prompt, job }) {
   return buildVerificationCacheEntry({
     stage: 'list',
@@ -73,19 +95,26 @@ export async function classifyJobListWithCache({
   cacheEnabled = false,
   /** 跳过缓存读取（但仍回写）：用于「不使用缓存结果，用新结果刷新缓存」 */
   skipCacheRead = false,
+  batchSize = DEFAULT_LLM_LIST_BATCH_SIZE,
   onResponse
 }) {
-  if (!cacheEnabled || !cacheClient || jobs.length === 0) {
-    const decisions = await classifyJobListWithLlm({
-      llmConfig,
-      prompt,
-      jobs,
-      request,
-      retries,
-      retryDelayMs,
-      logger,
-      onResponse: onResponse ? (response) => onResponse({ ...response, jobs }) : undefined
-    })
+  if (!cacheEnabled || !cacheClient) {
+    const decisions = []
+    for (const batch of splitIntoBatches(jobs, batchSize)) {
+      const batchDecisions = await classifyJobListWithLlm({
+        llmConfig,
+        prompt,
+        jobs: batch,
+        request,
+        retries,
+        retryDelayMs,
+        logger,
+        onResponse: onResponse
+          ? (response) => onResponse({ ...response, jobs: batch })
+          : undefined
+      })
+      decisions.push(...batchDecisions)
+    }
     // 进度展示要知道每个职位是缓存还是新请求；未开缓存时全部算新请求
     return {
       decisions,
@@ -111,36 +140,38 @@ export async function classifyJobListWithCache({
   })
 
   if (uncached.length) {
-    const uncachedJobs = uncached.map((item) => item.job)
-    const fresh = await classifyJobListWithLlm({
-      llmConfig,
-      prompt,
-      jobs: uncachedJobs,
-      request,
-      retries,
-      retryDelayMs,
-      logger,
-      onResponse: onResponse
-        ? (response) => onResponse({ ...response, jobs: uncachedJobs })
-        : undefined
-    })
-    const writeEntries = []
-    uncached.forEach((item, freshIndex) => {
-      const decision = fresh[freshIndex]
-      decisions[item.index] = decision
-      sources[item.index] = 'fresh'
-      writeEntries.push(
-        buildVerificationCacheEntry({
-          stage: 'list',
-          llmConfig,
-          prompt,
-          encryptJobId: item.entry.encryptJobId,
-          jobSnapshot: buildListVerificationJobSnapshot(item.job),
-          decision
-        })
-      )
-    })
-    await writeCached(cacheClient, writeEntries, logger)
+    for (const batch of splitIntoBatches(uncached, batchSize)) {
+      const batchJobs = batch.map((item) => item.job)
+      const fresh = await classifyJobListWithLlm({
+        llmConfig,
+        prompt,
+        jobs: batchJobs,
+        request,
+        retries,
+        retryDelayMs,
+        logger,
+        onResponse: onResponse
+          ? (response) => onResponse({ ...response, jobs: batchJobs })
+          : undefined
+      })
+      const writeEntries = []
+      batch.forEach((item, freshIndex) => {
+        const decision = fresh[freshIndex]
+        decisions[item.index] = decision
+        sources[item.index] = 'fresh'
+        writeEntries.push(
+          buildVerificationCacheEntry({
+            stage: 'list',
+            llmConfig,
+            prompt,
+            encryptJobId: item.entry.encryptJobId,
+            jobSnapshot: buildListVerificationJobSnapshot(item.job),
+            decision
+          })
+        )
+      })
+      await writeCached(cacheClient, writeEntries, logger)
+    }
   }
 
   return {
