@@ -3,6 +3,7 @@ export class LlmModelUsageRecord {
   providerCompleteApiUrl: string
   model: string
   providerApiSecret: string
+  modelHashId?: string
   completionTokens?: number;
   promptTokens?: number;
   promptCacheHitTokens?: number

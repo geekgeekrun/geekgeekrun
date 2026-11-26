@@ -1,10 +1,11 @@
 ## Context
 
-- 当前唯一的用量写入链：`boss-operation.ts` 组装 `llmRequestRecord` → `recordGptCompletionRequest()`（`llm-request-log.ts`，懒加载 `initDb`）→ `saveGptCompletionRequestRecord()`（`sqlite-plugin/src/handlers.ts`）→ `LlmModelUsageRecord` 实体。
+- 当前唯一的用量写入链：`boss-operation.ts` 组装 `llmRequestRecord` → `recordGptCompletionRequest()`（`llm-request-log.ts`）→ `saveGptCompletionRequestRecord()`（`sqlite-plugin/src/handlers.ts`，daemon HTTP 客户端）→ `POST /api/records/llm-usage` → `packages/daemon/src/data/persistence-write.service.ts` → `LlmModelUsageRecord` 实体。
+- 实体与迁移在 rebase 后已从 `sqlite-plugin` 迁到 `packages/daemon/src/entities/` 与 `packages/daemon/src/migrations/`，`init-db.ts` 持有实体与迁移注册表；`sqlite-plugin` 只剩 HTTP 包装，不再直接打开数据库。
 - 当前没有任何读取 `llm_model_usage_record` 的代码；模型配置由 `llm.json` 维护，UI 的模型配置页只读写该 JSON，删除条目不触碰数据库。
 - 脱敏展示已存在于 `ReadNoReplyReminderLlmMock/index.vue` 的 `formatApiSecret()`：`ollama` 原样、长度 ≥ 8 时为 `前4位***后4位`、否则 `***`。
 - 数据层约定：`synchronize: false`，schema 只由迁移演进；`down()` 一律空实现；视图由迁移按 `ViewEntity.expression` 物化。
-- 调度与并发：按既有规范，守护进程是数据库唯一打开方；本设计仍假定单写入方。
+- 调度与并发：守护进程是数据库唯一打开方与唯一写入方。
 
 ## Goals / Non-Goals
 
@@ -23,20 +24,21 @@
 
 ## Decisions
 
-### 1. 哈希/脱敏/登记集中在 `saveGptCompletionRequestRecord()`
+### 1. 哈希/脱敏/登记集中在守护进程的 `saveGptCompletionRequestRecord()`
 
-在该 handler 内完成全部加工，而不是在 `boss-operation.ts` 或 `recordGptCompletionRequest()`。
+在 `packages/daemon/src/data/persistence-write.service.ts` 的该函数内完成全部加工，而不是在 `boss-operation.ts`、`recordGptCompletionRequest()` 或 `sqlite-plugin` 的 HTTP 包装层。
 
-- 理由：调用方只需按现状传服务商地址、密钥原文与模型名；未来新增调用方也不会漏掉登记或误存明文。
+- 理由：调用方只需按现状传服务商地址、密钥原文与模型名；任何入口经 daemon 落库都会经过同一处，未来新增调用方也不会漏掉登记或误存明文。
 - 备选：在 `boss-operation.ts` 计算后传 `modelHashId`。否决——新增调用方需要复制逻辑，且明文仍可能被其它路径写入。
+- 备选：在 `sqlite-plugin` 包装层加工。否决——它只是 HTTP 客户端，且其它客户端（如未来的 SDK）会绕过它。
 
 ### 2. 脱敏算法复用现有展示逻辑
 
-把 `formatApiSecret()` 的规则提取为共享函数（建议 `packages/sqlite-plugin/src/utils/api-secret.ts` 导出 `maskApiSecret()`），handler 与渲染层共用。
+把 `formatApiSecret()` 的规则提取为共享函数 `packages/utils/api-secret.mjs` 导出 `maskApiSecret()`，守护进程持久化服务与渲染层共用（渲染层改为从 `@geekgeekrun/utils/api-secret.mjs` 引入）。
 
 - 规则保持不变：`ollama` 原样；长度 ≥ 8 → 首 4 + `***` + 末 4；否则 `***`；空/非字符串 → 空串。
-- 理由：用户明确要求按现有展示逻辑存储；共享实现避免两处规则漂移。渲染层已从 `@geekgeekrun/sqlite-plugin/dist/...` 引类型，新增该工具不引入额外打包问题。
-- 备选：渲染层保留本地副本。否决——两处规则迟早不一致。
+- 理由：用户明确要求按现有展示逻辑存储；共享实现避免两处规则漂移。`packages/utils` 已是渲染层与 daemon 共同依赖的 ESM 工具包。
+- 备选：只在 daemon 内复制一份。否决——两处规则迟早不一致。
 
 ### 3. `modelHashId` 生成
 
@@ -47,13 +49,13 @@
 
 ### 4. 模型登记用 `INSERT OR IGNORE` 语义
 
-handler 对本次要写的记录先去重 `modelHashId`，再对 `llm_model` 执行插入并忽略主键冲突；已存在时**不更新**（包括 `friendlyName`）。
+守护进程持久化服务对本次要写的记录先去重 `modelHashId`，再对 `llm_model` 执行插入并忽略主键冲突；已存在时**不更新**（包括 `friendlyName`）。
 
 - 理由：需求是「存在则不必再存」；不更新可避免同一模型被不同配置条目的别名来回覆盖。别名如需修改，属于后续人工维护能力。
 
 ### 5. 迁移在 TypeScript 中做数据回填
 
-SQLite 无内置 SHA-256，迁移的 `up()` 用 `queryRunner.query` 读旧行、在 JS 里计算哈希与脱敏值，再批量写回。
+SQLite 无内置 SHA-256，`packages/daemon/src/migrations/` 下新迁移的 `up()` 用 `queryRunner.query` 读旧行、在 JS 里计算哈希与脱敏值，再批量写回。
 
 顺序：
 
@@ -77,11 +79,11 @@ SQLite 无内置 SHA-256，迁移的 `up()` 用 `queryRunner.query` 读旧行、
 
 ### 7. 三列冗余字段继续写入
 
-handler 仍写 `providerCompleteApiUrl`/`model`/`providerApiSecret`（后者为脱敏值），仅服务于旧版本回退读取；后续删除迁移另行规划，届时先把视图改为只依赖 `llm_model`（本设计已满足）。
+守护进程持久化服务仍写 `providerCompleteApiUrl`/`model`/`providerApiSecret`（后者为脱敏值），仅服务于旧版本回退读取；后续删除迁移另行规划，届时先把视图改为只依赖 `llm_model`（本设计已满足）。
 
 ### 8. `friendlyName` 的入口
 
-`llm.json` 条目新增可选 `friendlyName`，`boss-operation.ts` 把它一并放入用量 payload；handler 仅在**首次登记**时写入 `llm_model`。模板文件补一个空串默认值。配置 UI 不改。
+`llm.json` 条目新增可选 `friendlyName`，`boss-operation.ts` 把它一并放入用量 payload；守护进程持久化服务仅在**首次登记**时写入 `llm_model`。模板文件补一个空串默认值。配置 UI 不改。
 
 ## Risks / Trade-offs
 
@@ -94,7 +96,7 @@ handler 仍写 `providerCompleteApiUrl`/`model`/`providerApiSecret`（后者为�
 
 ## Migration Plan
 
-1. 升级应用：`migrationsRun: true` 在首次打开数据库时自动执行新迁移。
+1. 升级应用：`migrationsRun: true` 在守护进程首次打开数据库时自动执行新迁移（迁移注册于 `packages/daemon/src/data/init-db.ts`）。
 2. 迁移后自检：`SELECT COUNT(*) FROM llm_model` 应等于旧用量表中不同 `(url, 密钥, 模型)` 组合数；`SELECT COUNT(*) FROM llm_model_usage_record WHERE modelHashId IS NULL` 应为 0（新写入前）。
 3. 回滚策略：代码可回退到旧版本（旧列仍在，且旧版本只读 `providerApiSecret`，拿到的是脱敏值——可展示但无法再作为密钥使用）；数据库层面不提供恢复明文。
 4. 后续版本（独立变更）：确认无旧版本回退需求后，删除三列并重建视图。

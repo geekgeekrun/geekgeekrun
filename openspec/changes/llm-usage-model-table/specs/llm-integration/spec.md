@@ -9,7 +9,7 @@
 
 ### Requirement: LLM 用量记录脱敏落盘
 
-系统 SHALL 在每次 LLM 请求（无论成功与否）后，于 `requestNewMessageContent()` 的 `finally` 中调用 `recordGptCompletionRequest()`，把一条用量记录写入本地 SQLite。该记录 MUST 经由 `llm-request-log.ts` 懒加载并缓存数据源初始化、再交给 `saveGptCompletionRequestRecord()` 底层 handler。handler MUST 在保存前完成三件事：用请求所用的 `providerCompleteApiUrl`、API-KEY 原文与 `model` 计算 `modelHashId`（`SHA-256`）；以脱敏值替换待落库的 `providerApiSecret`；按 `modelHashId` 向 `llm_model` 登记模型（已存在则跳过）。记录 MUST 携带 `RequestSceneEnum` 场景码（`testing=1`、`readNoReplyAutoReminder=2`、`geekAutoStartChatWithBoss=3`）标记来源，并从 `completion.usage` 摘取 `completionTokens/promptTokens/promptCacheHitTokens/promptCacheMissTokens/totalTokens` 等字段，同时写入 `modelHashId`。持久化层 MUST NOT 保存 API-KEY 原文；向服务商发起请求时仍使用配置中的明文密钥，脱敏只作用于落库。
+系统 SHALL 在每次 LLM 请求（无论成功与否）后，于 `requestNewMessageContent()` 的 `finally` 中调用 `recordGptCompletionRequest()`，把一条用量记录交给 `@geekgeekrun/sqlite-plugin` 的 `saveGptCompletionRequestRecord()`；后者作为 daemon HTTP 客户端，将记录 POST 到 `/api/records/llm-usage`，由守护进程侧持久化服务写入本地 SQLite。守护进程 MUST 在保存前完成三件事：用请求所用的 `providerCompleteApiUrl`、API-KEY 原文与 `model` 计算 `modelHashId`（`SHA-256`）；以脱敏值替换待落库的 `providerApiSecret`；按 `modelHashId` 向 `llm_model` 登记模型（已存在则跳过）。记录 MUST 携带 `RequestSceneEnum` 场景码（`testing=1`、`readNoReplyAutoReminder=2`、`geekAutoStartChatWithBoss=3`）标记来源，并从 `completion.usage` 摘取 `completionTokens/promptTokens/promptCacheHitTokens/promptCacheMissTokens/totalTokens` 等字段，同时写入 `modelHashId`。持久化层 MUST NOT 保存 API-KEY 原文；向服务商发起请求时仍使用配置中的明文密钥，脱敏只作用于落库。
 
 #### Scenario: 每次请求都落一条记录
 
@@ -31,7 +31,7 @@
 #### Scenario: 用量落盘前登记模型
 
 - **WHEN** 一次 LLM 请求首次使用某个服务商地址、密钥与模型的组合
-- **THEN** handler MUST 先按 `modelHashId` 在 `llm_model` 中登记一行，再写入引用该哈希的用量记录
+- **THEN** 守护进程持久化服务 MUST 先按 `modelHashId` 在 `llm_model` 中登记一行，再写入引用该哈希的用量记录
 
 #### Scenario: 别名随模型登记
 

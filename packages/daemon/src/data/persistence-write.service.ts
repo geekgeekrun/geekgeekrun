@@ -5,6 +5,7 @@
  * 默认内部通过 `getDataSource()` 获取连接，测试场景可通过 `ds?` 参数注入。
  */
 import { DataSource, Raw } from 'typeorm'
+import { maskApiSecret } from '@geekgeekrun/utils/api-secret.mjs'
 import { getDataSource } from './data-source.js'
 import { JobMatchMethod } from '../enums.js'
 import { AiMatchRecord } from '../entities/AiMatchRecord.js'
@@ -19,7 +20,9 @@ import { CompanyInfoChangeLog } from '../entities/CompanyInfoChangeLog.js'
 import { JobInfoChangeLog } from '../entities/JobInfoChangeLog.js'
 import { MarkAsNotSuitLog } from '../entities/MarkAsNotSuitLog.js'
 import { ChatMessageRecord } from '../entities/ChatMessageRecord.js'
+import { LlmModel } from '../entities/LlmModel.js'
 import { LlmModelUsageRecord } from '../entities/LlmModelUsageRecord.js'
+import { getModelHashId } from '../utils/model-hash.js'
 import { JobHireStatusRecord } from '../entities/JobHireStatusRecord.js'
 import { UserInfo } from '../entities/UserInfo.js'
 import { saveFilterConditionSnapshot } from './condition-snapshot.js'
@@ -343,13 +346,93 @@ export async function saveChatMessageRecord(
   await _ds.getRepository(ChatMessageRecord).save(list)
 }
 
+/** 用量记录入参：只允许这些字段落到实体，`friendlyName` 仅用于模型登记 */
+export type LlmUsageRecordInput = Pick<
+  LlmModelUsageRecord,
+  | 'providerCompleteApiUrl'
+  | 'model'
+  | 'providerApiSecret'
+  | 'completionTokens'
+  | 'promptTokens'
+  | 'promptCacheHitTokens'
+  | 'promptCacheMissTokens'
+  | 'totalTokens'
+  | 'requestStartTime'
+  | 'requestEndTime'
+  | 'hasError'
+  | 'errorMessage'
+  | 'requestScene'
+> & { friendlyName?: string | null }
+
+/**
+ * 保存 LLM 用量：先按 `modelHashId` 登记模型（已存在则跳过），再写用量记录。
+ *
+ * 密钥在这里统一脱敏——HTTP 入参里仍是密钥原文（请求本身需要它），
+ * 但任何落库列都只保存 `maskApiSecret` 的结果。
+ */
 export async function saveGptCompletionRequestRecord(
-  records: LlmModelUsageRecord[],
+  records: LlmUsageRecordInput[],
   ds?: DataSource
 ): Promise<void> {
   const _ds = await resolveDs(ds)
-  const list = records.map(it => Object.assign(new LlmModelUsageRecord(), it))
-  await _ds.getRepository(LlmModelUsageRecord).save(list)
+  const usageRepo = _ds.getRepository(LlmModelUsageRecord)
+  const modelRepo = _ds.getRepository(LlmModel)
+  const registered = new Set<string>()
+  const list: LlmModelUsageRecord[] = []
+
+  for (const record of records) {
+    const modelHashId = getModelHashId(
+      record.providerCompleteApiUrl,
+      record.providerApiSecret,
+      record.model
+    )
+    const maskedSecret =
+      record.providerApiSecret == null ? undefined : maskApiSecret(record.providerApiSecret)
+
+    if (!registered.has(modelHashId)) {
+      registered.add(modelHashId)
+      // 逐字段白名单：请求体里的 id / friendlyName / 任意多余键都不落到用量实体
+      await modelRepo
+        .createQueryBuilder()
+        .insert()
+        .into(LlmModel)
+        .values({
+          modelHashId,
+          providerCompleteApiUrl: record.providerCompleteApiUrl,
+          model: record.model,
+          providerApiSecret: maskedSecret,
+          friendlyName:
+            typeof record.friendlyName === 'string' && record.friendlyName.trim()
+              ? record.friendlyName.trim()
+              : undefined
+        })
+        .orIgnore()
+        .execute()
+    }
+
+    const usage = new LlmModelUsageRecord()
+    Object.assign(usage, {
+      providerCompleteApiUrl: record.providerCompleteApiUrl,
+      model: record.model,
+      providerApiSecret: maskedSecret,
+      completionTokens: record.completionTokens,
+      promptTokens: record.promptTokens,
+      promptCacheHitTokens: record.promptCacheHitTokens,
+      promptCacheMissTokens: record.promptCacheMissTokens,
+      totalTokens: record.totalTokens,
+      requestStartTime: record.requestStartTime,
+      requestEndTime: record.requestEndTime,
+      hasError: record.hasError,
+      errorMessage: record.errorMessage,
+      requestScene: record.requestScene,
+      modelHashId
+    })
+    list.push(usage)
+  }
+
+  if (list.length) {
+    await usageRepo.save(list)
+  }
 }
 
 export async function saveJobHireStatusRecord(

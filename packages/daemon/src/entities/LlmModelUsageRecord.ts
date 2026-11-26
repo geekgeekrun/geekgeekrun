@@ -18,6 +18,13 @@ export class LlmModelUsageRecord {
   })
   providerApiSecret: string
 
+  /** 指向 `llm_model.modelHashId`；历史数据在迁移中回填，新写入必带 */
+  @Index()
+  @Column({
+    nullable: true
+  })
+  modelHashId: string
+
   @Column({
     nullable: true
   })

@@ -49,7 +49,7 @@
 
 ### Requirement: 实体与表结构
 
-本包 SHALL 定义 16 张基础表实体，TypeORM 默认命名策略把 PascalCase 类名转为 snake_case 表名（`BossInfo` → `boss_info`）。快照类实体 `BossInfo`/`CompanyInfo`/`JobInfo`/`UserInfo` MUST 以加密 id（`encryptBossId`/`encryptCompanyId`/`encryptJobId`/`encryptUserId`）为非自增主键；`CompanyInfo` 的 `scaleLow`/`scaleHigh` 与 `JobInfo` 的 `salaryLow`/`salaryHigh`/`salaryMonth` MUST 由解析工具从中文文案抽取为整数列。日志/记录类实体（`ChatStartupLog`、`MarkAsNotSuitLog`、`BossActiveStatusRecord`、`JobHireStatusRecord`、`AutoStartChatRunRecord`、`ChatMessageRecord`、`LlmModelUsageRecord`）SHALL 各自记录相应运行痕迹；`MarkAsNotSuitLog` 另 SHALL 以 `notSuitReasons`（JSON 数组）记录命中的全部原因、以 `filterConditionSnapshotId` 引用筛选条件快照。模型登记实体 `LlmModel` SHALL 以内容哈希 `modelHashId` 为主键，保存服务商地址、模型名、脱敏密钥与可空别名，供用量记录以普通 `varchar` 列引用。`LlmModelUsageRecord` SHALL 增加 `modelHashId` 列并对其建索引，同时为降级兼容暂时保留 `providerCompleteApiUrl`/`model`/`providerApiSecret` 三列。表间关系 SHALL 全部为"逻辑外键"——各实体以普通 `varchar` 列互相引用，MUST NOT 使用任何 `@ManyToOne`/`@JoinColumn` 关系装饰器或 `FOREIGN KEY` 约束。
+本包（守护进程侧的 `packages/daemon/src/entities/`）SHALL 定义 20 张基础表实体（含 3 张 `*_change_log`），另有 6 个只读 `V*` 视图实体，TypeORM 默认命名策略把 PascalCase 类名转为 snake_case 表名（`BossInfo` → `boss_info`）。快照类实体 `BossInfo`/`CompanyInfo`/`JobInfo`/`UserInfo` MUST 以加密 id（`encryptBossId`/`encryptCompanyId`/`encryptJobId`/`encryptUserId`）为非自增主键；`CompanyInfo` 的 `scaleLow`/`scaleHigh` 与 `JobInfo` 的 `salaryLow`/`salaryHigh`/`salaryMonth` MUST 由解析工具从中文文案抽取为整数列，`JobInfo` 另 SHALL 以 `salaryType` 记录计薪方式、以 `salaryDesc` 保留原始薪酬文案。日志/记录类实体（`ChatStartupLog`、`MarkAsNotSuitLog`、`BossActiveStatusRecord`、`JobHireStatusRecord`、`AutoStartChatRunRecord`、`ChatMessageRecord`、`LlmModelUsageRecord`）SHALL 各自记录相应运行痕迹，`AiMatchRecord` SHALL 记录 AI 匹配结果；`MarkAsNotSuitLog` 另 SHALL 以 `notSuitReasons`（JSON 数组）记录命中的全部原因、以 `filterConditionSnapshotId` 引用筛选条件快照；`FilterConditionSnapshot`、`FilterHistory` 与 `FilterFavorite` 分别用于筛选条件快照、Prompt/正则历史与收藏；`AiFilterVerificationCache` 用于 AI 验证结果缓存。模型登记实体 `LlmModel` SHALL 以内容哈希 `modelHashId` 为主键，保存服务商地址、模型名、脱敏密钥与可空别名，供用量记录以普通 `varchar` 列引用。`LlmModelUsageRecord` SHALL 增加 `modelHashId` 列并对其建索引，同时为降级兼容暂时保留 `providerCompleteApiUrl`/`model`/`providerApiSecret` 三列。表间关系 SHALL 全部为"逻辑外键"——各实体以普通 `varchar` 列互相引用，MUST NOT 使用任何 `@ManyToOne`/`@JoinColumn` 关系装饰器或 `FOREIGN KEY` 约束。
 
 #### Scenario: 岗位快照存加工后字段而非原始文案
 
@@ -82,12 +82,12 @@
 
 ### Requirement: 迁移驱动的 schema 演进
 
-数据库 schema SHALL 以迁移为唯一真相来源。`migrations` 数组 MUST 在 `index.ts` 里按时间戳升序排列，`migrationsRun: true` 使 `initialize()` 时依次执行未运行者。本包 MUST 包含 7 个迁移：`Init`（逐条 `CREATE TABLE IF NOT EXISTS` 建 13 张基础表，不含视图与 `job_hire_status_record`）、首次创建 5 个 `V*` 视图并重命名/放宽若干列的迁移、放宽 `boss_info.encryptCompanyId` 可空的迁移、为 `mark_as_not_suit_log` 加 `markOp` 列的迁移、为 `chat_startup_log`/`mark_as_not_suit_log` 加 `jobSource` 列并回填 `JobSource.expect` 的迁移、创建 `job_hire_status_record` 表的迁移，以及本变更的「LLM 模型登记表」迁移：创建 `llm_model`、为 `llm_model_usage_record` 增加 `modelHashId` 列与索引、从既有用量行回填模型登记与哈希、把既有 `providerApiSecret` 就地脱敏，并创建 `v_llm_model_usage_record` 视图。凡改动被视图引用的表结构的迁移，MUST 遵循"先 `DROP VIEW IF EXISTS` 再改表再从视图实体 `viewMetadata` 重建视图"的固定套路。所有迁移的 `down()` SHALL 为空实现，即不支持回滚；密钥脱敏 MUST NOT 提供恢复明文的回滚路径。
+数据库 schema SHALL 以迁移为唯一真相来源。`migrations` 数组 MUST 在守护进程的 `packages/daemon/src/data/init-db.ts` 里按时间戳升序排列，`migrationsRun: true` 使 `initialize()` 时依次执行未运行者。本包 MUST 包含 15 个迁移：`Init`（逐条 `CREATE TABLE IF NOT EXISTS` 建基础表）、首次创建 5 个 `V*` 视图并重命名/放宽若干列的迁移、放宽 `boss_info.encryptCompanyId` 可空的迁移、为 `mark_as_not_suit_log` 加 `markOp` 列的迁移、为 `chat_startup_log`/`mark_as_not_suit_log` 加 `jobSource` 列并回填 `JobSource.expect` 的迁移、创建 `job_hire_status_record` 表的迁移、不合适原因与筛选条件快照迁移、筛选库两张表迁移、AI 匹配记录迁移、两次视图扩展迁移、开聊记录筛选条件迁移、薪酬类型迁移、AI 验证缓存迁移，以及本变更的「LLM 模型登记表」迁移：创建 `llm_model`、为 `llm_model_usage_record` 增加 `modelHashId` 列与索引、从既有用量行回填模型登记与哈希、把既有 `providerApiSecret` 就地脱敏，并创建 `v_llm_model_usage_record` 视图。凡改动被视图引用的表结构的迁移，MUST 遵循"先 `DROP VIEW IF EXISTS` 再改表再从视图实体 `viewMetadata` 重建视图"的固定套路。所有迁移的 `down()` SHALL 为空实现，即不支持回滚；密钥脱敏 MUST NOT 提供恢复明文的回滚路径。
 
 #### Scenario: 全新库连续跑完全部迁移
 
 - **WHEN** 对一个空库初始化 DataSource
-- **THEN** 因 `migrationsRun: true`，全部 7 个迁移 MUST 按时间戳顺序连续执行，最终得到含全部基础表、视图与 `job_hire_status_record` 的一致 schema
+- **THEN** 因 `migrationsRun: true`，全部 15 个迁移 MUST 按时间戳顺序连续执行，最终得到含全部基础表、视图与 `job_hire_status_record` 的一致 schema
 
 #### Scenario: 改表迁移重建依赖视图
 

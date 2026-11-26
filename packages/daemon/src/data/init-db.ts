@@ -21,7 +21,9 @@ import { FilterFavorite } from '../entities/FilterFavorite.js'
 import { FilterHistory } from '../entities/FilterHistory.js'
 import { JobInfo } from '../entities/JobInfo.js'
 import { JobInfoChangeLog } from '../entities/JobInfoChangeLog.js'
+import { LlmModel } from '../entities/LlmModel.js'
 import { LlmModelUsageRecord } from '../entities/LlmModelUsageRecord.js'
+import { VLlmModelUsageRecord } from '../entities/VLlmModelUsageRecord.js'
 import { MarkAsNotSuitLog } from '../entities/MarkAsNotSuitLog.js'
 import { UserInfo } from '../entities/UserInfo.js'
 import { AutoStartChatRunRecord } from '../entities/AutoStartChatRunRecord.js'
@@ -45,6 +47,7 @@ import { AddAiMatchInsightToChatRecordView1794200000000 } from '../migrations/17
 import { AddFilterConditionToChatRecord1794300000000 } from '../migrations/1794300000000-AddFilterConditionToChatRecord.js'
 import { AddSalaryTypeToJobInfo1794400000000 } from '../migrations/1794400000000-AddSalaryTypeToJobInfo.js'
 import { AddAiFilterVerificationCache1794500000000 } from '../migrations/1794500000000-AddAiFilterVerificationCache.js'
+import { AddLlmModelTableAndHash1794600000000 } from '../migrations/1794600000000-AddLlmModelTableAndHash.js'
 
 export function initDb(dbFilePath: string) {
   const { DataSource } = typeorm
@@ -73,7 +76,9 @@ export function initDb(dbFilePath: string) {
       MarkAsNotSuitLog,
       VMarkAsNotSuitLog,
       ChatMessageRecord,
+      LlmModel,
       LlmModelUsageRecord,
+      VLlmModelUsageRecord,
       JobHireStatusRecord,
       FilterConditionSnapshot,
       FilterHistory,
@@ -94,7 +99,8 @@ export function initDb(dbFilePath: string) {
       AddAiMatchInsightToChatRecordView1794200000000,
       AddFilterConditionToChatRecord1794300000000,
       AddSalaryTypeToJobInfo1794400000000,
-      AddAiFilterVerificationCache1794500000000
+      AddAiFilterVerificationCache1794500000000,
+      AddLlmModelTableAndHash1794600000000
     ],
     migrationsRun: true
   })
