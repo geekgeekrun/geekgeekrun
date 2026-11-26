@@ -27,12 +27,18 @@
 
 注册表 MUST 覆盖当前两份枚举的并集。
 
-注册表 SHALL 包含由守护进程合成的崩溃循环熔断原因 `RESTART_LIMIT_EXCEEDED`，其 `restartable` MUST 为否——它表达的是「系统已经判定这个任务不该再自动重启」。
+注册表 SHALL 同时包含由守护进程合成的 `RESTART_LIMIT_EXCEEDED`，与由任务上报的 `DAILY_QUOTA_EXHAUSTED`；两者的 `restartable` MUST 为否——前者是「系统判定不该再自动重启」，后者是「当天再做也不会成功，需等额度重置」。
 
 #### Scenario: 覆盖两份枚举的并集
 
 - **WHEN** 比较注册表的 code 集合与迁移前 CLI 侧、UI 侧枚举的名称集合
 - **THEN** 注册表 SHALL 恰好等于两者的并集（含仅存在于 UI 侧的 `LLM_UNAVAILABLE`）
+
+#### Scenario: 额度用尽不可重启
+
+- **WHEN** 以 `DAILY_QUOTA_EXHAUSTED` 询问是否应当重启
+- **THEN** 判定结果 SHALL 为否
+- **AND** 该原因 SHALL 带一条面向用户的说明，指出今日额度已用尽、需要次日再试
 
 #### Scenario: 熔断原因不可重启
 
