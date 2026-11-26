@@ -73,5 +73,13 @@ Chat has startup!`
         ))
       }
     )
+    // 空转提示。可选链：老宿主没有这个钩子时保持向后兼容。
+    // 去重由宿主负责（一个空转周期只触发一次），这里只负责入队。
+    hooks.idleDetected?.tap?.(
+      'DingtalkPlugin',
+      (message) => {
+        collectedMessageList.push(createTextMessage(String(message)))
+      }
+    )
   }
 }

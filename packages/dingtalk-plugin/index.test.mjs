@@ -22,6 +22,7 @@ function makeHooks () {
   return {
     errorEncounter: { tap: vi.fn((name, cb) => { taps.errorEncounter = cb }) },
     newChatStartup: { tap: vi.fn((name, cb) => { taps.newChatStartup = cb }) },
+    idleDetected: { tap: vi.fn((name, cb) => { taps.idleDetected = cb }) },
     taps
   }
 }
@@ -69,6 +70,7 @@ describe('DingtalkPlugin', () => {
 
         expect(hooks.errorEncounter.tap).not.toHaveBeenCalled()
         expect(hooks.newChatStartup.tap).not.toHaveBeenCalled()
+        expect(hooks.idleDetected.tap).not.toHaveBeenCalled()
 
         // 没有定时器被安排，推进时间也不会发送
         vi.advanceTimersByTime(INTERVAL * 3)
@@ -104,6 +106,29 @@ describe('DingtalkPlugin', () => {
       expect(createTextMessageMock).toHaveBeenLastCalledWith(
         '某公司 张三\n前端工程师 20-40K\nChat has startup!'
       )
+    })
+
+    it('idleDetected 钩子把空转提示原样入队', async () => {
+      const DingtalkPlugin = await loadPlugin()
+      const plugin = new DingtalkPlugin('tok')
+      const hooks = makeHooks()
+      plugin.apply(hooks)
+
+      hooks.taps.idleDetected('连续 3 轮没有新的可开聊职位')
+
+      expect(createTextMessageMock).toHaveBeenLastCalledWith('连续 3 轮没有新的可开聊职位')
+      // 入队但不立即推送：插件负责攒批，去重由宿主负责
+      expect(requestDingtalkNotifyMock).not.toHaveBeenCalled()
+    })
+
+    it('老宿主没有 idleDetected 钩子时不报错（向后兼容）', async () => {
+      const DingtalkPlugin = await loadPlugin()
+      const plugin = new DingtalkPlugin('tok')
+      const hooks = {
+        errorEncounter: { tap: vi.fn() },
+        newChatStartup: { tap: vi.fn() }
+      }
+      expect(() => plugin.apply(hooks)).not.toThrow()
     })
   })
 

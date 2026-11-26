@@ -26,6 +26,8 @@ import { connectToDaemon, sendToDaemon } from '../OPEN_SETTING_WINDOW/connect-to
 // import { PeriodPushCurrentPageScreenshotPlugin } from '../../utils/screenshot'
 import { checkShouldExit } from '../../utils/worker'
 import { CookieInvalidHandlePlugin } from '../../features/cookie-invalid-handle-plugin'
+import { registerIdleTracking } from '../../features/idle-hooks'
+import { resolveMainLoopTerminalReason } from '../../features/main-loop-error'
 import { resolveChromiumBrowser } from '../DOWNLOAD_DEPENDENCIES/utils/puppeteer-executable'
 const { default: SqlitePlugin } = SqlitePluginModule
 
@@ -221,6 +223,10 @@ const runAutoChat = async () => {
     jobMatchedWithLlm: new AsyncSeriesHook(['matchContext']),
     noPositionFoundForCurrentJob: new SyncHook(),
     noPositionFoundAfterTraverseAllJob: new SyncHook(),
+    /** 整轮遍历结束。返回值若为数字，主循环用它作为本轮等待时长（见 idle-tracker） */
+    traversalCompleted: new SyncHook(),
+    /** 连续多轮没有新职位时触发（宿主已去重），由钉钉插件订阅 */
+    idleDetected: new SyncHook(['message']),
     errorEncounter: new SyncHook(['errorInfo']),
     encounterEmptyRecommendJobList: new AsyncSeriesHook(['args']),
     sageTimeEnter: new AsyncSeriesHook(['args']),
@@ -240,6 +246,10 @@ const runAutoChat = async () => {
       }
     })
   })
+  // 空转追踪：连续多轮没有新开聊/标记时提示一次、并放慢整轮之间的重扫。
+  // 不退出——BOSS 会陆续推新职位，挂一整晚的本意就是等它们。
+  registerIdleTracking(hooks)
+
   initPlugins(hooks)
 
   gtag('run_auto_chat_with_boss_main_ready')
@@ -260,6 +270,13 @@ const runAutoChat = async () => {
         if (launchExitCode === 'BROWSER_LAUNCH_FAILED' || launchExitCode === 'USER_REFUSED_CONTINUE') {
           const detail = (err as Error & { detail?: Record<string, unknown> }).detail
           await exitWithReason(launchExitCode, { detail })
+          break
+        }
+        // 额度用尽：当天再试也不会成功，按终态退出（守护进程会发终态通知）。
+        // 以前是睡一小时后软重启，一夜每小时重开一次浏览器却没有终止点。
+        const terminalReason = resolveMainLoopTerminalReason(err.message)
+        if (terminalReason) {
+          await exitWithReason(terminalReason)
           break
         }
         if (launchExitCode === 'LLM_UNAVAILABLE') {

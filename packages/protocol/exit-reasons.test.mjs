@@ -9,7 +9,7 @@ import {
 const SYNTHESIZED = ['UNREPORTED_CRASH', 'USER_STOPPED', 'USER_REFUSED_CONTINUE', 'TASK_UNRESPONSIVE', 'RESTART_LIMIT_EXCEEDED']
 
 describe('注册表取值', () => {
-  it('注册表 = 任务产生的原因（10 项）+ 守护进程合成的原因（5 项）', () => {
+  it('注册表 = 任务产生的原因（11 项）+ 守护进程合成的原因（5 项）', () => {
     expect(Object.keys(EXIT_REASON).sort()).toEqual(
       [
         'NORMAL',
@@ -21,6 +21,7 @@ describe('注册表取值', () => {
         'BROWSER_LAUNCH_FAILED',
         'DEPENDENCY_DOWNLOAD_FAILED',
         'LLM_UNAVAILABLE',
+        'DAILY_QUOTA_EXHAUSTED',
         'TERMINATED_EXTERNALLY',
         ...SYNTHESIZED
       ].sort()
@@ -84,6 +85,11 @@ describe('isRestartable 判定', () => {
     expect(isRestartable('RESTART_LIMIT_EXCEEDED')).toBe(false)
     expect(EXIT_REASON.RESTART_LIMIT_EXCEEDED.message.length).toBeGreaterThan(0)
   })
+
+  it('DAILY_QUOTA_EXHAUSTED 不可重启——同一天再试也不会成功', () => {
+    expect(isRestartable('DAILY_QUOTA_EXHAUSTED')).toBe(false)
+    expect(EXIT_REASON.DAILY_QUOTA_EXHAUSTED.message.length).toBeGreaterThan(0)
+  })
 })
 
 describe('USER_REFUSED_CONTINUE —— 原因码保留，熔断状态机已移除', () => {
@@ -127,12 +133,13 @@ describe('退出码非 0（含无退出码）即异常且可重启；不重启�
     'BROWSER_LAUNCH_FAILED',
     'DEPENDENCY_DOWNLOAD_FAILED',
     'LLM_UNAVAILABLE',
+    'DAILY_QUOTA_EXHAUSTED',
     'USER_STOPPED',
     'USER_REFUSED_CONTINUE',
     'RESTART_LIMIT_EXCEEDED'
   ]
 
-  it('不可重启的原因恰好是这九条', () => {
+  it('不可重启的原因恰好是这十条', () => {
     const actual = Object.values(EXIT_REASON)
       .filter((r) => !r.restartable)
       .map((r) => r.code)

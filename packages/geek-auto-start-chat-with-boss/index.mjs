@@ -23,6 +23,7 @@ import { getRuntimeFolderPath } from '@geekgeekrun/utils/runtime-dir.mjs'
 import { readConfigFile, writeStorageFile, ensureConfigFileExist, readStorageFile, ensureStorageFileExist } from './runtime-file-utils.mjs'
 import { resolveBossSite } from './mock-site.mjs'
 import { matchesWorkExperience } from './work-exp-filter.mjs'
+import { resolveTraversalDelay } from './traversal-delay.mjs'
 import {
   calculateTotalCombinations,
   combineFiltersWithConstraintsGenerator,
@@ -2127,11 +2128,11 @@ async function toRecommendPage (hooks) {
                 continue iterateFilterCondition;
               }
               case 'STARTUP_CHAT_ERROR_DUE_TO_TODAY_CHANCE_HAS_USED_OUT': {
-                let nextTrySeconds = 60 * 60
-                const msg = `Today chance has used out. Just explore positions you\'ve chatted. New chat will be tried to start after ${nextTrySeconds} seconds.`
-                hooks.errorEncounter?.call(msg)
-                console.error(msg)
-                await sleep(nextTrySeconds * 1000)
+                // 额度用尽是**当天的终态**：不再睡一小时重试——那会让守护进程每小时重开
+                // 一次浏览器，一夜下来没有终止点。直接抛给 worker，由它上报
+                // DAILY_QUOTA_EXHAUSTED 后退出，守护进程按不可重启终态发通知。
+                // 这里也不再调 errorEncounter：否则同一次结束会既发错误通知又发终态通知。
+                console.error('Today chance has used out; exiting with DAILY_QUOTA_EXHAUSTED.')
                 throw err
               }
               case 'STARTUP_CHAT_ERROR_WITH_UNKNOWN_ERROR': {
@@ -2156,7 +2157,10 @@ async function toRecommendPage (hooks) {
     ) {
       hooks.noPositionFoundForCurrentJob?.call()
       hooks.noPositionFoundAfterTraverseAllJob?.call()
-      await sleep((20 + 30 * Math.random()) * 1000)
+      // 宿主的「整轮结束」钩子：返回数字即作为本轮等待时长。
+      // 无人值守时宿主会把连续空转后的重扫放慢（见 worker 的 idle-tracker），
+      // 未定义该钩子或未返回数字时保持原来的 20–50 秒随机。
+      await sleep(resolveTraversalDelay(hooks.traversalCompleted?.call()))
       await page.goto(recommendJobPageUrl)
       await page.waitForLoadState('load')
       currentSourceIndex = 0
