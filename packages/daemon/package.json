@@ -14,6 +14,7 @@
     "postinstall": "npm run build || exit 0;"
   },
   "dependencies": {
+    "@geekgeekrun/dingtalk-plugin": "workspace:*",
     "@geekgeekrun/protocol": "workspace:*",
     "@geekgeekrun/sqlite-plugin": "workspace:*",
     "@geekgeekrun/utils": "workspace:*",

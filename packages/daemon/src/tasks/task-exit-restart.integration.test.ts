@@ -198,3 +198,45 @@ describe('失能回收（KI-23）之后应当重启', () => {
     expect(await waitForRestart('wzombie', oldPid)).not.toBe(oldPid)
   }, 20_000)
 })
+
+describe('崩溃循环熔断（无人值守）', () => {
+  /**
+   * 预置「短命运行」历史。
+   *
+   * 必须在 `start()` **之后**写：`startTask` 会把该 worker 的历史清零
+   * （一次新的启动是新的意图），先写会被它抹掉。
+   */
+  const seedShortRuns = (workerId: string, count: number) => {
+    const now = Date.now()
+    ;(svc as unknown as { shortRunTimestamps: Map<string, number[]> }).shortRunTimestamps.set(
+      workerId,
+      Array.from({ length: count }, () => now)
+    )
+  }
+
+  it('短命重启达到阈值 → 不再重启，并以 RESTART_LIMIT_EXCEEDED 收尾', async () => {
+    // 傀儡自己以 1 退出（非 0 ⇒ UNREPORTED_CRASH、可重启），并且延迟一下，
+    // 留出「start 返回后再预置历史」的窗口。
+    await start('wloop', 'setTimeout(() => process.exit(1), 1200)')
+    seedShortRuns('wloop', 9)
+
+    const ev = await waitFor(() => exitedEvent('wloop'), 8000)
+    expect(ev.code).toBe(1)
+    expect(ev.reason?.code).toBe('RESTART_LIMIT_EXCEEDED')
+    expect(ev.restarting).toBe(false)
+
+    await new Promise((r) => setTimeout(r, 2600))
+    expect(pidOf('wloop'), '熔断后不应再被拉起来').toBeUndefined()
+  }, 20_000)
+
+  it('用户主动停止优先于熔断', async () => {
+    await start('wstop-breaker', PUPPET_EXIT_143)
+    seedShortRuns('wstop-breaker', 12)
+
+    svc.stopTask('wstop-breaker')
+
+    const ev = await waitFor(() => exitedEvent('wstop-breaker'))
+    expect(ev.reason?.code).toBe('USER_STOPPED')
+    expect(ev.restarting).toBe(false)
+  }, 15_000)
+})

@@ -24,8 +24,9 @@ export interface UiRequestParams {
 export async function requestUi(
   mode: string,
   params?: Record<string, unknown>,
-  ownerTaskId?: string
-): Promise<{ exitCode: number | null; signal: string | null }> {
+  ownerTaskId?: string,
+  timeoutMs?: number
+): Promise<{ exitCode: number | null; signal: string | null; timedOut: boolean }> {
   const endpoint = readDaemonEndpoint()
   if (!endpoint) {
     throw new Error('[requestUi] 守护进程未启动，无法派生 UI')
@@ -42,7 +43,8 @@ export async function requestUi(
       'Content-Type': 'application/json',
       Authorization: `Bearer ${endpoint.token}`
     },
-    body: JSON.stringify({ mode, params, ownerTaskId }),
+    // timeoutMs 为 undefined 时 JSON.stringify 会省略该字段，守护进程按「无上限」处理
+    body: JSON.stringify({ mode, params, ownerTaskId, timeoutMs }),
     signal: AbortSignal.timeout(SIGNAL_TIMEOUT_MS)
   }).catch((err) => {
     if (err?.name === 'TimeoutError') {
@@ -60,8 +62,9 @@ export async function requestUi(
     ok: true
     exitCode: number | null
     signal: string | null
+    timedOut?: boolean
   }
-  return { exitCode: body.exitCode, signal: body.signal }
+  return { exitCode: body.exitCode, signal: body.signal, timedOut: body.timedOut === true }
 }
 
 /**
@@ -144,12 +147,15 @@ export async function requestBrowserAssistant(
  * 拉起 Cookie 登录助手，由守护进程代为派生 cookieAssistant UI 子进程。
  *
  * 等价于原来的 `loginWithCookieAssistant()` 就地建窗。
- * 返回 exitCode：0 = 用户完成登录，1 = 用户取消。
+ * 返回 exitCode：0 = 用户完成登录，1 = 用户取消；`timedOut` 为真表示
+ * 到达了调用方给的等待上限、窗口被守护进程关闭——无人值守运行时，
+ * 这与「用户取消」在业务上是同一结局。
  */
 export async function requestCookieAssistant(
-  ownerTaskId?: string
-): Promise<{ exitCode: number | null; signal: string | null }> {
-  return requestUi('cookieAssistant', {}, ownerTaskId)
+  ownerTaskId?: string,
+  timeoutMs?: number
+): Promise<{ exitCode: number | null; signal: string | null; timedOut: boolean }> {
+  return requestUi('cookieAssistant', {}, ownerTaskId, timeoutMs)
 }
 
 /**

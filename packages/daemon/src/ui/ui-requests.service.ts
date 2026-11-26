@@ -36,6 +36,13 @@ export interface PendingUiRequest {
 export interface UiRequestResult {
   exitCode: number | null
   signal: NodeJS.Signals | null
+  /**
+   * 界面进程是被**超时**终止的，而不是自己结束的。
+   *
+   * 只有携带 `timeoutMs` 且由该请求派生了界面进程时才可能为 true；
+   * 调用方据此把「没人操作」与「用户正常关闭」区分开。
+   */
+  timedOut?: boolean
 }
 
 export interface SpawnUiOptions {
@@ -45,6 +52,18 @@ export interface SpawnUiOptions {
   params?: Record<string, unknown>
   /** owner taskId（P2 归属） */
   ownerTaskId?: string
+  /**
+   * 可选等待上限（毫秒）。到点后守护进程终止**本次派生**的界面进程，
+   * 并以 `{ timedOut: true }` 返回。
+   *
+   * 不传即保持既有语义：一直挂起到界面进程结束。设备无人值守时它才有意义——
+   * 界面进程一直不结束是「界面进程先退出」与「请求方先断开」之外的第三条路径，
+   * 没有这个上限就没有出口。
+   *
+   * **只对派生了界面进程的请求生效**：以 follower 身份加入已有进程的请求
+   * 不单独计时（它没有自己的进程，杀别人的窗口语义不成立）。
+   */
+  timeoutMs?: number
 }
 
 /**
@@ -121,7 +140,8 @@ export class UiRequestsService {
    *
    * 设计要点：
    * - 参数经临时文件传递（避免命令行转义跨平台问题）
-   * - 不设固定超时（双向孤儿处置收敛——请求方断开或子进程异常退出都能终止请求）
+   * - 默认不设固定超时（双向孤儿处置收敛——请求方断开或子进程异常退出都能终止请求）；
+   *   调用方可用 `timeoutMs` 显式要求上限，见该字段的注释
    * - 返回的 Promise 会在子进程 exit 时 resolve，或在请求被 abort 时 reject
    * - 6.3：同 mode 已有活跃 UI 进程 → 发 focus 信号 + 当前请求挂为 follower，
    *   跟随原进程一起 resolve
@@ -196,7 +216,17 @@ export class UiRequestsService {
     signal?.addEventListener('abort', onAbort, { once: true })
 
     return new Promise<UiRequestResult>((resolve, reject) => {
+      /** 超时定时器。任何一条结束路径都要清掉它，否则进程会被它多挂一段时间 */
+      let timeoutTimer: NodeJS.Timeout | null = null
+      const clearTimeoutTimer = () => {
+        if (timeoutTimer) {
+          clearTimeout(timeoutTimer)
+          timeoutTimer = null
+        }
+      }
+
       pending.resolve = (result) => {
+        clearTimeoutTimer()
         signal?.removeEventListener('abort', onAbort)
         // 所有 follower 跟着一起 resolve
         for (const f of pending.followers) {
@@ -206,6 +236,7 @@ export class UiRequestsService {
         resolve(result)
       }
       pending.reject = (err) => {
+        clearTimeoutTimer()
         signal?.removeEventListener('abort', onAbort)
         // 所有 follower 跟着一起 reject
         for (const f of pending.followers) {
@@ -225,7 +256,7 @@ export class UiRequestsService {
       })
 
       child.once('exit', (code, signalName) => {
-        if (!pending.alive) return // abort 路径已处理
+        if (!pending.alive) return // abort / 超时路径已处理
         pending.alive = false
         this.logger.debug(`[ui-requests] child exit pid=${child.pid} code=${code} signal=${signalName}`)
         const result = { exitCode: code, signal: signalName }
@@ -234,6 +265,32 @@ export class UiRequestsService {
         pending.resolve(result) // 连带 resolve 所有 follower
         this.cleanup(id, tmpDir)
       })
+
+      // 可选等待上限：到点终止**本次派生**的界面进程，并以 timedOut 结果返回。
+      //
+      // 与 exit 处理器共用 `pending.alive` 这个守卫——两者谁先到谁生效，
+      // 后到的那个看到 alive=false 会直接返回，不会重复 resolve 或重复 cleanup。
+      if (typeof opts.timeoutMs === 'number' && opts.timeoutMs > 0) {
+        timeoutTimer = setTimeout(() => {
+          timeoutTimer = null
+          if (!pending.alive) return
+          pending.alive = false
+          this.logger.warn(
+            `[ui-requests] timeout ${opts.timeoutMs}ms: kill child pid=${child.pid} (mode=${opts.mode})`
+          )
+          try {
+            child.kill('SIGTERM')
+          } catch {
+            // 进程可能已经退出
+          }
+          const result: UiRequestResult = { exitCode: null, signal: 'SIGTERM', timedOut: true }
+          this.broadcastResult(pending, result)
+          pending.resolve(result) // 连带 resolve 所有 follower
+          this.cleanup(id, tmpDir)
+        }, opts.timeoutMs)
+        // 不让定时器单独撑住事件循环
+        timeoutTimer.unref?.()
+      }
     })
   }
 
@@ -306,6 +363,10 @@ export class UiRequestsService {
   /**
    * 把当前请求挂为 follower：发 focus 信号，然后等待原请求 exit。
    * follower 不 spawn 进程、不建临时文件，但有自己的 abort 处理。
+   *
+   * **follower 不应用 `timeoutMs`**：超时的语义是「没人操作这个窗口」，
+   * 但窗口是 leader 派生的——让一个 follower 杀掉别人正在用的窗口不成立。
+   * follower 跟随 leader 的生命周期结束（leader 超时时它也收到 `timedOut`）。
    */
   private joinAsFollower(
     leader: PendingUiRequest,

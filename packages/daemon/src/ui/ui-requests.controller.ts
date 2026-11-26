@@ -27,9 +27,13 @@ function getUiModes() {
  * - 需要请求级别的 abort 信号：HTTP 客户端断开时 NestJS 会自动触发 AbortSignal
  * - WebSocket 是单向广播通道，没有 per-request 的 ack 与 abort
  *
- * 请求**不设固定超时**——由双向孤儿处置收敛：
+ * 请求**默认不设固定超时**——由双向孤儿处置收敛：
  * - UI 进程先退出 → HTTP 响应正常返回
  * - HTTP 客户端先断开 → AbortSignal 触发，daemon kill 子进程并 reject
+ *
+ * 请求可以显式携带 `timeoutMs` 要求一个等待上限（无人值守场景用）。超时后
+ * daemon 终止界面子进程，并以 `timedOut: true` 正常返回——不是 reject，
+ * 因为「超时」与「客户端断开」是两种不同的结局。
  */
 
 interface UiRequestBody {
@@ -39,7 +43,12 @@ interface UiRequestBody {
   params?: Record<string, unknown>
   /** owner taskId（可选，用于 P2 归属清理） */
   ownerTaskId?: string
+  /** 可选等待上限（毫秒）。见 UiRequestsService 的 SpawnUiOptions.timeoutMs */
+  timeoutMs?: number
 }
+
+/** 超时上限：超过一天的等待等于没有上限，也挡住明显异常的入参 */
+const MAX_TIMEOUT_MS = 24 * 60 * 60 * 1000
 
 @Controller('api/ui-requests')
 export class UiRequestsController {
@@ -50,9 +59,25 @@ export class UiRequestsController {
   async requestUi(
     @Body() body: UiRequestBody,
     @Req() req: any
-  ): Promise<{ ok: true; exitCode: number | null; signal: string | null }> {
+  ): Promise<{ ok: true; exitCode: number | null; signal: string | null; timedOut: boolean }> {
     if (!body.mode || typeof body.mode !== 'string') {
       throw new HttpException('mode is required', HttpStatus.BAD_REQUEST)
+    }
+
+    // 超时是可选的；给了就必须是正数且不超过一天。
+    // 静默忽略非法值会让调用方以为自己设了上限，实际却无限等待——这比报错危险。
+    if (body.timeoutMs !== undefined) {
+      if (
+        typeof body.timeoutMs !== 'number' ||
+        !Number.isFinite(body.timeoutMs) ||
+        body.timeoutMs <= 0 ||
+        body.timeoutMs > MAX_TIMEOUT_MS
+      ) {
+        throw new HttpException(
+          `timeoutMs must be a positive number no greater than ${MAX_TIMEOUT_MS}`,
+          HttpStatus.BAD_REQUEST
+        )
+      }
     }
     // 必须校验 mode 是否**已登记**，只判「非空字符串」不够。
     //
@@ -83,14 +108,16 @@ export class UiRequestsController {
         {
           mode: body.mode,
           params: body.params,
-          ownerTaskId: body.ownerTaskId
+          ownerTaskId: body.ownerTaskId,
+          timeoutMs: body.timeoutMs
         },
         abortController.signal
       )
       return {
         ok: true,
         exitCode: result.exitCode,
-        signal: result.signal
+        signal: result.signal,
+        timedOut: result.timedOut === true
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)

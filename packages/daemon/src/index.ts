@@ -13,6 +13,8 @@ import { attachEventsServer, EVENTS_PATH } from './events/events-server.js'
 import { SessionRegistry } from './sessions/session-registry.js'
 import { UiRequestsService } from './ui/ui-requests.service.js'
 import { ConfigController } from './config/config.controller.js'
+import { ConfigService } from './config/config.service.js'
+import { createTerminalNotifier } from './notifications/terminal-notifier.js'
 import { ScheduleService } from './schedules/schedule.service.js'
 import { TaskManagerService } from './tasks/task-manager.service.js'
 import { DaemonContext } from './runtime/daemon-context.js'
@@ -140,6 +142,14 @@ export async function bootstrapDaemonService(
   const uiRequests = app.get(UiRequestsService)
   uiRequests.setBroadcast(events.broadcast)
   taskManager.setBroadcast(events.broadcast)
+  // 终态通知：任务以不可重启原因结束时给用户发一条钉钉（未配置 token 时静默跳过）
+  const configService = app.get(ConfigService)
+  taskManager.setTerminalNotifier(
+    createTerminalNotifier({
+      readConfig: (name) => configService.get(name),
+      log: (message) => console.warn(message)
+    })
+  )
   // 配置变更也要广播——界面与 worker 据此感知热更新
   app.get(ConfigController).setBroadcast(events.broadcast)
 

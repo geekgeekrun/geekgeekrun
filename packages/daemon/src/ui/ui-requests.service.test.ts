@@ -505,4 +505,60 @@ describe('UiRequestsService integration', () => {
     expect(svc.pendingCount()).toBe(0)
   })
 
+  // ─── 可选超时（无人值守：界面进程一直不结束时的唯一出口） ───
+
+  it('超时终止子进程并以 timedOut 返回', async () => {
+    setupElectron()
+    const svc = new UiRequestsService()
+    const fake = makeFakeChildProcess()
+    ;(svc as any).spawnFn = () => fake
+
+    const pending = svc.spawnUiAndWait({ mode: 'cookieAssistant', timeoutMs: 20 })
+    await waitForPending(svc, 1)
+
+    const result = await pending
+    expect(fake.killed).toBe(true)
+    expect(fake.killedSignal).toBe('SIGTERM')
+    expect(result).toEqual({ exitCode: null, signal: 'SIGTERM', timedOut: true })
+    expect(svc.pendingCount()).toBe(0)
+  })
+
+  it('未超时前界面进程正常结束 → 结果不带 timedOut，且定时器已清掉', async () => {
+    setupElectron()
+    const svc = new UiRequestsService()
+    const fake = makeFakeChildProcess()
+    ;(svc as any).spawnFn = () => fake
+
+    const pending = svc.spawnUiAndWait({ mode: 'cookieAssistant', timeoutMs: 60 })
+    await waitForPending(svc, 1)
+    fake.emit('exit', 0, null)
+
+    expect(await pending).toEqual({ exitCode: 0, signal: null })
+    // 等到超过原超时时间：若定时器没清掉，这里会二次 resolve/kill
+    await new Promise((r) => setTimeout(r, 80))
+    expect(fake.killed).toBe(false)
+    expect(svc.pendingCount()).toBe(0)
+  })
+
+  it('follower 不单独计时——不因自身超时杀掉并非它派生的进程', async () => {
+    setupElectron()
+    const svc = new UiRequestsService()
+    const fake = makeFakeChildProcess()
+    ;(svc as any).spawnFn = () => fake
+
+    const leader = svc.spawnUiAndWait({ mode: 'cookieAssistant' })
+    await waitForPending(svc, 1)
+    const follower = svc.spawnUiAndWait({ mode: 'cookieAssistant', timeoutMs: 20 })
+    await waitForPending(svc, 2)
+
+    // 超过 follower 的超时时间：进程仍活着，两个请求都还挂着
+    await new Promise((r) => setTimeout(r, 50))
+    expect(fake.killed).toBe(false)
+    expect(svc.pendingCount()).toBe(2)
+
+    fake.emit('exit', 0, null)
+    const [leaderResult, followerResult] = await Promise.all([leader, follower])
+    expect(leaderResult).toEqual({ exitCode: 0, signal: null })
+    expect(followerResult).toEqual(leaderResult)
+  })
 })

@@ -111,6 +111,37 @@ describe('cookieWillSet hook', () => {
       })
     )
   })
+
+  it('登录助手超时 → 与用户取消同路：上报 rejected 并抛 LOGIN_STATUS_INVALID，不再重开弹窗', async () => {
+    checkCookieListFormat.mockReturnValue(false)
+    // 无人值守：窗口被守护进程按超时关闭，而不是用户点了取消
+    requestCookieAssistant.mockResolvedValue({ exitCode: null, signal: 'SIGTERM', timedOut: true })
+
+    const { cookieWillSet } = collectTaps()
+    await expect(cookieWillSet({ cookies: [], browser: null })).rejects.toThrow(
+      'LOGIN_STATUS_INVALID'
+    )
+    // 不能落进「sleep 后重读 → 仍不合法 → 再弹一次」的循环
+    expect(requestCookieAssistant).toHaveBeenCalledTimes(1)
+    expect(sendToDaemon).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          step: { id: 'basic-cookie-check', status: 'rejected' }
+        })
+      })
+    )
+  })
+
+  it('登录助手必须带 10 分钟等待上限', async () => {
+    checkCookieListFormat.mockReturnValueOnce(false).mockReturnValueOnce(true)
+    readStorageFile.mockReturnValue([{ name: 'fresh' }])
+    requestCookieAssistant.mockResolvedValue({ exitCode: 0 })
+
+    const { cookieWillSet } = collectTaps()
+    await cookieWillSet({ cookies: [], browser: null })
+
+    expect(requestCookieAssistant).toHaveBeenCalledWith(undefined, 10 * 60 * 1000)
+  })
 })
 
 describe('userInfoResponse hook', () => {
@@ -180,6 +211,24 @@ describe('userInfoResponse hook', () => {
       userInfoResponse({ userInfoResponse: { code: 1 }, browser: null })
     ).rejects.toThrow('LOGIN_STATUS_INVALID')
 
+    expect(sendToDaemon).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          step: { id: 'login-status-check', status: 'rejected' }
+        })
+      })
+    )
+  })
+
+  it('code !== 0 且登录助手超时 → 同样按登录失效收场', async () => {
+    requestCookieAssistant.mockResolvedValue({ exitCode: null, signal: 'SIGTERM', timedOut: true })
+    const { userInfoResponse } = collectTaps()
+
+    await expect(
+      userInfoResponse({ userInfoResponse: { code: 1 }, browser: null })
+    ).rejects.toThrow('LOGIN_STATUS_INVALID')
+
+    expect(requestCookieAssistant).toHaveBeenCalledWith(undefined, 10 * 60 * 1000)
     expect(sendToDaemon).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({

@@ -71,3 +71,25 @@ describe('POST /api/ui-requests 的 mode 校验', () => {
     }
   })
 })
+
+describe('POST /api/ui-requests 的 timeoutMs 校验', () => {
+  // 非法值必须 400，而不是被静默忽略——忽略会让调用方以为自己设了上限，
+  // 实际仍在无限等待，这对无人值守是最坏的结果。
+  it('0 → 400', async () => {
+    expect((await post({ mode: 'cookieAssistant', timeoutMs: 0 })).status).toBe(400)
+  })
+
+  it('负数 → 400', async () => {
+    expect((await post({ mode: 'cookieAssistant', timeoutMs: -1 })).status).toBe(400)
+  })
+
+  it('非数字 → 400', async () => {
+    expect((await post({ mode: 'cookieAssistant', timeoutMs: '5000' })).status).toBe(400)
+  })
+
+  it('超过 24 小时 → 400', async () => {
+    expect(
+      (await post({ mode: 'cookieAssistant', timeoutMs: 24 * 60 * 60 * 1000 + 1 })).status
+    ).toBe(400)
+  })
+})

@@ -102,7 +102,7 @@ export const EXIT_REASON = Object.freeze({
     message: '任务进程被外部终止'
   }),
 
-  // —— 以下四条由**守护进程合成**，任务不会主动上报它们 ——
+  // —— 以下五条由**守护进程合成**，任务不会主动上报它们 ——
 
   /**
    * 任务没来得及上报就没了：崩溃、被强制终止、或上报本身失败。
@@ -159,6 +159,21 @@ export const EXIT_REASON = Object.freeze({
     code: 'TASK_UNRESPONSIVE',
     restartable: true,
     message: '任务失去响应，已被回收'
+  }),
+
+  /**
+   * 崩溃循环熔断：短时间内反复「起来就死」，守护进程决定不再重启。
+   *
+   * 与 `UNREPORTED_CRASH` 的区别很关键：后者是「没来得及上报」的兜底，**可重启**；
+   * 这一条是守护进程**明确判定重启没有再试的意义**，因此不可重启。
+   *
+   * 判据见 `daemon-lifecycle` 的「崩溃循环的熔断」：运行不足 60 秒的重启在 10 分钟
+   * 窗口内达到 10 次即触发；一次 60 秒以上的健康运行会清零计数。
+   */
+  RESTART_LIMIT_EXCEEDED: Object.freeze({
+    code: 'RESTART_LIMIT_EXCEEDED',
+    restartable: false,
+    message: '任务在短时间内反复崩溃，已停止自动重启'
   })
 })
 

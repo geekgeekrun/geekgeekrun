@@ -33,6 +33,8 @@ import {
   stopWithEscalation,
   killProcessesMatching
 } from '../shared/process-group.js'
+import { recordRunOutcome, shouldTripRestartLimit } from './restart-breaker.js'
+import type { TerminalExitInfo } from '../notifications/terminal-notifier.js'
 
 // 类型断言：shared 的形状由 state.js 的 export 决定
 const sharedTyped = shared as unknown as {
@@ -162,9 +164,25 @@ export class TaskManagerService {
   private readonly logger = new Logger(TaskManagerService.name)
   private broadcastFn: ((msg: unknown) => void) | null = null
 
+  /**
+   * 每个 worker 最近的「短命运行」时间戳（见 `restart-breaker.ts`）。
+   *
+   * 只在这个 service 的内存里：守护进程重启后清零是可接受的——daemon 重启
+   * 本身已经打断了重启风暴。用户手动重新启动一个任务时也会清零（那是新的意图）。
+   */
+  private readonly shortRunTimestamps = new Map<string, number[]>()
+
+  /** 终态通知（由 bootstrap 注入；未注入时静默跳过） */
+  private terminalNotifier: ((info: TerminalExitInfo) => Promise<void>) | null = null
+
   /** 从外部注入 WS 广播函数（bootstrapDaemonService 后调用） */
   setBroadcast(fn: (msg: unknown) => void): void {
     this.broadcastFn = fn
+  }
+
+  /** 从外部注入终态通知函数（bootstrapDaemonService 后调用） */
+  setTerminalNotifier(fn: (info: TerminalExitInfo) => Promise<void>): void {
+    this.terminalNotifier = fn
   }
 
   private broadcast(message: unknown): void {
@@ -203,6 +221,10 @@ export class TaskManagerService {
 
     // persistent=true → owner 强制为 detached（归属系统，不随任何会话退出而停）
     const effectiveOwner = persistent ? 'detached' : owner
+
+    // 一次新的启动（用户点击、定时任务触发）是新的意图：清掉上一轮崩溃循环的计数，
+    // 否则熔断过一次的任务在用户手动重开后会被历史记录立刻再次熔断。
+    this.shortRunTimestamps.delete(workerId)
 
     const taskId = await this._spawnAndRegister({ workerId, command, args, env, owner: effectiveOwner, persistent }, 0)
     return { success: true, workerId, taskId }
@@ -269,6 +291,37 @@ export class TaskManagerService {
           report: sharedTyped.exitReports.get(taskId) ?? null
         })
 
+        // ── 崩溃循环熔断 ──────────────────────────────────────────────
+        //
+        // 只对「本来会重启」的退出计数：用户停止、正常退出、不可重启原因都不该
+        // 进入崩溃循环的统计（它们本来就不会重启）。
+        let effectiveReason = reason
+        if (!isStopped && reason.restartable) {
+          const exitAt = Date.now()
+          const runDurationMs = exitAt - workerInfo.startTime
+          const recentShortRuns = recordRunOutcome(
+            this.shortRunTimestamps.get(workerId) ?? [],
+            exitAt,
+            runDurationMs
+          )
+          this.shortRunTimestamps.set(workerId, recentShortRuns)
+
+          if (shouldTripRestartLimit(recentShortRuns, exitAt)) {
+            const tripped = protocol.EXIT_REASON.RESTART_LIMIT_EXCEEDED
+            effectiveReason = {
+              code: tripped.code,
+              message: tripped.message,
+              source: 'synthesized',
+              restartable: tripped.restartable
+            }
+            this.logger.warn(
+              `worker ${workerId} 在 10 分钟内以「运行不足 60 秒」的方式退出 ${recentShortRuns.length} 次，` +
+                '判定为崩溃循环，停止自动重启'
+            )
+            this.shortRunTimestamps.delete(workerId)
+          }
+        }
+
         // 退出码 0 = 正常退出，不重启。
         //
         // 此处原先还解析 `GEEKGEEKRUND_NO_AUTO_RESTART_EXIT_CODE`——那是旧数字退出码
@@ -285,7 +338,7 @@ export class TaskManagerService {
         // worker 被 Chromium 拖到 OOM 杀掉后就此停摆，用户只看到任务无声消失。
         // 这里恢复旧语义。（用户主动「停止」不受影响：那条路径 isStopped 已为 true。）
         const shouldRestart =
-          reason.restartable && (code === null || !noAutoRestartSet.has(code))
+          effectiveReason.restartable && (code === null || !noAutoRestartSet.has(code))
 
         // 上报了未登记原因码时告警。
         //
@@ -316,10 +369,37 @@ export class TaskManagerService {
           taskId,
           code,
           signal,
-          reason: { code: reason.code, message: reason.message, detail: reason.detail, source: reason.source },
+          reason: {
+            code: effectiveReason.code,
+            message: effectiveReason.message,
+            detail: effectiveReason.detail,
+            source: effectiveReason.source
+          },
           restarting: shouldRestart && !isStopped,
           restartCount: nextRestartCount
         })
+
+        // ── 终态通知 ──────────────────────────────────────────────────
+        //
+        // 只在「不会重启」的终态发：用户主动停止与正常退出不发。
+        // fire-and-forget——通知是旁路信息，通知实现自己吞掉全部异常。
+        if (
+          !effectiveReason.restartable &&
+          !isStopped &&
+          effectiveReason.code !== 'NORMAL' &&
+          effectiveReason.code !== 'USER_STOPPED' &&
+          this.terminalNotifier
+        ) {
+          void this.terminalNotifier({
+            workerId,
+            taskId,
+            reasonCode: effectiveReason.code,
+            reasonMessage: effectiveReason.message,
+            exitCode: code,
+            signal,
+            restartCount: nextRestartCount
+          })
+        }
 
         // 自动重启 —— 固定 2s 后重来，**不做退避**。
         //

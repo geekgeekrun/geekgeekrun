@@ -9,6 +9,19 @@ import {
 } from '@geekgeekrun/geek-auto-start-chat-with-boss/runtime-file-utils.mjs'
 
 const runRecordId = minimist(process.argv.slice(2))['run-record-id'] ?? null
+
+/**
+ * 登录助手的等待上限（10 分钟）。
+ *
+ * 登录助手是**唯一**会无限等待用户操作的环节：没有人扫码时窗口不会自己关闭，
+ * worker 就一直 await，心跳照常、守护进程也不会回收——无人值守时整夜白跑。
+ *
+ * 10 分钟足够覆盖临时离开（倒水、接电话），又远小于一夜。到点按「用户取消登录」
+ * 处理：这是同一个业务结局（这次没能拿到登录态），走已有的 `LOGIN_STATUS_INVALID`
+ * 终态路径，并由守护进程发出终态通知。
+ */
+const LOGIN_ASSISTANT_TIMEOUT_MS = 10 * 60 * 1000
+
 export class CookieInvalidHandlePlugin {
   apply(hooks) {
     hooks.cookieWillSet.tapPromise('CookieInvalidHandlePlugin', async ({ cookies, browser } = {}) => {
@@ -27,8 +40,14 @@ export class CookieInvalidHandlePlugin {
           // 这里**不碰 Dock**。登录助手是守护进程另起的独立界面进程，自带 Dock 图标；
           // worker 自己没有窗口，不该也冒一个图标。（旧代码在这里 `dock.show()` / `hide()`，
           // 是助手还在 worker 进程内建窗时代的遗留。）
-          const { exitCode } = await requestCookieAssistant()
-          if (exitCode === 1) {
+          // timedOut 与「用户点了取消」是同一个业务结局：这次没拿到登录态。
+          // 不区分的话，超时会落进下面的 sleep(2000) + 重读校验，条件仍为假 → 再弹一次窗，
+          // 整夜就在「弹窗 10 分钟 → 重开」里循环。
+          const { exitCode, timedOut } = await requestCookieAssistant(
+            undefined,
+            LOGIN_ASSISTANT_TIMEOUT_MS
+          )
+          if (exitCode === 1 || timedOut) {
             throw new Error('USER_CANCELLED_LOGIN')
           }
           await sleep(2000)
@@ -113,8 +132,12 @@ export class CookieInvalidHandlePlugin {
         // popup login dialog, then update login status
         //
         // 这里**不碰 Dock**，原因同上一处。
-        const { exitCode } = await requestCookieAssistant()
-        if (exitCode === 1) {
+        // 同上一处：超时按「用户取消登录」收场，不再无限等待
+        const { exitCode, timedOut } = await requestCookieAssistant(
+          undefined,
+          LOGIN_ASSISTANT_TIMEOUT_MS
+        )
+        if (exitCode === 1 || timedOut) {
           throw new Error('USER_CANCELLED_LOGIN')
         }
       } catch (e) {
