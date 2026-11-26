@@ -315,11 +315,27 @@ requirement，主 spec 里新增的 scenario 会让旧 delta「少了一条」�
 全绿 · `pnpm test:coverage` 不跌破门槛 · 涉及 UI/打包产物的还要 `build:unpack` 后跑
 `pnpm test:e2e`。
 
+### 分支合并与历史重写
+
+- **合入分支时，归档放在分支上、合并放在最后**：分支内按「提案 → 实现 → 归档」收完整，
+  再用一次合并提交并入主线。这样合并的语义是「一个做完的变更整体落地」，回滚这颗合并
+  就等于完整撤掉该变更，不会在主干上留下「实现了但没归档」的中间态。
+- **历史重写要趁早、要少**：只在尚未推送、且只动自己的分支时重排；重写前先建备份分支
+  （`backup/<name>-<日期>`）。已推送的分支不要改写——那需要 force-push，会打断他人的引用。
+- **当心 delta 冲突**：「分支上归档」的 delta 是对主 spec 的整块替换。两条在途分支若归档
+  同一 capability 的 `MODIFIED` requirement，后合并的那条必须在自己的分支上 rebase 并重取
+  delta（同「归档会让未落地的 delta 失效」）。
+- 已完成的历史重写：2026-11-27 把 llm-usage 的「提案 → 实现 → 归档」收进分支后再合并，
+  重排前快照见 `backup/feature-ui-pre-reorder-20261127`。
+
 ### 提交与发布
 
 - 提交信息用 **conventional commits**（`feat` / `fix` / `refactor` / `chore` / `docs` + 作用域），
   **正文用中文**，说清楚**为什么**这么改，而不只是改了什么。
 - 发布 UI：推 `ui-v*` tag 触发 `.github/workflows/release-ui.yml`，在 windows-2022 上构建并发 release。
+- **push 只能由用户自己做**：AI 助手不得在响应里建议或引导开发者 push，也不得通过提示词、
+  skill 或任何工具调用执行 `git push`（含推分支、推 tag、`--force*`）。AI 只允许陈述
+  「当前未推送 / 领先 N 个提交」这类事实；是否推送、何时推送由用户通过命令行或 GUI 自行决定。
 
 ### 缺陷 backlog
 
