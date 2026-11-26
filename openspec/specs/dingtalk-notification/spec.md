@@ -3,7 +3,9 @@
 ## Purpose
 把自动开聊过程中的成功与错误事件攒批成一条消息，按 2 分钟合并推送到用户配置的钉钉
 群机器人。插件只订阅自动开聊流程；未配置 access token 时保持无害空操作。
+
 ## Requirements
+
 ### Requirement: 钉钉群机器人通知插件挂载到核心 hooks
 
 系统 SHALL 以 tapable 插件形式（`DingtalkPlugin`）挂载到自动开聊主流程，通过 `new DingtalkPlugin(accessToken).apply(hooks)` 装配。插件 SHALL 仅订阅自动开聊流程（CLI `main.mjs` 与 UI 的 `GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN`）的钩子，MUST NOT 参与已读不回复聊等其他流程。装配时插件 MUST 先销毁再重建攒批计时器，以避免重复装配叠加多个计时器。
@@ -82,3 +84,30 @@
 - **WHEN** `dingtalk.json` 中 `groupRobotAccessToken` 为默认空字符串
 - **THEN** 插件因空 token 守卫成为空操作，不推送任何通知
 
+### Requirement: 守护进程侧的终态通知
+
+守护进程 SHALL 在任务以**不可重启**原因结束时，额外发送一条钉钉文本通知，使无人值守的用户能在手机上看清「这一夜是怎么结束的」。用户主动停止与正常退出 MUST NOT 触发该通知。
+
+通知内容 SHALL 至少包含：任务标识、退出原因 code 与其面向用户的说明、退出码或信号、累计重启次数。
+
+未配置群机器人 access token（`dingtalk.json` 为空或缺失）时，守护进程 SHALL 静默跳过，MUST NOT 报错、MUST NOT 重试。通知发送失败（网络错误、非 2xx）MUST NOT 影响任务的收尾流程——它只是旁路信息，不是任务结束的一部分。
+
+#### Scenario: 不可重启原因结束时发通知
+
+- **WHEN** 任务以 `LOGIN_STATUS_INVALID`、`BROWSER_LAUNCH_FAILED`、`RESTART_LIMIT_EXCEEDED` 等不可重启原因结束
+- **THEN** 守护进程 SHALL 向配置的钉钉群机器人发送一条包含原因与重启次数的文本通知
+
+#### Scenario: 用户主动停止不发通知
+
+- **WHEN** 任务以 `USER_STOPPED` 或 `NORMAL` 结束
+- **THEN** 守护进程 MUST NOT 发送终态通知
+
+#### Scenario: 未配置 token 时静默跳过
+
+- **WHEN** `dingtalk.json` 中不存在可用的 access token
+- **THEN** 守护进程 SHALL 跳过发送，MUST NOT 产生错误日志之外的副作用
+
+#### Scenario: 通知失败不影响任务收尾
+
+- **WHEN** 终态通知的请求失败或超时
+- **THEN** 任务的退出处理 SHALL 照常完成，MUST NOT 因通知失败而改变退出原因或阻塞后续任务

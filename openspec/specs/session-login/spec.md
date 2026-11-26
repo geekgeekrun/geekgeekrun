@@ -4,7 +4,9 @@
 BOSS直聘登录身份的全链路：cookie 与 localStorage 快照的存储格式和双层校验、登录助手
 窗口与子进程的编排、预加载扩展的落地与端到端登录时序，以及把凭据注入真实浏览器供
 自动化复用；cookie 失效时由被动补救插件兜底。
+
 ## Requirements
+
 ### Requirement: 登录凭据的组成与存储
 
 系统 SHALL 将一份可复用的 BOSS直聘登录身份表示为两部分：Cookie 列表与 localStorage 键值快照，并分别落盘为运行时目录 `~/.geekgeekrun/storage/` 下的 `boss-cookies.json` 与 `boss-local-storage.json`。凭据的读取 SHALL 统一走 `readStorageFile(fileName)`、写入 SHALL 统一走 `writeStorageFile(fileName, content)`。仓库内的默认模板 MUST 为空占位（`boss-cookies.json` 为 `[]`、`boss-local-storage.json` 为 `{}`），首次运行时 `ensureStorageFileExist()` MUST 在对应文件缺失时用模板内容初始化。
@@ -108,6 +110,8 @@ BOSS直聘登录身份的全链路：cookie 与 localStorage 快照的存储格�
 
 系统 SHALL 提供 `CookieInvalidHandlePlugin`，它 MUST 仅在 Electron worker 路径（`GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN`）注册，挂到 `cookieWillSet` 与 `userInfoResponse` 两个异步钩子上（`tapPromise`）；纯 CLI 路径 MUST 不注册本插件，且在无有效 Cookie 时直接 `process.exit`。`cookieWillSet` 处理 SHALL 在结构校验不通过时循环关浏览器、`loginWithCookieAssistant()` 弹窗登录、重读并回填 `cookies` 数组（原地清空后回填以保持引用）。`userInfoResponse` 处理 SHALL 在 `code !== 0` 时关浏览器、清空失效凭据、重新登录。
 
+两处补救 SHALL 都给登录助手设定**等待上限**（10 分钟）：达到上限仍未完成时，系统 MUST 把这次补救按「登录失效」处理，而不是继续等待。上限的存在是为了让**无人值守**运行不会整夜挂在登录窗口上；它不是对用户操作的催促——上限之内用户仍可正常扫码。
+
 #### Scenario: 结构不合法时循环补救
 
 - **WHEN** `cookieWillSet` 触发且 `checkCookieListFormat(cookies)` 返回假
@@ -119,6 +123,12 @@ BOSS直聘登录身份的全链路：cookie 与 localStorage 快照的存储格�
 - **WHEN** `userInfoResponse` 的 `code !== 0`
 - **THEN** 系统 SHALL 关闭浏览器、`writeStorageFile('boss-cookies.json', [])` 清空失效凭据并弹窗重新登录
 - **AND** 登录成功后 SHALL `reject(new Error('THROW_FOR_RETRY'))` 使整个主循环带新凭据重跑
+
+#### Scenario: 无人值守时登录助手到达等待上限
+
+- **WHEN** 登录助手已拉起，等待上限（10 分钟）内没有用户操作使其结束
+- **THEN** 系统 SHALL 结束该登录助手，并把这次补救按 `LOGIN_STATUS_INVALID` 终态收场
+- **AND** MUST NOT 继续等待，也 MUST NOT 把该补救当作成功
 
 #### Scenario: 用户取消补救
 
