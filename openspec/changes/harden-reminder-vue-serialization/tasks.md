@@ -21,5 +21,6 @@
 - [ ] 3.1 真实 BOSS 多轮运行（至少经历一次外循环重启），确认提醒判定与发送行为不变、无序列化错误。
       —— 仍未执行：需要真实 BOSS 账号与会话，本轮只做了本地 fixture 与页面函数单测。
       2026-11-22 用户明确「BOSS 已读不回暂不验证」，保留为未完成，不勾选、不豁免。
+      2026-11-27 用户再次确认暂缓验收；恢复时按原步骤执行，通过后勾选并归档。
 - [x] 3.2 运行 `openspec validate harden-reminder-vue-serialization --strict`；在 `migrate-read-no-reply-reminder` 的 5.2 补复核记录。
       —— validate 通过；归档 5.2 已补记。
