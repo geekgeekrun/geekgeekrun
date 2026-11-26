@@ -6,7 +6,7 @@
 ## 2. 主循环：整轮结束的可覆盖等待
 
 - [x] 2.1 在 `toRecommendPage()` 的整轮结束处触发新钩子 `traversalCompleted`；其返回的数字作为本轮等待时长，未返回时保持默认的 20–50 秒随机。验证：单测（或 mock 脚本）断言返回数字时使用该值、未返回时落在 20–50 秒区间。（等待时长解析抽成 `traversal-delay.mjs` 纯函数并单测：合法数字优先、非法值/有限性/负数回落、0 合法。）
-- [ ] 2.2 确认未定义该钩子的宿主行为完全不变。验证：mock 站点的 `verify-*` 脚本仍能跑通（不定义 `traversalCompleted`）。（未跑 mock 脚本；默认路径已由 `traversal-delay` 单测覆盖，钩子为可选链调用。）
+- [x] 2.2 确认未定义该钩子的宿主行为完全不变。验证：mock 站点的 `verify-*` 脚本仍能跑通（不定义 `traversalCompleted`）。（devbox 上跑 `pnpm --filter mock-boss-site build:prod` 后执行 `verify:ai-cache-page-ops` 通过——该脚本自建 hooks、不含 `traversalCompleted`，日志出现「Arrive the terminal of the job list.」（整轮遍历终点），随后开聊/标记/进度断言全部符合预期。）
 
 ## 3. worker：空转计数与提示
 
