@@ -38,6 +38,22 @@
 - **WHEN** 执行 Windows 浏览器查找
 - **THEN** 系统 MUST NOT 为读取版本而启动任何浏览器进程
 
+### Requirement: 360 安全浏览器的端口 CDP 回退
+
+Chromium 可执行文件若拒绝 Playwright 的 `--remote-debugging-pipe`（典型为 360 安全浏览器的启动器），基座 SHALL 以 `--remote-debugging-port` + 临时 `user-data-dir` 启动它，轮询 `/json/version` 后通过 `connectOverCDP` 连接。回退 SHALL 只对 `360se.exe` / `360se6.exe` 生效，MUST NOT 改变其它 Chromium 浏览器的 pipe 启动。启动或连接失败 MUST 视为浏览器启动失败，并清理子进程与临时目录。
+
+#### Scenario: 360 安全浏览器通过端口连接
+
+- **WHEN** 可执行文件为 `360se.exe` 或 `360se6.exe`
+- **THEN** 基座 SHALL 以端口 CDP 启动并成功打开测试页面
+- **AND** 页面中的 `navigator.webdriver` MUST 未暴露
+
+#### Scenario: 其它 Chromium 仍走 pipe
+
+- **WHEN** 可执行文件为 Chrome / Edge / Opera / Yandex / 360 极速浏览器 X / 夸克
+- **THEN** 基座 SHALL 继续使用 Playwright 默认的 pipe 启动
+- **AND** MUST NOT 为它们创建端口回退的临时 profile
+
 ### Requirement: 浏览器助手的检测结果与降级提示
 
 浏览器助手 SHALL 展示自动检测的结果，至少包含浏览器显示名、产品版本与兼容等级。自动检测命中降级清单时，界面 MUST 明确提示「该浏览器内核版本低于推荐值，部分功能可能不正常」，并允许用户继续使用或改选其它 Chromium 浏览器。

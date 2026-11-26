@@ -86,12 +86,16 @@ chromium
 - 启动浏览器时 `initBrowser({ browserType: 'chromium', executablePath })`，不传引擎偏好。
 - 记录由解析器落盘；子进程自行读取记录，不依赖父进程环境变量。
 
+### D7：360 安全浏览器使用端口 CDP 回退
+
+`360se.exe` 的根执行文件是启动器，Playwright 默认的 `--remote-debugging-pipe` 启动会超时；实测它以 `--remote-debugging-port` 启动后，`/json/version` 返回 `Chrome/132.0.6834.83`，`chromium.connectOverCDP` 可以正常打开页面，且 `navigator.webdriver` 为 false。因此基座只对 `360se.exe` / `360se6.exe` 走端口回退：临时 `user-data-dir` + 随机空闲端口启动，轮询 `/json/version` 后 `connectOverCDP`，并在断开时清理进程与临时目录。其它 Chromium 浏览器继续使用 pipe；回退失败按浏览器启动失败处理。
+
 ## Risks / Trade-offs
 
 - **国产浏览器安装路径/注册表写法不统一** → 候选表 + 注册表补充 + 版本门槛；未命中只是回落下一级，不会选错。2026-11-26 测试机实机已核对 7 种浏览器路径；后续 Opera 被卸载，当前 6 种仍全部命中。
 - **PowerShell 被组策略禁用或超时** → 5 秒超时并跳过 2/4 级，仍有 CfT 缓存与 `find-chrome-bin` 可用；日志给出原因。
 - **旧记录失效导致一次重新探测** → 自动重查并重新落盘；全部落空时助手自动打开，不丢用户配置。
-- **降级浏览器实际启动未全部验证** → 检测与版本门槛已验证；真实启动矩阵仍需在装有对应浏览器的机器上手工跑一轮。
+- **降级浏览器实际启动** → 2026-11-26 测试机已装 6 种逐个实际启动（Chrome / Edge / Yandex / 360 极速 X / 夸克走 pipe，360 安全浏览器走端口回退），全部能打开页面；Opera 当前未安装，未在本次矩阵中实跑。
 
 ## Migration Plan
 

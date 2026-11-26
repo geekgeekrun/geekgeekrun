@@ -35,6 +35,8 @@
 
 版本号从可执行文件的 PE 版本资源读取（一次批量调用取回全部候选路径的版本），不执行浏览器。记录文件升级为 `CONFIG_VERSION = 3`，增加引擎（固定为 `chromium`）与兼容等级字段；旧记录因版本校验自动失效并重新探测。
 
+**360 安全浏览器的端口回退**：它的根执行文件是启动器，Playwright 默认的 `--remote-debugging-pipe` 启动会超时；基座对它改用 `--remote-debugging-port` 启动并通过 `connectOverCDP` 驱动。其它 Chromium 浏览器仍走 pipe。
+
 ### 二、浏览器助手的检测结果与降级提示
 
 浏览器助手在自动检测后展示：浏览器显示名、产品版本与兼容等级。命中降级清单时显示「内核版本低于推荐值，部分功能可能不正常」，允许继续使用或改选其它 Chromium 浏览器。FAQ 明确说明本程序**仅支持 Chromium 内核浏览器**，Firefox/WebKit/Safari 等非 Chromium 浏览器不支持。

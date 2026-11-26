@@ -16,7 +16,9 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { firefox } from 'playwright'
+import childProcess from 'node:child_process'
+import net from 'node:net'
+import { chromium, firefox } from 'playwright'
 import playwrightExtra from 'playwright-extra'
 import StealthPlugin from 'puppeteer-extra-plugin-stealth'
 import { applyLaodeng } from '@geekgeekrun/puppeteer-extra-plugin-laodeng/playwright.mjs'
@@ -30,6 +32,106 @@ let chromiumStealthApplied = false
 export function sanitizeUserAgent(ua) {
   if (typeof ua !== 'string') return ua
   return ua.replace(/HeadlessChrome/gi, 'Chrome').replace(/\bHeadless\b/gi, '').trim()
+}
+
+const CDP_PORT_FALLBACK_EXECUTABLES = new Set(['360se.exe', '360se6.exe'])
+
+/**
+ * 360 安全浏览器的根执行文件是启动器，Playwright 的 --remote-debugging-pipe 启动会超时；
+ * 它支持 --remote-debugging-port + CDP，故走端口回退。其它 Chromium 仍走 pipe。
+ */
+export function isCdpPortFallbackExecutable(executablePath) {
+  if (typeof executablePath !== 'string') return false
+  const basename = path.basename(executablePath).toLowerCase()
+  const winBasename = path.win32.basename(executablePath).toLowerCase()
+  return (
+    CDP_PORT_FALLBACK_EXECUTABLES.has(basename) ||
+    CDP_PORT_FALLBACK_EXECUTABLES.has(winBasename)
+  )
+}
+
+const getFreePort = () =>
+  new Promise((resolve, reject) => {
+    const server = net.createServer()
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address()
+      const port = typeof address === 'object' && address ? address.port : 0
+      server.close(() => (port ? resolve(port) : reject(new Error('NO_FREE_PORT'))))
+    })
+  })
+
+const waitForCdpEndpoint = async (port, timeoutMs = 15_000) => {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    try {
+      const response = await fetch(`http://127.0.0.1:${port}/json/version`)
+      if (response.ok) return
+    } catch {
+      // wait for the browser to start
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250))
+  }
+  throw new Error('CDP_ENDPOINT_NOT_READY')
+}
+
+const launchChromiumOverCdp = async ({
+  executablePath,
+  headless,
+  userAgent,
+  launchOptions,
+  contextOptions
+}) => {
+  const port = await getFreePort()
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ggr-pw-cdp-'))
+  const args = [
+    `--remote-debugging-port=${port}`,
+    `--user-data-dir=${userDataDir}`,
+    '--no-first-run',
+    '--no-default-browser-check',
+    ...(headless ? ['--headless=new'] : []),
+    ...(launchOptions.args ?? [])
+  ]
+  const child = childProcess.spawn(executablePath, args, {
+    stdio: 'ignore',
+    windowsHide: true
+  })
+  const cleanup = () => {
+    try {
+      child.kill()
+    } catch {
+      // already exited
+    }
+    try {
+      fs.rmSync(userDataDir, { recursive: true, force: true })
+    } catch {
+      // best effort
+    }
+  }
+
+  try {
+    await waitForCdpEndpoint(port)
+    const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, {
+      timeout: 15_000
+    })
+    browser.on('disconnected', cleanup)
+    let context
+    try {
+      context = await browser.newContext({
+        ...(userAgent ? { userAgent } : {}),
+        ...contextOptions
+      })
+    } catch {
+      context = browser.contexts()[0]
+    }
+    if (!context) {
+      throw new Error('NO_CDP_CONTEXT')
+    }
+    return { browser, context }
+  } catch (error) {
+    cleanup()
+    throw error
+  }
 }
 
 // navigator.webdriver 隐藏：Chromium 由 stealth 覆盖；Firefox 走原生引擎，需手写此 evasion
@@ -113,12 +215,27 @@ export async function initBrowser({
   const uaOption = userAgent ? { userAgent: sanitizeUserAgent(userAgent) } : {}
   const wantExtensions =
     browserType === 'chromium' && Array.isArray(enableExtensions) && enableExtensions.length > 0
+  const useCdpPortFallback =
+    browserType === 'chromium' && isCdpPortFallbackExecutable(executablePath)
 
   let browser = null
   let context
 
   if (browserType === 'chromium') {
-    if (!chromiumStealthApplied) {
+    if (useCdpPortFallback) {
+      const launched = await launchChromiumOverCdp({
+        executablePath,
+        headless,
+        userAgent: uaOption.userAgent,
+        launchOptions,
+        contextOptions
+      })
+      browser = launched.browser
+      context = launched.context
+      if (wantExtensions) {
+        console.warn('[initBrowser] 360 安全浏览器端口回退不加载扩展')
+      }
+    } else if (!chromiumStealthApplied) {
       const stealth = StealthPlugin()
       // 禁用 user-agent-override evasion：它依赖独立插件 puppeteer-extra-plugin-user-preferences，
       // 打包后 playwright-extra 动态 require 该依赖会失败（"Plugin dependency not found" → 浏览器拉不起来）。
@@ -127,7 +244,7 @@ export async function initBrowser({
       chromiumExtra.use(stealth)
       chromiumStealthApplied = true
     }
-    if (wantExtensions) {
+    if (!useCdpPortFallback && wantExtensions) {
       // 扩展只存在于**默认（持久化）上下文**里——browser.newContext() 是无痕上下文，扩展在那里
       // 不可用。故用临时 user-data-dir 起一个持久化上下文，且必须非 headless。
       //
@@ -154,7 +271,7 @@ export async function initBrowser({
       browser = context.browser()
       // 扩展经 CDP 装载（详见 loadUnpackedExtensions 的说明），不是 --load-extension
       await loadUnpackedExtensions(browser, enableExtensions)
-    } else {
+    } else if (!useCdpPortFallback) {
       browser = await chromiumExtra.launch({
         headless,
         ...(executablePath ? { executablePath } : {}),
@@ -174,8 +291,8 @@ export async function initBrowser({
   // laodeng：evaluateOnNewDocument → context.addInitScript（覆盖当前/未来页面，两浏览器通用）
   await applyLaodeng(context)
 
-  // Firefox 原生引擎缺少 stealth 的 webdriver 隐藏，手动补一枚 evasion（Chromium 已由 stealth 覆盖）
-  if (browserType === 'firefox') {
+  // Firefox 原生引擎与 360 安全浏览器端口回退缺少 stealth 的 webdriver 隐藏，手动补一枚 evasion
+  if (browserType === 'firefox' || useCdpPortFallback) {
     await context.addInitScript(hideWebdriverScript)
   }
 

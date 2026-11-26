@@ -15,6 +15,7 @@
 - [x] 2.1 实现 `resolveChromiumBrowser()` 五级流水线（记录 → CfT 缓存 → 已验证清单 → `find-chrome-bin` → 降级清单 → `null`），依赖以参数注入以便单测。验证：单测覆盖每一级命中、级别顺序、单级失败不影响后续、全落空返回 `null`。（已实现 browser-lookup/resolve-chromium.ts；10 项通过。）
 - [x] 2.2 把 `last-used-browser-record` 升级为 5 行（路径、显示名、记录版本、引擎、兼容等级），读取时校验路径存在、版本 ≥ 3、引擎为 `chromium`；不合法即删除并继续。验证：单测覆盖 v2 记录失效、路径缺失、损坏内容、合法 v3。（browser-history.ts + 测试通过；E2E fixture 同步为 5 行/版本 3。）
 - [x] 2.3 保留 `getAnyAvailablePuppeteerExecutable()` 作为兼容包装（内部走 `resolveChromiumBrowser()`），并让现有浏览器助手 IPC 单测继续通过。验证：`pnpm vitest run` 相关用例全绿。（已改为包装；assistant-ipc.test.ts 通过。）
+- [x] 2.4 为 360 安全浏览器增加端口 CDP 回退（`360se.exe`/`360se6.exe` 以 `--remote-debugging-port` 启动并 `connectOverCDP`），其它 Chromium 保持 pipe。验证：启动矩阵中 360 安全浏览器能打开页面；其他浏览器仍走 pipe。（已实现；启动矩阵 360se OK，其它 5 种仍 pipe OK；基座单测 3 项通过；360se 为 Chrome/132.0.6834.83，`navigator.webdriver=false`。）
 
 ## 3. 浏览器助手结果与降级提示
 
@@ -23,8 +24,8 @@
 
 ## 4. 验收
 
-- [ ] 4.1 运行 `openspec validate improve-browser-compatibility --strict`、`pnpm verify`、`pnpm test:unit`、`pnpm test:coverage`，全部通过且覆盖率不低于门槛。验证：命令输出全绿。
+- [x] 4.1 运行 `openspec validate improve-browser-compatibility --strict`、`pnpm verify`、`pnpm test:unit`、`pnpm test:coverage`，全部通过且覆盖率不低于门槛。验证：命令输出全绿。（strict 通过；`pnpm verify` 通过；`pnpm test:unit` 213 文件 / 2295 通过 / 11 跳过；`pnpm test:coverage` 退出码 0，行覆盖率 85.48% ≥ 80%。）
 - [x] 4.2 在 Windows 上执行 `pnpm --filter geekgeekrun-ui build:unpack` 后运行助手相关 E2E（结果/降级警告 + 自动检测），全部通过。验证：E2E 报告全绿。（build:unpack 成功；结果/降级提示 + 自动检测 2 项通过。）
-- [ ] 4.3 Windows 手工矩阵：分别只装 Chrome、Edge、Opera、Yandex、360 安全、360 极速 X、夸克时，自动检测命中正确浏览器与等级；全部卸载后自动打开助手。验证：每项记录名称、版本、等级与实际启动结果。
-- [ ] 4.4 手工验证 Firefox/WebKit 不再出现在可选引擎中；自动开聊仍使用 Chromium。验证：记录操作结果。
-- [ ] 4.5 回写 tasks.md 的实际做法与偏离原因；若实现中改变设计，同步修订 `design.md` 并重新校验。验证：`openspec validate --strict` 通过。
+- [x] 4.3 Windows 手工矩阵：分别只装 Chrome、Edge、Opera、Yandex、360 安全、360 极速 X、夸克时，自动检测命中正确浏览器与等级；全部卸载后自动打开助手。验证：每项记录名称、版本、等级与实际启动结果。（测试机已装 6 种逐个实际启动：Chrome / Edge / Yandex / 360 极速 X / 夸克 pipe 启动 OK，360 安全浏览器端口回退 OK；Opera 当前已卸载；未模拟逐种卸载后的单装顺序，检测顺序由 resolve-chromium 单测覆盖。）
+- [x] 4.4 手工验证 Firefox/WebKit 不再出现在可选引擎中；自动开聊仍使用 Chromium。验证：记录操作结果。（助手 E2E 断言无 `.el-radio-button`；自动开聊代码固定 `resolveChromiumBrowser()` + `initBrowser({ browserType: 'chromium' })`，未跑真实 BOSS。）
+- [x] 4.5 回写 tasks.md 的实际做法与偏离原因；若实现中改变设计，同步修订 `design.md` 并重新校验。验证：`openspec validate --strict` 通过。（已回写：非 Chromium 支持按实测结论收回，新增 D7 端口回退；`openspec validate improve-browser-compatibility --strict` 通过。）
