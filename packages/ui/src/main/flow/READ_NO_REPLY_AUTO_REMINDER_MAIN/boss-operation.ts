@@ -176,8 +176,8 @@ export const requestNewMessageContent = async (
   }
   console.log(chatList)
   let res, llmConfig
-  const llmRequestRecord: Omit<LlmModelUsageRecord, 'id' | 'providerApiSecretMd5'> & {
-    providerApiSecret: string
+  const llmRequestRecord: Partial<LlmModelUsageRecord> & {
+    friendlyName?: string | null
   } = {}
   const blockModelSet = new Set()
   while (!res) {
@@ -196,6 +196,7 @@ export const requestNewMessageContent = async (
       providerCompleteApiUrl: llmConfig.providerCompleteApiUrl,
       model: llmConfig.model,
       providerApiSecret: llmConfig.providerApiSecret,
+      friendlyName: llmConfig.friendlyName ?? null,
       requestStartTime: new Date(),
       hasError: false,
       errorMessage: '',
