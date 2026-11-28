@@ -81,13 +81,26 @@ export const JOB_DIRECTION_RULE_TEXT =
   '职位描述过短或没有有效信息、无法判断实际方向时，不要据此判为不符合，应结合其它字段判断。'
 
 /**
+ * 排除项的判定口径，详情阶段使用。
+ *
+ * 用户写「排除外包/驻场/劳务派遣」「不要全栈/后端」时，模型容易退化成关键词包含匹配，
+ * 把「前端工程师（AI 辅助开发方向）」因为描述里提到 Java、后端协作或外包项目经验而误杀。
+ * 排除项要按职位/公司的实际性质判断，关键词只作为线索。
+ */
+export const EXCLUSION_RULE_TEXT =
+  '用户要求排除某类职位或公司时，按职位描述的主要职责、岗位性质与公司性质判断，不要按关键词字面匹配：' +
+  '排除词偶然出现在技术栈、协作对象、公司介绍或过往项目经历中，不足以判为不符合；' +
+  '只有职位/公司的实际性质属于用户要排除的那一类（如岗位本身就是外包驻场、公司主业是人力外包）时才判不符合。' +
+  '无法判断时用 unknown，不要猜。'
+
+/**
  * 筛选 system prompt 的语义版本，写进缓存 key。
  *
  * 只改 system 里的判定口径、不改用户 Prompt 时，用户 Prompt 的哈希不变，
  * 旧缓存会一直命中旧口径。改动 `buildListFilterMessages` /
  * `buildDetailFilterMessages` 的 system 正文后必须 +1，让旧结果自然失效。
  */
-export const LLM_FILTER_PROMPT_VERSION = 3
+export const LLM_FILTER_PROMPT_VERSION = 4
 
 export class LlmJobFilterError extends Error {
   constructor(message, { cause } = {}) {
@@ -210,6 +223,7 @@ export function buildDetailFilterMessages({ prompt, job }) {
         SALARY_MATCH_RULE_TEXT,
         EXPERIENCE_MATCH_RULE_TEXT,
         JOB_DIRECTION_RULE_TEXT,
+        EXCLUSION_RULE_TEXT,
         '输出必须是 JSON（不要 markdown 代码块、不要解释），结构：',
         '{"match":true,"score":85,"reasonType":"jobDetail|active|other","explain":"...","reason":"...","shouldMarkNotSuit":false}',
         'match 只能是 true / false / null：null 表示信息不足、没有明确把握，调用方会跳过。',

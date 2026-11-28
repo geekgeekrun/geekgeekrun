@@ -3,6 +3,7 @@ import {
   DEFAULT_JOB_FILTER_MAX_TOKENS,
   EXPERIENCE_MATCH_RULE_TEXT,
   JOB_DIRECTION_RULE_TEXT,
+  EXCLUSION_RULE_TEXT,
   LlmJobFilterError,
   SALARY_MATCH_RULE_TEXT,
   buildDetailFilterMessages,
@@ -163,6 +164,7 @@ describe('prompt 构造与解析', () => {
     expect(messages[0].content).toContain(SALARY_MATCH_RULE_TEXT)
     expect(messages[0].content).toContain(EXPERIENCE_MATCH_RULE_TEXT)
     expect(messages[0].content).toContain(JOB_DIRECTION_RULE_TEXT)
+    expect(messages[0].content).toContain(EXCLUSION_RULE_TEXT)
     const payload = JSON.parse(messages[1].content)
     expect(payload.职位详情).toMatchObject({
       jobName: '前端',

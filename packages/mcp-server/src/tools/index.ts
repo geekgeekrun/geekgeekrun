@@ -287,7 +287,7 @@ export function registerTools({
 
   mcp.tool(
     'configure_filters',
-    '把用户的一句话写成筛选条件：matchType=regex 时按「使用大模型生成筛选条件」同一套逻辑生成并写入 boss.json；matchType=ai 时把 prompt 原样写成 AI 筛选 Prompt。没有可用大模型配置时返回 LLM_CONFIG_MISSING。',
+    '把用户的一句话写成筛选条件：matchType=regex 时按「使用大模型生成筛选条件」同一套逻辑生成并写入 boss.json；matchType=ai 时把 prompt（用户对职位的筛选描述，保持原意，不要改写成「包含某关键词就排除」的检查清单）写成 AI 筛选 Prompt。没有可用大模型配置时返回 LLM_CONFIG_MISSING。',
     configureFiltersSchema.shape,
     async ({ prompt, matchType }) => {
       try {
