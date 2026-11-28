@@ -1,7 +1,106 @@
+---
+name: geekgeekrun
+description: 通过 MCP 操作已运行的 GeekGeekRun：先查后动、轮询长时任务、停止任务、查询开聊记录与职位库、管理定时任务，并守住凭据边界（不读取 cookie/简历正文）。Use when the user asks to 用 GeekGeekRun 开始求职、开聊职位、催已读不回、查看开聊记录或职位库，or when geekgeekrun MCP tools are available. 应用未启动或未安装时，先按 geekgeekrun-launch skill 准备。
+---
+
 # geekgeekrun — Agent 交互指南
 
 > 本文档告诉 Agent **怎么安全、高效地操作 geekgeekrun**。它不是工具清单——
 > 工具会随版本演进，但交互模式和安全边界不变。
+>
+> 应用还没启动时，先按 [`skills/geekgeekrun-launch/SKILL.md`](../geekgeekrun-launch/SKILL.md)
+> 把成品客户端跑起来。
+
+## 启动任务的唯一正确方式（硬规则）
+
+- **有 MCP 工具** → 调 `start_task { workerId, persistent }`。
+- **没有 MCP 工具** → 调守护进程的 `POST /api/tasks/known`，body 只有
+  `{ "workerId": "geekAutoStartWithBossMain", "persistent": false }`。
+  `Authorization: Bearer <token>` 里的 token 与端口都从 `<运行时目录>\run\daemon.lock` 读取；
+  token **只能放进本次请求头**，不要打印、不要写入文件、不要发往 `127.0.0.1` 以外的地址。
+- **禁止**调用 `POST /api/tasks`，也不要自行编造 `command` / `args`。该端点要求真实的 Electron
+  入口命令，是界面链路的内部通道；伪造 `"command": "start"` 会让任务“启动后瞬间消失、日志无输出”。
+- 既没有 MCP、也不打算使用锁文件 token 时：请用户在应用界面里点「开始」，不要靠猜端点绕过。
+- 可用 worker 只有 `geekAutoStartWithBossMain`（自动开聊）与 `readNoReplyAutoReminderMain`（已读不回催单）。
+
+### 凭据与配置的边界
+
+- **不要读取** `boss-cookies.json`、其它 cookie / localStorage 文件，以及 `config/resumes.json`。
+  登录是否有效，让用户在应用里确认。`storage/last-used-browser-record` 只用于判断浏览器，不属于凭据。
+- **`boss.json` 允许改，但只能经 `configure_filters`**（没有 MCP 时用 `POST /api/filters/configure`）：
+  由守护进程按应用同一套逻辑生成/写入并广播。**不要**自己拼字段，也**不要**用 `update_config`
+  整份覆盖 `boss.json`。
+
+## 开始求职前：两项检查（必须按顺序做完）
+
+运行时目录默认是 `%USERPROFILE%\.geekgeekrun`；设置了 `GEEKGEEKRUN_HOME` 时以它为准。
+
+### 检查 1：用户协议
+
+**优先调用只读工具 `get_startup_state`**：返回 `agreementAccepted` 与 `filters`。`agreementAccepted: true` → 继续。
+
+工具不可用（旧版 MCP）时，回退到标记文件：`<运行时目录>\storage\ui-first-launch-notice-flag`（存在 = 已同意）。
+
+- **已同意** → 继续。
+- **未同意** → 协议窗口由**应用自己弹**（首次进入设置界面时），Agent 不能代替：
+  1. 告诉用户：「首次使用需要先阅读并同意用户协议，请在弹出的窗口里完成。」
+  2. 轮询 `get_startup_state` 或标记文件（每 2 秒一次，最多 5 分钟）。
+  3. 变为已同意 → 继续；用户关闭窗口或超时 → **停止流程**，不要启动任何任务。
+  4. **禁止**自行创建该标记文件，也**禁止**替用户勾选/点击同意。
+- 应用还没运行时，先按启动技能把客户端拉起来——协议窗口只有应用能弹。
+- 既没有 `get_startup_state`、也没有本地 shell 时：请用户在应用里完成协议后回复「已同意」，并明确说明你没有独立验证过。
+
+### 检查 2：筛选条件
+
+**优先用 `get_startup_state` 的 `filters`**：`filters.configured` 就是判定，字段摘要（城市/经验/薪资/正则/公司）可直接向用户复述。
+
+工具不可用时，回退到读 `<运行时目录>\config\boss.json`（**不含凭据，可以读**；`storage/`、`resumes.json` 不要读）。
+
+以下任一字段非空即视为「已配置」：
+
+- 城市 `expectCityList`、经验 `expectWorkExpList`、薪资（`expectSalaryLow/High` 或按计算方式对应的 `expectSalary*Yuan*` 字段）
+- 职位名称/类型/描述正则：`expectJobNameRegExpStr`、`expectJobTypeRegExpStr`、`expectJobDescRegExpStr`
+- AI 筛选：`jobFilterLlmPrompt`
+- 组合推荐筛选：`anyCombineRecommendJobFilter.*` 中有任一列表非空，或 `staticCombineRecommendJobFilterConditions` 非空
+
+**未配置时**，在 Agent 界面上给用户两个选项（用客户端支持的选择控件或纯文本 1/2）：
+
+| 选项 | Agent 要做什么 |
+|---|---|
+| **我来说条件** | 依次询问：城市、薪资范围、工作经验、职位方向（可给关键词）、要排除的公司/关键词。收集完后按下面「把用户的话写成筛选条件」执行 |
+| **随便投** | 明确告知：「当前没有筛选条件，会按推荐列表顺序处理，可能包含不符合你期望的职位。」用户确认后不再追问，直接开始 |
+
+#### 把用户的话写成筛选条件
+
+1. **先确定匹配方式**（用户没明说时必须问）：
+   - **字符串/正则匹配**：按应用「使用大模型生成筛选条件」的同一套逻辑生成规则，写入 `boss.json`；
+   - **AI 匹配**：用户原话直接作为「AI 筛选 Prompt」，运行期由大模型逐条判断。
+2. **确认大模型可用**：看 `get_startup_state.llmConfigured`。为 `false` 时打开大模型配置窗口，
+   等它关闭后再查一次：
+   ```powershell
+   Start-Process -FilePath <geekgeekrun.exe 路径> -ArgumentList '--mode=llmConfig' -Wait
+   ```
+   - 关闭后重新查询；仍为 `false` → 说明还没配好，继续问用户（最多重复 3 次），不要跳过。
+   - 两种匹配方式都依赖大模型配置，没有它不要往下走。
+3. **调用写入能力**：
+   - 有 MCP：`configure_filters { prompt, matchType: "regex" | "ai" }`。
+   - 没有 MCP：`POST /api/filters/configure`，body 同上；token 与端口从 `run/daemon.lock` 读取，
+     使用规则同「启动任务的唯一正确方式」。
+   - `regex` 模式的返回值带 `fields` 与 `errors`：把关键字段和 errors 转述给用户确认；
+     返回 409 / `LLM_CONFIG_MISSING` → 回到第 2 步。
+   - **旧版本应用没有这个端点（404）或工具列表里没有 `configure_filters`**：说明当前版本不支持
+     自动写入，改为引导用户在应用「筛选条件」页填写；**不要**自己写 `boss.json`。
+4. 写完后重新调用 `get_startup_state`，确认 `filters.configured` 为 `true`、`filters.matchType`
+   与用户选择一致，再开始任务。
+5. 读不到 `llmConfigured`（旧版本没有该字段）时：需要生成/AI 匹配就先打开
+   `--mode=llmConfig` 让用户确认配置，或直接询问用户「是否已经配好大模型」。
+
+约束：
+
+- 空条件在本地匹配里**不产生限制**，所以「随便投」= 不做额外筛选，按当前配置直接跑。
+- 既没有 `get_startup_state`、也没有本地 shell 时，读不到 `boss.json`（`get_config` 只返回文件名与修改时间）。这种情况直接问用户「是否已在应用里配置过筛选条件」，并请用户去应用里确认——**不要假装验证过**。
+- 筛选条件只经 `configure_filters` 写入（它由守护进程调用应用同款生成器，并处理 `boss.json` 的字段形状）；**不要**用 `update_config` 整份覆盖 `boss.json`。
+- 已配置时：用一两句话复述当前条件（城市/薪资/方向），让用户确认后开始。
 
 ## 交互模式：先查后动 + 轮询
 
@@ -67,6 +166,8 @@ MCP 进程启动时必须显式开写权限（`--write` 或 `GGR_MCP_WRITE_ENABL
 |---|---|
 | 工具调用报连接错 | 用 `list_tasks` 试一下确认是单点还是全局；再查守护进程是否在跑、`GEEKGEEKRUN_HOME` 是否与界面一致 |
 | 任务立即退出 | 再查一次 `get_task_status` 的 `lastExit`；detail 字段通常有原因 |
+| 任务“启动后瞬间消失、日志无输出” | 几乎一定是走了 `POST /api/tasks` 并伪造了 `command`；改用 `start_task` 或 `POST /api/tasks/known` |
+| 客户端里看不到 `start_task` | MCP 没配，或没以 `--write` 启动；不要改用猜 HTTP 端点的方式绕过 |
 | 任务反复重启 | 看守护进程日志（`~/.geekgeekrun/log/`）；MCP 目前没有 `tail_logs` 工具 |
 | Agent 进程被停后任务还在跑 | 那个任务声明了 `persistent=true`——这是预期行为，不是 bug |
 
