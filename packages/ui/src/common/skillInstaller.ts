@@ -5,6 +5,10 @@
  * 避免两侧各写一份枚举而漂移。
  */
 
+/** 「下载新版应用」入口；与 daemon 自检报告里的 releasePageUrl 保持一致 */
+export const SKILL_RELEASE_PAGE_URL =
+  'https://github.com/geekgeekrun/geekgeekrun/releases/latest'
+
 export const SKILL_TOOL_IDS = [
   'trae',
   'trae-cn',
@@ -21,13 +25,20 @@ export type SkillToolId = (typeof SKILL_TOOL_IDS)[number]
  * `unknown` = 同名 Skill 文件存在，但版本号缺失/不可解析（可能由其它应用创建）。
  * 它可以安装或删除，但执行前需要用户确认。
  */
-export type SkillToolStatus = 'installed' | 'outdated' | 'not-installed' | 'unknown'
+export type SkillToolStatus =
+  | 'installed'
+  | 'outdated'
+  | 'not-installed'
+  | 'unknown'
+  | 'appOutdated'
 
 export interface SkillFileState {
   name: string
   exists: boolean
   /** frontmatter 里的 version；缺失或不可解析为 null */
   version: string | null
+  /** frontmatter 是否带 `geekgeekrun-managed: "true"`（由本程序写入） */
+  managed: boolean
 }
 
 export interface ToolSkillState {

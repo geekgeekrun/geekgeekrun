@@ -84,6 +84,7 @@ MCP 是 stdio 服务，通常由 MCP 客户端（Claude Desktop、Cherry Studio 
 | `update_config` | 整份覆盖写入白名单内的配置文件 |
 | `configure_filters` | 把用户的一句话写成筛选条件：`regex` 走应用同款生成器，`ai` 写 AI 筛选 Prompt |
 | `upsert_schedule` | 新增/更新一条固定间隔定时任务 |
+| `ensure_skill_version` | Skill 启动前自检：只自动升级本程序安装且版本较低的副本，其余只报告 |
 
 `tail_logs` 依赖的 `/api/logs/tail` 端点尚未实现，因此**不会出现在工具列表里**。
 

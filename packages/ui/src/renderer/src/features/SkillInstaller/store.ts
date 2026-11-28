@@ -68,7 +68,8 @@ export const useSkillInstallerStore = defineStore('skillInstaller', () => {
   /** 单个批次内按工具顺序执行，行状态由 busy 表达；关闭对话框时取消 */
   async function installTools(
     toolIds: SkillToolId[],
-    forceToolIds: SkillToolId[] = []
+    forceToolIds: SkillToolId[] = [],
+    allowDowngradeIds: SkillToolId[] = []
   ): Promise<SkillInstallResult[]> {
     cancelled = false
     const results: SkillInstallResult[] = []
@@ -80,7 +81,8 @@ export const useSkillInstallerStore = defineStore('skillInstaller', () => {
       try {
         const result = await ipc()?.invoke('skill-installer:install', {
           toolIds: [id],
-          forceToolIds: forceToolIds.includes(id) ? [id] : []
+          forceToolIds: forceToolIds.includes(id) ? [id] : [],
+          allowDowngradeIds: allowDowngradeIds.includes(id) ? [id] : []
         })
         results.push(...(Array.isArray(result) ? (result as SkillInstallResult[]) : []))
       } catch (err) {

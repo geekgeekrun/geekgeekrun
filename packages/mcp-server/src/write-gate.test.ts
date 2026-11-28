@@ -73,7 +73,9 @@ describe('write-gate', () => {
       'update_config',
       // 2026-11-28：把用户的一句话写成筛选条件（写入 boss.json）
       'configure_filters',
-      'upsert_schedule'
+      'upsert_schedule',
+      // 2026-11-29：Skill 启动前自检（只会升级本程序安装且较低的副本）
+      'ensure_skill_version'
     ])
     // 只剩 tail_logs 仍无对端（/api/logs/tail 未实现）
     expect(PENDING_WRITE_TOOL_NAMES).toEqual([])

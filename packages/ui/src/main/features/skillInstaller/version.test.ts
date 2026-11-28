@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { compareVersions, normalizeVersion, parseFrontmatter, readSkillVersion } from './version'
+import {
+  compareVersions,
+  normalizeVersion,
+  parseFrontmatter,
+  parseSkillFrontmatter,
+  readSkillManaged,
+  readSkillVersion
+} from './version'
 
 describe('parseFrontmatter', () => {
   it('解析 --- 包裹的键值', () => {
@@ -27,14 +34,46 @@ describe('normalizeVersion', () => {
   })
 })
 
+describe('parseSkillFrontmatter', () => {
+  it('解析 metadata 嵌套与引号', () => {
+    const frontmatter = parseSkillFrontmatter(
+      '---\nname: demo\ndescription: 说明\nmetadata:\n  author: example\n  version: "1.2.3"\n---\n'
+    )
+    expect(frontmatter.fields).toMatchObject({ name: 'demo', description: '说明' })
+    expect(frontmatter.metadata).toEqual({ author: 'example', version: '1.2.3' })
+  })
+})
+
 describe('readSkillVersion', () => {
-  it('从 frontmatter 读 version', () => {
+  it('从 metadata 读 version', () => {
+    expect(
+      readSkillVersion('---\nname: a\nmetadata:\n  version: "2.0.1"\n---\n')
+    ).toBe('2.0.1')
+  })
+
+  it('兼容旧的顶层 version', () => {
     expect(readSkillVersion('---\nname: a\nversion: 2.0.1\n---\n')).toBe('2.0.1')
   })
 
   it('缺失或非法返回 null', () => {
     expect(readSkillVersion('---\nname: a\n---\n')).toBeNull()
-    expect(readSkillVersion('---\nname: a\nversion: next\n---\n')).toBeNull()
+    expect(readSkillVersion('---\nname: a\nmetadata:\n  version: next\n---\n')).toBeNull()
+  })
+})
+
+describe('readSkillManaged', () => {
+  it('metadata 标记优先', () => {
+    expect(
+      readSkillManaged('---\nname: a\nmetadata:\n  geekgeekrun-managed: "true"\n---\n')
+    ).toBe(true)
+  })
+
+  it('兼容旧的顶层标记', () => {
+    expect(readSkillManaged('---\nname: a\ngeekgeekrun-managed: true\n---\n')).toBe(true)
+  })
+
+  it('没有标记为 false', () => {
+    expect(readSkillManaged('---\nname: a\n---\n')).toBe(false)
   })
 })
 

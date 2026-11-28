@@ -25,6 +25,7 @@ let tempDir: string
 let prevRuntimeDir: string | undefined
 let prevEntryArgs: string | undefined
 let prevWorkerCommand: string | undefined
+let prevSkillHome: string | undefined
 let client: DaemonClient
 /** name -> handler，由 registerTools 经 mock McpServer 收集 */
 const handlers = new Map<string, (args: Record<string, unknown>) => Promise<ToolResult>>()
@@ -47,6 +48,9 @@ beforeAll(async () => {
   // readScheduleCount() > 0、守护进程不再空转退出（实际踩过）。
   prevRuntimeDir = process.env[RUNTIME_DIR_ENV_KEY]
   process.env[RUNTIME_DIR_ENV_KEY] = tempDir
+  // ensure_skill_version 会扫描/可能写入技能目录：绝不能碰真实用户 HOME
+  prevSkillHome = process.env.GEEKGEEKRUN_SKILL_HOME
+  process.env.GEEKGEEKRUN_SKILL_HOME = path.join(tempDir, 'skill-home')
 
   // 写入带哨兵值的配置文件与凭据样例。它们只用于断言「工具输出不含内容」，
   // 不会被任何工具读取；get_config 只应返回文件名与 mtime。
@@ -115,6 +119,8 @@ afterAll(async () => {
   else process.env.GEEKGEEKRUN_UI_ENTRY_ARGS = prevEntryArgs
   if (prevWorkerCommand === undefined) delete process.env.GEEKGEEKRUN_KNOWN_WORKER_COMMAND
   else process.env.GEEKGEEKRUN_KNOWN_WORKER_COMMAND = prevWorkerCommand
+  if (prevSkillHome === undefined) delete process.env.GEEKGEEKRUN_SKILL_HOME
+  else process.env.GEEKGEEKRUN_SKILL_HOME = prevSkillHome
   fs.rmSync(tempDir, { recursive: true, force: true })
 })
 
@@ -151,7 +157,9 @@ describe('每个已注册工具都打得通真实 daemon', () => {
     // 不要写 llm.json：下面的 configure_filters 依赖 beforeAll 里写入的可用配置
     update_config: { name: 'dingtalk.json', data: { webhook: 'https://example.invalid' } },
     configure_filters: { prompt: '杭州 前端 25-40K', matchType: 'ai' },
-    upsert_schedule: { id: 'contract-sched', taskName: 'contract-task', intervalMinutes: 60, enabled: true }
+    upsert_schedule: { id: 'contract-sched', taskName: 'contract-task', intervalMinutes: 60, enabled: true },
+    // 技能根目录在 beforeAll 里指向临时目录，这里只会扫描空目录
+    ensure_skill_version: {}
   }
 
   // start_task 要先跑，stop_task 最后跑；其余顺序无所谓
@@ -167,6 +175,7 @@ describe('每个已注册工具都打得通真实 daemon', () => {
     'configure_filters',
     'list_schedules',
     'upsert_schedule',
+    'ensure_skill_version',
     'stop_task'
   ]
 

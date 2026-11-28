@@ -242,6 +242,11 @@ export class DaemonClient {
     return this._fetch('POST', '/api/filters/configure', { prompt, matchType })
   }
 
+  /** Agent Skill 启动前自检：仅自动升级本程序安装且版本较低的副本 */
+  async ensureSkillVersion(downgradeToolIds: string[] = []): Promise<unknown> {
+    return this._fetch('POST', '/api/skills/ensure', { downgradeToolIds })
+  }
+
   /** 读单个配置文件的内容 */
   async getConfigFile(name: string): Promise<unknown> {
     return this._fetch('GET', `/api/config/${encodeURIComponent(name)}`)

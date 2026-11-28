@@ -1,8 +1,9 @@
 ---
 name: geekgeekrun
 description: 通过 MCP 操作已运行的 GeekGeekRun：先查后动、轮询长时任务、停止任务、查询开聊记录与职位库、管理定时任务，并守住凭据边界（不读取 cookie/简历正文）。Use when the user asks to 用 GeekGeekRun 开始求职、开聊职位、催已读不回、查看开聊记录或职位库，or when geekgeekrun MCP tools are available. 应用未启动或未安装时，先按 geekgeekrun-launch skill 准备。
-version: 1.0.0
-author: geekgeekrun-maintainer
+metadata:
+  author: geekgeekrun-maintainer
+  version: "1.0.0"
 ---
 
 # geekgeekrun — Agent 交互指南
@@ -12,6 +13,23 @@ author: geekgeekrun-maintainer
 >
 > 应用还没启动时，先按 [`skills/geekgeekrun-launch/SKILL.md`](../geekgeekrun-launch/SKILL.md)
 > 把成品客户端跑起来。
+
+## 启动自检：Skill 与应用版本
+
+工具列表里有 `ensure_skill_version` 时，在开始任何求职操作前先无参调用一次。
+它只扫描本机各 AI 工具里的 GeekGeekRun Skill，并自动升级「本程序安装、且版本低于应用内置版本」的副本。
+
+- `upToDate` / `updated` → 继续。`updated` 要告诉用户：**本次会话仍在用已加载的旧内容，重开会话或重新读取 Skill 后才生效**。
+- `notInstalled` → 该工具还没装本程序的 Skill。需要用时引导用户到「全局设置 → Skill 安装管理」一键安装，不要为了先跑起来而静默写入。
+- `unmanaged` → 同名 Skill 存在但缺少本程序安装标记（可能是别的应用或用户手写）。**不要覆盖**；让用户在「全局设置 → Skill 安装管理」确认后安装或删除。
+- `failed` → 如实转述错误并停止依赖该工具，不要反复重试覆盖。
+- `appOutdated` → 本地 Skill 比当前应用新（应用过旧）。**停下来让用户四选一**，不要自行覆盖：
+  1. **升级应用（默认）**：把返回的 `releasePageUrl` 给用户，请其安装新版并重开会话；用户完成前不继续。
+  2. **降级覆盖**：用户明确选择后，再调 `ensure_skill_version { downgradeToolIds: ["<toolId>"] }`。这是唯一会覆盖较新本地文件的路径，未得到明确同意不得传。
+  3. **打开应用界面自行处理**：告诉用户到「全局设置 → Skill 安装管理」查看每行状态并选择「下载新版应用 / 降级覆盖 / 删除」，然后结束本次 Skill 驱动的流程。
+  4. **终止**：直接结束，不启动任务。
+
+没有 MCP 工具但有本地 shell 时，可用锁文件 token 调 `POST /api/skills/ensure`（body 用 `{}`；只有用户选择降级覆盖时才带 `{"downgradeToolIds":["<toolId>"]}`）。两者都不可用 → 跳过自检；不要用 shell 手写或替换 Skill 文件。
 
 ## 启动任务的唯一正确方式（硬规则）
 

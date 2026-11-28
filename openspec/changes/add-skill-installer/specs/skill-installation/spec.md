@@ -27,11 +27,14 @@
 
 每个工具 SHALL 呈现为以下状态之一：
 
-- **已安装**：两个 Skill 都存在且版本都不低于内置版本；
+- **已安装**：两个 Skill 都存在且版本都等于内置版本；
 - **可升级**：至少一个 Skill 存在，且缺失或版本低于内置版本；
+- **本地版本更高（appOutdated）**：两个 Skill 都存在且带标记，但任一版本高于内置版本（应用过旧）；
 - **未安装**：两个 Skill 都不存在；
-- **未识别**：至少一个同名 Skill 文件存在，但版本号缺失或不可解析（可能由其它应用创建）；
+- **未识别**：至少一个同名 Skill 文件存在，但在 `metadata` 中**没有本程序的安装标记**（可能由其它应用创建），或版本号缺失/不可解析；
 - **正在安装 / 正在删除**：操作进行中的临时状态。
+
+状态优先级：未识别 > 本地版本更高 > 可升级 > 未安装；`appOutdated` 时 MUST NOT 自动写入。
 
 状态 MUST 直接由 Skill 目录内容得出；MUST NOT 依赖 `~/.geekgeekrun` 或其它本地状态文件。
 
@@ -40,11 +43,115 @@
 - **WHEN** 目标目录里存在同名 Skill，但 frontmatter 没有可解析的 version
 - **THEN** 该工具状态为「未识别」
 
+#### Scenario: 本地版本更高
+
+- **WHEN** 目标目录里的 Skill 带 managed 标记，且版本高于内置版本
+- **THEN** 该工具状态为「本地版本更高（appOutdated）」
+- **AND** 自检/安装流程 MUST NOT 自动覆盖它
+
 #### Scenario: 重启后状态一致
 
 - **WHEN** 应用重启后再次打开管理对话框
 - **THEN** 状态与 Skill 目录内容一致
 - **AND** MUST NOT 读取任何安装记录
+
+### Requirement: Skill 版本语义
+
+两个内置 Skill（`geekgeekrun`、`geekgeekrun-launch`）SHALL 在 `metadata.version` 中声明相同版本号，应用内置版本以两者为准。
+
+本地版本 SHALL 从目标 Skill 的 `metadata.version` 读取（兼容旧的顶层 `version`）；缺失或不可解析时 MUST NOT 按 `0.0.0` 冒充版本，应按「未识别」处理。
+
+本地版本高于内置版本时 SHALL 进入「本地版本更高（appOutdated）」状态，MUST NOT 自动降级写入；只有用户显式选择「降级覆盖」时才允许以 `allowDowngrade` 写入。
+
+#### Scenario: 本地缺失版本
+
+- **WHEN** 目标 Skill 存在但没有 `metadata.version`
+- **THEN** 该工具状态为「未识别」
+
+#### Scenario: 本地版本更高
+
+- **WHEN** 本地版本大于内置版本
+- **THEN** 状态为 `appOutdated`，不显示 NEW、不自动覆盖写入
+
+### Requirement: 启动前版本自检
+
+应用 SHALL 提供两条等价入口：MCP 写类工具 `ensure_skill_version`（需要写权限）与 daemon `POST /api/skills/ensure`（需要令牌）。
+
+报告 SHALL 包含 `appVersion`、`bundledVersion`、`latestRelease`（可空）与逐工具结果；状态为 `upToDate` / `updated` / `appOutdated` / `unmanaged` / `notInstalled` / `failed`。
+
+自检 SHALL 只对「带 managed 标记且本地版本低于内置版本」的副本自动升级并原子写入；`appOutdated`、`unmanaged`、`notInstalled` MUST NOT 被写入。单个工具失败 MUST NOT 影响其它工具。
+
+Skill 在开始操作前 SHALL 尝试调用该入口；入口不可用时 MAY 跳过自检，不阻塞主流程，也 MUST NOT 猜测版本。
+
+#### Scenario: 本地落后自动升级
+
+- **WHEN** 某工具带 managed 标记且版本低于内置版本
+- **THEN** 报告 `status: "updated"`，并写入内置内容
+
+#### Scenario: 本地更高不写
+
+- **WHEN** 某工具带标记且版本高于内置版本
+- **THEN** 报告 `status: "appOutdated"`，MUST NOT 写文件
+
+#### Scenario: 未识别不写
+
+- **WHEN** 同名 Skill 没有 managed 标记
+- **THEN** 报告 `status: "unmanaged"`，MUST NOT 写文件
+
+### Requirement: 本地版本更高时的用户选择
+
+Skill 收到 `appOutdated` 后 MUST 停下来让用户选择，MUST NOT 自行覆盖、降级或继续操作任务。
+
+用户可选：
+
+1. **升级应用（默认推荐）**：展示应用版本、内置 Skill 版本与最新 Release；可代为下载安装包（先征得同意），但 MUST NOT 静默安装、MUST NOT 自动关闭正在运行的应用；升级需要重启应用，当前 MCP 会话会断开，选择后 SHALL 停止本次 Skill 操作；
+2. **打开应用界面自行配置**：启动或聚焦 GeekGeekRun，引导到「Skill 安装管理」或配置页；后续 MUST NOT 由 Agent 操作；
+3. **降级覆盖**：显式确认后，用应用内置版本覆盖本地较新副本（`allowDowngrade`）；只允许带 managed 标记的目标；SHALL 说明当前会话仍使用已加载的较新内容、只对下一次会话生效；
+4. **终止运行**：结束 Skill 流程，MUST NOT 启动任何任务。
+
+入口不可用时，SHALL 只提供 2 或 4，不猜测版本。
+
+#### Scenario: 选择升级应用
+
+- **WHEN** 用户选择升级应用
+- **THEN** 只提供下载/Release 链接，不静默安装
+- **AND** Skill 停止后续操作
+
+#### Scenario: 选择降级覆盖
+
+- **WHEN** 用户明确选择降级覆盖
+- **THEN** 仅对 managed 目标写入应用内置版本
+- **AND** 告知当前会话仍使用旧内容
+
+#### Scenario: 选择终止
+
+- **WHEN** 用户选择终止
+- **THEN** 不启动任何任务，流程结束
+
+### Requirement: 规范兼容的 frontmatter 与安装标记
+
+公开源文件的 frontmatter SHALL 只使用 Agent Skills 规范定义的字段；自定义信息（`author`、`version`）MUST 放在 `metadata` 的 string→string 映射中，MUST NOT 引入自定义顶层键。
+
+本程序写入本地 Skill 目录时，SHALL 在 `metadata` 中注入 `geekgeekrun-managed: "true"`；公开源文件 MUST NOT 带该标记。
+
+没有该标记的同名 Skill MUST 按「未识别」处理，即使它有可解析的 `version`；覆盖或删除前 SHALL 要求用户确认。
+
+#### Scenario: 非本程序写入
+
+- **WHEN** 同名 Skill 存在且有 `metadata.version`，但 `metadata` 没有 `geekgeekrun-managed`
+- **THEN** 该工具状态为「未识别」
+- **AND** 安装/删除前必须确认
+
+#### Scenario: 本程序写入
+
+- **WHEN** 用户完成安装或升级
+- **THEN** 写入的 `SKILL.md` 在 `metadata` 中带 `geekgeekrun-managed: "true"`
+
+#### Scenario: 公开源文件保持干净
+
+- **WHEN** 检查仓库 `skills/` 下的 SKILL.md
+- **THEN** frontmatter 不含 `geekgeekrun-managed`
+- **AND** `author` / `version` 位于 `metadata` 中
 
 ### Requirement: 管理表格与操作
 
@@ -56,6 +163,7 @@
 - 可升级：升级、删除；
 - 已安装：重装、删除；
 - 未识别：安装、删除（执行前确认）；
+- 本地版本更高（appOutdated）：下载新版应用、降级覆盖（执行前确认）、删除；
 - 正在安装 / 正在删除：勾选与操作禁用，且取消勾选。
 
 底部 SHALL 提供「一键安装/重装/升级」与「一键删除」，对勾选行批量执行。

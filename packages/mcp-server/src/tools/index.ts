@@ -1,7 +1,7 @@
 /**
  * tools/index.ts —— MCP 工具集（McpServer 高层 API）
  *
- * 只读 6 个 + 写类 4 个，另有 1 个 `tail_logs` 因对端端点尚未实现而不注册。
+ * 只读 7 个 + 写类 6 个，另有 1 个 `tail_logs` 因对端端点尚未实现而不注册。
  * 写类工具通过 `writeEnabled` 开关控制：
  * - 默认关闭：工具不注册，listTools 时不会出现（design D3）
  * - 开启后才注册
@@ -78,6 +78,14 @@ const configureFiltersSchema = z.object({
     .describe('regex = 按“使用大模型生成筛选条件”生成字符串/正则规则；ai = 把这句话原样写成 AI 筛选 Prompt')
 })
 
+const ensureSkillVersionSchema = z.object({
+  downgradeToolIds: z
+    .array(z.string())
+    .optional()
+    .default([])
+    .describe('仅在用户明确选择「降级覆盖」后填入对应工具 id；默认空数组，不会覆盖较新的本地 Skill')
+})
+
 /**
  * 定时任务的形状**是固定间隔，不是 cron**。
  *
@@ -134,7 +142,8 @@ export const WRITE_TOOL_NAMES = [
   'stop_task',
   'update_config',
   'configure_filters',
-  'upsert_schedule'
+  'upsert_schedule',
+  'ensure_skill_version'
 ] as const
 
 /** 对端端点尚未实现，默认不注册（见 RegisterOptions.pendingEndpointsReady） */
@@ -303,6 +312,17 @@ export function registerTools({
     async ({ id, taskName, intervalMinutes, enabled }) => {
       try {
         return ok(await client.upsertSchedule({ id, taskName, intervalMinutes, enabled }))
+      } catch (e) { return fail((e as Error).message) }
+    }
+  )
+
+  mcp.tool(
+    'ensure_skill_version',
+    'Agent Skill 启动前自检：检查本机各 AI 工具里由 GeekGeekRun 安装的 Skill 版本。只有「带安装标记且低于应用内置版本」的副本会自动升级；本地更高（appOutdated）、未识别（unmanaged）、未安装（notInstalled）只报告不写文件。返回 appVersion/bundledVersion/releasePageUrl/results。',
+    ensureSkillVersionSchema.shape,
+    async ({ downgradeToolIds }) => {
+      try {
+        return ok(await client.ensureSkillVersion(downgradeToolIds))
       } catch (e) { return fail((e as Error).message) }
     }
   )

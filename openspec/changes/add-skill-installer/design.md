@@ -32,13 +32,33 @@
 
 | 状态 | 判定 |
 |---|---|
-| 已安装 | 两个 Skill 都存在，且版本都 ≥ 内置版本 |
+| 已安装 | 两个 Skill 都存在，且版本都等于内置版本 |
 | 可升级 | 至少一个 Skill 存在，且缺失或版本 < 内置版本 |
+| 本地版本更高（appOutdated） | 两个 Skill 都存在且带标记，但任一版本 > 内置版本（应用过旧） |
 | 未安装 | 两个 Skill 都不存在 |
-| 未识别 | 至少一个同名 Skill 文件存在，但版本号缺失或不可解析（可能由其它应用创建） |
+| 未识别 | 至少一个同名 Skill 文件存在，但在 `metadata` 中**没有 `geekgeekrun-managed: "true"` 标记**（可能由其它应用创建），或版本号缺失/不可解析 |
 | 正在安装 / 正在删除 | 渲染层临时状态，只在操作进行中出现 |
 
+优先级：未识别 > appOutdated > 可升级 > 未安装；`appOutdated` 时**不允许自动写入**，必须由用户选择。
+
 优先级：未识别 > 可升级 > 未安装；已安装只在两个 Skill 都齐全且版本满足时成立。版本 / 路径 / raw 打包沿用第一版。
+
+### D2c：本地比应用新时单独成状态，不自动处理
+
+本地 Skill 版本 > 应用内置版本说明应用过旧。它不能算「已安装」（用户会以为一切正常），也不能被安装流程自动降级。新增 `appOutdated` 状态：
+
+- 管理界面显示「本地版本更高（应用过旧）」，提供「下载新版应用」「降级覆盖」等入口；
+- 启动前自检返回 `appOutdated`，由 Skill 询问用户如何处理，不写文件。
+
+### D2b：自定义字段放 `metadata`，安装标记由安装器注入
+
+Agent Skills 规范只认 `name` / `description` / `license` / `compatibility` / `metadata` / `allowed-tools` 六个字段；顶层自定义键在官方上传/校验时可能被剥离或拒绝。
+
+- `author`、`version` 放进 `metadata`（string→string 映射），随 Skill 文件一起被索引/复制；
+- `geekgeekrun-managed` **不出现在公开源文件**，由安装器在写入本地副本时插入 `metadata`；
+- 这样从商店/仓库安装的副本不会被误判为「本程序安装」，只有本程序写过的目录才带标记。
+
+解析器相应支持 `metadata:` 嵌套（缩进键值），并兼容旧的顶层 `version` / `geekgeekrun-managed`。
 
 ### D3：表格与操作
 
@@ -79,10 +99,46 @@
 ### D8：保留第一版的底层约定
 
 - 七种工具固定路径表（Trae / Trae CN / Qoder / Qoder CN / OpenClaw / Claude / ChatGPT），渲染层只传工具 id；
-- 版本来自 `SKILL.md` frontmatter，缺失按未识别（不再按 0.0.0 当可升级）；
+- 版本来自 `SKILL.md` 的 `metadata.version`（兼容旧的顶层 `version`），缺失按未识别（不再按 0.0.0 当可升级）；
+- 公开源文件保持规范干净：`author` / `version` 放在 `metadata`，不带安装标记；
+- 安装器写入本地时把 `geekgeekrun-managed: "true"` 注入到 `metadata`；没有该标记的同名 Skill 一律按未识别，覆盖/删除前确认；
 - Skill 内容经 `?raw` 内联，不改安装器；
 - 写入原子、Trae 配置合并、失败隔离；
 - 测试用 `GEEKGEEKRUN_SKILL_HOME` 隔离。
+
+### D9：启动前自检放在应用侧，Skill 只负责调用与询问
+
+新增两条等价入口，返回同一份报告：
+
+- MCP 写类工具 `ensure_skill_version`（需要 `--write`，适合有 MCP 的客户端）；
+- daemon `POST /api/skills/ensure`（需要锁文件 token，适合无 MCP 但有 shell 的客户端）。
+
+报告至少包含 `appVersion`、`bundledVersion`、`latestRelease`（可空）与逐工具结果；状态为 `upToDate` / `updated` / `appOutdated` / `unmanaged` / `notInstalled` / `failed`。
+
+自检的处理规则：
+
+- 带 managed 标记且本地 < 内置 → 原子写入内置内容，状态 `updated`；
+- 带标记且本地 == 内置 → `upToDate`；
+- 带标记且本地 > 内置 → `appOutdated`，**不写文件**；
+- 无标记 → `unmanaged`，不写文件；
+- 单个工具失败不影响其它工具。
+
+### D10：本地更高时由用户四选一
+
+Skill 收到 `appOutdated` 后必须停下来询问，不自行决定：
+
+1. **升级应用（推荐）**：展示应用版本、内置 Skill 版本、最新 Release；可代为下载安装包（先征得同意），但**不静默安装、不自动关闭正在运行的应用**；升级需要重启应用，当前 Agent 会话的 MCP 连接会断，选择后停止本次 Skill 操作；
+2. **打开应用界面自行配置**：启动/聚焦 GeekGeekRun，引导到「Skill 安装管理」或配置页，后续不再由 Agent 操作；
+3. **降级覆盖**：显式确认后用应用内置版本覆盖本地较新副本（需要 `allowDowngrade`）；只允许带 managed 标记的目标；当前会话仍使用已加载的较新内容，只对下一次会话生效；
+4. **终止运行**：结束 Skill 流程，不启动任何任务。
+
+实现上，自检接口用 `downgradeToolIds: string[]` 表达 allowDowngrade：默认空数组表示一律不降级；只有用户在第 3 项明确确认后，Skill 才把对应工具 id 传入。管理界面则用安装 IPC 的 `allowDowngradeIds` 表达，二者最终都收敛到 `installSkills` 的同一参数。
+
+接口不可用（无 MCP、无 shell）时，直接走 2 或 4，不猜测版本。
+
+### D11：管理界面同样展示 appOutdated
+
+管理表格新增「本地版本更高（应用过旧）」状态与对应操作（下载新版应用 / 降级覆盖 / 删除），与 Skill 自检使用同一判定；避免用户只能在 Skill 运行时才发现版本方向反了。
 
 ## Risks / Trade-offs
 
@@ -90,3 +146,7 @@
 - **[关闭时当前工具已写入]** → 与"正常取消"一致：当前原子写完成，剩余不执行；重开扫描显示真实状态。
 - **[未识别被误判为他人文件]** → 只给提示与确认，不自动覆盖；用户可选择安装或删除。
 - **[版本忘记升]** → 单测断言两个 Skill 版本一致且非空。
+- **[标记可被复制/伪造]** → 标记只是「是否本程序写入」的启发式，不是安全边界；未识别状态仍要求执行前确认，避免误伤。
+- **[自检升级正在被其它会话使用的 Skill]** → 文件原子替换，下一次会话生效；当前会话已加载的内容不变，需如实说明。
+- **[升级应用与当前会话冲突]** → 升级需重启应用，MCP 连接会断；选择升级后停止 Skill 操作，不假装还能继续。
+- **[静默安装应用]** → 只下载不安装；应用/进程的关闭与安装交给用户或应用自己的更新流程。

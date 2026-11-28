@@ -36,7 +36,12 @@
           </td>
           <td>{{ row.label }}</td>
           <td>
-            <span :class="{ 'is-error': row.status === 'unknown' }">{{ statusText(row) }}</span>
+            <span
+              :class="{
+                'is-error': row.status === 'unknown' || row.status === 'appOutdated'
+              }"
+              >{{ statusText(row) }}</span
+            >
           </td>
           <td class="col-actions">
             <el-button
@@ -65,6 +70,26 @@
               @click="handleReinstall(row)"
             >
               重装
+            </el-button>
+            <el-button
+              v-if="row.status === 'appOutdated'"
+              type="text"
+              size="small"
+              :disabled="store.isBusy"
+              data-testid="skill-installer-upgrade-app"
+              @click="openReleasePage()"
+            >
+              下载新版应用
+            </el-button>
+            <el-button
+              v-if="row.status === 'appOutdated'"
+              type="text"
+              size="small"
+              :disabled="store.isBusy"
+              data-testid="skill-installer-downgrade"
+              @click="handleDowngrade(row)"
+            >
+              降级覆盖
             </el-button>
             <el-button
               v-if="row.status !== 'not-installed'"
@@ -108,11 +133,12 @@
 <script lang="ts" setup>
 import { computed, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import type {
-  SkillDeleteResult,
-  SkillInstallResult,
-  SkillToolId,
-  ToolSkillState
+import {
+  SKILL_RELEASE_PAGE_URL,
+  type SkillDeleteResult,
+  type SkillInstallResult,
+  type SkillToolId,
+  type ToolSkillState
 } from '../../../../common/skillInstaller'
 import { useSkillInstallerStore } from './store'
 
@@ -146,7 +172,16 @@ function statusText(row: ToolSkillState): string {
   if (row.status === 'unknown') {
     return '未识别'
   }
+  if (row.status === 'appOutdated') {
+    return `本地版本更高 v${row.installedVersion ?? '—'}（应用过旧）`
+  }
   return '未安装'
+}
+
+function openReleasePage(): void {
+  ;(
+    globalThis as unknown as { electron?: { ipcRenderer?: { send: (ch: string, v: string) => void } } }
+  ).electron?.ipcRenderer?.send('open-external-link', SKILL_RELEASE_PAGE_URL)
 }
 
 function toggleTool(id: SkillToolId, value: string | number | boolean): void {
@@ -217,6 +252,31 @@ async function handleReinstall(row: ToolSkillState): Promise<void> {
   reportFailures(await store.installTools([row.id], [row.id]))
 }
 
+async function handleDowngrade(row: ToolSkillState): Promise<void> {
+  if (store.isBusy) {
+    return
+  }
+  const bundled = store.scanResult?.bundledVersion ?? ''
+  try {
+    await ElMessageBox.confirm(
+      `本地 Skill 版本（v${row.installedVersion ?? '—'}）高于当前应用内置版本（v${bundled}）。` +
+        '继续会把本地文件覆盖为旧版本，建议优先下载新版应用。仍要降级覆盖吗？',
+      '降级覆盖',
+      {
+        type: 'warning',
+        confirmButtonText: '降级覆盖',
+        cancelButtonText: '取消',
+        closeOnClickModal: false,
+        closeOnPressEscape: false
+      }
+    )
+  } catch {
+    return
+  }
+  uncheck(row.id)
+  reportFailures(await store.installTools([row.id], [], [row.id]))
+}
+
 async function handleDelete(row: ToolSkillState): Promise<void> {
   if (store.isBusy) {
     return
@@ -233,12 +293,19 @@ async function handleBatchInstall(): Promise<void> {
     return
   }
   const rows = checkedRows()
-  const unknown = rows.filter((row) => row.status === 'unknown')
+  const appOutdated = rows.filter((row) => row.status === 'appOutdated')
+  if (appOutdated.length) {
+    ElMessage.warning(
+      `${appOutdated.map((row) => row.label).join('、')} 的本地版本更高，请单独选择「下载新版应用」或「降级覆盖」。`
+    )
+  }
+  const actionable = rows.filter((row) => row.status !== 'appOutdated')
+  const unknown = actionable.filter((row) => row.status === 'unknown')
   if (unknown.length && !(await confirmUnknown(unknown, '安装/升级'))) {
     return
   }
-  const ids = rows.map((row) => row.id)
-  const forceIds = rows
+  const ids = actionable.map((row) => row.id)
+  const forceIds = actionable
     .filter((row) => row.status === 'installed')
     .map((row) => row.id)
   checkedIds.value = []

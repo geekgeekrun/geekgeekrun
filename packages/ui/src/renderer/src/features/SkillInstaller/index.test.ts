@@ -149,14 +149,16 @@ describe('SkillInstallerDialog', () => {
     await flushPromises()
     expect(invoke).toHaveBeenCalledWith('skill-installer:install', {
       toolIds: ['trae-cn'],
-      forceToolIds: []
+      forceToolIds: [],
+      allowDowngradeIds: []
     })
 
     await rowButtons(wrapper, 1)[0].trigger('click')
     await flushPromises()
     expect(invoke).toHaveBeenCalledWith('skill-installer:install', {
       toolIds: ['qoder-cn'],
-      forceToolIds: ['qoder-cn']
+      forceToolIds: ['qoder-cn'],
+      allowDowngradeIds: []
     })
   })
 
@@ -172,7 +174,8 @@ describe('SkillInstallerDialog', () => {
     expect(confirm).toHaveBeenCalled()
     expect(invoke).toHaveBeenCalledWith('skill-installer:install', {
       toolIds: ['claude'],
-      forceToolIds: []
+      forceToolIds: [],
+      allowDowngradeIds: []
     })
   })
 
@@ -190,11 +193,13 @@ describe('SkillInstallerDialog', () => {
 
     expect(invoke).toHaveBeenCalledWith('skill-installer:install', {
       toolIds: ['qoder-cn'],
-      forceToolIds: ['qoder-cn']
+      forceToolIds: ['qoder-cn'],
+      allowDowngradeIds: []
     })
     expect(invoke).toHaveBeenCalledWith('skill-installer:install', {
       toolIds: ['openclaw'],
-      forceToolIds: []
+      forceToolIds: [],
+      allowDowngradeIds: []
     })
   })
 
@@ -212,6 +217,54 @@ describe('SkillInstallerDialog', () => {
     await flushPromises()
     expect(confirm).toHaveBeenCalled()
     expect(invoke).toHaveBeenCalledWith('skill-installer:delete', ['claude'])
+  })
+
+  it('本地版本更高时提供下载新版应用与降级覆盖，降级需确认', async () => {
+    setStatus('trae-cn', 'appOutdated', '2.0.0')
+    const confirm = vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as never)
+    const wrapper = mountDialog()
+    await wrapper.setProps({ modelValue: true })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('本地版本更高 v2.0.0（应用过旧）')
+    expect(rowButtons(wrapper, 0).map((b) => b.text())).toEqual([
+      '下载新版应用',
+      '降级覆盖',
+      '删除'
+    ])
+
+    await rowButtons(wrapper, 0)[0].trigger('click')
+    expect(send).toHaveBeenCalledWith(
+      'open-external-link',
+      'https://github.com/geekgeekrun/geekgeekrun/releases/latest'
+    )
+
+    await rowButtons(wrapper, 0)[1].trigger('click')
+    await flushPromises()
+    expect(confirm).toHaveBeenCalled()
+    expect(invoke).toHaveBeenCalledWith('skill-installer:install', {
+      toolIds: ['trae-cn'],
+      forceToolIds: [],
+      allowDowngradeIds: ['trae-cn']
+    })
+  })
+
+  it('批量安装跳过本地版本更高的工具并提示', async () => {
+    setStatus('trae-cn', 'appOutdated', '2.0.0')
+    const wrapper = mountDialog()
+    await wrapper.setProps({ modelValue: true })
+    await flushPromises()
+
+    const inputs = wrapper.findAll('input[type="checkbox"]')
+    await inputs[0].setValue(true) // Trae CN：appOutdated → 跳过
+    await inputs[2].setValue(true) // OpenClaw：未安装
+
+    await buttonByText(wrapper, '一键安装/重装/升级')!.trigger('click')
+    await flushPromises()
+
+    const installs = invoke.mock.calls.filter((call) => call[0] === 'skill-installer:install')
+    expect(installs).toHaveLength(1)
+    expect(installs[0][1]).toMatchObject({ toolIds: ['openclaw'] })
   })
 
   it('操作中显示正在安装并禁用其它操作', async () => {

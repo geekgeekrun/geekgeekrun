@@ -19,14 +19,16 @@ function seedSkill(
   home: string,
   dataDir: string,
   name: string,
-  version: string | null
+  version: string | null,
+  managed = true
 ): void {
   const dir = path.join(home, dataDir, 'skills', name)
   fs.mkdirSync(dir, { recursive: true })
-  const versionLine = version === null ? '' : `version: ${version}\n`
+  const versionLine = version === null ? '' : `  version: "${version}"\n`
+  const managedLine = managed ? '  geekgeekrun-managed: "true"\n' : ''
   fs.writeFileSync(
     path.join(dir, 'SKILL.md'),
-    `---\nname: ${name}\n${versionLine}---\n\n# ${name}\n`,
+    `---\nname: ${name}\nmetadata:\n${versionLine}${managedLine}---\n\n# ${name}\n`,
     'utf8'
   )
 }
@@ -34,7 +36,8 @@ function seedSkill(
 function readVersion(home: string, dataDir: string, name: string): string | null {
   try {
     const raw = fs.readFileSync(path.join(home, dataDir, 'skills', name, 'SKILL.md'), 'utf8')
-    return raw.match(/^version:\s*(\S+)\s*$/m)?.[1] ?? null
+    // metadata.version 是缩进的，也兼容旧的顶层写法与引号
+    return raw.match(/^\s*version:\s*["']?([^"'\s]+)["']?\s*$/m)?.[1] ?? null
   } catch {
     return null
   }
@@ -53,8 +56,11 @@ function prepareSkillHome(): string {
   // Qoder CN：已安装当前版本
   seedSkill(home, '.qoder-cn', 'geekgeekrun', '1.0.0')
   seedSkill(home, '.qoder-cn', 'geekgeekrun-launch', '1.0.0')
-  // Claude：同名文件但没有版本 → 未识别
-  seedSkill(home, '.claude', 'geekgeekrun', null)
+  // Claude：同名文件有版本，但不是本程序写入（缺 managed 标记）→ 未识别
+  seedSkill(home, '.claude', 'geekgeekrun', '2.0.0', false)
+  // ChatGPT（~/.agents）：本程序安装但版本更高 → 应用过旧
+  seedSkill(home, '.agents', 'geekgeekrun', '2.0.0')
+  seedSkill(home, '.agents', 'geekgeekrun-launch', '2.0.0')
   return home
 }
 
@@ -119,6 +125,24 @@ test.describe('Skill 安装管理', () => {
     )
     expect(traeConfig.keep).toBe(1)
     expect(traeConfig.managedSkills).toEqual({ existing: 'user_upload' })
+  })
+
+  test('本地版本更高时降级覆盖需确认', async () => {
+    await openDialog()
+    await expect(rowFor('ChatGPT')).toContainText('本地版本更高 v2.0.0（应用过旧）')
+    await expect(
+      rowFor('ChatGPT').getByRole('button', { name: '下载新版应用' })
+    ).toBeVisible()
+
+    await rowFor('ChatGPT').getByRole('button', { name: '降级覆盖' }).click()
+    const confirm = win.locator('.el-message-box')
+    await expect(confirm).toBeVisible()
+    await confirm.getByRole('button', { name: '降级覆盖' }).click()
+
+    await expect(rowFor('ChatGPT')).toContainText('已安装 v1.0.0', { timeout: 20_000 })
+    for (const name of SKILLS) {
+      expect(readVersion(skillHome, '.agents', name)).toBe('1.0.0')
+    }
   })
 
   test('未识别需确认后安装', async () => {

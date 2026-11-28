@@ -128,7 +128,7 @@ afterAll(async () => {
 })
 
 describe('MCP 入口（真实子进程）', () => {
-  it('能完成 initialize 并列出工具：7 个只读 + 5 个写类', async () => {
+  it('能完成 initialize 并列出工具：7 个只读 + 6 个写类', async () => {
     const { tools } = await client.listTools()
     const names = tools.map((t) => t.name).sort()
     expect(names).toEqual(
@@ -144,7 +144,8 @@ describe('MCP 入口（真实子进程）', () => {
         'start_task',
         'stop_task',
         'update_config',
-        'upsert_schedule'
+        'upsert_schedule',
+        'ensure_skill_version'
       ].sort()
     )
     // tail_logs 依赖的端点不存在，必须不出现

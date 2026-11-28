@@ -12,13 +12,20 @@ function makeHome(): string {
   return home
 }
 
-function writeSkill(home: string, dataDir: string, name: string, version: string | null): void {
+function writeSkill(
+  home: string,
+  dataDir: string,
+  name: string,
+  version: string | null,
+  managed = true
+): void {
   const dir = path.join(home, dataDir, 'skills', name)
   fs.mkdirSync(dir, { recursive: true })
-  const versionLine = version === null ? '' : `version: ${version}\n`
+  const versionLine = version === null ? '' : `  version: "${version}"\n`
+  const managedLine = managed ? '  geekgeekrun-managed: "true"\n' : ''
   fs.writeFileSync(
     path.join(dir, 'SKILL.md'),
-    `---\nname: ${name}\n${versionLine}---\n\n# ${name}\n`,
+    `---\nname: ${name}\nmetadata:\n${versionLine}${managedLine}---\n\n# ${name}\n`,
     'utf8'
   )
 }
@@ -77,12 +84,29 @@ describe('scanSkills', () => {
     expect(missing.installedVersion).toBe('1.0.0')
   })
 
+  it('任一 Skill 版本高于内置 → appOutdated', () => {
+    const home = makeHome()
+    writeSkill(home, '.qoder', 'geekgeekrun', '2.0.0')
+    writeSkill(home, '.qoder', 'geekgeekrun-launch', '1.0.0')
+    const tool = scanSkills({ home }).tools.find((item) => item.id === 'qoder')!
+    expect(tool.status).toBe('appOutdated')
+    expect(tool.installedVersion).toBe('1.0.0')
+  })
+
   it('存在同名 Skill 但版本不可解析 → unknown', () => {
     const home = makeHome()
     writeSkill(home, '.openclaw', 'geekgeekrun', null)
     const invalid = scanSkills({ home }).tools.find((item) => item.id === 'openclaw')!
     expect(invalid.status).toBe('unknown')
     expect(invalid.installedVersion).toBeNull()
+  })
+
+  it('同名 Skill 有版本但不是本程序写入 → unknown', () => {
+    const home = makeHome()
+    writeSkill(home, '.claude', 'geekgeekrun', '2.0.0', false)
+    const tool = scanSkills({ home }).tools.find((item) => item.id === 'claude')!
+    expect(tool.status).toBe('unknown')
+    expect(tool.skills[0]).toMatchObject({ managed: false, version: '2.0.0' })
   })
 
   it('工具数据目录存在但没有 Skill → toolInstalled 且 not-installed', () => {

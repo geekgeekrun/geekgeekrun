@@ -2,7 +2,8 @@ import { ipcMain } from 'electron'
 import type {
   SkillDeleteResult,
   SkillInstallResult,
-  SkillScanResult
+  SkillScanResult,
+  SkillToolId
 } from '../../../common/skillInstaller'
 import { deleteSkills, installSkills, requestSkillInstallCancel } from './install'
 import { scanSkills } from './scan'
@@ -33,11 +34,23 @@ export function registerSkillInstallerIpc(): void {
     SKILL_INSTALLER_CHANNELS.install,
     async (_event, payload: unknown): Promise<SkillInstallResult[]> => {
       const body = Array.isArray(payload)
-        ? { toolIds: payload, forceToolIds: [] }
-        : ((payload ?? {}) as { toolIds?: unknown; forceToolIds?: unknown })
-      return installSkills(Array.isArray(body.toolIds) ? body.toolIds : [], {
-        forceToolIds: Array.isArray(body.forceToolIds) ? body.forceToolIds : []
-      })
+        ? { toolIds: payload, forceToolIds: [], allowDowngradeIds: [] }
+        : ((payload ?? {}) as {
+            toolIds?: unknown
+            forceToolIds?: unknown
+            allowDowngradeIds?: unknown
+          })
+      return installSkills(
+        Array.isArray(body.toolIds) ? (body.toolIds as SkillToolId[]) : [],
+        {
+          forceToolIds: Array.isArray(body.forceToolIds)
+            ? (body.forceToolIds as SkillToolId[])
+            : [],
+          allowDowngradeIds: Array.isArray(body.allowDowngradeIds)
+            ? (body.allowDowngradeIds as SkillToolId[])
+            : []
+        }
+      )
     }
   )
 

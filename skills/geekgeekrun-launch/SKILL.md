@@ -1,8 +1,9 @@
 ---
 name: geekgeekrun-launch
 description: 在一台机器上从零准备并启动 GeekGeekRun 桌面客户端：检测是否已安装（没装就引导下载或代为下载安装）、准备 Chromium 浏览器、启动客户端、确认守护进程就绪，并引导用户完成用户协议/浏览器/BOSS 登录/筛选条件等首次配置。Use when the user asks to 安装/打开/启动 GeekGeekRun、把客户端跑起来、launch or install the app，or when MCP tools report the daemon is not reachable. 不用于源码开发、构建或测试。
-version: 1.0.0
-author: geekgeekrun-maintainer
+metadata:
+  author: geekgeekrun-maintainer
+  version: "1.0.0"
 ---
 
 # 准备并启动 GeekGeekRun

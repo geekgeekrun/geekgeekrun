@@ -20,7 +20,7 @@ function writeSkill(home: string, dataDir: string, name: string, version: string
   fs.mkdirSync(dir, { recursive: true })
   fs.writeFileSync(
     path.join(dir, 'SKILL.md'),
-    `---\nname: ${name}\nversion: ${version}\n---\n\n# old\n`,
+    `---\nname: ${name}\nmetadata:\n  version: "${version}"\n  geekgeekrun-managed: "true"\n---\n\n# old\n`,
     'utf8'
   )
 }
@@ -28,7 +28,11 @@ function writeSkill(home: string, dataDir: string, name: string, version: string
 function writeSkillWithoutVersion(home: string, dataDir: string, name: string): void {
   const dir = path.join(home, dataDir, 'skills', name)
   fs.mkdirSync(dir, { recursive: true })
-  fs.writeFileSync(path.join(dir, 'SKILL.md'), `---\nname: ${name}\n---\n\n# unknown\n`, 'utf8')
+  fs.writeFileSync(
+    path.join(dir, 'SKILL.md'),
+    `---\nname: ${name}\nmetadata:\n  geekgeekrun-managed: "true"\n---\n\n# unknown\n`,
+    'utf8'
+  )
 }
 
 function readInstalled(home: string, dataDir: string, name: string): string | null {
@@ -118,6 +122,30 @@ describe('installSkills', () => {
     expect(
       fs.readFileSync(path.join(home, '.openclaw', 'skills', 'geekgeekrun', 'SKILL.md'), 'utf8')
     ).toBe(before)
+  })
+
+  it('本地版本更高默认 noop，只有 allowDowngradeIds 才覆盖', async () => {
+    const home = makeHome()
+    writeSkill(home, '.qoder', 'geekgeekrun', '2.0.0')
+    writeSkill(home, '.qoder', 'geekgeekrun-launch', '2.0.0')
+    const before = fs.readFileSync(
+      path.join(home, '.qoder', 'skills', 'geekgeekrun', 'SKILL.md'),
+      'utf8'
+    )
+
+    const skipped = await installSkills(['qoder'], { home, delayMs: 0 })
+    expect(skipped[0]).toMatchObject({ action: 'noop', status: 'success' })
+    expect(
+      fs.readFileSync(path.join(home, '.qoder', 'skills', 'geekgeekrun', 'SKILL.md'), 'utf8')
+    ).toBe(before)
+
+    const forced = await installSkills(['qoder'], {
+      home,
+      delayMs: 0,
+      allowDowngradeIds: ['qoder']
+    })
+    expect(forced[0]).toMatchObject({ action: 'upgrade', status: 'success' })
+    expect(readInstalled(home, '.qoder', 'geekgeekrun')).toBe(BUNDLED_SKILL_VERSION)
   })
 
   it('单个工具失败不影响其它工具', async () => {

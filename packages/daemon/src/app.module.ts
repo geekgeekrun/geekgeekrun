@@ -21,13 +21,14 @@ import { RuntimesController } from './runtime/runtimes.controller.js'
 import { TasksController } from './tasks/tasks.controller.js'
 import { TaskManagerService } from './tasks/task-manager.service.js'
 import { UiRequestsService } from './ui/ui-requests.service.js'
+import { SkillsController } from './skills/skills.controller.js'
 
 @Module({})
 export class AppModule {
   static register(ctx: DaemonContext): DynamicModule {
     return {
       module: AppModule,
-      controllers: [HealthController, SessionsController, ExitReportController, RecordsController, FilterLibraryController, AiFilterVerificationCacheController, PreviewController, ConfigController, StartupStateController, FilterConfigureController, ScheduleController, UiRequestsController, RuntimesController, TasksController],
+      controllers: [HealthController, SessionsController, ExitReportController, RecordsController, FilterLibraryController, AiFilterVerificationCacheController, PreviewController, ConfigController, StartupStateController, FilterConfigureController, ScheduleController, UiRequestsController, RuntimesController, TasksController, SkillsController],
       providers: [
         ConfigService,
         ScheduleService,
