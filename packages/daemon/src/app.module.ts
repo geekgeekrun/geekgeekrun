@@ -9,6 +9,8 @@ import { FilterLibraryController } from './data/filter-library.controller.js'
 import { AiFilterVerificationCacheController } from './data/ai-filter-verification-cache.controller.js'
 import { PreviewController } from './data/preview.controller.js'
 import { ConfigController } from './config/config.controller.js'
+import { StartupStateController } from './startup/startup-state.controller.js'
+import { FilterConfigureController } from './filters/filter-configure.controller.js'
 import { ScheduleController } from './schedules/schedule.controller.js'
 import { ScheduleService } from './schedules/schedule.service.js'
 import { ConfigService } from './config/config.service.js'
@@ -25,7 +27,7 @@ export class AppModule {
   static register(ctx: DaemonContext): DynamicModule {
     return {
       module: AppModule,
-      controllers: [HealthController, SessionsController, ExitReportController, RecordsController, FilterLibraryController, AiFilterVerificationCacheController, PreviewController, ConfigController, ScheduleController, UiRequestsController, RuntimesController, TasksController],
+      controllers: [HealthController, SessionsController, ExitReportController, RecordsController, FilterLibraryController, AiFilterVerificationCacheController, PreviewController, ConfigController, StartupStateController, FilterConfigureController, ScheduleController, UiRequestsController, RuntimesController, TasksController],
       providers: [
         ConfigService,
         ScheduleService,

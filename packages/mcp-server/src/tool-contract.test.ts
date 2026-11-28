@@ -55,6 +55,18 @@ beforeAll(async () => {
     path.join(tempDir, 'config', 'resumes.json'),
     JSON.stringify([{ content: `${SENSITIVE_MARKER}_RESUME` }])
   )
+  // configure_filters 的 ai 模式只校验 llm.json 是否可用，不会真的请求模型
+  fs.writeFileSync(
+    path.join(tempDir, 'config', 'llm.json'),
+    JSON.stringify([
+      {
+        providerCompleteApiUrl: 'https://example.invalid/v1',
+        providerApiSecret: 'test-secret',
+        model: 'test-model',
+        enabled: true
+      }
+    ])
+  )
   fs.mkdirSync(path.join(tempDir, 'storage'), { recursive: true })
   fs.writeFileSync(
     path.join(tempDir, 'storage', 'boss-cookies.json'),
@@ -134,8 +146,11 @@ describe('每个已注册工具都打得通真实 daemon', () => {
     },
     stop_task: { workerId: 'geekAutoStartWithBossMain' },
     get_config: {},
+    get_startup_state: {},
     list_schedules: {},
-    update_config: { name: 'llm.json', data: { model: 'contract-test' } },
+    // 不要写 llm.json：下面的 configure_filters 依赖 beforeAll 里写入的可用配置
+    update_config: { name: 'dingtalk.json', data: { webhook: 'https://example.invalid' } },
+    configure_filters: { prompt: '杭州 前端 25-40K', matchType: 'ai' },
     upsert_schedule: { id: 'contract-sched', taskName: 'contract-task', intervalMinutes: 60, enabled: true }
   }
 
@@ -147,7 +162,9 @@ describe('每个已注册工具都打得通真实 daemon', () => {
     'query_chat_records',
     'query_job_library',
     'get_config',
+    'get_startup_state',
     'update_config',
+    'configure_filters',
     'list_schedules',
     'upsert_schedule',
     'stop_task'

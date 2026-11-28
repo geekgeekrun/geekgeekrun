@@ -47,6 +47,8 @@ const RECORD_QUERY = {
 
 const getConfigSchema = z.object({})
 
+const getStartupStateSchema = z.object({})
+
 const listSchedulesSchema = z.object({})
 
 const tailLogsSchema = z.object({
@@ -67,6 +69,13 @@ const stopTaskSchema = z.object({
 const updateConfigSchema = z.object({
   name: z.string().describe('配置文件名，如 llm.json（须在守护进程白名单内）'),
   data: z.unknown().describe('整份写入的内容——端点语义是覆盖，不是合并')
+})
+
+const configureFiltersSchema = z.object({
+  prompt: z.string().describe('用户描述的职位筛选条件（原文）'),
+  matchType: z
+    .enum(['regex', 'ai'])
+    .describe('regex = 按“使用大模型生成筛选条件”生成字符串/正则规则；ai = 把这句话原样写成 AI 筛选 Prompt')
 })
 
 /**
@@ -115,6 +124,8 @@ export const READ_TOOL_NAMES = [
   'query_job_library',
   // 2026-09-27 解封：对端已由 daemon-config-api / schedules-engine 落地
   'get_config',
+  // 2026-11-28：启动前检查（协议 / 筛选摘要），对端为 /api/startup-state
+  'get_startup_state',
   'list_schedules'
 ] as const
 
@@ -122,6 +133,7 @@ export const WRITE_TOOL_NAMES = [
   'start_task',
   'stop_task',
   'update_config',
+  'configure_filters',
   'upsert_schedule'
 ] as const
 
@@ -212,6 +224,12 @@ export function registerTools({
     } catch (e) { return fail((e as Error).message) }
   })
 
+  mcp.tool('get_startup_state', '返回启动前置状态：用户协议是否已同意（agreementAccepted）、筛选条件是否已配置（filters.configured）及筛选摘要。只返回摘要，不含 cookie、简历或配置全文。', getStartupStateSchema.shape, async () => {
+    try {
+      return ok(await client.getStartupState())
+    } catch (e) { return fail((e as Error).message) }
+  })
+
   mcp.tool('list_schedules', '列出所有定时任务及其执行状态（含 nextRunAt / lastRunAt / lastError）。', listSchedulesSchema.shape, async () => {
     try {
       return ok(await client.listSchedules())
@@ -263,6 +281,17 @@ export function registerTools({
     async ({ name, data }) => {
       try {
         return ok(await client.updateConfig(name, data))
+      } catch (e) { return fail((e as Error).message) }
+    }
+  )
+
+  mcp.tool(
+    'configure_filters',
+    '把用户的一句话写成筛选条件：matchType=regex 时按「使用大模型生成筛选条件」同一套逻辑生成并写入 boss.json；matchType=ai 时把 prompt 原样写成 AI 筛选 Prompt。没有可用大模型配置时返回 LLM_CONFIG_MISSING。',
+    configureFiltersSchema.shape,
+    async ({ prompt, matchType }) => {
+      try {
+        return ok(await client.configureFilters(prompt, matchType))
       } catch (e) { return fail((e as Error).message) }
     }
   )

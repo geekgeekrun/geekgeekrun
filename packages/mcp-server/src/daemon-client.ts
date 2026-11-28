@@ -232,6 +232,16 @@ export class DaemonClient {
     return this._fetch('GET', '/api/config')
   }
 
+  /** 启动前置状态：协议是否已同意、筛选是否已配置（摘要，不含凭据） */
+  async getStartupState(): Promise<unknown> {
+    return this._fetch('GET', '/api/startup-state')
+  }
+
+  /** 把用户的一句话写成筛选条件（regex 走生成器；ai 写 Prompt） */
+  async configureFilters(prompt: string, matchType: 'regex' | 'ai'): Promise<unknown> {
+    return this._fetch('POST', '/api/filters/configure', { prompt, matchType })
+  }
+
   /** 读单个配置文件的内容 */
   async getConfigFile(name: string): Promise<unknown> {
     return this._fetch('GET', `/api/config/${encodeURIComponent(name)}`)

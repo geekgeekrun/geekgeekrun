@@ -71,6 +71,8 @@ describe('write-gate', () => {
       'stop_task',
       // 2026-09-27 并回：对端已由 daemon-config-api / schedules-engine 落地
       'update_config',
+      // 2026-11-28：把用户的一句话写成筛选条件（写入 boss.json）
+      'configure_filters',
       'upsert_schedule'
     ])
     // 只剩 tail_logs 仍无对端（/api/logs/tail 未实现）

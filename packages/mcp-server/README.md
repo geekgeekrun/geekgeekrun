@@ -72,6 +72,7 @@ MCP 是 stdio 服务，通常由 MCP 客户端（Claude Desktop、Cherry Studio 
 | `query_chat_records` | 开聊记录分页 |
 | `query_job_library` | 职位库分页 |
 | `get_config` | 配置文件**清单**与修改时间（不含内容） |
+| `get_startup_state` | 启动前置状态：协议是否已同意、筛选是否已配置（摘要，不含凭据） |
 | `list_schedules` | 定时任务列表 |
 
 写类（需 `--write` / `GGR_MCP_WRITE_ENABLED=true`）：
@@ -81,6 +82,7 @@ MCP 是 stdio 服务，通常由 MCP 客户端（Claude Desktop、Cherry Studio 
 | `start_task` | 启动已知 worker（见下），立即返回 `taskId` |
 | `stop_task` | 停止任务 |
 | `update_config` | 整份覆盖写入白名单内的配置文件 |
+| `configure_filters` | 把用户的一句话写成筛选条件：`regex` 走应用同款生成器，`ai` 写 AI 筛选 Prompt |
 | `upsert_schedule` | 新增/更新一条固定间隔定时任务 |
 
 `tail_logs` 依赖的 `/api/logs/tail` 端点尚未实现，因此**不会出现在工具列表里**。
