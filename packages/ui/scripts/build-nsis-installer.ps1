@@ -55,7 +55,7 @@ if ($BumpVersion) {
 }
 
 $appVersion = if ($Version) { $Version } else {
-    (Get-Content -LiteralPath (Join-Path $uiRoot 'package.json') -Raw | ConvertFrom-Json).version
+    (Get-Content -LiteralPath (Join-Path $uiRoot 'package.json') -Raw -Encoding utf8 | ConvertFrom-Json).version
 }
 # NSIS VIProductVersion needs 3 or 4 numeric parts; a prerelease tag cannot be expressed there.
 if ($appVersion -notmatch '^\d+\.\d+\.\d+$') {
