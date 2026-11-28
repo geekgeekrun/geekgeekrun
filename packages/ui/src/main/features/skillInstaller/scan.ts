@@ -29,6 +29,10 @@ function resolveStatus(skills: SkillFileState[]): SkillToolStatus {
   if (present.length === 0) {
     return 'not-installed'
   }
+  // 版本缺失/不可解析优先按「未识别」：可能由其它应用创建，不能当成普通的旧版本覆盖
+  if (present.some((skill) => !skill.version)) {
+    return 'unknown'
+  }
   const outdated = skills.some(
     (skill) =>
       !skill.exists ||
@@ -38,11 +42,16 @@ function resolveStatus(skills: SkillFileState[]): SkillToolStatus {
   return outdated ? 'outdated' : 'installed'
 }
 
-/** 已安装版本取较低者：任一 Skill 落后都提示升级 */
+/**
+ * 已安装版本取已解析版本的较低者；只有未识别（版本缺失）时返回 null。
+ * 未识别的展示交给状态列，不用 0.0.0 冒充版本。
+ */
 function resolveInstalledVersion(skills: SkillFileState[]): string | null {
   const versions = skills
-    .filter((skill) => skill.exists)
-    .map((skill) => skill.version ?? '0.0.0')
+    .filter((skill): skill is SkillFileState & { version: string } =>
+      Boolean(skill.exists && skill.version)
+    )
+    .map((skill) => skill.version)
   if (versions.length === 0) {
     return null
   }

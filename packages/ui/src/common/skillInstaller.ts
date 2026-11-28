@@ -17,7 +17,11 @@ export const SKILL_TOOL_IDS = [
 
 export type SkillToolId = (typeof SKILL_TOOL_IDS)[number]
 
-export type SkillToolStatus = 'installed' | 'outdated' | 'not-installed'
+/**
+ * `unknown` = 同名 Skill 文件存在，但版本号缺失/不可解析（可能由其它应用创建）。
+ * 它可以安装或删除，但执行前需要用户确认。
+ */
+export type SkillToolStatus = 'installed' | 'outdated' | 'not-installed' | 'unknown'
 
 export interface SkillFileState {
   name: string
@@ -57,12 +61,9 @@ export interface SkillInstallResult {
   note?: string
 }
 
-export interface SkillInstallProgress {
-  phase: 'start' | 'done'
+export interface SkillDeleteResult {
   toolId: SkillToolId
   label: string
-  /** 1-based */
-  index: number
-  total: number
-  action: SkillInstallAction
+  status: 'success' | 'failed'
+  error?: string
 }

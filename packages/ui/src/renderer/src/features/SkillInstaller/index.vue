@@ -1,117 +1,116 @@
 <template>
   <el-dialog
     :model-value="modelValue"
-    title="安装/升级 AI Skill"
-    width="560px"
+    title="Skill 安装管理"
+    width="680px"
     class="skill-installer-dialog"
     :close-on-click-modal="false"
     :close-on-press-escape="false"
-    :show-close="stage !== 'progress'"
     @update:model-value="handleVisibleChange"
     @closed="handleClosed"
   >
-    <div v-if="stage === 'select'" data-testid="skill-installer-select">
-      <div class="intro">你要为哪些 Agent 安装牛人快跑 Skill？</div>
-      <div class="hint">
-        已安装 / 可升级的工具默认勾选且不可取消；未安装的工具可自行勾选。
-      </div>
-      <div v-if="store.scanning" class="scanning">正在检测本地 Skill…</div>
-      <template v-else-if="tools.length">
-        <div class="tool-list">
-          <div
-            v-for="tool in tools"
-            :key="tool.id"
-            class="tool-item"
-            :data-testid="`skill-tool-${tool.id}`"
-          >
+    <div v-if="store.scanning" class="scanning" data-testid="skill-installer-scanning">
+      正在检测本地 Skill…
+    </div>
+    <div v-else-if="!tools.length" class="scanning">
+      检测失败。
+      <el-button type="text" size="small" @click="store.scan()">重试</el-button>
+    </div>
+    <table v-else class="skill-table">
+      <thead>
+        <tr>
+          <th class="col-check" />
+          <th>AI Agent</th>
+          <th>Skill 安装状态</th>
+          <th>操作</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr v-for="row in tools" :key="row.id" :data-testid="`skill-tool-${row.id}`">
+          <td class="col-check">
             <el-checkbox
-              :model-value="checkedIds.includes(tool.id)"
-              :disabled="tool.status !== 'not-installed'"
-              @change="(value) => toggleTool(tool.id, value)"
+              :model-value="checkedIds.includes(row.id)"
+              :disabled="store.isBusy || isRowBusy(row)"
+              @change="(value) => toggleTool(row.id, value)"
+            />
+          </td>
+          <td>{{ row.label }}</td>
+          <td>
+            <span :class="{ 'is-error': row.status === 'unknown' }">{{ statusText(row) }}</span>
+          </td>
+          <td class="col-actions">
+            <el-button
+              v-if="row.status === 'not-installed' || row.status === 'unknown'"
+              type="text"
+              size="small"
+              :disabled="store.isBusy"
+              @click="handleInstall(row)"
             >
-              {{ tool.label }}
-            </el-checkbox>
-            <span class="tool-status">{{ statusText(tool) }}</span>
-            <span v-if="tool.status === 'outdated'" class="new-badge">NEW</span>
-          </div>
-        </div>
-      </template>
-      <div v-else class="scanning">
-        检测失败。
-        <el-button type="text" size="small" @click="store.scan()">重试</el-button>
-      </div>
-    </div>
-
-    <div v-else-if="stage === 'progress'" data-testid="skill-installer-progress">
-      <div class="progress-text">
-        {{ progressText }}
-      </div>
-      <el-progress :percentage="progressPercent" :show-text="false" />
-      <div v-if="stopRequested" class="progress-tip">正在停止，当前工具完成后不再继续…</div>
-    </div>
-
-    <div v-else data-testid="skill-installer-result">
-      <div v-if="store.installError" class="failed">{{ store.installError }}</div>
-      <div v-if="groups.installSuccess.length" class="result-group success">
-        安装成功：{{ groups.installSuccess.map((item) => item.label).join('、') }}
-      </div>
-      <div v-if="groups.upgradeSuccess.length" class="result-group success">
-        升级成功：{{ groups.upgradeSuccess.map((item) => item.label).join('、') }}
-      </div>
-      <div v-if="groups.installFailed.length" class="result-group failed">
-        安装失败：{{ groups.installFailed.map((item) => item.label).join('、') }}
-        <div v-for="item in groups.installFailed" :key="item.toolId" class="failure-reason">
-          {{ item.label }}：{{ item.error }}
-        </div>
-      </div>
-      <div v-if="groups.upgradeFailed.length" class="result-group failed">
-        升级失败：{{ groups.upgradeFailed.map((item) => item.label).join('、') }}
-        <div v-for="item in groups.upgradeFailed" :key="item.toolId" class="failure-reason">
-          {{ item.label }}：{{ item.error }}
-        </div>
-      </div>
-      <div v-if="groups.noop.length" class="result-group muted">
-        已是最新：{{ groups.noop.map((item) => item.label).join('、') }}
-      </div>
-      <div
-        v-for="item in notedResults"
-        :key="`note-${item.toolId}`"
-        class="result-note"
-      >
-        {{ item.label }}：{{ item.note }}
-      </div>
-      <div v-if="stopRequested" class="progress-tip">
-        已停止，剩余 {{ Math.max(checkedIds.length - resultCount, 0) }} 项未执行。
-      </div>
-    </div>
+              安装
+            </el-button>
+            <el-button
+              v-if="row.status === 'outdated'"
+              type="text"
+              size="small"
+              :disabled="store.isBusy"
+              @click="handleInstall(row)"
+            >
+              升级
+            </el-button>
+            <el-button
+              v-if="row.status === 'installed'"
+              type="text"
+              size="small"
+              :disabled="store.isBusy"
+              @click="handleReinstall(row)"
+            >
+              重装
+            </el-button>
+            <el-button
+              v-if="row.status !== 'not-installed'"
+              type="text"
+              size="small"
+              :disabled="store.isBusy"
+              @click="handleDelete(row)"
+            >
+              删除
+            </el-button>
+          </td>
+        </tr>
+      </tbody>
+    </table>
 
     <template #footer>
-      <template v-if="stage === 'select'">
-        <el-button size="small" @click="closeDialog">取消</el-button>
+      <div class="footer-actions">
         <el-button
-          type="primary"
           size="small"
-          data-testid="skill-installer-confirm"
-          :disabled="!checkedIds.length || store.scanning"
-          @click="handleConfirm"
+          :disabled="!checkedIds.length || store.isBusy"
+          data-testid="skill-installer-batch-install"
+          @click="handleBatchInstall"
         >
-          确认
+          一键安装/重装/升级
         </el-button>
-      </template>
-      <template v-else-if="stage === 'progress'">
-        <el-button size="small" :disabled="stopRequested" @click="handleStop">停止</el-button>
-      </template>
-      <template v-else>
-        <el-button type="primary" size="small" @click="closeDialog">确认</el-button>
-      </template>
+        <el-button
+          size="small"
+          type="danger"
+          plain
+          :disabled="!checkedIds.length || store.isBusy"
+          data-testid="skill-installer-batch-delete"
+          @click="handleBatchDelete"
+        >
+          一键删除
+        </el-button>
+      </div>
     </template>
   </el-dialog>
 </template>
 
 <script lang="ts" setup>
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import type {
-  SkillInstallProgress,
+  SkillDeleteResult,
+  SkillInstallResult,
   SkillToolId,
   ToolSkillState
 } from '../../../../common/skillInstaller'
@@ -122,94 +121,142 @@ const emit = defineEmits<{ (e: 'update:modelValue', value: boolean): void }>()
 
 const store = useSkillInstallerStore()
 const checkedIds = ref<SkillToolId[]>([])
-const stopRequested = ref(false)
 
 const tools = computed(() => store.scanResult?.tools ?? [])
-const stage = computed<'select' | 'progress' | 'result'>(() => {
-  if (store.results !== null) {
-    return 'result'
-  }
-  if (store.installing) {
-    return 'progress'
-  }
-  return 'select'
-})
 
-const resultCount = computed(() => store.results?.length ?? 0)
-
-const groups = computed(() => {
-  const list = store.results ?? []
-  return {
-    installSuccess: list.filter((item) => item.action === 'install' && item.status === 'success'),
-    upgradeSuccess: list.filter((item) => item.action === 'upgrade' && item.status === 'success'),
-    installFailed: list.filter((item) => item.action === 'install' && item.status === 'failed'),
-    upgradeFailed: list.filter((item) => item.action === 'upgrade' && item.status === 'failed'),
-    noop: list.filter((item) => item.action === 'noop')
-  }
-})
-
-const notedResults = computed(() =>
-  (store.results ?? []).filter((item) => item.status === 'success' && item.note)
-)
-
-const progressPercent = computed(() => {
-  const progress = store.progress
-  if (!progress || progress.total === 0) {
-    return 0
-  }
-  const completed = progress.index - 1 + (progress.phase === 'done' ? 1 : 0)
-  return Math.round((completed / progress.total) * 100)
-})
-
-const progressText = computed(() => {
-  const progress = store.progress
-  if (!progress) {
-    return '准备安装…'
-  }
-  const actionText = progress.action === 'upgrade' ? '升级' : progress.action === 'install' ? '安装' : '检查'
-  return `正在为 ${progress.label} ${actionText} (${progress.index}/${progress.total})`
-})
-
-function initializeSelection(): void {
-  const next = tools.value
-    .filter((tool) => tool.status !== 'not-installed')
-    .map((tool) => tool.id)
-  checkedIds.value = next
+function isRowBusy(row: ToolSkillState): boolean {
+  return Boolean(store.busy[row.id])
 }
 
-function statusText(tool: ToolSkillState): string {
+function statusText(row: ToolSkillState): string {
+  const busy = store.busy[row.id]
+  if (busy === 'installing') {
+    return '正在安装'
+  }
+  if (busy === 'deleting') {
+    return '正在删除'
+  }
   const bundled = store.scanResult?.bundledVersion ?? ''
-  if (tool.status === 'installed') {
-    return `已安装 v${tool.installedVersion ?? '—'}`
+  if (row.status === 'installed') {
+    return `已安装 v${row.installedVersion ?? '—'}`
   }
-  if (tool.status === 'outdated') {
-    return `可升级 v${tool.installedVersion ?? '—'} → v${bundled}`
+  if (row.status === 'outdated') {
+    return `可升级 v${row.installedVersion ?? '—'} → v${bundled}`
   }
-  return tool.toolInstalled ? '未安装 Skill' : '未检测到工具'
+  if (row.status === 'unknown') {
+    return '未识别'
+  }
+  return '未安装'
 }
 
 function toggleTool(id: SkillToolId, value: string | number | boolean): void {
-  const checked = Boolean(value)
-  if (checked && !checkedIds.value.includes(id)) {
-    checkedIds.value = [...checkedIds.value, id]
-  } else if (!checked) {
+  if (Boolean(value)) {
+    if (!checkedIds.value.includes(id)) {
+      checkedIds.value = [...checkedIds.value, id]
+    }
+  } else {
     checkedIds.value = checkedIds.value.filter((item) => item !== id)
   }
 }
 
-async function handleConfirm(): Promise<void> {
-  if (!checkedIds.value.length || store.installing) {
-    return
-  }
-  stopRequested.value = false
-  await store.install([...checkedIds.value])
-  // 安装完成后刷新扫描，让入口的 NEW 标与再次打开时的状态同步
-  await store.scan()
+function uncheck(id: SkillToolId): void {
+  checkedIds.value = checkedIds.value.filter((item) => item !== id)
 }
 
-function handleStop(): void {
-  stopRequested.value = true
-  store.cancel()
+function checkedRows(): ToolSkillState[] {
+  return tools.value.filter((tool) => checkedIds.value.includes(tool.id))
+}
+
+async function confirmUnknown(rows: ToolSkillState[], actionText: string): Promise<boolean> {
+  if (!rows.length) {
+    return true
+  }
+  const names = rows.map((row) => row.label).join('、')
+  try {
+    await ElMessageBox.confirm(
+      `检测到同名 Skill，但版本未知（可能由其它应用创建）：${names}。仍要${actionText}吗？`,
+      '确认继续',
+      {
+        type: 'warning',
+        confirmButtonText: '继续',
+        cancelButtonText: '取消',
+        closeOnClickModal: false,
+        closeOnPressEscape: false
+      }
+    )
+    return true
+  } catch {
+    return false
+  }
+}
+
+function reportFailures(results: Array<SkillInstallResult | SkillDeleteResult>): void {
+  for (const result of results) {
+    if (result.status === 'failed') {
+      ElMessage.error(`${result.label}：${result.error ?? '操作失败'}`)
+    }
+  }
+}
+
+async function handleInstall(row: ToolSkillState): Promise<void> {
+  if (store.isBusy) {
+    return
+  }
+  if (row.status === 'unknown' && !(await confirmUnknown([row], '安装'))) {
+    return
+  }
+  uncheck(row.id)
+  reportFailures(await store.installTools([row.id]))
+}
+
+async function handleReinstall(row: ToolSkillState): Promise<void> {
+  if (store.isBusy) {
+    return
+  }
+  uncheck(row.id)
+  reportFailures(await store.installTools([row.id], [row.id]))
+}
+
+async function handleDelete(row: ToolSkillState): Promise<void> {
+  if (store.isBusy) {
+    return
+  }
+  if (row.status === 'unknown' && !(await confirmUnknown([row], '删除'))) {
+    return
+  }
+  uncheck(row.id)
+  reportFailures(await store.deleteTools([row.id]))
+}
+
+async function handleBatchInstall(): Promise<void> {
+  if (store.isBusy || !checkedIds.value.length) {
+    return
+  }
+  const rows = checkedRows()
+  const unknown = rows.filter((row) => row.status === 'unknown')
+  if (unknown.length && !(await confirmUnknown(unknown, '安装/升级'))) {
+    return
+  }
+  const ids = rows.map((row) => row.id)
+  const forceIds = rows
+    .filter((row) => row.status === 'installed')
+    .map((row) => row.id)
+  checkedIds.value = []
+  reportFailures(await store.installTools(ids, forceIds))
+}
+
+async function handleBatchDelete(): Promise<void> {
+  if (store.isBusy || !checkedIds.value.length) {
+    return
+  }
+  const rows = checkedRows()
+  const unknown = rows.filter((row) => row.status === 'unknown')
+  if (unknown.length && !(await confirmUnknown(unknown, '删除'))) {
+    return
+  }
+  const ids = rows.map((row) => row.id)
+  checkedIds.value = []
+  reportFailures(await store.deleteTools(ids))
 }
 
 function handleVisibleChange(value: boolean): void {
@@ -221,17 +268,14 @@ function handleVisibleChange(value: boolean): void {
 }
 
 function closeDialog(): void {
-  if (stage.value === 'progress') {
-    return
+  if (store.isBusy) {
+    store.cancel()
   }
-  store.resetRun()
-  stopRequested.value = false
   emit('update:modelValue', false)
 }
 
 function handleClosed(): void {
-  store.resetRun()
-  stopRequested.value = false
+  store.resetBusy()
   checkedIds.value = []
 }
 
@@ -241,116 +285,56 @@ watch(
     if (!visible) {
       return
     }
-    store.resetRun()
-    stopRequested.value = false
     checkedIds.value = []
     await store.scan()
-    initializeSelection()
   },
   { immediate: true }
 )
-
-watch(
-  () => store.scanResult,
-  () => {
-    if (props.modelValue && stage.value === 'select') {
-      initializeSelection()
-    }
-  }
-)
-
-const progressHandler = (_event: unknown, progress: SkillInstallProgress) => {
-  store.progress = progress
-}
-
-onMounted(() => {
-  const ipc = (globalThis as unknown as { electron?: { ipcRenderer?: typeof import('electron').ipcRenderer } })
-    .electron?.ipcRenderer
-  ipc?.on?.('skill-installer:progress', progressHandler)
-})
-
-onUnmounted(() => {
-  const ipc = (globalThis as unknown as { electron?: { ipcRenderer?: typeof import('electron').ipcRenderer } })
-    .electron?.ipcRenderer
-  ipc?.removeListener?.('skill-installer:progress', progressHandler)
-})
 </script>
 
 <style lang="scss" scoped>
 .skill-installer-dialog {
-  .intro {
-    font-size: 14px;
-    margin-bottom: 6px;
-  }
-  .hint {
-    font-size: 12px;
-    color: #909399;
-    margin-bottom: 12px;
-  }
   .scanning {
     font-size: 13px;
     color: #909399;
-    padding: 12px 0;
+    padding: 16px 0;
   }
-  .tool-list {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 8px 16px;
+  .skill-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+    th,
+    td {
+      padding: 8px 10px;
+      text-align: left;
+      border-bottom: 1px solid #ebeef5;
+    }
+    th {
+      color: #909399;
+      font-weight: 500;
+      font-size: 12px;
+    }
+    .col-check {
+      width: 40px;
+    }
+    .col-actions {
+      white-space: nowrap;
+      :deep(.el-button) {
+        padding: 0;
+        margin-left: 0;
+        & + .el-button {
+          margin-left: 12px;
+        }
+      }
+    }
   }
-  .tool-item {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-height: 32px;
-  }
-  .tool-status {
-    font-size: 12px;
-    color: #909399;
-    white-space: nowrap;
-  }
-  .new-badge {
-    font-size: 10px;
-    font-weight: 700;
-    color: #f56c6c;
-    line-height: 1;
-  }
-  .progress-text {
-    font-size: 14px;
-    margin-bottom: 12px;
-  }
-  .progress-tip {
-    margin-top: 12px;
-    font-size: 12px;
+  .is-error {
     color: #e6a23c;
   }
-  .result-group {
-    font-size: 13px;
-    margin-bottom: 8px;
-    &.success {
-      color: #67c23a;
-    }
-    &.failed,
-    .failed {
-      color: #f56c6c;
-    }
-    &.muted {
-      color: #909399;
-    }
-  }
-  .failure-reason {
-    font-size: 12px;
-    color: #f56c6c;
-    margin-top: 2px;
-  }
-  .result-note {
-    font-size: 12px;
-    color: #909399;
-    margin-top: 8px;
-  }
-  .failed {
-    font-size: 13px;
-    color: #f56c6c;
-    margin-bottom: 8px;
+  .footer-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
   }
 }
 </style>

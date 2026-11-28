@@ -1,66 +1,57 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import ElementPlus from 'element-plus'
-import type { SkillScanResult } from '../../../../common/skillInstaller'
+import ElementPlus, { ElMessageBox } from 'element-plus'
+import type {
+  SkillScanResult,
+  SkillToolId,
+  SkillToolStatus
+} from '../../../../common/skillInstaller'
 import SkillInstallerDialog from './index.vue'
 
 const invoke = vi.fn()
 const send = vi.fn()
 
-const scanResult: SkillScanResult = {
-  bundledVersion: '1.0.0',
-  tools: [
-    {
-      id: 'trae-cn',
-      label: 'Trae CN',
-      toolInstalled: true,
-      skillDir: 'C:/home/.trae-cn/skills',
-      status: 'outdated',
-      installedVersion: '0.9.0',
-      skills: []
-    },
-    {
-      id: 'qoder-cn',
-      label: 'Qoder CN',
-      toolInstalled: true,
-      skillDir: 'C:/home/.qoder-cn/skills',
-      status: 'installed',
-      installedVersion: '1.0.0',
-      skills: []
-    },
-    {
-      id: 'openclaw',
-      label: 'OpenClaw',
-      toolInstalled: true,
-      skillDir: 'C:/home/.openclaw/skills',
-      status: 'not-installed',
-      installedVersion: null,
-      skills: []
-    }
-  ]
+function tool(
+  id: SkillToolId,
+  label: string,
+  status: SkillToolStatus,
+  installedVersion: string | null = null
+) {
+  return {
+    id,
+    label,
+    toolInstalled: true,
+    skillDir: `C:/home/${id}/skills`,
+    status,
+    installedVersion,
+    skills: []
+  }
 }
 
-const installResults = [
-  {
-    toolId: 'trae-cn',
-    label: 'Trae CN',
-    action: 'upgrade',
-    status: 'success',
-    previousVersion: '0.9.0',
-    version: '1.0.0'
-  },
-  {
-    toolId: 'openclaw',
-    label: 'OpenClaw',
-    action: 'install',
-    status: 'success',
-    previousVersion: null,
-    version: '1.0.0'
-  }
-]
+let currentScan: SkillScanResult
 
-/** 项目里已有的测试约定：用轻量 ElDialog 桩把内容渲染在 wrapper 内 */
+function resetScan(): void {
+  currentScan = {
+    bundledVersion: '1.0.0',
+    tools: [
+      tool('trae-cn', 'Trae CN', 'outdated', '0.9.0'),
+      tool('qoder-cn', 'Qoder CN', 'installed', '1.0.0'),
+      tool('openclaw', 'OpenClaw', 'not-installed', null),
+      tool('claude', 'Claude', 'unknown', null)
+    ]
+  }
+}
+
+function setStatus(id: SkillToolId, status: SkillToolStatus, installedVersion: string | null): void {
+  currentScan = {
+    ...currentScan,
+    tools: currentScan.tools.map((item) =>
+      item.id === id ? { ...item, status, installedVersion } : item
+    )
+  }
+}
+
 function mountDialog() {
   return mount(SkillInstallerDialog, {
     props: { modelValue: false },
@@ -69,78 +60,220 @@ function mountDialog() {
       stubs: {
         ElDialog: {
           props: ['modelValue'],
-          template: '<div v-if="modelValue"><slot /><slot name="footer" /></div>'
+          emits: ['update:modelValue'],
+          template:
+            '<div v-if="modelValue"><button class="dialog-close" @click="$emit(\'update:modelValue\', false)">close</button><slot /><slot name="footer" /></div>'
         }
       }
     }
   })
 }
 
+function rowButtons(wrapper: ReturnType<typeof mountDialog>, rowIndex: number) {
+  const row = wrapper.findAll('tbody tr')[rowIndex]
+  return row.findAll('button')
+}
+
+function buttonByText(wrapper: ReturnType<typeof mountDialog>, text: string) {
+  return wrapper.findAll('button').find((button) => button.text() === text)
+}
+
 beforeEach(() => {
   setActivePinia(createPinia())
+  resetScan()
   invoke.mockReset()
   send.mockReset()
-  invoke.mockImplementation((channel: string) => {
+  invoke.mockImplementation((channel: string, payload?: unknown) => {
     if (channel === 'skill-installer:scan') {
-      return Promise.resolve(scanResult)
+      return Promise.resolve(currentScan)
     }
     if (channel === 'skill-installer:install') {
-      return Promise.resolve(installResults)
+      const body = payload as { toolIds: SkillToolId[] }
+      for (const id of body.toolIds) {
+        setStatus(id, 'installed', '1.0.0')
+      }
+      return Promise.resolve(
+        body.toolIds.map((id) => ({
+          toolId: id,
+          label: id,
+          action: 'install',
+          status: 'success',
+          previousVersion: null,
+          version: '1.0.0'
+        }))
+      )
+    }
+    if (channel === 'skill-installer:delete') {
+      const body = payload as SkillToolId[]
+      for (const id of body) {
+        setStatus(id, 'not-installed', null)
+      }
+      return Promise.resolve(
+        body.map((id) => ({ toolId: id, label: id, status: 'success' }))
+      )
     }
     return Promise.resolve(undefined)
   })
-  vi.stubGlobal('electron', {
-    ipcRenderer: { invoke, send, on: vi.fn(), removeListener: vi.fn() }
-  })
+  vi.stubGlobal('electron', { ipcRenderer: { invoke, send } })
 })
 
 afterEach(() => {
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
 
 describe('SkillInstallerDialog', () => {
-  it('打开时扫描并展示状态：已安装/可升级勾选禁用，未安装可勾选', async () => {
+  it('表格展示状态与行内操作', async () => {
     const wrapper = mountDialog()
     await wrapper.setProps({ modelValue: true })
     await flushPromises()
 
     const text = wrapper.text()
-    expect(text).toContain('Trae CN')
     expect(text).toContain('可升级 v0.9.0 → v1.0.0')
-    expect(text).toContain('NEW')
-    expect(text).toContain('Qoder CN')
     expect(text).toContain('已安装 v1.0.0')
-    expect(text).toContain('OpenClaw')
+    expect(text).toContain('未安装')
+    expect(text).toContain('未识别')
 
-    const checkboxes = wrapper.findAll('.el-checkbox')
-    expect(checkboxes.length).toBe(3)
-    // Trae CN / Qoder CN 已勾选且禁用；OpenClaw 可勾选
-    expect(checkboxes[0].classes()).toContain('is-checked')
-    expect(checkboxes[0].classes()).toContain('is-disabled')
-    expect(checkboxes[1].classes()).toContain('is-disabled')
-    expect(checkboxes[2].classes()).not.toContain('is-disabled')
-    expect(checkboxes[2].classes()).not.toContain('is-checked')
+    expect(rowButtons(wrapper, 0).map((b) => b.text())).toEqual(['升级', '删除'])
+    expect(rowButtons(wrapper, 1).map((b) => b.text())).toEqual(['重装', '删除'])
+    expect(rowButtons(wrapper, 2).map((b) => b.text())).toEqual(['安装'])
+    expect(rowButtons(wrapper, 3).map((b) => b.text())).toEqual(['安装', '删除'])
   })
 
-  it('确认后执行安装并展示结果分组', async () => {
+  it('升级与重装通过 IPC 执行，重装带 force 标记', async () => {
     const wrapper = mountDialog()
     await wrapper.setProps({ modelValue: true })
     await flushPromises()
 
-    // 勾选未安装的 OpenClaw 后确认
-    const inputs = wrapper.findAll('input[type="checkbox"]')
-    await inputs[2].setValue(true)
-    const confirm = wrapper.findAll('button').find((button) => button.text() === '确认')
-    await confirm!.trigger('click')
+    await rowButtons(wrapper, 0)[0].trigger('click')
+    await flushPromises()
+    expect(invoke).toHaveBeenCalledWith('skill-installer:install', {
+      toolIds: ['trae-cn'],
+      forceToolIds: []
+    })
+
+    await rowButtons(wrapper, 1)[0].trigger('click')
+    await flushPromises()
+    expect(invoke).toHaveBeenCalledWith('skill-installer:install', {
+      toolIds: ['qoder-cn'],
+      forceToolIds: ['qoder-cn']
+    })
+  })
+
+  it('未识别工具安装前需要确认', async () => {
+    const confirm = vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as never)
+    const wrapper = mountDialog()
+    await wrapper.setProps({ modelValue: true })
     await flushPromises()
 
-    expect(invoke).toHaveBeenCalledWith('skill-installer:install', [
-      'trae-cn',
-      'qoder-cn',
-      'openclaw'
-    ])
+    await rowButtons(wrapper, 3)[0].trigger('click')
+    await flushPromises()
+
+    expect(confirm).toHaveBeenCalled()
+    expect(invoke).toHaveBeenCalledWith('skill-installer:install', {
+      toolIds: ['claude'],
+      forceToolIds: []
+    })
+  })
+
+  it('批量安装按状态区分 force，并清空勾选', async () => {
+    const wrapper = mountDialog()
+    await wrapper.setProps({ modelValue: true })
+    await flushPromises()
+
+    const inputs = wrapper.findAll('input[type="checkbox"]')
+    await inputs[1].setValue(true) // Qoder CN：已安装 → 重装
+    await inputs[2].setValue(true) // OpenClaw：未安装 → 安装
+
+    await buttonByText(wrapper, '一键安装/重装/升级')!.trigger('click')
+    await flushPromises()
+
+    expect(invoke).toHaveBeenCalledWith('skill-installer:install', {
+      toolIds: ['qoder-cn'],
+      forceToolIds: ['qoder-cn']
+    })
+    expect(invoke).toHaveBeenCalledWith('skill-installer:install', {
+      toolIds: ['openclaw'],
+      forceToolIds: []
+    })
+  })
+
+  it('删除已安装工具与未识别工具（未识别需确认）', async () => {
+    const confirm = vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as never)
+    const wrapper = mountDialog()
+    await wrapper.setProps({ modelValue: true })
+    await flushPromises()
+
+    await rowButtons(wrapper, 1)[1].trigger('click') // Qoder CN 删除
+    await flushPromises()
+    expect(invoke).toHaveBeenCalledWith('skill-installer:delete', ['qoder-cn'])
+
+    await rowButtons(wrapper, 3)[1].trigger('click') // Claude 删除
+    await flushPromises()
+    expect(confirm).toHaveBeenCalled()
+    expect(invoke).toHaveBeenCalledWith('skill-installer:delete', ['claude'])
+  })
+
+  it('操作中显示正在安装并禁用其它操作', async () => {
+    let resolveInstall: ((value: unknown) => void) | null = null
+    invoke.mockImplementation((channel: string) => {
+      if (channel === 'skill-installer:scan') {
+        return Promise.resolve(currentScan)
+      }
+      if (channel === 'skill-installer:install') {
+        return new Promise((resolve) => {
+          resolveInstall = resolve
+        })
+      }
+      return Promise.resolve(undefined)
+    })
+
+    const wrapper = mountDialog()
+    await wrapper.setProps({ modelValue: true })
+    await flushPromises()
+
+    await rowButtons(wrapper, 0)[0].trigger('click')
+    await flushPromises()
+
     const text = wrapper.text()
-    expect(text).toContain('升级成功：Trae CN')
-    expect(text).toContain('安装成功：OpenClaw')
+    expect(text).toContain('正在安装')
+    // 其它行操作被禁用（单飞）
+    const disabledButtons = rowButtons(wrapper, 1).filter(
+      (button) => button.attributes('disabled') !== undefined
+    )
+    expect(disabledButtons.length).toBe(2)
+
+    resolveInstall?.([])
+    await flushPromises()
+  })
+
+  it('操作中关闭对话框会取消剩余操作', async () => {
+    let resolveInstall: ((value: unknown) => void) | null = null
+    invoke.mockImplementation((channel: string) => {
+      if (channel === 'skill-installer:scan') {
+        return Promise.resolve(currentScan)
+      }
+      if (channel === 'skill-installer:install') {
+        return new Promise((resolve) => {
+          resolveInstall = resolve
+        })
+      }
+      return Promise.resolve(undefined)
+    })
+
+    const wrapper = mountDialog()
+    await wrapper.setProps({ modelValue: true })
+    await flushPromises()
+
+    await rowButtons(wrapper, 0)[0].trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('正在安装')
+
+    await wrapper.find('.dialog-close').trigger('click')
+    expect(send).toHaveBeenCalledWith('skill-installer:cancel')
+    expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([false])
+
+    resolveInstall?.([])
+    await flushPromises()
   })
 })

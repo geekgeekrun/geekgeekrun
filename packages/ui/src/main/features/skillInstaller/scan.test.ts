@@ -69,17 +69,20 @@ describe('scanSkills', () => {
     expect(tool.installedVersion).toBe('0.9.0')
   })
 
-  it('缺一个 Skill 或版本不可解析 → outdated', () => {
+  it('缺一个 Skill → outdated', () => {
     const home = makeHome()
     writeSkill(home, '.openclaw', 'geekgeekrun', '1.0.0')
     const missing = scanSkills({ home }).tools.find((item) => item.id === 'openclaw')!
     expect(missing.status).toBe('outdated')
     expect(missing.installedVersion).toBe('1.0.0')
+  })
 
-    writeSkill(home, '.openclaw', 'geekgeekrun-launch', null)
+  it('存在同名 Skill 但版本不可解析 → unknown', () => {
+    const home = makeHome()
+    writeSkill(home, '.openclaw', 'geekgeekrun', null)
     const invalid = scanSkills({ home }).tools.find((item) => item.id === 'openclaw')!
-    expect(invalid.status).toBe('outdated')
-    expect(invalid.installedVersion).toBe('0.0.0')
+    expect(invalid.status).toBe('unknown')
+    expect(invalid.installedVersion).toBeNull()
   })
 
   it('工具数据目录存在但没有 Skill → toolInstalled 且 not-installed', () => {

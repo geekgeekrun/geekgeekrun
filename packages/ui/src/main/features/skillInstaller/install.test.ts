@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { BUNDLED_SKILL_VERSION } from './bundled-skills'
-import { installSkills, requestSkillInstallCancel } from './install'
+import { deleteSkills, installSkills, requestSkillInstallCancel } from './install'
 import { scanSkills } from './scan'
 import { readSkillVersion } from './version'
 
@@ -23,6 +23,12 @@ function writeSkill(home: string, dataDir: string, name: string, version: string
     `---\nname: ${name}\nversion: ${version}\n---\n\n# old\n`,
     'utf8'
   )
+}
+
+function writeSkillWithoutVersion(home: string, dataDir: string, name: string): void {
+  const dir = path.join(home, dataDir, 'skills', name)
+  fs.mkdirSync(dir, { recursive: true })
+  fs.writeFileSync(path.join(dir, 'SKILL.md'), `---\nname: ${name}\n---\n\n# unknown\n`, 'utf8')
 }
 
 function readInstalled(home: string, dataDir: string, name: string): string | null {
@@ -79,6 +85,26 @@ describe('installSkills', () => {
     })
   })
 
+  it('未识别 → 按安装处理并写入内置版本（确认由渲染层负责）', async () => {
+    const home = makeHome()
+    writeSkillWithoutVersion(home, '.claude', 'geekgeekrun')
+    const results = await installSkills(['claude'], { home, delayMs: 0 })
+    expect(results[0]).toMatchObject({ action: 'install', status: 'success' })
+    expect(readInstalled(home, '.claude', 'geekgeekrun')).toBe(BUNDLED_SKILL_VERSION)
+  })
+
+  it('已安装 + force → 重装并返回 upgrade', async () => {
+    const home = makeHome()
+    writeSkill(home, '.openclaw', 'geekgeekrun', BUNDLED_SKILL_VERSION)
+    writeSkill(home, '.openclaw', 'geekgeekrun-launch', BUNDLED_SKILL_VERSION)
+    const results = await installSkills(['openclaw'], {
+      home,
+      delayMs: 0,
+      forceToolIds: ['openclaw']
+    })
+    expect(results[0]).toMatchObject({ action: 'upgrade', status: 'success' })
+  })
+
   it('已是最新 → noop，不覆盖文件', async () => {
     const home = makeHome()
     writeSkill(home, '.openclaw', 'geekgeekrun', BUNDLED_SKILL_VERSION)
@@ -128,5 +154,57 @@ describe('installSkills', () => {
     })
     expect(results.map((item) => item.toolId)).toEqual(['qoder'])
     expect(readInstalled(home, '.openclaw', 'geekgeekrun')).toBeNull()
+  })
+})
+
+describe('deleteSkills', () => {
+  it('删除两个 Skill 与 Trae 条目，保留其它条目', async () => {
+    const home = makeHome()
+    writeSkill(home, '.trae-cn', 'geekgeekrun', BUNDLED_SKILL_VERSION)
+    writeSkill(home, '.trae-cn', 'geekgeekrun-launch', BUNDLED_SKILL_VERSION)
+    fs.writeFileSync(
+      path.join(home, '.trae-cn', 'skill-config.json'),
+      JSON.stringify({
+        managedSkills: {
+          other: 'user_upload',
+          geekgeekrun: 'user_upload',
+          'geekgeekrun-launch': 'user_upload'
+        },
+        keep: 1
+      }),
+      'utf8'
+    )
+
+    const results = await deleteSkills(['trae-cn'], { home, delayMs: 0 })
+    expect(results[0]).toMatchObject({ toolId: 'trae-cn', status: 'success' })
+    expect(fs.existsSync(path.join(home, '.trae-cn', 'skills', 'geekgeekrun'))).toBe(false)
+    expect(fs.existsSync(path.join(home, '.trae-cn', 'skills', 'geekgeekrun-launch'))).toBe(false)
+
+    const config = JSON.parse(
+      fs.readFileSync(path.join(home, '.trae-cn', 'skill-config.json'), 'utf8')
+    )
+    expect(config.keep).toBe(1)
+    expect(config.managedSkills).toEqual({ other: 'user_upload' })
+  })
+
+  it('未识别也能删除', async () => {
+    const home = makeHome()
+    writeSkillWithoutVersion(home, '.claude', 'geekgeekrun')
+    const results = await deleteSkills(['claude'], { home, delayMs: 0 })
+    expect(results[0]).toMatchObject({ status: 'success' })
+    expect(fs.existsSync(path.join(home, '.claude', 'skills', 'geekgeekrun'))).toBe(false)
+  })
+
+  it('Trae 配置损坏 → 失败、目录保留、配置不被覆盖', async () => {
+    const home = makeHome()
+    writeSkill(home, '.trae', 'geekgeekrun', BUNDLED_SKILL_VERSION)
+    writeSkill(home, '.trae', 'geekgeekrun-launch', BUNDLED_SKILL_VERSION)
+    fs.writeFileSync(path.join(home, '.trae', 'skill-config.json'), '{ 半截', 'utf8')
+
+    const results = await deleteSkills(['trae'], { home, delayMs: 0 })
+    expect(results[0]).toMatchObject({ status: 'failed' })
+    expect(results[0].error).toContain('skill-config.json')
+    expect(fs.existsSync(path.join(home, '.trae', 'skills', 'geekgeekrun'))).toBe(true)
+    expect(fs.readFileSync(path.join(home, '.trae', 'skill-config.json'), 'utf8')).toBe('{ 半截')
   })
 })

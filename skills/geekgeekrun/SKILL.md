@@ -2,6 +2,7 @@
 name: geekgeekrun
 description: 通过 MCP 操作已运行的 GeekGeekRun：先查后动、轮询长时任务、停止任务、查询开聊记录与职位库、管理定时任务，并守住凭据边界（不读取 cookie/简历正文）。Use when the user asks to 用 GeekGeekRun 开始求职、开聊职位、催已读不回、查看开聊记录或职位库，or when geekgeekrun MCP tools are available. 应用未启动或未安装时，先按 geekgeekrun-launch skill 准备。
 version: 1.0.0
+author: geekgeekrun-maintainer
 ---
 
 # geekgeekrun — Agent 交互指南
