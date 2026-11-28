@@ -38,6 +38,12 @@
             >
           </div>
         </div>
+        <div class="skill-installer-entry flex flex-items-center mb8px" data-testid="skill-installer-entry">
+          <el-button type="text" size="small" @click="handleOpenSkillInstallerClick"
+            >安装/升级 AI Skill</el-button
+          >
+          <span v-if="skillInstallerStore.hasUpdate" class="skill-installer-new">NEW</span>
+        </div>
         <div>
           <div>当前版本: {{ buildInfo.version }}({{ buildInfo.buildVersion }})</div>
           <div class="feedback-button-area flex flex-items-center mt-8px">
@@ -57,14 +63,18 @@
         </KeepAlive>
       </RouterView>
     </div>
+    <SkillInstallerDialog v-model="skillInstallerVisible" />
   </div>
 </template>
 
 <script lang="ts" setup>
+import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import useBuildInfo from '@renderer/hooks/useBuildInfo'
 import { gtagRenderer } from '@renderer/utils/gtag'
 import { useUpdateStore, useTaskManagerStore } from '../../store/index'
+import { useSkillInstallerStore } from '../../features/SkillInstaller/store'
+import SkillInstallerDialog from '../../features/SkillInstaller/index.vue'
 import BossPart from './LeftNavBar/BossPart.vue'
 import GlobalConfigPart from './LeftNavBar/GlabalConfigPart.vue'
 import RunDataRecordPart from './LeftNavBar/RunDataRecordPart.vue'
@@ -79,6 +89,14 @@ const handleFeedbackClick = () => {
 const handleGotoProjectPageClick = () => {
   gtagRenderer('goto_project_github_clicked')
   electron.ipcRenderer.send('open-external-link', 'https://github.com/geekgeekrun/geekgeekrun')
+}
+
+const skillInstallerStore = useSkillInstallerStore()
+const skillInstallerVisible = ref(false)
+void skillInstallerStore.scan()
+function handleOpenSkillInstallerClick() {
+  gtagRenderer('open_skill_installer_clicked')
+  skillInstallerVisible.value = true
 }
 
 const updateStore = useUpdateStore()
@@ -110,12 +128,20 @@ void taskManagerStore
     }
   }
   .feedback-button-area,
-  .update-button-area {
+  .update-button-area,
+  .skill-installer-entry {
     :deep(.el-button) {
       height: fit-content;
       padding: 0;
       margin-left: 0;
     }
+  }
+  .skill-installer-new {
+    font-size: 10px;
+    font-weight: 700;
+    color: #f56c6c;
+    line-height: 1;
+    margin-left: 4px;
   }
 }
 .router-view-wrap {

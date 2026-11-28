@@ -28,13 +28,31 @@ const release = {
   releaseNote: 'note'
 }
 
-async function mountLayout({ withRelease = false } = {}) {
+const skillScanWithUpdate = {
+  bundledVersion: '1.0.0',
+  tools: [
+    {
+      id: 'trae-cn',
+      label: 'Trae CN',
+      toolInstalled: true,
+      skillDir: 'C:/home/.trae-cn/skills',
+      status: 'outdated',
+      installedVersion: '0.9.0',
+      skills: []
+    }
+  ]
+}
+
+async function mountLayout({ withRelease = false, withSkillUpdate = false } = {}) {
   invoke.mockImplementation((channel: string) => {
     if (channel === 'check-update') {
       return Promise.resolve(withRelease ? release : null)
     }
     if (channel === 'get-task-manager-list') {
       return Promise.resolve({ workers: [] })
+    }
+    if (channel === 'skill-installer:scan') {
+      return Promise.resolve(withSkillUpdate ? skillScanWithUpdate : null)
     }
     return Promise.resolve(undefined)
   })
@@ -73,6 +91,16 @@ describe('MainLayout/index', () => {
     expect(text).toContain('当前版本: 0.17.5(42)')
     expect(text).toContain('项目首页')
     expect(text).toContain('反馈问题')
+  })
+
+  it('渲染「安装/升级 AI Skill」入口，Skill 落后时显示 NEW', async () => {
+    const latest = await mountLayout()
+    expect(latest.text()).toContain('安装/升级 AI Skill')
+    expect(latest.text()).not.toContain('NEW')
+
+    const outdated = await mountLayout({ withSkillUpdate: true })
+    expect(outdated.text()).toContain('安装/升级 AI Skill')
+    expect(outdated.text()).toContain('NEW')
   })
 
   it('无可用新版本时不渲染更新提示区块', async () => {

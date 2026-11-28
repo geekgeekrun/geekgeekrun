@@ -1,0 +1,100 @@
+import { afterEach, describe, expect, it } from 'vitest'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { scanSkills } from './scan'
+
+let homes: string[] = []
+
+function makeHome(): string {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ggr-skill-scan-'))
+  homes.push(home)
+  return home
+}
+
+function writeSkill(home: string, dataDir: string, name: string, version: string | null): void {
+  const dir = path.join(home, dataDir, 'skills', name)
+  fs.mkdirSync(dir, { recursive: true })
+  const versionLine = version === null ? '' : `version: ${version}\n`
+  fs.writeFileSync(
+    path.join(dir, 'SKILL.md'),
+    `---\nname: ${name}\n${versionLine}---\n\n# ${name}\n`,
+    'utf8'
+  )
+}
+
+afterEach(() => {
+  for (const home of homes) {
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+  homes = []
+})
+
+describe('scanSkills', () => {
+  it('空主目录：七种工具都未安装、Skill 未安装', () => {
+    const result = scanSkills({ home: makeHome() })
+    expect(result.tools).toHaveLength(7)
+    expect(result.tools.map((tool) => tool.id)).toEqual([
+      'trae',
+      'trae-cn',
+      'qoder',
+      'qoder-cn',
+      'openclaw',
+      'claude',
+      'chatgpt'
+    ])
+    for (const tool of result.tools) {
+      expect(tool.status).toBe('not-installed')
+      expect(tool.toolInstalled).toBe(false)
+      expect(tool.installedVersion).toBeNull()
+    }
+  })
+
+  it('两个 Skill 都是当前版本 → installed', () => {
+    const home = makeHome()
+    writeSkill(home, '.trae-cn', 'geekgeekrun', '1.0.0')
+    writeSkill(home, '.trae-cn', 'geekgeekrun-launch', '1.0.0')
+    const tool = scanSkills({ home }).tools.find((item) => item.id === 'trae-cn')!
+    expect(tool.toolInstalled).toBe(true)
+    expect(tool.status).toBe('installed')
+    expect(tool.installedVersion).toBe('1.0.0')
+  })
+
+  it('任一 Skill 版本落后 → outdated，并取较低版本', () => {
+    const home = makeHome()
+    writeSkill(home, '.qoder-cn', 'geekgeekrun', '0.9.0')
+    writeSkill(home, '.qoder-cn', 'geekgeekrun-launch', '1.0.0')
+    const tool = scanSkills({ home }).tools.find((item) => item.id === 'qoder-cn')!
+    expect(tool.status).toBe('outdated')
+    expect(tool.installedVersion).toBe('0.9.0')
+  })
+
+  it('缺一个 Skill 或版本不可解析 → outdated', () => {
+    const home = makeHome()
+    writeSkill(home, '.openclaw', 'geekgeekrun', '1.0.0')
+    const missing = scanSkills({ home }).tools.find((item) => item.id === 'openclaw')!
+    expect(missing.status).toBe('outdated')
+    expect(missing.installedVersion).toBe('1.0.0')
+
+    writeSkill(home, '.openclaw', 'geekgeekrun-launch', null)
+    const invalid = scanSkills({ home }).tools.find((item) => item.id === 'openclaw')!
+    expect(invalid.status).toBe('outdated')
+    expect(invalid.installedVersion).toBe('0.0.0')
+  })
+
+  it('工具数据目录存在但没有 Skill → toolInstalled 且 not-installed', () => {
+    const home = makeHome()
+    fs.mkdirSync(path.join(home, '.claude'), { recursive: true })
+    const tool = scanSkills({ home }).tools.find((item) => item.id === 'claude')!
+    expect(tool.toolInstalled).toBe(true)
+    expect(tool.status).toBe('not-installed')
+  })
+
+  it('ChatGPT 使用 ~/.agents', () => {
+    const home = makeHome()
+    fs.mkdirSync(path.join(home, '.agents'), { recursive: true })
+    const tool = scanSkills({ home }).tools.find((item) => item.id === 'chatgpt')!
+    expect(tool.toolInstalled).toBe(true)
+    expect(tool.skillDir).toBe(path.join(home, '.agents', 'skills'))
+  })
+})

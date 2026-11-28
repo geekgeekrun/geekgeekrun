@@ -2,6 +2,7 @@ import { BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import gtag from './gtag'
 import { getAutostart, setAutostart } from './autostart'
 import { registerFilterAuthoringIpc } from '../features/filter-authoring/ipc'
+import { registerSkillInstallerIpc } from '../features/skillInstaller/ipc'
 import buildInfo from '../../common/build-info.json'
 import os from 'node:os'
 import fs from 'node:fs'
@@ -43,6 +44,7 @@ export default function initPublicIpc() {
   initialized = true
 
   registerFilterAuthoringIpc()
+  registerSkillInstallerIpc()
 
   // 开机自启：读写都返回**实际**状态，由渲染层据此显示可用性与原因
   ipcMain.handle('get-autostart', () => getAutostart())
