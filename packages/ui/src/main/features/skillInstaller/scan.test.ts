@@ -53,6 +53,7 @@ describe('scanSkills', () => {
     for (const tool of result.tools) {
       expect(tool.status).toBe('not-installed')
       expect(tool.toolInstalled).toBe(false)
+      expect(tool.skillDirExists).toBe(false)
       expect(tool.installedVersion).toBeNull()
     }
   })
@@ -114,7 +115,16 @@ describe('scanSkills', () => {
     fs.mkdirSync(path.join(home, '.claude'), { recursive: true })
     const tool = scanSkills({ home }).tools.find((item) => item.id === 'claude')!
     expect(tool.toolInstalled).toBe(true)
+    expect(tool.skillDirExists).toBe(false)
     expect(tool.status).toBe('not-installed')
+  })
+
+  it('Skill 目录存在但没有 SKILL.md → not-installed，但标记目录存在', () => {
+    const home = makeHome()
+    fs.mkdirSync(path.join(home, '.qoder', 'skills'), { recursive: true })
+    const tool = scanSkills({ home }).tools.find((item) => item.id === 'qoder')!
+    expect(tool.status).toBe('not-installed')
+    expect(tool.skillDirExists).toBe(true)
   })
 
   it('ChatGPT 使用 ~/.agents', () => {

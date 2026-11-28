@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import type {
   SkillDeleteResult,
   SkillInstallResult,
+  SkillOpenDirResult,
   SkillScanResult,
   SkillToolId
 } from '../../../../common/skillInstaller'
@@ -129,6 +130,21 @@ export const useSkillInstallerStore = defineStore('skillInstaller', () => {
     return results
   }
 
+  /** 用系统文件管理器打开该工具的 Skill 目录；失败交给调用方提示 */
+  async function openSkillDir(id: SkillToolId): Promise<SkillOpenDirResult> {
+    try {
+      const result = await ipc()?.invoke('skill-installer:open-dir', id)
+      return (
+        (result as SkillOpenDirResult | undefined) ?? {
+          ok: false,
+          error: '主进程没有返回结果'
+        }
+      )
+    } catch (err) {
+      return { ok: false, error: toErrorMessage(err) }
+    }
+  }
+
   function cancel(): void {
     cancelled = true
     ipc()?.send('skill-installer:cancel')
@@ -148,6 +164,7 @@ export const useSkillInstallerStore = defineStore('skillInstaller', () => {
     scan,
     installTools,
     deleteTools,
+    openSkillDir,
     cancel,
     resetBusy
   }

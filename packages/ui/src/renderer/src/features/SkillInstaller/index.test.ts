@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import ElementPlus, { ElMessageBox } from 'element-plus'
+import ElementPlus, { ElMessage, ElMessageBox } from 'element-plus'
 import type {
   SkillScanResult,
   SkillToolId,
@@ -18,14 +18,22 @@ function tool(
   status: SkillToolStatus,
   installedVersion: string | null = null
 ) {
+  const exists = status !== 'not-installed'
+  const version = status === 'unknown' ? null : installedVersion
   return {
     id,
     label,
     toolInstalled: true,
     skillDir: `C:/home/${id}/skills`,
+    skillDirExists: exists,
     status,
     installedVersion,
-    skills: []
+    skills: ['geekgeekrun', 'geekgeekrun-launch'].map((name) => ({
+      name,
+      exists,
+      version,
+      managed: exists && status !== 'unknown'
+    }))
   }
 }
 
@@ -103,6 +111,9 @@ beforeEach(() => {
         }))
       )
     }
+    if (channel === 'skill-installer:open-dir') {
+      return Promise.resolve({ ok: true })
+    }
     if (channel === 'skill-installer:delete') {
       const body = payload as SkillToolId[]
       for (const id of body) {
@@ -134,10 +145,87 @@ describe('SkillInstallerDialog', () => {
     expect(text).toContain('未安装')
     expect(text).toContain('未识别')
 
-    expect(rowButtons(wrapper, 0).map((b) => b.text())).toEqual(['升级', '删除'])
-    expect(rowButtons(wrapper, 1).map((b) => b.text())).toEqual(['重装', '删除'])
+    expect(rowButtons(wrapper, 0).map((b) => b.text())).toEqual([
+      '打开Skill目录',
+      '升级',
+      '删除'
+    ])
+    expect(rowButtons(wrapper, 1).map((b) => b.text())).toEqual([
+      '打开Skill目录',
+      '重装',
+      '删除'
+    ])
     expect(rowButtons(wrapper, 2).map((b) => b.text())).toEqual(['安装'])
-    expect(rowButtons(wrapper, 3).map((b) => b.text())).toEqual(['安装', '删除'])
+    expect(rowButtons(wrapper, 3).map((b) => b.text())).toEqual([
+      '打开Skill目录',
+      '安装',
+      '删除'
+    ])
+  })
+
+  it('打开Skill目录调用 IPC；失败时提示错误', async () => {
+    const error = vi.spyOn(ElMessage, 'error').mockImplementation(() => undefined as never)
+    const wrapper = mountDialog()
+    await wrapper.setProps({ modelValue: true })
+    await flushPromises()
+
+    await rowButtons(wrapper, 0)[0].trigger('click')
+    await flushPromises()
+    expect(invoke).toHaveBeenCalledWith('skill-installer:open-dir', 'trae-cn')
+
+    invoke.mockImplementation((channel: string) => {
+      if (channel === 'skill-installer:scan') return Promise.resolve(currentScan)
+      if (channel === 'skill-installer:open-dir') {
+        return Promise.resolve({ ok: false, error: 'Skill 目录不存在' })
+      }
+      return Promise.resolve(undefined)
+    })
+    await rowButtons(wrapper, 0)[0].trigger('click')
+    await flushPromises()
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('Skill 目录不存在'))
+  })
+
+  it('未安装但 Skill 目录存在时也显示打开目录', async () => {
+    currentScan = {
+      ...currentScan,
+      tools: currentScan.tools.map((item) =>
+        item.id === 'openclaw' ? { ...item, skillDirExists: true } : item
+      )
+    }
+    const wrapper = mountDialog()
+    await wrapper.setProps({ modelValue: true })
+    await flushPromises()
+
+    expect(rowButtons(wrapper, 2).map((b) => b.text())).toEqual([
+      '打开Skill目录',
+      '安装'
+    ])
+  })
+
+  it('未安装行安装中也能打开目录', async () => {
+    let resolveInstall: ((value: unknown) => void) | null = null
+    invoke.mockImplementation((channel: string) => {
+      if (channel === 'skill-installer:scan') return Promise.resolve(currentScan)
+      if (channel === 'skill-installer:install') {
+        return new Promise((resolve) => {
+          resolveInstall = resolve
+        })
+      }
+      return Promise.resolve(undefined)
+    })
+
+    const wrapper = mountDialog()
+    await wrapper.setProps({ modelValue: true })
+    await flushPromises()
+
+    await rowButtons(wrapper, 2)[0].trigger('click') // OpenClaw：未安装 → 安装
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('正在安装')
+    expect(rowButtons(wrapper, 2).map((b) => b.text())).toContain('打开Skill目录')
+
+    resolveInstall?.([])
+    await flushPromises()
   })
 
   it('升级与重装通过 IPC 执行，重装带 force 标记', async () => {
@@ -145,7 +233,7 @@ describe('SkillInstallerDialog', () => {
     await wrapper.setProps({ modelValue: true })
     await flushPromises()
 
-    await rowButtons(wrapper, 0)[0].trigger('click')
+    await rowButtons(wrapper, 0)[1].trigger('click')
     await flushPromises()
     expect(invoke).toHaveBeenCalledWith('skill-installer:install', {
       toolIds: ['trae-cn'],
@@ -153,7 +241,7 @@ describe('SkillInstallerDialog', () => {
       allowDowngradeIds: []
     })
 
-    await rowButtons(wrapper, 1)[0].trigger('click')
+    await rowButtons(wrapper, 1)[1].trigger('click')
     await flushPromises()
     expect(invoke).toHaveBeenCalledWith('skill-installer:install', {
       toolIds: ['qoder-cn'],
@@ -168,7 +256,7 @@ describe('SkillInstallerDialog', () => {
     await wrapper.setProps({ modelValue: true })
     await flushPromises()
 
-    await rowButtons(wrapper, 3)[0].trigger('click')
+    await rowButtons(wrapper, 3)[1].trigger('click')
     await flushPromises()
 
     expect(confirm).toHaveBeenCalled()
@@ -209,11 +297,11 @@ describe('SkillInstallerDialog', () => {
     await wrapper.setProps({ modelValue: true })
     await flushPromises()
 
-    await rowButtons(wrapper, 1)[1].trigger('click') // Qoder CN 删除
+    await rowButtons(wrapper, 1)[2].trigger('click') // Qoder CN 删除
     await flushPromises()
     expect(invoke).toHaveBeenCalledWith('skill-installer:delete', ['qoder-cn'])
 
-    await rowButtons(wrapper, 3)[1].trigger('click') // Claude 删除
+    await rowButtons(wrapper, 3)[2].trigger('click') // Claude 删除
     await flushPromises()
     expect(confirm).toHaveBeenCalled()
     expect(invoke).toHaveBeenCalledWith('skill-installer:delete', ['claude'])
@@ -228,18 +316,19 @@ describe('SkillInstallerDialog', () => {
 
     expect(wrapper.text()).toContain('本地版本更高 v2.0.0（应用过旧）')
     expect(rowButtons(wrapper, 0).map((b) => b.text())).toEqual([
+      '打开Skill目录',
       '下载新版应用',
       '降级覆盖',
       '删除'
     ])
 
-    await rowButtons(wrapper, 0)[0].trigger('click')
+    await rowButtons(wrapper, 0)[1].trigger('click')
     expect(send).toHaveBeenCalledWith(
       'open-external-link',
       'https://github.com/geekgeekrun/geekgeekrun/releases/latest'
     )
 
-    await rowButtons(wrapper, 0)[1].trigger('click')
+    await rowButtons(wrapper, 0)[2].trigger('click')
     await flushPromises()
     expect(confirm).toHaveBeenCalled()
     expect(invoke).toHaveBeenCalledWith('skill-installer:install', {
@@ -285,7 +374,7 @@ describe('SkillInstallerDialog', () => {
     await wrapper.setProps({ modelValue: true })
     await flushPromises()
 
-    await rowButtons(wrapper, 0)[0].trigger('click')
+    await rowButtons(wrapper, 0)[1].trigger('click')
     await flushPromises()
 
     const text = wrapper.text()
@@ -318,7 +407,7 @@ describe('SkillInstallerDialog', () => {
     await wrapper.setProps({ modelValue: true })
     await flushPromises()
 
-    await rowButtons(wrapper, 0)[0].trigger('click')
+    await rowButtons(wrapper, 0)[1].trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('正在安装')
 

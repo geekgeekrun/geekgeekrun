@@ -188,6 +188,25 @@ Skill 收到 `appOutdated` 后 MUST 停下来让用户选择，MUST NOT 自行�
 - **THEN** 对话框立即关闭并取消尚未开始的操作
 - **AND** 重新打开时以实际 Skill 目录为准
 
+### Requirement: 打开Skill目录
+
+目标工具的 Skill 目录（`<工具数据目录>/skills`）存在时，该行 SHALL 提供「打开Skill目录」操作，与本产品 Skill 是否安装无关；该行正在安装时也 SHALL 提供。
+
+点击 SHALL 用操作系统默认文件管理器打开该目录，MUST NOT 修改、创建或删除任何文件。目录不存在或打开失败时 SHALL 提示错误。
+
+Skill 目录不存在且不在安装中的行 MUST NOT 显示该操作。
+
+#### Scenario: Skill 目录存在时打开目录
+
+- **WHEN** 某工具下存在 `skills` 目录（即使里面没有本产品 Skill）
+- **THEN** 操作列显示「打开Skill目录」
+- **AND** 点击后由系统默认文件管理器打开该目录
+
+#### Scenario: 目录不存在不显示
+
+- **WHEN** 某工具下没有 `skills` 目录且不在安装中
+- **THEN** 操作列不显示「打开Skill目录」
+
 ### Requirement: 删除
 
 删除 SHALL 移除目标工具下的两个 Skill 目录，并在 Trae / Trae CN 的 `skill-config.json` 中移除本产品的两个 `managedSkills` 条目。

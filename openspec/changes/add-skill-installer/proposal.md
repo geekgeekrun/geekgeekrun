@@ -24,6 +24,7 @@
 - **启动前版本自检**：新增 MCP 写类工具 `ensure_skill_version` 与 daemon 端点 `POST /api/skills/ensure`。只对「带 managed 标记且本地版本低于内置版本」的副本自动升级；本地版本更高时返回 `appOutdated`，**不自动降级**；未识别副本不写。
 - **本地更高时让用户四选一**：升级应用（默认，可代为下载但不静默安装）→ 打开应用界面自行配置 → 降级覆盖（显式确认）→ 终止。选择后本次 Skill 驱动的操作停止，并说明当前会话仍使用已加载的旧/新内容。
 - **管理界面新增「本地版本更高」状态**：本地 Skill 高于应用内置版本时不再算作「已安装」，在表格中单独显示，并提供下载新版应用、降级覆盖等入口。
+- **行内打开Skill目录**：只要该工具的 Skill 目录存在（无论是否安装本产品 Skill，含安装中），操作列提供「打开Skill目录」，用系统默认文件管理器打开该目录；只读，不创建/修改文件。
 - 仍不改安装程序：Skill 内容由 `scripts/sync-skill-bundled-content.mjs` 从仓库 `skills/` 生成为普通 ESM，随 `@geekgeekrun/utils/skill-installer` 打进各进程 bundle（替代 Vite `?raw`），UI / daemon / MCP 共用同一份。
 
 ## Capabilities

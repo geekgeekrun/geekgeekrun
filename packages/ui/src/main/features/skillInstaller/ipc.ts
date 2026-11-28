@@ -1,18 +1,22 @@
-import { ipcMain } from 'electron'
+import fs from 'node:fs'
+import { ipcMain, shell } from 'electron'
 import type {
   SkillDeleteResult,
   SkillInstallResult,
+  SkillOpenDirResult,
   SkillScanResult,
   SkillToolId
 } from '../../../common/skillInstaller'
 import { deleteSkills, installSkills, requestSkillInstallCancel } from './install'
 import { scanSkills } from './scan'
+import { findSkillTool, getToolPaths, isSkillToolId, resolveSkillHome } from './tools'
 
 export const SKILL_INSTALLER_CHANNELS = {
   scan: 'skill-installer:scan',
   install: 'skill-installer:install',
   delete: 'skill-installer:delete',
-  cancel: 'skill-installer:cancel'
+  cancel: 'skill-installer:cancel',
+  openDir: 'skill-installer:open-dir'
 } as const
 
 /**
@@ -26,6 +30,7 @@ export function registerSkillInstallerIpc(): void {
   ipcMain.removeHandler?.(SKILL_INSTALLER_CHANNELS.scan)
   ipcMain.removeHandler?.(SKILL_INSTALLER_CHANNELS.install)
   ipcMain.removeHandler?.(SKILL_INSTALLER_CHANNELS.delete)
+  ipcMain.removeHandler?.(SKILL_INSTALLER_CHANNELS.openDir)
   ipcMain.removeAllListeners?.(SKILL_INSTALLER_CHANNELS.cancel)
 
   ipcMain.handle(SKILL_INSTALLER_CHANNELS.scan, (): SkillScanResult => scanSkills())
@@ -58,6 +63,34 @@ export function registerSkillInstallerIpc(): void {
     SKILL_INSTALLER_CHANNELS.delete,
     async (_event, toolIds: unknown): Promise<SkillDeleteResult[]> =>
       deleteSkills(Array.isArray(toolIds) ? toolIds : [])
+  )
+
+  ipcMain.handle(
+    SKILL_INSTALLER_CHANNELS.openDir,
+    async (_event, toolId: unknown): Promise<SkillOpenDirResult> => {
+      // 只接受白名单 id；目录由主进程推导，渲染层不能传任意路径
+      if (!isSkillToolId(toolId)) {
+        return { ok: false, error: '未知的 Skill 工具' }
+      }
+      const tool = findSkillTool(toolId)
+      const skillDir = getToolPaths(resolveSkillHome(), tool).skillDir
+      try {
+        if (!fs.statSync(skillDir).isDirectory()) {
+          return { ok: false, error: 'Skill 目录不是文件夹' }
+        }
+      } catch {
+        return { ok: false, error: 'Skill 目录不存在' }
+      }
+      try {
+        const error = await shell.openPath(skillDir)
+        return error ? { ok: false, error } : { ok: true }
+      } catch (err) {
+        return {
+          ok: false,
+          error: err instanceof Error ? err.message : String(err)
+        }
+      }
+    }
   )
 
   ipcMain.on(SKILL_INSTALLER_CHANNELS.cancel, () => requestSkillInstallCancel())

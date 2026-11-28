@@ -61,3 +61,12 @@
   - 全量单测 236 个文件 / 2458+ 用例通过；行覆盖率 85.99%（门槛 80%）。
   - typecheck 棘轮 94/94；`verify:modules`、`verify:worker-clean` 通过；UI build + `build:unpack` 通过。
   - 目标 E2E：`本地版本更高时降级覆盖需确认`、`状态展示、行内升级/删除与 Trae 配置保留`、`批量安装/重装/升级` 均通过。
+
+## 8. 行内「打开Skill目录」（新增）
+
+- [x] 8.1 主进程新增 `skill-installer:open-dir`：只接受白名单工具 id，用 `shell.openPath` 打开 `<工具数据目录>/skills`；目录不存在时返回错误，不创建目录。
+- [x] 8.2 渲染层 store/UI：只要该工具的 Skill 目录存在（`skillDirExists`，与是否安装本产品 Skill 无关）或该行正在安装，操作列显示「打开Skill目录」；点击失败用提示告知；该操作不参与单飞禁用。
+- [x] 8.3 测试：主进程 IPC 成功/无效 id/目录不存在；组件测试按钮显示条件与 IPC 调用；E2E 断言按钮可见并真实点击一次。
+- [x] 8.4 验收：`openspec validate --strict`、相关单测、`build:unpack` + 目标 E2E。
+  - 相关单测 51 条通过；typecheck 棘轮 94/94；`build:unpack` 通过；目标 E2E（状态展示 + 打开目录真实点击）通过。
+  - NSIS 安装包已重打并静默安装；安装包内含 `skill-installer:open-dir`，启动验证 health 0.17.5 / 内置 Skill 1.0.0。

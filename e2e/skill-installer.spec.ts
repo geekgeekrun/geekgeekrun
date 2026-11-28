@@ -61,6 +61,8 @@ function prepareSkillHome(): string {
   // ChatGPT（~/.agents）：本程序安装但版本更高 → 应用过旧
   seedSkill(home, '.agents', 'geekgeekrun', '2.0.0')
   seedSkill(home, '.agents', 'geekgeekrun-launch', '2.0.0')
+  // Qoder：目录存在但没装本产品 Skill → 未安装，仍可打开目录
+  fs.mkdirSync(path.join(home, '.qoder', 'skills'), { recursive: true })
   return home
 }
 
@@ -74,6 +76,8 @@ test.describe('Skill 安装管理', () => {
   const entry = () => win.locator('a', { hasText: 'Skill 安装管理' })
   const dialog = () => win.getByRole('dialog')
   const rowFor = (label: string) => dialog().locator('tbody tr').filter({ hasText: label })
+  const rowForExact = (label: string) =>
+    dialog().locator('tbody tr').filter({ has: win.getByText(label, { exact: true }) })
 
   test.beforeEach(async () => {
     runtimeDir = createIsolatedRuntimeDir()
@@ -108,6 +112,19 @@ test.describe('Skill 安装管理', () => {
     await expect(rowFor('Qoder CN')).toContainText('已安装 v1.0.0')
     await expect(rowFor('OpenClaw')).toContainText('未安装')
     await expect(rowFor('Claude')).toContainText('未识别')
+    // 未安装但目录存在的 Qoder 也能打开目录
+    await expect(rowForExact('Qoder')).toContainText('未安装')
+    await expect(
+      rowForExact('Qoder').getByRole('button', { name: '打开Skill目录' })
+    ).toBeVisible()
+
+    await expect(
+      rowFor('Trae CN').getByRole('button', { name: '打开Skill目录' })
+    ).toBeVisible()
+    await expect(
+      rowFor('OpenClaw').getByRole('button', { name: '打开Skill目录' })
+    ).toHaveCount(0)
+    await rowFor('Trae CN').getByRole('button', { name: '打开Skill目录' }).click()
 
     await rowFor('Trae CN').getByRole('button', { name: '升级' }).click()
     await expect(rowFor('Trae CN')).toContainText('已安装 v1.0.0', { timeout: 20_000 })

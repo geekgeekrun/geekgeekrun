@@ -47,6 +47,8 @@ export interface ToolSkillState {
   /** 工具的数据目录是否存在（不代表技能已装） */
   toolInstalled: boolean
   skillDir: string
+  /** Skill 目录本身是否存在（即使里面没有本产品 Skill） */
+  skillDirExists: boolean
   status: SkillToolStatus
   /** 已安装技能的较低版本；没有任何技能时为 null */
   installedVersion: string | null
@@ -76,5 +78,10 @@ export interface SkillDeleteResult {
   toolId: SkillToolId
   label: string
   status: 'success' | 'failed'
+  error?: string
+}
+
+export interface SkillOpenDirResult {
+  ok: boolean
   error?: string
 }

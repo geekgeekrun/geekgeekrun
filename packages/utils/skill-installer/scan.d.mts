@@ -19,6 +19,8 @@ export interface ToolSkillState {
   label: string
   toolInstalled: boolean
   skillDir: string
+  /** Skill 目录本身是否存在（即使里面没有本产品 Skill） */
+  skillDirExists: boolean
   status: SkillToolStatus
   installedVersion: string | null
   skills: SkillFileState[]

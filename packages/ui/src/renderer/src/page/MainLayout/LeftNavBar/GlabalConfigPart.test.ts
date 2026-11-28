@@ -15,6 +15,7 @@ const outdatedScan = {
       label: 'Trae CN',
       toolInstalled: true,
       skillDir: 'C:/home/.trae-cn/skills',
+      skillDirExists: true,
       status: 'outdated',
       installedVersion: '0.9.0',
       skills: []

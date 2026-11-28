@@ -45,6 +45,15 @@
           </td>
           <td class="col-actions">
             <el-button
+              v-if="canOpenDir(row)"
+              type="text"
+              size="small"
+              data-testid="skill-installer-open-dir"
+              @click="handleOpenDir(row)"
+            >
+              打开Skill目录
+            </el-button>
+            <el-button
               v-if="row.status === 'not-installed' || row.status === 'unknown'"
               type="text"
               size="small"
@@ -176,6 +185,18 @@ function statusText(row: ToolSkillState): string {
     return `本地版本更高 v${row.installedVersion ?? '—'}（应用过旧）`
   }
   return '未安装'
+}
+
+/** 只要工具下存在 skills 目录就展示，与本产品 Skill 是否安装无关；安装中行数据尚未重扫，也允许打开 */
+function canOpenDir(row: ToolSkillState): boolean {
+  return row.skillDirExists || store.busy[row.id] === 'installing'
+}
+
+async function handleOpenDir(row: ToolSkillState): Promise<void> {
+  const result = await store.openSkillDir(row.id)
+  if (!result.ok) {
+    ElMessage.error(`${row.label}：${result.error ?? '打开目录失败'}`)
+  }
 }
 
 function openReleasePage(): void {

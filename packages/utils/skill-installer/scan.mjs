@@ -61,6 +61,7 @@ export function scanSkills(options = {}) {
       label: tool.label,
       toolInstalled: fs.existsSync(paths.dataDir),
       skillDir: paths.skillDir,
+      skillDirExists: fs.existsSync(paths.skillDir),
       status: resolveStatus(skills),
       installedVersion: resolveInstalledVersion(skills),
       skills
@@ -78,6 +79,7 @@ export function scanTool(home, id) {
     label: tool.label,
     toolInstalled: fs.existsSync(paths.dataDir),
     skillDir: paths.skillDir,
+    skillDirExists: fs.existsSync(paths.skillDir),
     status: resolveStatus(skills),
     installedVersion: resolveInstalledVersion(skills),
     skills
