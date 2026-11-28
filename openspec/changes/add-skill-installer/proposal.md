@@ -25,6 +25,7 @@
 - **本地更高时让用户四选一**：升级应用（默认，可代为下载但不静默安装）→ 打开应用界面自行配置 → 降级覆盖（显式确认）→ 终止。选择后本次 Skill 驱动的操作停止，并说明当前会话仍使用已加载的旧/新内容。
 - **管理界面新增「本地版本更高」状态**：本地 Skill 高于应用内置版本时不再算作「已安装」，在表格中单独显示，并提供下载新版应用、降级覆盖等入口。
 - **行内打开Skill目录**：只要该工具的 Skill 目录存在（无论是否安装本产品 Skill，含安装中），操作列提供「打开Skill目录」，用系统默认文件管理器打开该目录；只读，不创建/修改文件。
+- **兼容 Trae 配置的 UTF-8 BOM**：Trae / Trae CN 写出的 `skill-config.json` 带 BOM，读取时先去 BOM 再解析，避免把合法配置误判为损坏而拒绝安装/删除。
 - 仍不改安装程序：Skill 内容由 `scripts/sync-skill-bundled-content.mjs` 从仓库 `skills/` 生成为普通 ESM，随 `@geekgeekrun/utils/skill-installer` 打进各进程 bundle（替代 Vite `?raw`），UI / daemon / MCP 共用同一份。
 
 ## Capabilities

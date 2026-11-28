@@ -50,7 +50,8 @@ function prepareSkillHome(): string {
   seedSkill(home, '.trae-cn', 'geekgeekrun-launch', '0.9.0')
   fs.writeFileSync(
     path.join(home, '.trae-cn', 'skill-config.json'),
-    JSON.stringify({ managedSkills: { existing: 'user_upload' }, keep: 1 }),
+    // Trae CN 实际写出的配置带 UTF-8 BOM
+    '\uFEFF' + JSON.stringify({ managedSkills: { existing: 'user_upload' }, keep: 1 }),
     'utf8'
   )
   // Qoder CN：已安装当前版本

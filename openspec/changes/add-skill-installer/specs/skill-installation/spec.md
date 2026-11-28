@@ -224,6 +224,17 @@ Skill 目录不存在且不在安装中的行 MUST NOT 显示该操作。
 - **WHEN** 删除 Trae CN 的 Skill
 - **THEN** `skill-config.json` 只移除本产品条目，其它 `managedSkills` 与字段保持不变
 
+### Requirement: Trae 配置兼容
+
+Trae / Trae CN 写出的 `skill-config.json` 可能以 UTF-8 BOM 开头；读取时 SHALL 先去掉 BOM 再解析。
+
+去掉 BOM 后仍不是合法 JSON 时 MUST NOT 覆盖原文件；安装或删除该工具 SHALL 失败并报告，其它工具不受影响。
+
+#### Scenario: 带 BOM 的配置
+
+- **WHEN** `skill-config.json` 以 UTF-8 BOM 开头且内容是合法 JSON
+- **THEN** 安装/删除正常合并或移除本产品条目，其它 `managedSkills` 与字段保持不变
+
 ### Requirement: 未识别状态需确认
 
 对「未识别」的工具执行安装或删除前，应用 SHALL 弹出确认，说明「检测到同名 Skill，但版本未知，可能由其它应用创建」，由用户决定是否继续。

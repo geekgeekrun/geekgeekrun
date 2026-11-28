@@ -89,6 +89,30 @@ describe('installSkills', () => {
     })
   })
 
+  it('Trae 配置带 UTF-8 BOM 时仍能解析并保留其它条目', async () => {
+    const home = makeHome()
+    writeSkill(home, '.trae-cn', 'geekgeekrun', '0.9.0')
+    writeSkill(home, '.trae-cn', 'geekgeekrun-launch', '0.9.0')
+    fs.writeFileSync(
+      path.join(home, '.trae-cn', 'skill-config.json'),
+      '\uFEFF' + JSON.stringify({ managedSkills: { other: 'user_upload' }, keep: 1 }),
+      'utf8'
+    )
+
+    const results = await installSkills(['trae-cn'], { home, delayMs: 0 })
+    expect(results[0]).toMatchObject({ action: 'upgrade', status: 'success' })
+
+    const config = JSON.parse(
+      fs.readFileSync(path.join(home, '.trae-cn', 'skill-config.json'), 'utf8')
+    )
+    expect(config.keep).toBe(1)
+    expect(config.managedSkills).toMatchObject({
+      other: 'user_upload',
+      geekgeekrun: 'user_upload',
+      'geekgeekrun-launch': 'user_upload'
+    })
+  })
+
   it('未识别 → 按安装处理并写入内置版本（确认由渲染层负责）', async () => {
     const home = makeHome()
     writeSkillWithoutVersion(home, '.claude', 'geekgeekrun')

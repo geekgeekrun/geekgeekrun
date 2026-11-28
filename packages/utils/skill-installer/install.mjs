@@ -29,7 +29,8 @@ function readTraeConfig(configPath) {
   }
   let raw
   try {
-    raw = fs.readFileSync(configPath, 'utf8')
+    // Trae / Trae CN 会写带 UTF-8 BOM 的 JSON；JSON.parse 遇到 BOM 会直接失败
+    raw = fs.readFileSync(configPath, 'utf8').replace(/^\uFEFF/, '')
   } catch (err) {
     throw new Error(`读取 skill-config.json 失败：${err.message}`)
   }

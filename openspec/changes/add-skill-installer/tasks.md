@@ -70,3 +70,10 @@
 - [x] 8.4 验收：`openspec validate --strict`、相关单测、`build:unpack` + 目标 E2E。
   - 相关单测 51 条通过；typecheck 棘轮 94/94；`build:unpack` 通过；目标 E2E（状态展示 + 打开目录真实点击）通过。
   - NSIS 安装包已重打并静默安装；安装包内含 `skill-installer:open-dir`，启动验证 health 0.17.5 / 内置 Skill 1.0.0。
+
+## 9. Trae 配置 BOM 兼容（新增）
+
+- [x] 9.1 读取 Trae / Trae CN 的 `skill-config.json` 时去掉 UTF-8 BOM；去 BOM 后仍非法才按损坏处理，保留原文件并报告。
+- [x] 9.2 测试：带 BOM 的配置可正常升级/删除并保留其它条目；E2E 用带 BOM 的 Trae CN 配置跑升级与删除。
+- [x] 9.3 验收：相关单测、`build:unpack` + 目标 E2E、重打并安装安装包。
+  - install 单测 13 条通过；目标 E2E 用带 BOM 的 Trae CN 配置跑升级/删除通过；安装包已重打并安装，针对已安装 exe 的同一 E2E 通过。
