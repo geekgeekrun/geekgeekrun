@@ -11,7 +11,8 @@ import {
 import {
   buildDetailVerificationJobSnapshot,
   buildListVerificationJobSnapshot,
-  buildVerificationCacheEntry
+  buildVerificationCacheEntry,
+  sha256Hex
 } from './ai-filter-verification-cache.mjs'
 
 /**
@@ -36,21 +37,29 @@ export function splitIntoBatches(items, batchSize = DEFAULT_LLM_LIST_BATCH_SIZE)
   return batches
 }
 
-function buildListEntry({ llmConfig, prompt, job }) {
+function resumeHashOf(resumeMarkdown) {
+  return typeof resumeMarkdown === 'string' && resumeMarkdown.trim()
+    ? sha256Hex(resumeMarkdown.trim())
+    : ''
+}
+
+function buildListEntry({ llmConfig, prompt, resumeHash, job }) {
   return buildVerificationCacheEntry({
     stage: 'list',
     llmConfig,
     prompt,
+    resumeHash,
     encryptJobId: job.encryptJobId ?? job.encryptId ?? '',
     jobSnapshot: buildListVerificationJobSnapshot(job)
   })
 }
 
-function buildDetailEntry({ llmConfig, prompt, encryptJobId, job }) {
+function buildDetailEntry({ llmConfig, prompt, resumeHash, encryptJobId, job }) {
   return buildVerificationCacheEntry({
     stage: 'detail',
     llmConfig,
     prompt,
+    resumeHash,
     encryptJobId: encryptJobId ?? job.encryptJobId ?? job.encryptId ?? '',
     jobSnapshot: buildDetailVerificationJobSnapshot(job)
   })
@@ -87,6 +96,7 @@ export async function classifyJobListWithCache({
   jobs,
   llmConfig,
   prompt,
+  resumeMarkdown = '',
   request,
   retries,
   retryDelayMs,
@@ -98,6 +108,7 @@ export async function classifyJobListWithCache({
   batchSize = DEFAULT_LLM_LIST_BATCH_SIZE,
   onResponse
 }) {
+  const resumeHash = resumeHashOf(resumeMarkdown)
   if (!cacheEnabled || !cacheClient) {
     const decisions = []
     for (const batch of splitIntoBatches(jobs, batchSize)) {
@@ -105,6 +116,7 @@ export async function classifyJobListWithCache({
         llmConfig,
         prompt,
         jobs: batch,
+        resumeMarkdown,
         request,
         retries,
         retryDelayMs,
@@ -124,7 +136,7 @@ export async function classifyJobListWithCache({
     }
   }
 
-  const entries = jobs.map((job) => buildListEntry({ llmConfig, prompt, job }))
+  const entries = jobs.map((job) => buildListEntry({ llmConfig, prompt, resumeHash, job }))
   const cached = skipCacheRead ? new Map() : await readCached(cacheClient, entries, logger)
   const decisions = new Array(jobs.length)
   const sources = new Array(jobs.length)
@@ -146,6 +158,7 @@ export async function classifyJobListWithCache({
         llmConfig,
         prompt,
         jobs: batchJobs,
+        resumeMarkdown,
         request,
         retries,
         retryDelayMs,
@@ -164,6 +177,7 @@ export async function classifyJobListWithCache({
             stage: 'list',
             llmConfig,
             prompt,
+            resumeHash,
             encryptJobId: item.entry.encryptJobId,
             jobSnapshot: buildListVerificationJobSnapshot(item.job),
             decision
@@ -192,6 +206,7 @@ export async function classifyJobDetailWithCache({
   encryptJobId,
   llmConfig,
   prompt,
+  resumeMarkdown = '',
   request,
   retries,
   retryDelayMs,
@@ -201,11 +216,13 @@ export async function classifyJobDetailWithCache({
   /** 跳过缓存读取（但仍回写）：与列表阶段同义 */
   skipCacheRead = false
 }) {
+  const resumeHash = resumeHashOf(resumeMarkdown)
   if (!cacheEnabled || !cacheClient) {
     const decision = await classifyJobDetailWithLlm({
       llmConfig,
       prompt,
       job,
+      resumeMarkdown,
       request,
       retries,
       retryDelayMs
@@ -213,7 +230,7 @@ export async function classifyJobDetailWithCache({
     return { decision, cached: false }
   }
 
-  const entry = buildDetailEntry({ llmConfig, prompt, encryptJobId, job })
+  const entry = buildDetailEntry({ llmConfig, prompt, resumeHash, encryptJobId, job })
   const cached = skipCacheRead ? new Map() : await readCached(cacheClient, [entry], logger)
   if (cached.has(entry.cacheKey)) {
     return { decision: cached.get(entry.cacheKey), cached: true }
@@ -223,6 +240,7 @@ export async function classifyJobDetailWithCache({
     llmConfig,
     prompt,
     job,
+    resumeMarkdown,
     request,
     retries,
     retryDelayMs
@@ -234,6 +252,7 @@ export async function classifyJobDetailWithCache({
         stage: 'detail',
         llmConfig,
         prompt,
+        resumeHash,
         encryptJobId: entry.encryptJobId,
         jobSnapshot: buildDetailVerificationJobSnapshot(job),
         decision

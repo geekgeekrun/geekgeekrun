@@ -70,8 +70,10 @@ import {
 } from './llm-job-filter.mjs'
 import {
   createAiFilterVerificationCacheClient,
-  isAiFilterVerificationCacheEnabled
+  isAiFilterVerificationCacheEnabled,
+  sha256Hex
 } from './ai-filter-verification-cache.mjs'
+import { formatResumesForLlm } from './resume-markdown.mjs'
 import {
   DEFAULT_LLM_LIST_BATCH_SIZE,
   classifyJobDetailWithCache,
@@ -402,6 +404,32 @@ const jobFilterLlmPrompt = typeof bossConfigForLlm.jobFilterLlmPrompt === 'strin
   : ''
 const isLlmJobFilterEnabled =
   jobFilterMatchType === 'ai' && jobFilterLlmPrompt.length > 0
+
+/**
+ * 勾选「使用简历进行匹配」时，携带所有「已启用」简历（enabled 缺省为 true）。
+ *
+ * 读文件刻意不用 `readConfigFile()`：它在 JSON 损坏时会删除文件。这里读失败
+ * 就当作「没有简历」，真正的启动门槛由 worker 入口 `GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN`
+ * 预检（勾选时至少一份已启用且有效，否则弹窗终止）。
+ */
+const jobFilterUseResume = bossConfigForLlm.jobFilterUseResume === true
+const jobFilterResumeMarkdown = (() => {
+  if (!jobFilterUseResume) return ''
+  try {
+    const raw = fs.readFileSync(
+      path.join(getRuntimeFolderPath(), 'config', 'resumes.json'),
+      'utf-8'
+    )
+    const list = JSON.parse(raw)
+    return formatResumesForLlm(Array.isArray(list) ? list : [])
+  } catch {
+    return ''
+  }
+})()
+const jobFilterResumeHash = jobFilterResumeMarkdown
+  ? sha256Hex(jobFilterResumeMarkdown)
+  : ''
+
 const llmJobFilterConfig = isLlmJobFilterEnabled
   ? pickUsableLlmConfig(readConfigFile('llm.json'))
   : null
@@ -426,6 +454,8 @@ const simulationProgress = createSimulationProgressReporter()
 const filterConditionSnapshot = buildFilterConditionSnapshot({
   jobFilterMatchType,
   jobFilterLlmPrompt,
+  jobFilterUseResume,
+  jobFilterResumeHash,
   normalizedJobSource,
   expectJobNameRegExpStr,
   expectJobTypeRegExpStr,
@@ -591,6 +621,7 @@ async function classifyLlmListJobs(jobs, hooks) {
     listResult = await classifyJobListWithCache({
       llmConfig: llmJobFilterConfig,
       prompt: jobFilterLlmPrompt,
+      resumeMarkdown: jobFilterResumeMarkdown,
       jobs: pendingJobs,
       cacheClient: aiFilterVerificationCacheClient,
       cacheEnabled: isAiFilterVerificationCacheOn,
@@ -1795,6 +1826,7 @@ async function toRecommendPage (hooks) {
                         encryptJobId: detailJobId,
                         llmConfig: llmJobFilterConfig,
                         prompt: jobFilterLlmPrompt,
+                        resumeMarkdown: jobFilterResumeMarkdown,
                         job: {
                           company: selectedJobData?.brandName ?? '',
                           jobName: targetJobData.jobInfo?.jobName ?? '',

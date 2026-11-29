@@ -44,6 +44,9 @@
         <span v-if="skillInstallerStore.hasUpdate" class="skill-new-badge">NEW</span>
         <TopRight w-1em h-1em mr10px />
       </a>
+      <a href="javascript:void(0)" @click="handleClickResumeMaintenance">
+        简历维护<TopRight w-1em h-1em mr10px />
+      </a>
       <!-- 开机自启：**入口暂时隐藏**（v-if="false"），功能与 IPC 均保留，恢复只需去掉 v-if。
            不可用时的设计是禁用而不是隐藏——用户需要知道"这里有这个功能，
            只是当前环境设不了"，以及为什么 -->
@@ -143,6 +146,16 @@ const handleClickConfigLlm = async () => {
   try {
     await electron.ipcRenderer.invoke('llm-config')
   } catch (err) {
+    console.log(err)
+  }
+}
+
+const handleClickResumeMaintenance = async () => {
+  gtagRenderer('resume_maintenance_clicked')
+  try {
+    await electron.ipcRenderer.invoke('resume-edit')
+  } catch (err) {
+    // 用户关闭维护窗口时 reject，不需要提示
     console.log(err)
   }
 }

@@ -102,6 +102,21 @@ test.describe('已读不回提醒器配置页（非 BOSS）', () => {
     }
   })
 
+  test('进入页面即回显简历期望职位（无需先打开简历编辑器）', async () => {
+    // 回归：fetch-resume-content 曾只在简历编辑器窗口创建时注册，
+    // 从未打开过编辑器的用户进入本页会抛 "No handler registered for 'fetch-resume-content'"。
+    await launch(
+      { rechatContentSource: 2 },
+      { expectJobTypeRegExpStr: '^(?:前端工程师)$' },
+      { 'resumes.json': [{ name: '简历1', content: { expectJob: '前端工程师' } }] }
+    )
+
+    await expect(page.getByText('当前简历中填写的期望职位：前端工程师')).toBeVisible({
+      timeout: 10_000
+    })
+    await expect(page.getByText('当前使用简历：简历1')).toBeVisible()
+  })
+
   test('渲染 + 跟进间隔字段回显', async () => {
     await launch({ throttleIntervalMinutes: 15 })
     await expect(page.getByText('跟进间隔（分钟）')).toBeVisible()
@@ -117,12 +132,33 @@ test.describe('已读不回提醒器配置页（非 BOSS）', () => {
     await launch({ rechatContentSource: 1 })
     // 切到大语言模型生成
     await page.locator('label.el-radio', { hasText: LLM_OPTION }).first().click()
-    // 出现“编辑简历”等 LLM 相关入口
-    await expect(page.getByRole('button', { name: /编辑简历/ })).toBeVisible({ timeout: 10_000 })
+    // 简历维护入口已移到全局设置：页面只保留提示与简历1摘要，不再有独立编辑按钮
+    await expect(
+      page.getByText('简历维护入口已移至左侧「全局设置 → 简历维护」')
+    ).toBeVisible({ timeout: 10_000 })
+    await expect(page.getByRole('button', { name: /编辑简历/ })).toHaveCount(0)
   })
 
   test('点“开始提醒”：简历无效时弹出引导编辑简历对话框（校验发生在启动浏览器前）', async () => {
-    await launch({ rechatContentSource: 2 })
+    await launch({ rechatContentSource: 2 }, {}, {
+      'resumes.json': [
+        {
+          schemaVersion: 2,
+          id: 'rs_invalid',
+          alias: '简历1',
+          name: '简历1',
+            enabled: true,
+          createdAt: 1,
+          updatedAt: 1,
+          source: 'manual',
+          content: {
+            name: '',
+            geekWorkExpList: [{ company: '' }],
+            geekProjExpList: [{ name: '' }]
+          }
+        }
+      ]
+    })
     // 打桩：简历内容校验返回无效 → 必弹引导对话框
     await stubHandle('check-is-resume-content-valid', false)
 

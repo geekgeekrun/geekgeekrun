@@ -71,8 +71,13 @@ function defaultInvoke(channel: string): Promise<unknown> {
   switch (channel) {
     case 'fetch-config-file-content':
       return Promise.resolve(configFileContent)
-    case 'fetch-resume-content':
-      return Promise.resolve(resumeContent)
+    case 'resume-library:enabled-summary':
+      return Promise.resolve({
+        count: resumeContent ? 1 : 0,
+        aliases: resumeContent ? ['默认简历'] : [],
+        hasValid: Boolean(resumeContent),
+        expectJob: (resumeContent as { expectJob?: string } | null)?.expectJob ?? ''
+      })
     case 'get-task-manager-list':
       return Promise.resolve({ workers })
     case 'check-is-resume-content-valid':
@@ -184,11 +189,11 @@ describe('ReadNoReplyReminder', () => {
     expect(findBtn('开始提醒')).toBeTruthy()
   })
 
-  it('挂载时按渠道拉取配置/简历/任务列表', async () => {
+  it('挂载时按渠道拉取配置/默认简历/任务列表', async () => {
     await mountPage()
     const channels = invoke.mock.calls.map((c) => c[0])
     expect(channels).toContain('fetch-config-file-content')
-    expect(channels).toContain('fetch-resume-content')
+    expect(channels).toContain('resume-library:enabled-summary')
     expect(channels).toContain('get-task-manager-list')
   })
 
@@ -217,7 +222,7 @@ describe('ReadNoReplyReminder', () => {
     expect(wrapper!.text()).toContain('当前不期望投递公司正则：外包公司')
   })
 
-  it('rechatContentSource=GEMINI 时展示简历期望职位与 LLM 公共设置区', async () => {
+  it('rechatContentSource=GEMINI 时展示默认简历摘要与维护入口提示', async () => {
     configFileContent = makeConfig({
       expectJobTypeRegExpStr: '前端',
       autoReminder: { rechatContentSource: 2 }
@@ -226,8 +231,10 @@ describe('ReadNoReplyReminder', () => {
     await mountPage()
     const text = wrapper!.text()
     expect(text).toContain('当前简历中填写的期望职位：高级前端')
-    // LLM 公共设置区（编辑简历按钮）
-    expect(findBtn('编辑简历')).toBeTruthy()
+    expect(text).toContain('当前使用简历：默认简历')
+    expect(text).toContain('简历维护入口已移至左侧「全局设置 → 简历维护」')
+    // 页面不再提供独立的编辑简历按钮
+    expect(findBtn('编辑简历')).toBeFalsy()
   })
 
   it('openContentSource=CONSTANT 时渲染固定文案输入框', async () => {
@@ -275,19 +282,16 @@ describe('ReadNoReplyReminder', () => {
     expect(messageFn).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }))
   })
 
-  it('点击“编辑简历”走 IPC invoke 并刷新简历内容', async () => {
+  it('无默认简历时展示未设置提示', async () => {
     configFileContent = makeConfig({
       expectJobTypeRegExpStr: '前端',
       autoReminder: { rechatContentSource: 2 }
     })
+    resumeContent = null
     await mountPage()
-    invoke.mockClear()
-    const btn = findBtn('编辑简历')
-    await btn!.trigger('click')
-    await flushPromises()
-    const channels = invoke.mock.calls.map((c) => c[0])
-    expect(channels).toContain('resume-edit')
-    expect(channels).toContain('fetch-resume-content')
+    const text = wrapper!.text()
+    expect(text).toContain('当前使用简历：未启用')
+    expect(text).toContain('当前简历中填写的期望职位：-')
   })
 
   it('mitt 事件 config-saved 触发配置重新拉取', async () => {

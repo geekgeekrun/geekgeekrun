@@ -56,7 +56,7 @@ const routes: Array<RouteRecordRaw> = [
     path: '/resumeEditor',
     component: () => import('@renderer/page/ResumeEditor/index.vue'),
     meta: {
-      title: '简历编辑'
+      title: '简历维护'
     }
   },
   {

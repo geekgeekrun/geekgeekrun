@@ -62,6 +62,12 @@ describe('buildVerificationCacheEntry', () => {
     ).not.toBe(base)
   })
 
+  it('resumeHash 参与缓存键，简历变化不复用旧结果', () => {
+    const base = buildListEntry({ resumeHash: 'hash-a' }).cacheKey
+    expect(buildListEntry({ resumeHash: 'hash-b' }).cacheKey).not.toBe(base)
+    expect(buildListEntry({ resumeHash: '' }).cacheKey).not.toBe(base)
+  })
+
   it('provider origin 变化产生不同 key，但路径不影响', () => {
     const base = buildListEntry().cacheKey
     const differentOrigin = buildListEntry({
