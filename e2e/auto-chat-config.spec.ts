@@ -899,7 +899,9 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
 
     // 不做任何点击：10 秒后应自动选择「继续运行，但不使用简历进行匹配」
     await expect(gate).toBeHidden({ timeout: 20_000 })
-    await expect(checkbox).not.toHaveClass(/is-checked/)
+    // 继续运行不会取消勾选：本次 worker 自动按不带简历匹配；
+    // 下次启动若仍无有效简历，提示还会再次出现
+    await expect(checkbox).toHaveClass(/is-checked/)
   })
 
   test('AI 匹配：勾选但启用简历无效时显示维护入口并阻止开始求职', async () => {
