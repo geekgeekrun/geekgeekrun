@@ -1,5 +1,8 @@
 import { sendToDaemon } from '../flow/OPEN_SETTING_WINDOW/connect-to-daemon'
-import { getSageTimeState } from '@geekgeekrun/geek-auto-start-chat-with-boss/sage-time.mjs'
+import {
+  getSageTimeState,
+  restoreSageTimeState
+} from '@geekgeekrun/geek-auto-start-chat-with-boss/sage-time.mjs'
 import { SAGE_TIME_STATE_MESSAGE_TYPE } from '../../common/enums/sage-time'
 import type { SageTimeState } from '../../common/enums/sage-time'
 
@@ -32,24 +35,14 @@ export default class SageTimeGuiPlugin {
     })
   }
 
-  apply(hooks: {
+  async apply(hooks: {
     sageTimeProgress?: { tap: (name: string, fn: (state: SageTimeState) => void) => void }
     sageTimeEnter?: { tap: (name: string, fn: (state: SageTimeState) => void) => void }
     sageTimeExit?: { tap: (name: string, fn: (state: SageTimeState) => void) => void }
     sageTimeSkipCheck?: {
       tap: (name: string, fn: (args: unknown) => Promise<boolean> | boolean) => void
     }
-  }): void {
-    // 未启用摸鱼模式时一条也不推——界面据此完全不展示摸鱼信息。
-    if (getSageTimeState().enabled) {
-      this.sendState(
-        getSageTimeState({
-          phase: 'counting',
-          sageTimeEndAt: null
-        }) as SageTimeState
-      )
-    }
-
+  }): Promise<void> {
     hooks.sageTimeProgress?.tap('SageTimeGuiPlugin', (state) => {
       this.sendState(state)
     })
@@ -87,5 +80,47 @@ export default class SageTimeGuiPlugin {
         return false
       }
     })
+
+    // 未启用摸鱼模式时一条也不推——界面据此完全不展示摸鱼信息。
+    if (!getSageTimeState().enabled) {
+      return
+    }
+
+    // 本进程可能是自动重启拉起的：先取回 daemon 内存里的上一份运行态。
+    //
+    // 用户重新启动任务时 daemon 不会携带旧快照（`startTask` 的新 WorkerInfo 是空的），
+    // 所以这里拿到的只可能是「同一轮运行的崩溃重启」，可以放心续上计数与倒计时。
+    let restored: unknown = null
+    if (this.workerId) {
+      try {
+        const res = (await sendToDaemon(
+          {
+            type: 'get-sage-time-state',
+            workerId: this.workerId
+          },
+          {
+            needCallback: true,
+            timeout: 5000
+          }
+        )) as { state?: unknown } | undefined
+        restored = res?.state ?? null
+      } catch {
+        // 取不到就按全新运行处理；界面随后仍会由本进程的进度消息更新
+      }
+    }
+
+    const announced = restoreSageTimeState(restored) as Record<string, unknown> | null
+    if (!announced) {
+      // 没有可恢复状态（全新运行）：按当前计数宣告一次
+      this.sendState(
+        getSageTimeState({
+          phase: 'counting',
+          sageTimeEndAt: null
+        }) as SageTimeState
+      )
+      return
+    }
+    // 把「恢复后的」状态再宣告一次，让守护进程与界面拿到同一份计数/倒计时。
+    this.sendState(getSageTimeState(announced) as SageTimeState)
   }
 }

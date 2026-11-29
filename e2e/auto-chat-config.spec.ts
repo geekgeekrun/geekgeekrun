@@ -263,6 +263,77 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await expect(page.getByText(/秒后结束摸鱼模式|次请求后进入摸鱼模式/)).toHaveCount(0)
   })
 
+  test('摸鱼状态跨 worker 自动重启保留（内存，不落盘）', async () => {
+    await launchWithBoss()
+    const daemon = await waitForDaemonReady(runtimeDir)
+    const auth = {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${daemon.token}`
+    }
+
+    // 假 worker：2.5s 后以非 0 退出 → 守护进程按可重启原因自动拉起新进程
+    const startRes = await fetch(`${daemon.endpoint}/api/tasks`, {
+      method: 'POST',
+      headers: auth,
+      body: JSON.stringify({
+        workerId: 'geekAutoStartWithBossMain',
+        command: process.execPath,
+        args: ['-e', 'setTimeout(() => process.exit(1), 2500)'],
+        env: {}
+      })
+    })
+    expect(startRes.status).toBe(202)
+    await expect(page.locator('.el-overlay.running-overlay__modal')).toBeVisible({
+      timeout: 15_000
+    })
+
+    const sageUrl = `${daemon.endpoint}/api/tasks/geekAutoStartWithBossMain`
+    const sendState = await fetch(`${sageUrl}/gui-message`, {
+      method: 'POST',
+      headers: auth,
+      body: JSON.stringify({
+        data: {
+          type: 'sage-time-state',
+          state: {
+            enabled: true,
+            opTimes: 100,
+            pauseMinute: 15,
+            recordedOpCount: 40,
+            totalEnabledTimes: 1,
+            phase: 'counting',
+            sageTimeEndAt: null
+          }
+        }
+      })
+    })
+    expect(sendState.status).toBe(202)
+    await expect(page.getByText('60次请求后进入摸鱼模式')).toBeVisible({ timeout: 10_000 })
+
+    // 等第一次自动重启完成：新任务的登记里应带着上一份快照
+    await expect
+      .poll(
+        async () => {
+          const res = await fetch(`${sageUrl}/sage-time/state`, {
+            headers: { Authorization: `Bearer ${daemon.token}` }
+          })
+          const body = (await res.json()) as { state?: { recordedOpCount?: number } | null }
+          return body?.state?.recordedOpCount
+        },
+        { timeout: 15_000 }
+      )
+      .toBe(40)
+
+    // 界面仍应显示重启前的计数，而不是跳回满阈值
+    await page.waitForTimeout(2500)
+    await expect(page.getByText('60次请求后进入摸鱼模式')).toBeVisible()
+
+    await fetch(`${sageUrl}/stop`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${daemon.token}` }
+    })
+    await expect(page.getByRole('button', { name: '关闭' })).toBeVisible({ timeout: 15_000 })
+  })
+
   test('渲染 + 点击“仅保存配置”写回 boss.json', async () => {
     await launchWithBoss()
     await expect(page.getByRole('button', { name: '仅保存配置' })).toBeVisible()

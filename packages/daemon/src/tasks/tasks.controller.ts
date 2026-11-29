@@ -207,4 +207,16 @@ export class TasksController {
   consumeSageTimeSkip(@Param('workerId') workerId: string): { skipRequested: boolean } {
     return { skipRequested: this.taskManager.consumeSageTimeSkipRequest(workerId) }
   }
+
+  /**
+   * worker 启动时取回上一次的运行态。
+   *
+   * 自动重启时 daemon 会把上一份快照带进新的任务登记（见
+   * `TaskManagerService._spawnAndRegister`），worker 据此续上计数与摸鱼倒计时，
+   * 而不是从 0 开始。仅内存存在，daemon 重启后失效。
+   */
+  @Get(':workerId/sage-time/state')
+  getSageTimeState(@Param('workerId') workerId: string): { state: unknown } {
+    return { state: this.taskManager.getSageTimeState(workerId) }
+  }
 }

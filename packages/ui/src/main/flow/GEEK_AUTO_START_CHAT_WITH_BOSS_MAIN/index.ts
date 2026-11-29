@@ -48,13 +48,15 @@ const rerunInterval = (() => {
 
 const { groupRobotAccessToken: dingTalkAccessToken } = readConfigFile('dingtalk.json')
 
-const initPlugins = (hooks) => {
+const initPlugins = async (hooks) => {
   new DingtalkPlugin(dingTalkAccessToken).apply(hooks)
   new SqlitePlugin(getPublicDbFilePath()).apply(hooks)
   new GtagPlugin().apply(hooks)
   // new PeriodPushCurrentPageScreenshotPlugin().apply(hooks)
   new CookieInvalidHandlePlugin().apply(hooks)
-  new SageTimeGuiPlugin().apply(hooks)
+  // 需要先从守护进程取回上一次的摸鱼运行态，因此是异步的；
+  // 必须等它完成再进入 mainLoop，否则第一个计数点会按 0 开始。
+  await new SageTimeGuiPlugin().apply(hooks)
 }
 
 const runRecordId = minimist(process.argv.slice(2))['run-record-id'] ?? null
@@ -288,7 +290,7 @@ const runAutoChat = async () => {
   // 不退出——BOSS 会陆续推新职位，挂一整晚的本意就是等它们。
   registerIdleTracking(hooks)
 
-  initPlugins(hooks)
+  await initPlugins(hooks)
 
   gtag('run_auto_chat_with_boss_main_ready')
 
