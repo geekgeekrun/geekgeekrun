@@ -15,6 +15,8 @@ import {
 import { sleep } from '@geekgeekrun/utils/sleep.mjs'
 import attachListenerForKillSelfOnParentExited from '../../utils/attachListenerForKillSelfOnParentExited'
 import { exitWithReason } from '@geekgeekrun/utils/exit-report.mjs'
+import { checkIsResumeContentValid, type ResumeEntry } from '../../../common/utils/resume'
+import { readEnabledResumes } from '../../features/resumeEditor/library'
 
 /** 本任务派生的浏览器的关闭器；浏览器起来之后才有值。 */
 let ownBrowserCloser: (() => void | Promise<void>) | null = null
@@ -79,6 +81,36 @@ async function ensureLlmConfigForPromptFilter(): Promise<boolean> {
       // 弹窗不可用也必须终止，否则会静默使用旧规则
     }
     return false
+  }
+
+  // 勾选「使用简历进行匹配」时，使用所有启用简历；至少一份启用且有效
+  if (bossConfig.jobFilterUseResume === true) {
+    let enabledResumes: ResumeEntry[] = []
+    try {
+      enabledResumes = readEnabledResumes()
+    } catch {
+      enabledResumes = []
+    }
+    const hasValidResume = enabledResumes.some((entry) =>
+      Boolean(checkIsResumeContentValid(entry))
+    )
+    if (!hasValidResume) {
+      try {
+        await requestMessageBox({
+          type: 'warning',
+          message: enabledResumes.length
+            ? '已启用的简历内容无效'
+            : '已勾选使用简历匹配，但没有可用的简历',
+          detail:
+            '请到「全局设置 → 简历维护」启用并完善至少一份简历' +
+            '（至少填写第一条工作经历的公司名称与第一条项目经历的项目名称），' +
+            '或取消勾选「使用简历进行匹配」后重新运行。'
+        })
+      } catch {
+        // 弹窗不可用也必须终止，否则会在没有简历的情况下继续匹配
+      }
+      return false
+    }
   }
 
   const { hasUsableLlmConfig } = await import(

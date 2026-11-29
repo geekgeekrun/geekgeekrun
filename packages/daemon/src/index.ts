@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import type { AddressInfo } from 'node:net'
 import type { Server as HttpServer } from 'node:http'
 import { NestFactory } from '@nestjs/core'
-import type { INestApplication } from '@nestjs/common'
+import type { NestExpressApplication } from '@nestjs/platform-express'
 import { AppModule } from './app.module.js'
 import { attachEventsServer, EVENTS_PATH } from './events/events-server.js'
 import { SessionRegistry } from './sessions/session-registry.js'
@@ -95,13 +95,17 @@ export async function bootstrapDaemonService(
     version: options.version ?? resolveOwnVersion()
   })
 
-  const app: INestApplication = await NestFactory.create(
+  const app: NestExpressApplication = await NestFactory.create(
     AppModule.register(ctx),
     {
       // 守护进程本身没有终端可看，Nest 的启动横幅只会污染日志
       logger: ['error', 'warn']
     }
   )
+
+  // 多份简历（含长描述与导入出的教育经历）会让 /api/config 的请求体远超
+  // Express 默认的 100KB；提高上限，避免保存被 413 拦下后退化为直接落盘。
+  app.useBodyParser('json', { limit: '2mb' })
 
   // 渲染层跨域直连：dev 下页面 origin 是 http://localhost:5173，生产是 file://
   // （origin 为 null），fetch 127.0.0.1:<port> 都属跨域——不开 CORS 的话所有

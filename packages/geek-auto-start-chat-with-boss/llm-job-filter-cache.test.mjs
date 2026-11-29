@@ -162,6 +162,42 @@ describe('classifyJobListWithCache', () => {
     expect(cache.calls.putMany[0]).toHaveLength(1)
   })
 
+  it('简历内容变化后同一 Prompt 不复用旧缓存', async () => {
+    const cache = createFakeCache([listCacheEntry(jobs[0], { status: 'mismatch', matchScore: 20 })])
+    const requests = []
+    const result = await classifyJobListWithCache({
+      jobs: [jobs[0]],
+      llmConfig,
+      prompt,
+      resumeMarkdown: '# 姓名\n张三',
+      request: createListRequest(requests),
+      cacheClient: cache,
+      cacheEnabled: true,
+      logger: { warn() {} }
+    })
+
+    expect(result.cachedCount).toBe(0)
+    expect(requests).toHaveLength(1)
+    expect(JSON.parse(requests[0][1].content).我的简历).toContain('张三')
+  })
+
+  it('未启用简历时仍可复用旧缓存', async () => {
+    const cache = createFakeCache([listCacheEntry(jobs[0], { status: 'mismatch', matchScore: 20 })])
+    const requests = []
+    const result = await classifyJobListWithCache({
+      jobs: [jobs[0]],
+      llmConfig,
+      prompt,
+      request: createListRequest(requests),
+      cacheClient: cache,
+      cacheEnabled: true,
+      logger: { warn() {} }
+    })
+
+    expect(result.cachedCount).toBe(1)
+    expect(requests).toHaveLength(0)
+  })
+
   it('全部命中时完全不调用模型', async () => {
     const cache = createFakeCache([listCacheEntry(jobs[0]), listCacheEntry(jobs[1])])
     const requests = []

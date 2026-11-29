@@ -1113,6 +1113,29 @@
                     "
                   />
                 </el-form-item>
+                <el-form-item class="resume-match-form-item mt10px">
+                  <div>
+                    <el-checkbox v-model="formContent.jobFilterUseResume"
+                      >使用简历进行匹配</el-checkbox
+                    >
+                    <div class="mt2px ml22px">
+                      把简历里的一部分内容将作为筛选条件发给AI大模型
+                    </div>
+                    <div
+                      v-if="
+                        formContent.jobFilterUseResume &&
+                        resumeSummaryLoaded &&
+                        !resumeSummary.hasValid
+                      "
+                      class="flex items-center mt4px ml22px"
+                    >
+                      <span class="color-#e6a23c mr8px">没有可用简历</span>
+                      <el-button type="primary" size="small" @click="openResumeMaintenance"
+                        >去维护简历</el-button
+                      >
+                    </div>
+                  </div>
+                </el-form-item>
               </el-tab-pane>
             </el-tabs>
             </div>
@@ -1187,6 +1210,31 @@
         </template>
       </RunningOverlay>
     </div>
+    <el-dialog
+      v-model="resumeGateVisible"
+      class="resume-gate-dialog"
+      width="720px"
+      :show-close="true"
+      :close-on-click-modal="false"
+      :close-on-press-escape="false"
+      :before-close="handleResumeGateClose"
+    >
+      <div class="resume-gate-message font-size-14px">
+        <div>你选择了使用简历进行匹配</div>
+        <div class="mt12px">{{ resumeGateMessage }}</div>
+      </div>
+      <template #footer>
+        <el-button @click="closeResumeGate('cancel')">取消</el-button>
+        <el-button @click="onResumeGateEdit">好的，去编辑我的简历</el-button>
+        <el-button
+          type="primary"
+          class="resume-gate-continue"
+          autofocus
+          @click="onResumeGateContinue"
+          >{{ resumeGateContinueText }}</el-button
+        >
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -1319,7 +1367,8 @@ const formContent = ref({
   blockCompanyNameRegExpStr: '',
   blockCompanyNameRegMatchStrategy: MarkAsNotSuitOp.NO_OP,
   jobFilterLlmPrompt: '',
-  jobFilterMatchType: 'regex'
+  jobFilterMatchType: 'regex',
+  jobFilterUseResume: false
 })
 
 const salarySectionEl = ref()
@@ -1624,6 +1673,8 @@ electron.ipcRenderer.invoke('fetch-config-file-content').then((res) => {
     res.config['boss.json']?.jobFilterLlmPrompt?.trim() ?? ''
   formContent.value.jobFilterMatchType =
     res.config['boss.json']?.jobFilterMatchType === 'ai' ? 'ai' : 'regex'
+  formContent.value.jobFilterUseResume =
+    res.config['boss.json']?.jobFilterUseResume === true
 })
 
 const jobSourceFormItemSectionEl = ref()
@@ -1728,6 +1779,34 @@ const runningOverlayRef = ref(null)
 const taskManagerStore = useTaskManagerStore()
 const CURRENT_WORKER_ID = 'geekAutoStartWithBossMain'
 const mockPreviewSupported = ref(false)
+const resumeSummary = ref({ count: 0, aliases: [] as string[], hasValid: false })
+const resumeSummaryLoaded = ref(false)
+
+async function fetchResumeSummary() {
+  try {
+    const summary = await electron.ipcRenderer.invoke('resume-library:enabled-summary')
+    resumeSummary.value = {
+      count: summary?.count ?? 0,
+      aliases: summary?.aliases ?? [],
+      hasValid: Boolean(summary?.hasValid)
+    }
+  } catch (err) {
+    console.log(err)
+    resumeSummary.value = { count: 0, aliases: [], hasValid: false }
+  } finally {
+    resumeSummaryLoaded.value = true
+  }
+}
+
+async function openResumeMaintenance() {
+  try {
+    await electron.ipcRenderer.invoke('resume-edit')
+  } catch (err) {
+    // 用户关闭维护窗口
+    console.log(err)
+  }
+  await fetchResumeSummary()
+}
 const previewOpened = ref(false)
 let previewUpdateTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -1751,6 +1830,8 @@ function handleWorkerExited(
 
 onMounted(async () => {
   electron.ipcRenderer.on('worker-exited', handleWorkerExited)
+  electron.ipcRenderer.on('resume-library:updated', fetchResumeSummary)
+  void fetchResumeSummary()
   electron.ipcRenderer
     .invoke('mock-preview:supported')
     .then((supported) => {
@@ -1773,7 +1854,88 @@ onMounted(async () => {
   }
 })
 
-function validateJobFilterMatchType(): boolean {
+// #region 简历匹配拦截对话框：10s 倒计时后自动继续（不使用简历）
+type ResumeGateAction = 'cancel' | 'edit' | 'continue'
+const RESUME_GATE_COUNTDOWN_SECONDS = 10
+const resumeGateVisible = ref(false)
+const resumeGateCountdown = ref(RESUME_GATE_COUNTDOWN_SECONDS)
+const resumeGateCounting = ref(false)
+const resumeGateMessage = ref('')
+let resumeGateResolve: ((action: ResumeGateAction) => void) | null = null
+let resumeGateTimer: ReturnType<typeof setInterval> | null = null
+
+const resumeGateContinueText = computed(() => {
+  const base = '继续运行，但不使用简历进行匹配'
+  return resumeGateCounting.value && resumeGateCountdown.value > 0
+    ? `${base}(${resumeGateCountdown.value})`
+    : base
+})
+
+function clearResumeGateTimer() {
+  if (resumeGateTimer) {
+    clearInterval(resumeGateTimer)
+    resumeGateTimer = null
+  }
+  resumeGateCounting.value = false
+}
+
+function onResumeGateDocumentClick(event: MouseEvent) {
+  if (!resumeGateVisible.value) return
+  const target = event.target as HTMLElement | null
+  if (target?.closest('.resume-gate-continue')) return
+  // 点击按钮外任意位置：停止倒计时，不再自动继续
+  clearResumeGateTimer()
+}
+
+function closeResumeGate(action: ResumeGateAction) {
+  if (!resumeGateVisible.value && !resumeGateResolve) return
+  clearResumeGateTimer()
+  document.removeEventListener('click', onResumeGateDocumentClick, true)
+  resumeGateVisible.value = false
+  const resolve = resumeGateResolve
+  resumeGateResolve = null
+  resolve?.(action)
+}
+
+function openResumeGateDialog(secondLine: string): Promise<ResumeGateAction> {
+  resumeGateMessage.value = secondLine
+  resumeGateCountdown.value = RESUME_GATE_COUNTDOWN_SECONDS
+  resumeGateCounting.value = true
+  resumeGateVisible.value = true
+  document.removeEventListener('click', onResumeGateDocumentClick, true)
+  document.addEventListener('click', onResumeGateDocumentClick, true)
+  if (resumeGateTimer) clearInterval(resumeGateTimer)
+  resumeGateTimer = setInterval(() => {
+    if (!resumeGateCounting.value) return
+    resumeGateCountdown.value = Math.max(0, resumeGateCountdown.value - 1)
+    if (resumeGateCountdown.value === 0) {
+      // 10s 无操作：自动选择「继续运行，但不使用简历进行匹配」
+      closeResumeGate('continue')
+    }
+  }, 1000)
+  return new Promise((resolve) => {
+    resumeGateResolve = resolve
+  })
+}
+
+function handleResumeGateClose() {
+  closeResumeGate('cancel')
+}
+
+function onResumeGateEdit() {
+  closeResumeGate('edit')
+}
+
+function onResumeGateContinue() {
+  closeResumeGate('continue')
+}
+
+onBeforeUnmount(() => {
+  if (resumeGateVisible.value) closeResumeGate('cancel')
+})
+// #endregion
+
+async function validateJobFilterMatchType(): Promise<boolean> {
   if (
     formContent.value.jobFilterMatchType === 'ai' &&
     !formContent.value.jobFilterLlmPrompt?.trim()
@@ -1783,6 +1945,24 @@ function validateJobFilterMatchType(): boolean {
       grouping: true
     })
     return false
+  }
+  if (formContent.value.jobFilterMatchType === 'ai' && formContent.value.jobFilterUseResume) {
+    // 运行前重新读一次启用摘要，避免页面展示过期
+    await fetchResumeSummary()
+    if (!resumeSummary.value.hasValid) {
+      const action = await openResumeGateDialog(
+        resumeSummary.value.count
+          ? '但目前简历内容无效；您需要编辑一下您的简历'
+          : '但目前没有启用任何简历；您需要在简历维护中启用至少一份简历'
+      )
+      if (action === 'continue') {
+        // 本次运行不使用简历：取消勾选，后续保存/模拟按 false 执行
+        formContent.value.jobFilterUseResume = false
+      } else {
+        if (action === 'edit') await openResumeMaintenance()
+        return false
+      }
+    }
   }
   return true
 }
@@ -1799,7 +1979,7 @@ function buildMockConfigPayload(): string {
 }
 
 async function ensureFormValidForRun(): Promise<boolean> {
-  if (!validateJobFilterMatchType()) return false
+  if (!(await validateJobFilterMatchType())) return false
   try {
     await formRef.value!.validate()
   } catch (err) {
@@ -1895,6 +2075,7 @@ watch(
 
 onBeforeUnmount(() => {
   electron.ipcRenderer.removeListener('worker-exited', handleWorkerExited)
+  electron.ipcRenderer.removeListener('resume-library:updated', fetchResumeSummary)
   if (previewUpdateTimer) {
     clearTimeout(previewUpdateTimer)
     previewUpdateTimer = null
@@ -1964,7 +2145,7 @@ const handleSubmit = async () => {
   // remove the obsolete filter - expectJobRegExpStr
   formContent.value.expectJobRegExpStr = undefined
   formContent.value.jobFilterLlmPrompt = (formContent.value.jobFilterLlmPrompt ?? '').trim()
-  if (!validateJobFilterMatchType()) return
+  if (!(await validateJobFilterMatchType())) return
   try {
     await formRef.value!.validate()
   } catch (err) {
@@ -2043,7 +2224,7 @@ const handleSave = async () => {
   })
   formContent.value.expectCompanies = normalizeCommaSplittedStr(formContent.value.expectCompanies)
   formContent.value.jobFilterLlmPrompt = (formContent.value.jobFilterLlmPrompt ?? '').trim()
-  if (!validateJobFilterMatchType()) return
+  if (!(await validateJobFilterMatchType())) return
   try {
     await formRef.value!.validate()
   } catch (err) {
@@ -2392,6 +2573,11 @@ const handleBlockCompanyNameRegExpTemplateClicked =
 .running-overlay__wrap {
   position: absolute;
   inset: 0;
+}
+
+/* 仅「使用简历进行匹配」这一块：放宽行高，避免复选框与两行说明过紧 */
+.resume-match-form-item :deep(.el-form-item__content) {
+  line-height: 1.5 !important;
 }
 
 </style>

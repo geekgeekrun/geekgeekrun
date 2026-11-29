@@ -116,6 +116,9 @@ export function buildBossConfigFromPayload(payload: Record<string, any>): Record
   if (hasOwn(payload, 'jobFilterMatchType')) {
     bossConfig.jobFilterMatchType = payload.jobFilterMatchType === 'ai' ? 'ai' : 'regex'
   }
+  if (hasOwn(payload, 'jobFilterUseResume')) {
+    bossConfig.jobFilterUseResume = payload.jobFilterUseResume === true
+  }
   if (hasOwn(payload, 'jobFilterLlmPrompt')) {
     bossConfig.jobFilterLlmPrompt =
       typeof payload.jobFilterLlmPrompt === 'string' ? payload.jobFilterLlmPrompt.trim() : ''

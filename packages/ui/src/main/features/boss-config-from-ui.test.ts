@@ -50,3 +50,15 @@ describe('buildBossConfigFromPayload · 多计薪方式', () => {
     expect(result.expectSalaryTypeList).toEqual([])
   })
 })
+
+describe('buildBossConfigFromPayload · AI 匹配简历开关', () => {
+  it('只有布尔 true 才写入开启', () => {
+    expect(buildBossConfigFromPayload({ jobFilterUseResume: true }).jobFilterUseResume).toBe(true)
+    expect(buildBossConfigFromPayload({ jobFilterUseResume: 'yes' }).jobFilterUseResume).toBe(false)
+    expect(buildBossConfigFromPayload({ jobFilterUseResume: 1 }).jobFilterUseResume).toBe(false)
+  })
+
+  it('payload 未包含该字段时保持原配置不变', () => {
+    expect(buildBossConfigFromPayload({})).not.toHaveProperty('jobFilterUseResume')
+  })
+})

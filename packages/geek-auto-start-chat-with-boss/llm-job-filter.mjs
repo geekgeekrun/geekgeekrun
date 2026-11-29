@@ -87,7 +87,16 @@ export const JOB_DIRECTION_RULE_TEXT =
  * 旧缓存会一直命中旧口径。改动 `buildListFilterMessages` /
  * `buildDetailFilterMessages` 的 system 正文后必须 +1，让旧结果自然失效。
  */
-export const LLM_FILTER_PROMPT_VERSION = 3
+export const LLM_FILTER_PROMPT_VERSION = 4
+
+/**
+ * 简历输入的判定口径，列表 / 详情两阶段共用。
+ *
+ * 用户 Prompt 仍是唯一筛选意图来源；简历只提供候选人的技能、经历与学历背景。
+ * 明确要求模型不得把简历内容当作新增筛选条件，也不得把简历原文写进 explain/reason。
+ */
+export const RESUME_MATCH_RULE_TEXT =
+  '用户可能提供一份或多份简历作为候选人背景（以「# 简历：别名」分节）。判断职位是否匹配时，把简历中的技能、经历、学历与期望与职位要求一起考虑；多份简历视为同一个候选人的不同版本，任意一份匹配即可视为候选人符合。用户筛选要求优先，简历只用于判断匹配程度，不要把它当作新增的筛选条件，也不要在 explain 或 reason 里粘贴简历原文。'
 
 export class LlmJobFilterError extends Error {
   constructor(message, { cause } = {}) {
@@ -169,8 +178,14 @@ export function toDetailJobView(job) {
   }
 }
 
-export function buildListFilterMessages({ prompt, jobs }) {
+function userPayloadWithResume(payload, resumeMarkdown) {
+  const resume = typeof resumeMarkdown === 'string' ? resumeMarkdown.trim() : ''
+  return resume ? { ...payload, 我的简历: resume } : payload
+}
+
+export function buildListFilterMessages({ prompt, jobs, resumeMarkdown = '' }) {
   const views = jobs.map((job, index) => toListJobView({ ...job, __index: index }))
+  const hasResume = typeof resumeMarkdown === 'string' && resumeMarkdown.trim() !== ''
   return [
     {
       role: 'system',
@@ -181,6 +196,7 @@ export function buildListFilterMessages({ prompt, jobs }) {
         'match 表示“进入详情复核”，不是最终通过：只要列表可见字段没有明确违反用户要求，就放进 match，由详情阶段继续判断活跃度、职位描述等条件。',
         SALARY_MATCH_RULE_TEXT,
         EXPERIENCE_MATCH_RULE_TEXT,
+        ...(hasResume ? [RESUME_MATCH_RULE_TEXT] : []),
         '输出必须是 JSON（不要 markdown 代码块、不要解释），结构：',
         '{"match":[{"index":0,"score":85,"explain":"...","reason":"..."}],"mismatch":[{"index":1,"score":20,"reasonType":"company|experience|education|salary|city|other","explain":"...","reason":"...","shouldMarkNotSuit":true}],"unknown":[2]}',
         'index 是本次 jobs 数组的 0-based 下标，不是职位 id。',
@@ -192,15 +208,21 @@ export function buildListFilterMessages({ prompt, jobs }) {
     },
     {
       role: 'user',
-      content: JSON.stringify({
-        用户筛选要求: prompt,
-        职位列表: views
-      })
+      content: JSON.stringify(
+        userPayloadWithResume(
+          {
+            用户筛选要求: prompt,
+            职位列表: views
+          },
+          resumeMarkdown
+        )
+      )
     }
   ]
 }
 
-export function buildDetailFilterMessages({ prompt, job }) {
+export function buildDetailFilterMessages({ prompt, job, resumeMarkdown = '' }) {
+  const hasResume = typeof resumeMarkdown === 'string' && resumeMarkdown.trim() !== ''
   return [
     {
       role: 'system',
@@ -210,6 +232,7 @@ export function buildDetailFilterMessages({ prompt, job }) {
         SALARY_MATCH_RULE_TEXT,
         EXPERIENCE_MATCH_RULE_TEXT,
         JOB_DIRECTION_RULE_TEXT,
+        ...(hasResume ? [RESUME_MATCH_RULE_TEXT] : []),
         '输出必须是 JSON（不要 markdown 代码块、不要解释），结构：',
         '{"match":true,"score":85,"reasonType":"jobDetail|active|other","explain":"...","reason":"...","shouldMarkNotSuit":false}',
         'match 只能是 true / false / null：null 表示信息不足、没有明确把握，调用方会跳过。',
@@ -219,10 +242,15 @@ export function buildDetailFilterMessages({ prompt, job }) {
     },
     {
       role: 'user',
-      content: JSON.stringify({
-        用户筛选要求: prompt,
-        职位详情: toDetailJobView(job)
-      })
+      content: JSON.stringify(
+        userPayloadWithResume(
+          {
+            用户筛选要求: prompt,
+            职位详情: toDetailJobView(job)
+          },
+          resumeMarkdown
+        )
+      )
     }
   ]
 }
@@ -422,6 +450,7 @@ export async function classifyJobListWithLlm({
   llmConfig,
   prompt,
   jobs,
+  resumeMarkdown = '',
   request = completes,
   retries = 2,
   retryDelayMs = 500,
@@ -430,7 +459,7 @@ export async function classifyJobListWithLlm({
 }) {
   const { payload, rawContent, thinkingContent } = await requestLlmJsonWithRetry({
     llmConfig,
-    messages: buildListFilterMessages({ prompt, jobs }),
+    messages: buildListFilterMessages({ prompt, jobs, resumeMarkdown }),
     request,
     retries,
     retryDelayMs,
@@ -454,13 +483,14 @@ export async function classifyJobDetailWithLlm({
   llmConfig,
   prompt,
   job,
+  resumeMarkdown = '',
   request = completes,
   retries = 2,
   retryDelayMs = 500
 }) {
   const { payload, thinkingContent } = await requestLlmJsonWithRetry({
     llmConfig,
-    messages: buildDetailFilterMessages({ prompt, job }),
+    messages: buildDetailFilterMessages({ prompt, job, resumeMarkdown }),
     request,
     retries,
     retryDelayMs

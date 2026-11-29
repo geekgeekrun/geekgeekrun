@@ -28,7 +28,7 @@
                     RECHAT_CONTENT_SOURCE.GEMINI_WITH_CHAT_CONTEXT
                   "
                 >
-                  <div>当前简历中填写的期望职位：{{ resumeContent?.expectJob ?? '-' }}</div>
+                  <div>当前简历中填写的期望职位：{{ resumeSummary.expectJob || '-' }}</div>
                   <div color-orange>请确保上方二者信息匹配</div>
                 </template>
               </div>
@@ -204,13 +204,11 @@
           >
             <div ml-30px>
               <el-form-item class="mb4px">
-                <div>
-                  <el-button size="small" type="primary" @click="handleClickEditResume">
-                    编辑简历
-                  </el-button>
-                  <div class="font-size-12px color-#666">
-                    简历内容将提交给大语言模型，以用于生成已读不回提醒消息；提交内容及生成消息中不会包含期望薪资
-                  </div>
+                <div class="font-size-12px color-#666">
+                  简历维护入口已移至左侧「全局设置 → 简历维护」；当前使用简历：{{
+                    resumeSummary.count ? resumeSummary.aliases.join('、') : '未启用'
+                  }}。<br />
+                  简历内容将提交给大语言模型，用于生成已读不回提醒消息；联系方式与个人信息不会提交，期望薪资也不会提交。
                 </div>
               </el-form-item>
               <el-form-item prop="recentMessageQuantityForLlm">
@@ -440,17 +438,33 @@ onUnmounted(() => {
   mittBus.off('auto-start-chat-with-boss-config-saved', fetchAutoStartChatConfig)
 })
 
-const resumeContent = ref(null)
+const resumeSummary = ref({
+  count: 0,
+  aliases: [] as string[],
+  hasValid: false,
+  expectJob: ''
+})
 async function fetchResumeContent() {
   try {
-    resumeContent.value = await electron.ipcRenderer.invoke('fetch-resume-content')
+    const summary = await electron.ipcRenderer.invoke('resume-library:enabled-summary')
+    resumeSummary.value = {
+      count: summary?.count ?? 0,
+      aliases: summary?.aliases ?? [],
+      hasValid: Boolean(summary?.hasValid),
+      expectJob: summary?.expectJob ?? ''
+    }
   } catch (err) {
-    // 通道不可用时保持空态（页面显示「-」），不要把 rejection 抛到控制台。
+    // 通道不可用或文件损坏时保持空态（页面显示「-」），不要把 rejection 抛到控制台。
     console.log(err)
+    resumeSummary.value = { count: 0, aliases: [], hasValid: false, expectJob: '' }
   }
 }
 
 fetchResumeContent()
+electron.ipcRenderer.on('resume-library:updated', fetchResumeContent)
+onUnmounted(() => {
+  electron.ipcRenderer.removeListener('resume-library:updated', fetchResumeContent)
+})
 
 const formRules = {
   throttleIntervalMinutes: {
@@ -489,8 +503,12 @@ watch(
 async function checkIsCanRun() {
   if (!(await electron.ipcRenderer.invoke('check-is-resume-content-valid'))) {
     gtagRenderer('cannot_launch_for_invalid_rc_dialog_show')
+    const message =
+      resumeSummary.value.count === 0
+        ? '没有启用任何简历；您需要在简历维护中启用至少一份简历'
+        : '简历内容无效；您需要编辑一下您的简历'
     try {
-      await ElMessageBox.confirm(`简历内容无效；您需要编辑一下您的简历`, {
+      await ElMessageBox.confirm(message, {
         cancelButtonText: '取消',
         confirmButtonText: '好的，去编辑我的简历',
         closeOnClickModal: false,
@@ -723,16 +741,6 @@ const rechatLimitDateString = computed(() => {
     +currentStamp.value - formContent.value.autoReminder.rechatLimitDay * 24 * 60 * 60 * 1000
   ).format('YYYY-MM-DD HH:mm:ss')
 })
-
-const handleClickEditResume = async () => {
-  gtagRenderer('edit_resume_clicked')
-  try {
-    await electron.ipcRenderer.invoke('resume-edit')
-    await fetchResumeContent()
-  } catch (err) {
-    console.log(err)
-  }
-}
 
 const handleClickEditPrompt = async ({ type }) => {
   gtagRenderer('edit_prompt_clicked', { type })
