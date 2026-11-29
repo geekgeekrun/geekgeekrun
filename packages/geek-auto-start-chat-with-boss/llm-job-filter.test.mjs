@@ -4,6 +4,7 @@ import {
   EXPERIENCE_MATCH_RULE_TEXT,
   JOB_DIRECTION_RULE_TEXT,
   LlmJobFilterError,
+  RESUME_MATCH_RULE_TEXT,
   SALARY_MATCH_RULE_TEXT,
   buildDetailFilterMessages,
   buildListFilterMessages,
@@ -100,6 +101,33 @@ describe('prompt 构造与解析', () => {
     })
     expect(JSON.stringify(userPayload)).not.toContain('不应出现在列表 prompt')
     expect(userPayload.职位列表[0]).not.toHaveProperty('activeTimeDesc')
+  })
+
+  it('未提供简历时不带简历口径与字段', () => {
+    const messages = buildListFilterMessages({ prompt: '只看北京', jobs })
+    expect(messages[0].content).not.toContain(RESUME_MATCH_RULE_TEXT)
+    expect(JSON.parse(messages[1].content)).not.toHaveProperty('我的简历')
+  })
+
+  it('提供简历时 system 增加口径、user 带我的简历', () => {
+    const messages = buildListFilterMessages({
+      prompt: '只看北京',
+      jobs,
+      resumeMarkdown: '# 姓名\n张三\n# 个人优势\n熟悉 Vue'
+    })
+    expect(messages[0].content).toContain(RESUME_MATCH_RULE_TEXT)
+    const payload = JSON.parse(messages[1].content)
+    expect(payload.我的简历).toContain('熟悉 Vue')
+  })
+
+  it('详情阶段同样支持简历输入', () => {
+    const messages = buildDetailFilterMessages({
+      prompt: '只看北京',
+      job: { jobName: '前端', positionName: '研发' },
+      resumeMarkdown: '简历内容'
+    })
+    expect(messages[0].content).toContain(RESUME_MATCH_RULE_TEXT)
+    expect(JSON.parse(messages[1].content).我的简历).toBe('简历内容')
   })
 
   it.each([

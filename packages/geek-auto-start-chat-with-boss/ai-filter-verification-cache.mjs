@@ -110,12 +110,14 @@ export function buildVerificationCacheEntry({
   prompt,
   encryptJobId,
   jobSnapshot,
+  resumeHash = '',
   decision
 }) {
   const model = normalizeText(llmConfig?.model)
   const origin = providerOriginOf(llmConfig?.providerCompleteApiUrl)
   const promptHash = computeVerificationPromptHash(prompt)
   const jobHash = sha256Hex(stableStringify(jobSnapshot))
+  const resumeIdentity = normalizeText(resumeHash)
   const cacheKey = sha256Hex(
     [
       stage,
@@ -123,6 +125,7 @@ export function buildVerificationCacheEntry({
       origin,
       model,
       normalizeText(prompt),
+      resumeIdentity,
       stableStringify(jobSnapshot)
     ].join('\n')
   )

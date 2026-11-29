@@ -3,7 +3,12 @@ import type { ElectronApplication, Page } from '@playwright/test'
 import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { createIsolatedRuntimeDir, launchApp, closeApp } from './fixtures/electron-app'
+import {
+  createIsolatedRuntimeDir,
+  launchApp,
+  closeApp,
+  findWindow
+} from './fixtures/electron-app'
 
 /**
  * 自动开聊配置页（GeekAutoStartChatWithBoss）E2E —— 纯本地，不触发 BOSS 站内交互。
@@ -702,6 +707,276 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     })
     // 上一次的成功提示可能还没消失，不能只看提示——以读盘轮询为准
     await expect.poll(() => readSavedBoss().jobFilterMatchType, { timeout: 10_000 }).toBe('regex')
+  })
+
+  test('AI 匹配：勾选使用简历后写回 boss.json，可用简历时不显示提示', async () => {
+    await launchWithBoss(
+      { jobFilterMatchType: 'ai', jobFilterLlmPrompt: '只要北京的前端岗位' },
+      {
+        'resumes.json': [
+          {
+            schemaVersion: 2,
+            id: 'rs_seed',
+            alias: '简历1',
+            name: '简历1',
+                enabled: true,
+            createdAt: 1,
+            updatedAt: 1,
+            source: 'manual',
+            content: {
+              name: '张三',
+              expectJob: '前端工程师',
+              geekWorkExpList: [{ company: 'ACME', positionName: '前端' }],
+              geekProjExpList: [{ name: '项目 A' }]
+            }
+          }
+        ]
+      }
+    )
+    await page.getByRole('tab', { name: 'AI匹配' }).click()
+
+    const checkbox = page.locator('label.el-checkbox', { hasText: '使用简历进行匹配' })
+    await expect(checkbox).toBeVisible()
+    await expect(
+      page.getByText('把简历里的一部分内容将作为筛选条件发给AI大模型')
+    ).toBeVisible()
+    await checkbox.click()
+    await expect(checkbox).toHaveClass(/is-checked/)
+    // 有可用简历：不出现「没有可用简历」提示
+    await expect(page.getByText(/没有可用简历/)).toHaveCount(0)
+    // 等勾选动画结束再截图
+    await page.waitForTimeout(300)
+    await page.screenshot({ path: 'test-results/auto-chat-resume-checkbox.png' })
+
+    await page.getByRole('button', { name: '仅保存配置' }).click()
+    await expect(page.locator('.el-message', { hasText: '配置保存成功' })).toBeVisible({
+      timeout: 10_000
+    })
+    await expect.poll(() => readSavedBoss().jobFilterUseResume, { timeout: 10_000 }).toBe(true)
+  })
+
+  test('AI 匹配：勾选但没有可用简历时显示维护入口并阻止开始求职', async () => {
+    await launchWithBoss(
+      { jobFilterMatchType: 'ai', jobFilterLlmPrompt: '只要北京的前端岗位' },
+      {
+        'resumes.json': [
+          {
+            schemaVersion: 2,
+            id: 'rs_disabled',
+            alias: '简历1',
+            name: '简历1',
+                enabled: false,
+            createdAt: 1,
+            updatedAt: 1,
+            source: 'manual',
+            content: {
+              name: '张三',
+              geekWorkExpList: [{ company: 'ACME' }],
+              geekProjExpList: [{ name: '项目 A' }]
+            }
+          }
+        ]
+      }
+    )
+    await page.getByRole('tab', { name: 'AI匹配' }).click()
+    const checkbox = page.locator('label.el-checkbox', { hasText: '使用简历进行匹配' })
+    await expect(
+      page.getByText('把简历里的一部分内容将作为筛选条件发给AI大模型')
+    ).toBeVisible()
+    await checkbox.click()
+    await expect(checkbox).toHaveClass(/is-checked/)
+
+    await expect(page.getByText(/没有可用简历/)).toBeVisible()
+    await expect(page.getByRole('button', { name: '去维护简历' })).toBeVisible()
+    // 等勾选动画结束再截图
+    await page.waitForTimeout(300)
+    await page.screenshot({ path: 'test-results/auto-chat-resume-no-usable.png' })
+
+    await page.getByRole('button', { name: /保存配置，并开始求职/ }).click()
+    const gate = page.locator('.resume-gate-dialog')
+    await expect(gate).toBeVisible({ timeout: 10_000 })
+    await expect(gate).toContainText('你选择了使用简历进行匹配')
+    await expect(gate).toContainText(
+      '但目前没有启用任何简历；您需要在简历维护中启用至少一份简历'
+    )
+    const continueBtn = gate.locator('.resume-gate-continue')
+    await expect(continueBtn).toHaveText(/继续运行，但不使用简历进行匹配\(\d+\)/)
+    await expect(continueBtn).toHaveClass(/el-button--primary/)
+    await page.waitForTimeout(300)
+    await page.screenshot({ path: 'test-results/auto-chat-resume-modal.png' })
+    // 点击按钮外区域：倒计时停止并消失
+    await gate.locator('.resume-gate-message').click()
+    await expect(continueBtn).not.toHaveText(/\(\d+\)/)
+    await page.waitForTimeout(1200)
+    await expect(continueBtn).not.toHaveText(/\(\d+\)/)
+    await gate.getByRole('button', { name: '取消' }).click()
+    await expect(gate).toBeHidden()
+  })
+
+  test('AI 匹配：简历维护修改后自动刷新可用状态', async () => {
+    test.setTimeout(60_000)
+    await launchWithBoss(
+      { jobFilterMatchType: 'ai', jobFilterLlmPrompt: '只要北京的前端岗位' },
+      {
+        'resumes.json': [
+          {
+            schemaVersion: 2,
+            id: 'rs_refresh',
+            alias: '简历1',
+            name: '简历1',
+            enabled: false,
+            createdAt: 1,
+            updatedAt: 1,
+            source: 'manual',
+            content: {
+              name: '张三',
+              geekWorkExpList: [{ company: 'ACME' }],
+              geekProjExpList: [{ name: '项目 A' }]
+            }
+          }
+        ]
+      }
+    )
+    await page.getByRole('tab', { name: 'AI匹配' }).click()
+    const checkbox = page.locator('label.el-checkbox', { hasText: '使用简历进行匹配' })
+    await checkbox.click()
+    await expect(page.getByText(/没有可用简历/)).toBeVisible()
+
+    await page.getByText('简历维护', { exact: true }).click()
+    const editor = await findWindow(app, async (w) => w.url().includes('resumeEditor'), {
+      message: '等待简历维护窗口'
+    })
+    const switchEl = editor.locator('.resume-sidebar__item').first().locator('.el-switch')
+    await expect(switchEl).not.toHaveClass(/is-checked/)
+    await switchEl.click()
+    await expect(switchEl).toHaveClass(/is-checked/)
+
+    // 主窗收到 resume-library:updated 后自动刷新，无需重新进入页面
+    await expect(page.getByText(/没有可用简历/)).toHaveCount(0, { timeout: 10_000 })
+
+    await app.evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows()
+        .find((win) => win.webContents.getURL().includes('resumeEditor'))
+        ?.close()
+    })
+  })
+
+  test('AI 匹配：10 秒倒计时结束自动继续（不使用简历）', async () => {
+    test.setTimeout(60_000)
+    await launchWithBoss(
+      { jobFilterMatchType: 'ai', jobFilterLlmPrompt: '只要北京的前端岗位' },
+      {
+        'resumes.json': [
+          {
+            schemaVersion: 2,
+            id: 'rs_disabled_auto',
+            alias: '简历1',
+            name: '简历1',
+            enabled: false,
+            createdAt: 1,
+            updatedAt: 1,
+            source: 'manual',
+            content: {
+              name: '张三',
+              geekWorkExpList: [{ company: 'ACME' }],
+              geekProjExpList: [{ name: '项目 A' }]
+            }
+          }
+        ]
+      }
+    )
+    await page.getByRole('tab', { name: 'AI匹配' }).click()
+    const checkbox = page.locator('label.el-checkbox', { hasText: '使用简历进行匹配' })
+    await checkbox.click()
+    await expect(checkbox).toHaveClass(/is-checked/)
+
+    await page.getByRole('button', { name: '用当前配置模拟运行' }).click()
+    const gate = page.locator('.resume-gate-dialog')
+    await expect(gate).toBeVisible({ timeout: 10_000 })
+    await expect(gate.locator('.resume-gate-continue')).toHaveText(
+      /继续运行，但不使用简历进行匹配\(\d+\)/
+    )
+
+    // 不做任何点击：10 秒后应自动选择「继续运行，但不使用简历进行匹配」
+    await expect(gate).toBeHidden({ timeout: 20_000 })
+    await expect(checkbox).not.toHaveClass(/is-checked/)
+  })
+
+  test('AI 匹配：勾选但启用简历无效时显示维护入口并阻止开始求职', async () => {
+    await launchWithBoss(
+      { jobFilterMatchType: 'ai', jobFilterLlmPrompt: '只要北京的前端岗位' },
+      {
+        'resumes.json': [
+          {
+            schemaVersion: 2,
+            id: 'rs_bad',
+            alias: '简历1',
+            name: '简历1',
+                enabled: true,
+            createdAt: 1,
+            updatedAt: 1,
+            source: 'manual',
+            content: {
+              name: '',
+              geekWorkExpList: [{ company: '' }],
+              geekProjExpList: [{ name: '' }]
+            }
+          }
+        ]
+      }
+    )
+    await page.getByRole('tab', { name: 'AI匹配' }).click()
+    await page.locator('label.el-checkbox', { hasText: '使用简历进行匹配' }).click()
+
+    await expect(page.getByText(/没有可用简历/)).toBeVisible()
+    await expect(page.getByRole('button', { name: '去维护简历' })).toBeVisible()
+
+    await page.getByRole('button', { name: /保存配置，并开始求职/ }).click()
+    const gate = page.locator('.resume-gate-dialog')
+    await expect(gate).toBeVisible({ timeout: 10_000 })
+    await expect(gate).toContainText('你选择了使用简历进行匹配')
+    await expect(gate).toContainText('但目前简历内容无效；您需要编辑一下您的简历')
+    await expect(gate.getByRole('button', { name: '好的，去编辑我的简历' })).toBeVisible()
+    await gate.getByRole('button', { name: '取消' }).click()
+    await expect(gate).toBeHidden()
+  })
+
+  test('AI 匹配：未勾选时不显示简历提示', async () => {
+    await launchWithBoss(
+      { jobFilterMatchType: 'ai', jobFilterLlmPrompt: '只要北京的前端岗位' },
+      {
+        'resumes.json': [
+          {
+            schemaVersion: 2,
+            id: 'rs_bad_unused',
+            alias: '简历1',
+            name: '简历1',
+                enabled: true,
+            createdAt: 1,
+            updatedAt: 1,
+            source: 'manual',
+            content: {
+              name: '',
+              geekWorkExpList: [{ company: '' }],
+              geekProjExpList: [{ name: '' }]
+            }
+          }
+        ]
+      }
+    )
+    await page.getByRole('tab', { name: 'AI匹配' }).click()
+    const checkbox = page.locator('label.el-checkbox', { hasText: '使用简历进行匹配' })
+    await expect(checkbox).not.toHaveClass(/is-checked/)
+    await expect(
+      page.getByText('把简历里的一部分内容将作为筛选条件发给AI大模型')
+    ).toBeVisible()
+    await expect(page.getByText(/没有可用简历/)).toHaveCount(0)
+
+    await page.getByRole('button', { name: '仅保存配置' }).click()
+    await expect(page.locator('.el-message', { hasText: '配置保存成功' })).toBeVisible({
+      timeout: 10_000
+    })
+    await expect.poll(() => readSavedBoss().jobFilterUseResume, { timeout: 10_000 }).toBe(false)
   })
 
   test('页面布局：选项卡与工具按钮在筛选卡片顶部，不合适处理合并进筛选卡片', async () => {

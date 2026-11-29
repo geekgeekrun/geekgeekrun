@@ -20,16 +20,17 @@ import { WriteStream } from 'node:fs'
 // eslint-disable-next-line vue/prefer-import-from-vue
 import { hasOwn } from '@vue/shared'
 import { createLlmConfigWindow, llmConfigWindow } from '../../../window/llmConfigWindow'
-import { createResumeEditorWindow, resumeEditorWindow } from '../../../window/resumeEditorWindow'
+import { createResumeEditorWindow } from '../../../window/resumeEditorWindow'
 import { registerResumeEditorFetchIpc } from '../../../features/resumeEditor/ipc'
+import { readEnabledResumes } from '../../../features/resumeEditor/library'
 import { getValidTemplate } from '../../READ_NO_REPLY_AUTO_REMINDER_MAIN/boss-operation'
 import {
   defaultPromptMap,
   writeDefaultAutoRemindPrompt
 } from '../../READ_NO_REPLY_AUTO_REMINDER_MAIN/boss-operation'
 import {
-  checkIsResumeContentValid,
-  resumeContentEnoughDetect
+  formatResumesForLlm,
+  hasValidEnabledResume
 } from '../../../../common/utils/resume'
 import { createReadNoReplyReminderLlmMockWindow } from '../../../window/readNoReplyReminderLlmMockWindow'
 import { checkUpdateForUi } from '../../../features/updater'
@@ -367,24 +368,16 @@ export default function initIpc() {
   registerResumeEditorFetchIpc()
 
   ipcMain.handle('resume-edit', async () => {
-    // save-resume-content / close-resume-editor 由 createResumeEditorWindow 内部幂等注册；
-    // fetch-resume-content 已在上面按进程级通道注册。
-    const defer = Promise.withResolvers()
-    let saved = false
-    createResumeEditorWindow({
+    // 窗口级 IPC 由 createResumeEditorWindow 内部幂等注册；
+    // fetch / enabled-summary 是进程级通道，已在上面注册。
+    const win = createResumeEditorWindow({
       parent: mainWindow!,
       modal: true,
-      show: true,
-      onSaved: () => {
-        saved = true
-        defer.resolve()
-      }
+      show: true
     })
-    resumeEditorWindow?.once('closed', () => {
-      if (!saved) defer.reject(new Error('cancel'))
+    return new Promise<void>((resolve) => {
+      win.once('closed', () => resolve())
     })
-
-    return defer.promise
   })
   ipcMain.on('no-reply-reminder-prompt-edit', async (_, { type }) => {
     const template = await readStorageFile(defaultPromptMap[type].fileName, {
@@ -400,12 +393,21 @@ export default function initIpc() {
     await getValidTemplate({ type })
   })
   ipcMain.handle('check-is-resume-content-valid', async () => {
-    const res = (await readConfigFile('resumes.json'))?.[0]
-    return checkIsResumeContentValid(res)
+    try {
+      return hasValidEnabledResume(readEnabledResumes())
+    } catch (err) {
+      // 文件损坏：按「没有有效简历」处理，原文件由 library 保留
+      console.log(err)
+      return false
+    }
   })
   ipcMain.handle('resume-content-enough-detect', async () => {
-    const res = (await readConfigFile('resumes.json'))?.[0]
-    return resumeContentEnoughDetect(res)
+    try {
+      return formatResumesForLlm(readEnabledResumes()).length > 800
+    } catch (err) {
+      console.log(err)
+      return false
+    }
   })
   ipcMain.handle('overwrite-auto-remind-prompt-with-default', async (_, { type }) => {
     await writeDefaultAutoRemindPrompt({ type })

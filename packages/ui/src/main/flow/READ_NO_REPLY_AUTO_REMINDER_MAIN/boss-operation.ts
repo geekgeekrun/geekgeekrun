@@ -8,7 +8,8 @@ import {
   readStorageFile,
   writeStorageFile
 } from '@geekgeekrun/geek-auto-start-chat-with-boss/runtime-file-utils.mjs'
-import { formatResumeJsonToMarkdown } from '../../../common/utils/resume'
+import { formatResumesForLlm } from '../../../common/utils/resume'
+import { readResumeFileSafe } from '../../features/resumeEditor/library'
 import { SINGLE_ITEM_DEFAULT_SERVE_WEIGHT } from '../../../common/constant'
 import { LlmModelUsageRecord } from '@geekgeekrun/sqlite-plugin/dist/entity/LlmModelUsageRecord'
 import gtag from '../../utils/gtag'
@@ -146,8 +147,8 @@ export const requestNewMessageContent = async (
   } = {}
 ) => {
   const systemMessageTemplate = await getValidTemplate({ type: 'rechat' })
-  const resumeObject = (await readConfigFile('resumes.json'))?.[0]
-  const resumeContent = formatResumeJsonToMarkdown(resumeObject)
+  // 使用所有已启用简历的 LLM 投影（不含联系方式、生日、性别、籍贯、政治面貌与期望薪资）
+  const resumeContent = formatResumesForLlm(readResumeFileSafe())
   const chatList = [
     {
       role: 'system',

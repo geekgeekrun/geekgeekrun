@@ -1,12 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 /**
- * 简历编辑器的 IPC 注册。
+ * 简历维护窗口的 IPC。
  *
- * 回归背景：「已读不回」页在挂载时就要 invoke `fetch-resume-content`，而该通道
- * 原先只在简历编辑器窗口创建时注册、窗口 `closed` 时摘除——于是从未打开过编辑器
- * 的用户一进该页就得到 `No handler registered for 'fetch-resume-content'`。
- * 这里守住两点：通道与窗口生命周期解耦；编辑器关闭后它仍然在。
+ * 守住三件事：
+ * 1. 读取通道与窗口生命周期解耦（「已读不回」页挂载时就要读默认简历）；
+ * 2. 读取一律取默认简历，文件损坏时返回 null 而不是抛错；
+ * 3. 关闭由主进程拦截，渲染层确认后才真正关窗（未保存守卫）。
  */
 
 const state = vi.hoisted(() => ({
@@ -38,28 +38,60 @@ const ipcMainMock = vi.hoisted(() => ({
   })
 }))
 
-vi.mock('electron', () => ({ ipcMain: ipcMainMock }))
-
-const readConfigFile = vi.hoisted(() => vi.fn())
-vi.mock('@geekgeekrun/geek-auto-start-chat-with-boss/runtime-file-utils.mjs', () => ({
-  readConfigFile
+const browserWindowMock = vi.hoisted(() => ({ windows: [] as unknown[] }))
+vi.mock('electron', () => ({
+  ipcMain: ipcMainMock,
+  app: { on: vi.fn() },
+  BrowserWindow: { getAllWindows: () => browserWindowMock.windows }
 }))
 
-const writeConfig = vi.hoisted(() => vi.fn(async () => undefined))
-vi.mock('../config-store', () => ({ writeConfig }))
+const libraryMock = vi.hoisted(() => ({
+  readFirstResume: vi.fn(),
+  readResumeFileSafe: vi.fn(),
+  saveEntry: vi.fn(),
+  saveAll: vi.fn(),
+  deleteResume: vi.fn(),
+  renameResume: vi.fn(),
+  readEnabledResumes: vi.fn(),
+  setResumeEnabled: vi.fn()
+}))
+vi.mock('./library', () => ({
+  ...libraryMock,
+  ResumeFileCorruptError: class ResumeFileCorruptError extends Error {}
+}))
 
-import {
-  registerResumeEditorFetchIpc,
-  registerResumeEditorIpc,
-  unregisterResumeEditorIpc
-} from './ipc'
+import { registerResumeEditorFetchIpc, registerResumeEditorIpc } from './ipc'
+import { ResumeFileCorruptError } from './library'
 
 const FETCH = 'fetch-resume-content'
-const SAVE = 'save-resume-content'
-const CLOSE = 'close-resume-editor'
+const LIST = 'resume-library:list'
+const SAVE_ENTRY = 'resume-library:save-entry'
+const SAVE_ALL = 'resume-library:save-all'
+const DELETE = 'resume-library:delete'
+const CONFIRM_CLOSE = 'resume-editor:confirm-close'
+const REQUEST_CLOSE = 'resume-editor:request-close'
 
 function fakeWindow() {
-  return { close: vi.fn() } as never
+  const listeners = new Map<string, Array<(...args: unknown[]) => void>>()
+  return {
+    on: vi.fn((ch: string, fn: (...args: unknown[]) => void) => {
+      const list = listeners.get(ch) ?? []
+      list.push(fn)
+      listeners.set(ch, list)
+    }),
+    off: vi.fn((ch: string, fn: (...args: unknown[]) => void) => {
+      listeners.set(
+        ch,
+        (listeners.get(ch) ?? []).filter((item) => item !== fn)
+      )
+    }),
+    close: vi.fn(),
+    isDestroyed: vi.fn(() => false),
+    webContents: { isDestroyed: vi.fn(() => false), send: vi.fn() },
+    emit(ch: string, ...args: unknown[]) {
+      for (const fn of listeners.get(ch) ?? []) fn(...args)
+    }
+  }
 }
 
 async function callHandler(ch: string, ...args: unknown[]) {
@@ -67,25 +99,75 @@ async function callHandler(ch: string, ...args: unknown[]) {
   return handler(...args)
 }
 
+const defaultEntry = {
+  id: 'rs_1',
+  alias: '前端-杭州',
+  content: { expectJob: '前端工程师' }
+}
+
 beforeEach(() => {
   state.handlers.clear()
   state.listeners.clear()
+  browserWindowMock.windows = []
   vi.clearAllMocks()
-  readConfigFile.mockReset()
+  Object.values(libraryMock).forEach((fn) => fn.mockReset())
 })
 
-describe('fetch-resume-content 与窗口生命周期解耦', () => {
-  it('注册后能读到 resumes.json 第一条的 content', async () => {
-    readConfigFile.mockReturnValue([{ name: '默认简历', content: { expectJob: '前端工程师' } }])
+describe('简历读取通道与窗口生命周期解耦', () => {
+  it('fetch-resume-content 返回首份简历的 content（保持旧契约）', async () => {
+    libraryMock.readFirstResume.mockReturnValue(defaultEntry)
     registerResumeEditorFetchIpc()
     await expect(callHandler(FETCH)).resolves.toEqual({ expectJob: '前端工程师' })
-    expect(readConfigFile).toHaveBeenCalledWith('resumes.json')
   })
 
-  it('简历文件为空时返回 null', async () => {
-    readConfigFile.mockReturnValue(undefined)
+  it('没有简历时返回 null', async () => {
+    libraryMock.readFirstResume.mockReturnValue(null)
     registerResumeEditorFetchIpc()
     await expect(callHandler(FETCH)).resolves.toBeNull()
+  })
+
+  it('文件损坏时返回 null，不抛出', async () => {
+    libraryMock.readFirstResume.mockImplementation(() => {
+      throw new ResumeFileCorruptError('bad json')
+    })
+    registerResumeEditorFetchIpc()
+    await expect(callHandler(FETCH)).resolves.toBeNull()
+  })
+
+  it('enabled-summary 返回启用简历数量、别名与第一份启用简历的期望职位', async () => {
+    libraryMock.readEnabledResumes.mockReturnValue([
+      {
+        id: 'a',
+        alias: 'A',
+        enabled: true,
+        content: {
+          expectJob: '前端',
+          geekWorkExpList: [{ company: 'ACME' }],
+          geekProjExpList: [{ name: '项目 A' }]
+        }
+      },
+      { id: 'b', alias: 'B', enabled: true, content: {} }
+    ])
+    registerResumeEditorFetchIpc()
+    await expect(callHandler('resume-library:enabled-summary')).resolves.toEqual({
+      count: 2,
+      aliases: ['A', 'B'],
+      hasValid: true,
+      expectJob: '前端'
+    })
+  })
+
+  it('enabled-summary 文件损坏时返回空摘要', async () => {
+    libraryMock.readEnabledResumes.mockImplementation(() => {
+      throw new ResumeFileCorruptError('bad json')
+    })
+    registerResumeEditorFetchIpc()
+    await expect(callHandler('resume-library:enabled-summary')).resolves.toEqual({
+      count: 0,
+      aliases: [],
+      hasValid: false,
+      expectJob: ''
+    })
   })
 
   it('重复注册幂等，不抛「已注册」也不叠加', () => {
@@ -95,40 +177,81 @@ describe('fetch-resume-content 与窗口生命周期解耦', () => {
     }).not.toThrow()
     expect(state.handlers.has(FETCH)).toBe(true)
   })
+})
 
-  it('独立模式：registerResumeEditorIpc 顺带注册 fetch（没有 initIpc 也能读）', () => {
-    registerResumeEditorIpc(fakeWindow(), {})
-    expect(state.handlers.has(FETCH)).toBe(true)
+describe('简历库 CRUD 通道', () => {
+  it('list 读取整库', async () => {
+    libraryMock.readResumeFileSafe.mockReturnValue([defaultEntry])
+    registerResumeEditorIpc(fakeWindow() as never)
+    await expect(callHandler(LIST)).resolves.toEqual([defaultEntry])
   })
 
-  it('**编辑器窗口关闭后 fetch 仍在**（回归：再进「已读不回」页不能报无 handler）', () => {
-    const unregister = registerResumeEditorIpc(fakeWindow(), {})
+  it('save-entry 只写单条', async () => {
+    libraryMock.saveEntry.mockResolvedValue([defaultEntry])
+    registerResumeEditorIpc(fakeWindow() as never)
+    await callHandler(SAVE_ENTRY, null, defaultEntry)
+    expect(libraryMock.saveEntry).toHaveBeenCalledWith(defaultEntry)
+  })
+
+  it('save-entry / save-all / delete / rename / set-enabled 转发到库函数并广播更新', async () => {
+    const win = fakeWindow()
+    browserWindowMock.windows = [win]
+    libraryMock.saveEntry.mockResolvedValue([defaultEntry])
+    libraryMock.saveAll.mockResolvedValue([])
+    libraryMock.deleteResume.mockResolvedValue([])
+    libraryMock.renameResume.mockResolvedValue([])
+    libraryMock.setResumeEnabled.mockResolvedValue([])
+    registerResumeEditorIpc(win as never)
+    await callHandler(SAVE_ENTRY, null, defaultEntry)
+    await callHandler(SAVE_ALL, null, [defaultEntry])
+    await callHandler(DELETE, null, 'rs_1')
+    await callHandler('resume-library:rename', null, { id: 'rs_1', alias: '新别名' })
+    await callHandler('resume-library:set-enabled', null, { id: 'rs_1', enabled: false })
+    expect(libraryMock.saveEntry).toHaveBeenCalledWith(defaultEntry)
+    expect(libraryMock.saveAll).toHaveBeenCalledWith([defaultEntry])
+    expect(libraryMock.deleteResume).toHaveBeenCalledWith('rs_1')
+    expect(libraryMock.renameResume).toHaveBeenCalledWith('rs_1', '新别名')
+    expect(libraryMock.setResumeEnabled).toHaveBeenCalledWith('rs_1', false)
+    expect(
+      win.webContents.send.mock.calls.filter(([ch]) => ch === 'resume-library:updated')
+    ).toHaveLength(5)
+  })
+
+  it('unregister 摘除窗口级通道，但保留进程级读取通道', () => {
+    const unregister = registerResumeEditorIpc(fakeWindow() as never)
     unregister()
-    expect(state.handlers.has(SAVE)).toBe(false)
-    expect((state.listeners.get(CLOSE) ?? []).length).toBe(0)
+    expect(state.handlers.has(LIST)).toBe(false)
+    expect(state.handlers.has(SAVE_ENTRY)).toBe(false)
     expect(state.handlers.has(FETCH), 'fetch 是进程级通道，不应随窗口摘除').toBe(true)
-  })
-
-  it('便捷 unregisterResumeEditorIpc 同样保留 fetch', () => {
-    registerResumeEditorIpc(fakeWindow(), {})
-    unregisterResumeEditorIpc()
-    expect(state.handlers.has(SAVE)).toBe(false)
-    expect(state.handlers.has(FETCH)).toBe(true)
   })
 })
 
-describe('save-resume-content', () => {
-  it('保存写 config、回调 onSaved 并关窗', async () => {
+describe('未保存关闭守卫', () => {
+  it('窗口关闭时阻止并请求渲染层确认', () => {
     const win = fakeWindow()
-    const onSaved = vi.fn()
-    registerResumeEditorIpc(win, { onSaved })
+    registerResumeEditorIpc(win as never)
+    const event = { preventDefault: vi.fn() }
+    win.emit('close', event)
+    expect(event.preventDefault).toHaveBeenCalledOnce()
+    expect(win.webContents.send).toHaveBeenCalledWith(REQUEST_CLOSE)
+  })
 
-    await callHandler(SAVE, null, { expectJob: '前端工程师' })
+  it('确认关闭后不再拦截', async () => {
+    const win = fakeWindow()
+    registerResumeEditorIpc(win as never)
+    await callHandler(CONFIRM_CLOSE)
+    expect(win.close).toHaveBeenCalledOnce()
+    const event = { preventDefault: vi.fn() }
+    win.emit('close', event)
+    expect(event.preventDefault).not.toHaveBeenCalled()
+  })
 
-    expect(writeConfig).toHaveBeenCalledWith('resumes.json', [
-      expect.objectContaining({ name: '默认简历', content: { expectJob: '前端工程师' } })
-    ])
-    expect(onSaved).toHaveBeenCalledOnce()
-    expect((win as unknown as { close: () => void }).close).toHaveBeenCalledOnce()
+  it('渲染进程已销毁时直接放行', () => {
+    const win = fakeWindow()
+    win.webContents.isDestroyed.mockReturnValue(true)
+    registerResumeEditorIpc(win as never)
+    const event = { preventDefault: vi.fn() }
+    win.emit('close', event)
+    expect(event.preventDefault).not.toHaveBeenCalled()
   })
 })

@@ -84,6 +84,27 @@ describe('GET/PUT /api/config', () => {
     const res = await fetch(`http://127.0.0.1:${daemon.port}/api/config`)
     expect(res.status).toBe(401)
   })
+
+  it('超过 100KB 的大 body 可以写入（多份简历场景）', async () => {
+    const data = {
+      resumes: Array.from({ length: 20 }, () => ({ content: 'x'.repeat(8000) }))
+    }
+    const res = await api('/api/config/resumes.json', {
+      method: 'PUT',
+      body: JSON.stringify({ data })
+    })
+    expect(res.status).toBe(200)
+    const got = await (await api('/api/config/resumes.json')).json()
+    expect(got.data.resumes).toHaveLength(20)
+  })
+
+  it('非法 JSON body → 400', async () => {
+    const res = await api('/api/config/llm.json', {
+      method: 'PUT',
+      body: '{"data": '
+    })
+    expect(res.status).toBe(400)
+  })
 })
 
 describe('写操作广播 config-updated', () => {

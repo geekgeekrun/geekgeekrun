@@ -24,12 +24,18 @@ export function buildFilterConditionSnapshot(input) {
   const llmPrompt =
     typeof input.jobFilterLlmPrompt === 'string' ? input.jobFilterLlmPrompt.trim() : ''
   const matchType = input.jobFilterMatchType === 'ai' ? 'ai' : 'regex'
+  const useResume = input.jobFilterUseResume === true
+  const resumeHash =
+    typeof input.jobFilterResumeHash === 'string' ? input.jobFilterResumeHash : ''
   return {
-    schemaVersion: 3,
+    schemaVersion: 4,
     llmFilter: {
       matchType,
       enabled: matchType === 'ai' && llmPrompt.length > 0,
-      prompt: llmPrompt
+      prompt: llmPrompt,
+      useResume,
+      // 只记录摘要，不写简历正文
+      resumeHash
     },
     sources: (input.normalizedJobSource ?? []).map((it) => ({ ...it })),
     jobDetail: {

@@ -55,12 +55,14 @@ describe('buildFilterConditionSnapshot', () => {
 
   it('包含所有会参与筛选的字段，且不含易变值', () => {
     const snapshot = buildFilterConditionSnapshot(baseInput)
-    expect(snapshot.schemaVersion).toBe(3)
+    expect(snapshot.schemaVersion).toBe(4)
     expect(snapshot).not.toHaveProperty('fieldsForUseCommonConfig')
     expect(snapshot.llmFilter).toEqual({
       matchType: 'ai',
       enabled: true,
-      prompt: '只看北京的前端'
+      prompt: '只看北京的前端',
+      useResume: false,
+      resumeHash: ''
     })
     expect(snapshot.sources).toEqual([{ type: 'recommend' }])
     expect(snapshot.jobDetail).toMatchObject({
@@ -82,6 +84,33 @@ describe('buildFilterConditionSnapshot', () => {
     expect(snapshot.combine).toMatchObject({ type: 1, skipEmpty: true })
     // 易变值不应出现
     expect(JSON.stringify(snapshot)).not.toMatch(/capturedAt|timestamp|Date\(/)
+  })
+
+  it('使用简历时记录开关与哈希，不写简历正文', () => {
+    const snapshot = buildFilterConditionSnapshot({
+      ...baseInput,
+      jobFilterUseResume: true,
+      jobFilterResumeHash: 'hash-of-resume'
+    })
+    expect(snapshot.llmFilter).toMatchObject({
+      useResume: true,
+      resumeHash: 'hash-of-resume'
+    })
+    expect(JSON.stringify(snapshot)).not.toContain('张三')
+  })
+
+  it('简历哈希变化产生不同快照', () => {
+    const withA = buildFilterConditionSnapshot({
+      ...baseInput,
+      jobFilterUseResume: true,
+      jobFilterResumeHash: 'a'
+    })
+    const withB = buildFilterConditionSnapshot({
+      ...baseInput,
+      jobFilterUseResume: true,
+      jobFilterResumeHash: 'b'
+    })
+    expect(JSON.stringify(withA)).not.toEqual(JSON.stringify(withB))
   })
 
   it('regex 模式下即使 Prompt 有内容也不启用 AI', () => {
