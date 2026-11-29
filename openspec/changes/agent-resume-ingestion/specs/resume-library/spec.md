@@ -45,3 +45,22 @@ daemon SHALL 提供 `POST /api/resumes` 与 MCP 写类工具 `import_resumes`，
 
 - **WHEN** 历史与新增简历合计超过 20 条
 - **THEN** 接口拒绝写入并提示先删除简历
+
+### Requirement: 无有效简历时的降级
+
+AI 匹配前如果 `jobFilterUseResume=true` 但没有任何有效启用简历，系统 SHALL 继续运行，只是本次不携带简历（prompt-only），MUST NOT 因此终止任务。
+
+- 无效（缺少第一条工作经历公司名或第一条项目经历项目名）与停用的简历 MUST NOT 进入 LLM 投影。
+- `jobFilterUseResume` 的配置值 MUST NOT 被自动改写；用户补全简历后下一次运行自然恢复。
+- 有本地 shell / GUI 时 SHOULD 明确提示「本次不会使用简历匹配」。
+
+#### Scenario: 勾选但无有效简历
+
+- **WHEN** AI 匹配的 Prompt 非空，`jobFilterUseResume=true`，但启用简历都无效或为空
+- **THEN** 任务继续运行，LLM 投影中不包含任何简历
+- **AND** 不会以 `LLM_UNAVAILABLE` 终止
+
+#### Scenario: 部分启用简历有效
+
+- **WHEN** 启用的简历中只有部分有效
+- **THEN** LLM 投影只包含有效的那部分，无效简历被忽略

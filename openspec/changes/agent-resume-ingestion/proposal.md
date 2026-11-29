@@ -14,6 +14,7 @@
   - 其余历史简历停用但保留（用户仍可在简历维护里手动重新启用）。
 - MCP 新增写类工具 `import_resumes`，一次接收本次用户上传并分别解析出的全部简历。
 - Skill 增加「由 Agent 解析用户提供的简历」流程：分别解析、一次 `import_resumes`、再打开 `jobFilterUseResume`；明确不读取 `resumes.json`、不复述联系方式。
+- 勾选使用简历但没有有效简历时，不再终止任务：继续运行，只是本次不携带简历；`jobFilterUseResume` 不改写，补全简历后下次自然生效。
 - 补齐 daemon/MCP 单测与 Skill 内容。
 
 ## Capabilities

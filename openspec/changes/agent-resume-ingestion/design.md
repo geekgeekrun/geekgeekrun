@@ -50,7 +50,16 @@ AI 匹配当前会把所有 `enabled !== false` 的简历拼在一起，按「�
 
 写入后广播 `config-updated`（`name: "resumes.json"`）。UI 目前没有消费该事件，但 AI 匹配 worker 每次运行都会重新读盘；简历维护窗口打开时也会重新读取，因此不阻塞主流程。
 
-### D5：Agent 解析 schema 与应用导入一致
+### D5：无有效简历时降级为不带简历匹配
+
+`jobFilterUseResume=true` 但没有任何有效启用简历时，不再当成配置错误终止任务：
+
+- worker 预检只输出警告，继续运行；LLM 投影为空，等同于 prompt-only 匹配。
+- `formatResumesForLlm` 在生成投影时过滤掉停用和无效简历（有效性：第一条工作经历公司名 + 第一条项目经历项目名）。
+- 不自动改写 `jobFilterUseResume`；用户补全简历后，下一次运行自然恢复使用简历。
+- 这样直接运行脚本/headless 时不会被一个暂时无效的选项挡住，同时不会把无效简历送进模型。
+
+### D6：Agent 解析 schema 与应用导入一致
 
 Skill 直接给出 `resume-import.mjs` 的输出结构（姓名、期望、经历、教育等）；Agent 只依据用户提供的原文解析，缺失留空，不编造。多份文件分别解析；只有用户明确说属于同一份简历时才合并。
 

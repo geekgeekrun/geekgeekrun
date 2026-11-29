@@ -158,7 +158,16 @@ feature 后简历是**简历库**：入口在「全局设置 → 简历维护」
 - 多份启用简历视为同一候选人的不同版本，任意一份匹配即可；关闭的简历不参与，也不参与「是否有可用简历」判定。
 - 对应 `boss.json` 字段：`jobFilterUseResume: true`，仅在 `jobFilterMatchType: "ai"` 时生效；默认 `false`。
 - 用户要用简历时：先请用户到「全局设置 → 简历维护」新增/导入并**启用至少一份**；用户确认后再把 `jobFilterUseResume` 设为 `true`（可与 AI 匹配 Prompt 一起直接写 `boss.json`）。
-- 没有启用简历时不要设 `true`：应用在保存/运行前会弹窗要求「去维护简历 / 取消 / 继续但不使用简历」。不要绕过这个提示，也不要替用户读简历内容。
+- **有效简历的最低要求**：应用只把「第一条工作经历的公司名 + 第一条项目经历的项目名」都非空的简历视为有效。
+  解析结果缺这两项时，先让用户补充或说明会被判定为无效。
+- **没有有效简历时不会阻断开聊**：即使 `jobFilterUseResume: true`，只要没有有效启用简历，
+  本次运行会自动按「不带简历」匹配（prompt-only）继续，不会因为简历无效而终止。
+  不要把它当作有效简历配置；用户补全简历后，下次运行会自然恢复使用简历。
+- **启动任务前检查**：如果 `jobFilterMatchType: "ai"`、`jobFilterLlmPrompt` 非空且 `jobFilterUseResume: true`：
+  - 本次会话里已经成功 `import_resumes` 过，且导入的简历满足上面的有效性要求 → 可以继续；
+  - 没有有效简历时，先告诉用户「这次不会使用简历匹配，会继续开聊」；用户可以现在上传/维护简历，或直接继续；
+  - 不需要为了继续而把 `jobFilterUseResume` 改成 `false`，也不要去读 `resumes.json` 检查正文。
+  - `jobFilterMatchType` 不是 `ai` 或 Prompt 为空时，简历不参与匹配，上述检查不适用。
 - **凭据边界**：`config/resumes.json` 是简历正文，Agent MUST NOT 读取、打印或转发；只能通过界面引导用户维护。
 
 ### 由 Agent 解析用户提供的简历

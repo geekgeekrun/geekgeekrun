@@ -16,7 +16,12 @@
 - [x] 3.1 `skills/geekgeekrun/SKILL.md` 增加「由 Agent 解析用户提供的简历」：分别解析、一次 `import_resumes`、命中已有直接启用、历史停用、再设 `jobFilterUseResume`；不读取/复述简历正文与联系方式；旧版无工具时引导应用内导入。
 - [x] 3.2 重新生成 `bundled-content.mjs`。
 
-## 4. 验收
+## 4. 无有效简历时的降级
 
-- [x] 4.1 相关单测、`openspec validate --strict`、typecheck 棘轮通过。
-  - 全量单测 248 个文件 / 2604 条通过；`openspec validate agent-resume-ingestion --strict`、`pnpm verify`、typecheck 棘轮 94/94 通过。
+- [x] 4.1 AI 匹配勾选使用简历但没有有效启用简历时，不再终止任务；继续运行但 LLM 投影不包含简历；`jobFilterUseResume` 不改写。
+- [x] 4.2 `formatResumesForLlm` 只输出启用且有效的简历（第一条工作经历公司名 + 第一条项目经历项目名）；补单测。
+- [x] 4.3 Skill 更新为「告诉用户本次不使用简历，继续开聊」，不再写“预检终止”。
+
+## 5. 验收
+
+- [ ] 5.1 相关单测、`openspec validate --strict`、typecheck 棘轮通过。
