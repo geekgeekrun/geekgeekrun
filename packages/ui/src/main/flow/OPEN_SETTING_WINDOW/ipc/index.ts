@@ -51,8 +51,6 @@ import { buildBossConfigFromPayload } from '../../../features/boss-config-from-u
 import {
   clearSimulationRunState,
   isMockPreviewSupported,
-  isSimulationWorkerRunning,
-  notifySimulationWorkerExited,
   openMockPreviewWindow,
   startMockSimulation,
   updateMockPreviewConfig
@@ -86,14 +84,9 @@ export default function initIpc() {
     // 真正启动了真实开聊：这次运行与模拟运行无关，清掉可能残留的模拟运行状态。
     // 已有同名任务在跑时不能清——那个任务可能正是模拟运行。
     if (!isAlreadyRunning) clearSimulationRunState()
-    daemonEE.on('message', function handler(message) {
-      if (message.workerId !== mode) {
-        return
-      }
-      if (message.type === 'worker-exited') {
-        mainWindow?.webContents.send('worker-exited', message)
-      }
-    })
+    // worker-exited 不再在这里逐次注册转发（每点一次运行就多一个永不移除的
+    // daemonEE 监听）：由 mainWindow 的全局转发统一送达渲染层，界面启动与
+    // Agent 启动的任务走同一条路。
     return { runRecordId, isAlreadyRunning: !!isAlreadyRunning }
   })
 
@@ -108,21 +101,10 @@ export default function initIpc() {
   })
 
   ipcMain.handle('simulate-geek-auto-start-chat-with-boss', async (_ev, payload) => {
-    const mode = 'geekAutoStartWithBossMain'
     const { runRecordId, isAlreadyRunning } = await startMockSimulation(JSON.parse(payload))
-    daemonEE.on('message', function handler(message) {
-      if (message.workerId !== mode) {
-        return
-      }
-      if (message.type === 'worker-exited') {
-        // 真实开聊与模拟运行共用同一个 workerId，只有这里知道退出的是不是
-        // 模拟运行。先把结论带上再清状态，否则渲染层会把真实运行的结束也
-        // 当成「模拟运行结束」来提示。
-        const isSimulation = isSimulationWorkerRunning()
-        notifySimulationWorkerExited(message)
-        mainWindow?.webContents.send('worker-exited', { ...message, isSimulation })
-      }
-    })
+    // 模拟运行与真实开聊共用同一个 workerId，只有主进程知道这次是哪一种。
+    // 这个判定已统一挪到 mainWindow 的全局 worker-exited 转发里（见
+    // `isSimulationWorkerRunning()`），这里不再单独注册转发。
     return { runRecordId, isAlreadyRunning: !!isAlreadyRunning }
   })
 
@@ -132,14 +114,6 @@ export default function initIpc() {
     // 已有同名任务在跑时 runCommon **什么也不启动**就返回，而界面照旧弹出
     // 「正在运行中」的遮罩、步骤停在第一步——用户看到的是「点了没反应」。
     const { runRecordId, isAlreadyRunning } = await runCommon({ mode })
-    daemonEE.on('message', function handler(message) {
-      if (message.workerId !== mode) {
-        return
-      }
-      if (message.type === 'worker-exited') {
-        mainWindow?.webContents.send('worker-exited', message)
-      }
-    })
     return { runRecordId, isAlreadyRunning: !!isAlreadyRunning }
   })
 

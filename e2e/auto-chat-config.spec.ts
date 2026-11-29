@@ -7,7 +7,8 @@ import {
   createIsolatedRuntimeDir,
   launchApp,
   closeApp,
-  findWindow
+  findWindow,
+  waitForDaemonReady
 } from './fixtures/electron-app'
 
 /**
@@ -118,6 +119,45 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     } catch {
       // 后台进程可能短暂占用
     }
+  })
+
+  test('外部（Agent / MCP）启动的任务：配置页接管弹出运行遮罩，结束后呈现终态', async () => {
+    await launchWithBoss()
+    const daemon = await waitForDaemonReady(runtimeDir)
+
+    // 用一个「只会挂住」的假 worker 冒充自动开聊：本用例只验证界面链路，
+    // 不触发 BOSS 站内交互、也不启动真实浏览器。
+    const startRes = await fetch(`${daemon.endpoint}/api/tasks`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${daemon.token}`
+      },
+      body: JSON.stringify({
+        workerId: 'geekAutoStartWithBossMain',
+        command: process.execPath,
+        args: ['-e', 'setInterval(() => {}, 1000)'],
+        env: {}
+      })
+    })
+    expect(startRes.status).toBe(202)
+
+    // 不是本页点「开始」启动的，也要在 2 秒一次的任务轮询里被接管
+    await expect(page.locator('.el-overlay.running-overlay__modal')).toBeVisible({
+      timeout: 15_000
+    })
+    await expect(page.getByRole('button', { name: '结束任务' })).toBeVisible()
+
+    // 外部结束任务后，界面应收到 worker-exited 并切到终态（不是永远「运行中」）
+    const stopRes = await fetch(
+      `${daemon.endpoint}/api/tasks/geekAutoStartWithBossMain/stop`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${daemon.token}` }
+      }
+    )
+    expect(stopRes.status).toBe(200)
+    await expect(page.getByRole('button', { name: '关闭' })).toBeVisible({ timeout: 15_000 })
   })
 
   test('渲染 + 点击“仅保存配置”写回 boss.json', async () => {

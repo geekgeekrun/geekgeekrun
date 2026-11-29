@@ -366,6 +366,10 @@ import { QuestionFilled } from '@element-plus/icons-vue'
 import RunningOverlay from '@renderer/features/RunningOverlay/index.vue'
 import { DEFAULT_CONSTANT_OPEN_CONTENT_SEGS } from '../../../../common/constant'
 import { useTaskManagerStore } from '@renderer/store'
+import {
+  useRunningTaskAdoption,
+  type RunningOverlayExposed
+} from '@renderer/hooks/useRunningTaskAdoption'
 const gtagRenderer = (name, params?: object) => {
   return baseGtagRenderer(name, {
     scene: 'rnrr-config',
@@ -605,24 +609,20 @@ async function checkIsCanRun() {
 
   return true
 }
-const runRecordId = ref(null)
-const runningOverlayRef = ref(null)
+const runRecordId = ref<number | null>(null)
+const runningOverlayRef = ref<RunningOverlayExposed | null>(null)
 const taskManagerStore = useTaskManagerStore()
 const CURRENT_WORKER_ID = 'readNoReplyAutoReminderMain'
+// 接管不是本页启动的运行中任务（MCP / 定时任务 / 另一个窗口）。
+useRunningTaskAdoption({
+  workerId: CURRENT_WORKER_ID,
+  runRecordId,
+  overlayRef: runningOverlayRef
+})
 
 onMounted(async () => {
+  // 运行浮层的接管由 useRunningTaskAdoption 负责，这里只触发一次即时刷新。
   await taskManagerStore.getRunningTasks()
-  const existingWorker = taskManagerStore.runningTasks?.find(
-    (it) => it.workerId === CURRENT_WORKER_ID
-  )
-  if (existingWorker) {
-    runRecordId.value = existingWorker.runtimeStorage?.stepStatusMapByStepId
-      ? Object.values(existingWorker.runtimeStorage.stepStatusMapByStepId)[0]?.runRecordId
-      : null
-    if (runRecordId.value) {
-      runningOverlayRef.value?.show()
-    }
-  }
 })
 
 const handleSubmit = async () => {

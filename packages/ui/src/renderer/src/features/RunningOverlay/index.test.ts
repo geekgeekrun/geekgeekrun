@@ -152,6 +152,22 @@ describe('RunningOverlay', () => {
     expect(wrapper.text()).not.toContain('✅')
   })
 
+  it('worker 侧字符串形式的 runRecordId（minimist 的产物）仍能匹配数字 prop', async () => {
+    const wrapper = mountOverlay()
+    ipcHandlers['worker-to-gui-message'](
+      {},
+      {
+        data: {
+          type: 'prerequisite-step-by-step-check',
+          runRecordId: '1',
+          step: { id: 'worker-launch', status: 'fulfilled' }
+        }
+      }
+    )
+    await wrapper.vm.$nextTick()
+    expect(wrapper.text()).toContain('✅')
+  })
+
   it('worker 异常退出(非 NORMAL 码)时运行步骤显示 ⛔️', async () => {
     const wrapper = mountOverlay()
     ipcHandlers['worker-exited']({}, { workerId: 'w1', code: 85 })
@@ -170,6 +186,14 @@ describe('RunningOverlay', () => {
   it('workerId 不匹配的退出事件被忽略', async () => {
     const wrapper = mountOverlay()
     ipcHandlers['worker-exited']({}, { workerId: 'other', code: 85 })
+    await wrapper.vm.$nextTick()
+    expect(wrapper.text()).not.toContain('⛔️')
+    expect(wrapper.text()).not.toContain('✅')
+  })
+
+  it('restarting=true 的退出不是终态：不把运行步骤标成已退出', async () => {
+    const wrapper = mountOverlay()
+    ipcHandlers['worker-exited']({}, { workerId: 'w1', code: 85, restarting: true })
     await wrapper.vm.$nextTick()
     expect(wrapper.text()).not.toContain('⛔️')
     expect(wrapper.text()).not.toContain('✅')

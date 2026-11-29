@@ -198,8 +198,27 @@ watch(
 )
 
 const { ipcRenderer } = electron
+/**
+ * 比较两边的 runRecordId。
+ *
+ * worker 侧的值来自 `minimist`，是字符串（"7"）；界面侧可能是数字（7）
+ * 或 null。直接 `!==` 会让所有实时步骤消息都被误判成「别的运行」而丢弃，
+ * 此前只是靠 2 秒一次的快照轮询把进度补回来，才没被发现。
+ */
+function isSameRunRecord(a: unknown, b: unknown): boolean {
+  const normalize = (value: unknown) => {
+    if (value === null || value === undefined || value === '') return null
+    const num = Number(value)
+    return Number.isFinite(num) ? num : null
+  }
+  return normalize(a) === normalize(b)
+}
+
 function messageHandler(ev, { data }) {
-  if (data.type !== 'prerequisite-step-by-step-check' || data.runRecordId !== props.runRecordId) {
+  if (
+    data.type !== 'prerequisite-step-by-step-check' ||
+    !isSameRunRecord(data.runRecordId, props.runRecordId)
+  ) {
     return
   }
   const { id: stepId, status: stepStatus } = data.step
@@ -238,11 +257,16 @@ defineExpose({
   hide
 })
 ipcRenderer.on('worker-exited', (ev, payload) => {
-  const { workerId, code, reason } = payload
+  const { workerId, code, reason, restarting } = payload
   if (
     workerId !== props.workerId
     // || runRecordId !== props.runRecordId
   ) {
+    return
+  }
+  // 守护进程会立刻把这个 worker 重新拉起来（崩溃重启）：这次退出不是终态，
+  // 遮罩不该变成「程序已异常退出」。重新注册后 taskId 会变，界面会重新接管。
+  if (restarting) {
     return
   }
   const isNormalExit = isNormalWorkerExit({ code, reason })

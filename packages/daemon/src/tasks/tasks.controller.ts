@@ -5,6 +5,7 @@ import {
   HttpCode,
   HttpException,
   HttpStatus,
+  Logger,
   Param,
   Post
 } from '@nestjs/common'
@@ -14,9 +15,13 @@ import {
   WorkerLaunchUnavailableError,
   resolveKnownWorkerLaunch
 } from './known-worker.js'
+import { getDataSource } from '../data/data-source.js'
+import { saveAndGetCurrentRunRecord } from '../data/queries.js'
 
 @Controller('api/tasks')
 export class TasksController {
+  private readonly logger = new Logger(TasksController.name)
+
   constructor(private readonly taskManager: TaskManagerService) {}
 
   /** 启动一个 worker 任务 */
@@ -51,7 +56,7 @@ export class TasksController {
    */
   @Post('known')
   @HttpCode(HttpStatus.ACCEPTED)
-  startKnownTask(
+  async startKnownTask(
     @Body() body: { workerId?: string; owner?: string; persistent?: boolean }
   ) {
     if (!body || typeof body.workerId !== 'string' || body.workerId.length === 0) {
@@ -71,14 +76,39 @@ export class TasksController {
       throw err
     }
 
+    // 与界面链路（run-common.ts）对齐：一次运行必须带 `--run-record-id`。
+    //
+    // 此前这条路径只拼出 `[...entryArgs, --mode]`，worker 里的 `runRecordId` 恒为
+    // null：前置步骤消息带出去的 runRecordId 也是 null，界面据此恢复不出运行态
+    // （重新挂载后运行遮罩不再出现），开聊记录也全部落到 0 号运行记录上。
+    // 任务已在运行时不能再建记录——否则 Agent 每次重复 start_task 都会留下一条
+    // 空运行记录。
+    const args = this.taskManager.getTask(body.workerId)
+      ? launch.args
+      : [...launch.args, `--run-record-id=${(await this.createRunRecordId()) ?? 0}`]
+
     return this.taskManager.startTask({
       workerId: body.workerId,
       command: launch.command,
-      args: launch.args,
+      args,
       env: launch.env,
       owner: body.owner,
       persistent: body.persistent ?? false
     })
+  }
+
+  /** 新建一条运行记录；失败时返回 null（任务照常启动，只是不带运行记录）。 */
+  private async createRunRecordId(): Promise<number | null> {
+    try {
+      const record = await saveAndGetCurrentRunRecord(await getDataSource())
+      const id = Number(record?.id)
+      return Number.isInteger(id) && id > 0 ? id : null
+    } catch (err) {
+      this.logger.warn(
+        `创建运行记录失败，本次任务将不带运行记录：${err instanceof Error ? err.message : String(err)}`
+      )
+      return null
+    }
   }
 
   /** 停止一个运行中的 worker */
