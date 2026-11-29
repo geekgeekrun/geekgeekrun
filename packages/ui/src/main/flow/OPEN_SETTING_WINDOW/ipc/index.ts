@@ -21,6 +21,7 @@ import { WriteStream } from 'node:fs'
 import { hasOwn } from '@vue/shared'
 import { createLlmConfigWindow, llmConfigWindow } from '../../../window/llmConfigWindow'
 import { createResumeEditorWindow, resumeEditorWindow } from '../../../window/resumeEditorWindow'
+import { registerResumeEditorFetchIpc } from '../../../features/resumeEditor/ipc'
 import { getValidTemplate } from '../../READ_NO_REPLY_AUTO_REMINDER_MAIN/boss-operation'
 import {
   defaultPromptMap,
@@ -361,9 +362,13 @@ export default function initIpc() {
     return defer.promise
   })
 
+  // 「已读不回」页挂载时就要读简历，此时编辑器窗口可能从未打开过。
+  // 该通道必须与窗口生命周期解耦，在设置窗口启动注册阶段就挂上。
+  registerResumeEditorFetchIpc()
+
   ipcMain.handle('resume-edit', async () => {
-    // save-resume-content / fetch-resume-content / close-resume-editor
-    // 由 createResumeEditorWindow 内部幂等注册。
+    // save-resume-content / close-resume-editor 由 createResumeEditorWindow 内部幂等注册；
+    // fetch-resume-content 已在上面按进程级通道注册。
     const defer = Promise.withResolvers()
     let saved = false
     createResumeEditorWindow({

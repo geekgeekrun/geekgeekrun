@@ -102,6 +102,20 @@ test.describe('已读不回提醒器配置页（非 BOSS）', () => {
     }
   })
 
+  test('进入页面即回显简历期望职位（无需先打开简历编辑器）', async () => {
+    // 回归：fetch-resume-content 曾只在简历编辑器窗口创建时注册，
+    // 从未打开过编辑器的用户进入本页会抛 "No handler registered for 'fetch-resume-content'"。
+    await launch(
+      { rechatContentSource: 2 },
+      { expectJobTypeRegExpStr: '^(?:前端工程师)$' },
+      { 'resumes.json': [{ name: '默认简历', content: { expectJob: '前端工程师' } }] }
+    )
+
+    await expect(page.getByText('当前简历中填写的期望职位：前端工程师')).toBeVisible({
+      timeout: 10_000
+    })
+  })
+
   test('渲染 + 跟进间隔字段回显', async () => {
     await launch({ throttleIntervalMinutes: 15 })
     await expect(page.getByText('跟进间隔（分钟）')).toBeVisible()

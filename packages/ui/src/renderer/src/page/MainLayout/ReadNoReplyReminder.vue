@@ -442,9 +442,12 @@ onUnmounted(() => {
 
 const resumeContent = ref(null)
 async function fetchResumeContent() {
-  await electron.ipcRenderer.invoke('fetch-resume-content').then((res) => {
-    resumeContent.value = res
-  })
+  try {
+    resumeContent.value = await electron.ipcRenderer.invoke('fetch-resume-content')
+  } catch (err) {
+    // 通道不可用时保持空态（页面显示「-」），不要把 rejection 抛到控制台。
+    console.log(err)
+  }
 }
 
 fetchResumeContent()
