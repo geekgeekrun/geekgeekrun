@@ -77,3 +77,10 @@
 - [x] 9.2 测试：带 BOM 的配置可正常升级/删除并保留其它条目；E2E 用带 BOM 的 Trae CN 配置跑升级与删除。
 - [x] 9.3 验收：相关单测、`build:unpack` + 目标 E2E、重打并安装安装包。
   - install 单测 13 条通过；目标 E2E 用带 BOM 的 Trae CN 配置跑升级/删除通过；安装包已重打并安装，针对已安装 exe 的同一 E2E 通过。
+
+## 10. Skill 指引：职位来源与组合条件（新增）
+
+- [x] 10.1 更新 `skills/geekgeekrun/SKILL.md`：允许直接改 boss.json；来源顺序 expect → search → recommend 并生成搜索关键词；筛选优先固定组合条件，字段全可选、第一条空条件；补 code 映射与写回前读完整文件的约束。
+- [x] 10.2 本次只更新 Skill 内容、版本号暂保持 1.0.0（由维护者手动升版），重新生成 `bundled-content.mjs`。
+- [x] 10.3 更新受版本影响的单测/E2E，跑相关验证并重打安装包。
+  - 相关单测 66 条通过；4 条 Skill 安装管理 E2E 在 `build:unpack` 与已安装 exe 上均通过（写入版本 1.0.0）。

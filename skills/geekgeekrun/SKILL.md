@@ -47,9 +47,12 @@ metadata:
 
 - **不要读取** `boss-cookies.json`、其它 cookie / localStorage 文件，以及 `config/resumes.json`。
   登录是否有效，让用户在应用里确认。`storage/last-used-browser-record` 只用于判断浏览器，不属于凭据。
-- **`boss.json` 允许改，但只能经 `configure_filters`**（没有 MCP 时用 `POST /api/filters/configure`）：
-  由守护进程按应用同一套逻辑生成/写入并广播。**不要**自己拼字段，也**不要**用 `update_config`
-  整份覆盖 `boss.json`。
+- **`boss.json` 允许改**：职位来源列表、固定组合条件、求职期望等字段可以直接读改写
+  （本地文件，或 MCP `update_config`）。写之前先读完整文件，只改目标字段、其余原样保留；
+  `boss.json` 不含凭据，可以读。
+- **职位名称/类型/描述正则与 AI 筛选 Prompt** 优先用 `configure_filters`（它走应用同款生成器与字段规范化）；
+  确有需要也可直接写 `expectJobNameRegExpStr` / `expectJobTypeRegExpStr` / `expectJobDescRegExpStr` /
+  `jobFilterLlmPrompt`，但必须符合配置页语义，见下面「把用户的话写成筛选条件」。
 
 ## 开始求职前：两项检查（必须按顺序做完）
 
@@ -130,8 +133,9 @@ AI 匹配的价值是**理解职位描述的整体含义**。一旦把条件写�
      使用规则同「启动任务的唯一正确方式」。
    - `regex` 模式的返回值带 `fields` 与 `errors`：把关键字段和 errors 转述给用户确认；
      返回 409 / `LLM_CONFIG_MISSING` → 回到第 2 步。
-   - **旧版本应用没有这个端点（404）或工具列表里没有 `configure_filters`**：说明当前版本不支持
-     自动写入，改为引导用户在应用「筛选条件」页填写；**不要**自己写 `boss.json`。
+   - **旧版本应用没有这个端点（404）或工具列表里没有 `configure_filters`**：不要手写正则/Prompt，
+     改为引导用户在应用「筛选条件」页填写。职位来源与固定组合条件仍按下面「职位来源与固定组合条件」
+     直接改 `boss.json`（这两块不依赖该端点）。
 4. 写完后重新调用 `get_startup_state`，确认 `filters.configured` 为 `true`、`filters.matchType`
    与用户选择一致，再开始任务。
 5. 读不到 `llmConfigured`（旧版本没有该字段）时：需要生成/AI 匹配就先打开
@@ -141,8 +145,97 @@ AI 匹配的价值是**理解职位描述的整体含义**。一旦把条件写�
 
 - 空条件在本地匹配里**不产生限制**，所以「随便投」= 不做额外筛选，按当前配置直接跑。
 - 既没有 `get_startup_state`、也没有本地 shell 时，读不到 `boss.json`（`get_config` 只返回文件名与修改时间）。这种情况直接问用户「是否已在应用里配置过筛选条件」，并请用户去应用里确认——**不要假装验证过**。
-- 筛选条件只经 `configure_filters` 写入（它由守护进程调用应用同款生成器，并处理 `boss.json` 的字段形状）；**不要**用 `update_config` 整份覆盖 `boss.json`。
+- 正则/AI 筛选规则优先经 `configure_filters` 写入（它由守护进程调用应用同款生成器，并处理 `boss.json` 的字段形状）；职位来源、求职期望与固定组合条件见下一节，可直接改 `boss.json`。
 - 已配置时：用一两句话复述当前条件（城市/薪资/方向），让用户确认后开始。
+
+## 职位来源与固定组合条件（直接改 boss.json）
+
+对应界面的两块：
+
+- **「你想投递BOSS直聘上哪些列表里的职位？」** → `jobSourceList`
+- **「你希望BOSS直聘为你筛选出什么样的职位？」** → `combineRecommendJobFilterType` + `staticCombineRecommendJobFilterConditions`
+
+这两块允许直接改 `<运行时目录>\config\boss.json`（设置了 `GEEKGEEKRUN_HOME` 时以它为准），
+不需要经过 `configure_filters`。
+
+### 读写方式
+
+- **本地有 shell**：读取完整 `boss.json`，只改目标字段，整份写回。
+- **有 MCP**：`update_config { name: "boss.json", data: <完整对象> }`。它的语义是**整份覆盖**，
+  所以必须先拿到完整内容；拿不到就不要盲写（会把其它字段清空），改为让用户去界面配置。
+- 写入时保留未知字段与用户手写的来源条目，不要只写一个最小 JSON。
+
+### 求职期望（expect 来源使用）
+
+用户明确给出期望时，同步这些字段，让「根据设置的求职期望推荐的职位」有内容：
+
+- 城市：`expectCityList`，字符串数组，用界面城市名（`深圳`，不是 `深圳市`）。
+- 经验：`expectWorkExpList`，字符串数组，如 `["3-5年"]`。
+- 月薪 K：`expectSalaryTypeList: [1]`、`expectSalaryLow: 20`、`expectSalaryHigh: 50`、
+  `expectSalaryCalculateWay: 1`。
+- 其它薪资口径（年包/元月/周/日/时）字段较多，不确定时保留原值，让用户在界面确认。
+
+### 职位来源 jobSourceList
+
+数组顺序就是界面顺序。默认建议：
+
+| 顺序 | type | 默认 | 说明 |
+|---|---|---|---|
+| 1 | `expect` | 启用 | 根据求职期望推荐 |
+| 2 | `search` | 启用 | 通过搜索找到的职位；按用户的期望职位/技术栈/方向生成 3-8 个不重复关键词 |
+| 3 | `recommend` | 按用户意愿 | 推荐列表；用户没特别要求时可保持原值 |
+
+```json
+"jobSourceList": [
+  { "type": "expect", "enabled": true },
+  {
+    "type": "search",
+    "enabled": true,
+    "children": [
+      { "type": "search-kw", "enabled": true, "keyword": "前端" },
+      { "type": "search-kw", "enabled": true, "keyword": "React" }
+    ]
+  },
+  { "type": "recommend", "enabled": false }
+]
+```
+
+- `search` 启用时至少一个 `keyword` 非空且启用；空关键词会被界面判为无效。
+- 关键词来自用户期望，不要用泛词凑数；不要重复。
+- 允许根据实际投递/开聊效果调整顺序（例如搜索来源明显更好时前置），但要向用户说明依据；
+  没有数据不要臆测。
+- 保留其它未识别条目与字段。
+
+### 固定组合条件
+
+优先 `combineRecommendJobFilterType: 2`（使用固定组合条件进行遍历）；
+只有用户明确要自由组合时才用 `1`。
+
+`staticCombineRecommendJobFilterConditions` 是数组，每项所有字段都可选：
+
+```json
+"combineRecommendJobFilterType": 2,
+"staticCombineRecommendJobFilterConditions": [
+  {},
+  { "city": "深圳", "salary": 406, "experience": 104, "degree": 203 }
+]
+```
+
+- **默认第一条放 `{}` 空条件**（不额外限制），除非你判断这份配置下已经没有职位可以被推荐。
+- 不要写 `cityList` / `salaryList` 这类数组——那是自由组合 `anyCombineRecommendJobFilter` 的形状。
+- 城市用界面城市名；其余用 code：
+  - 薪资 `salary`：402=3K以下，403=3-5K，404=5-10K，405=10-20K，406=20-50K，407=50K以上
+  - 经验 `experience`：101=经验不限，102=应届生，103=1年以内，104=1-3年，105=3-5年，106=5-10年，107=10年以上
+  - 学历 `degree`：202=大专，203=本科，204=硕士，205=博士，206=高中，208=中专/中技，209=初中及以下
+  - 规模 `scale`：301=0-20人，302=20-99人，303=100-499人，304=500-999人，305=1000-9999人，306=10000人以上
+- 行业 `industry` 需要 BOSS 行业 code；不确定就省略，不要猜。
+- 相同条件只保留第一次出现；运行时按第一次的顺序遍历。
+- `isSkipEmptyConditionForCombineRecommendJobFilter` 只用于自由组合，固定组合下保持原值即可。
+
+### 写回后确认
+
+- 用一两句话向用户复述：来源顺序、启用了哪些搜索关键词、固定组合条件列表。
+- 重新调用 `get_startup_state`，确认 `filters.configured` 与预期一致；只改了来源时也要说明当前筛选状态。
 
 ## 交互模式：先查后动 + 轮询
 

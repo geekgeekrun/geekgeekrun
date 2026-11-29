@@ -207,6 +207,21 @@ Skill 目录不存在且不在安装中的行 MUST NOT 显示该操作。
 - **WHEN** 某工具下没有 `skills` 目录且不在安装中
 - **THEN** 操作列不显示「打开Skill目录」
 
+### Requirement: Skill 的职位来源与组合条件指引
+
+`skills/geekgeekrun/SKILL.md` SHALL 指导 Agent 直接修改 `boss.json` 的职位来源与固定组合条件：
+
+- 来源顺序默认 `expect` → `search` → `recommend`；`search` 的关键词从用户求职期望生成，至少一个非空且不重复；允许依据实际投递/开聊效果调整顺序，并说明依据。
+- 筛选默认使用固定组合条件（`combineRecommendJobFilterType = 2`）；所有字段可选，第一条默认空条件；相同条件去重，按第一次出现遍历。
+- 写 `boss.json` 前先读完整文件，只改目标字段；拿不到完整内容时 MUST NOT 盲写。
+- SHALL 提供 `salary` / `experience` / `degree` / `scale` 的 code 映射；`industry` 不确定时留空。
+
+#### Scenario: 用户给出明确求职条件
+
+- **WHEN** 用户说「找深圳 20-50K 的前端岗位」
+- **THEN** 来源顺序为 expect、search、recommend，search 含前端相关关键词
+- **AND** 固定组合条件第一条为空，随后一条包含深圳、20-50K 与用户明确给出的其它条件
+
 ### Requirement: 删除
 
 删除 SHALL 移除目标工具下的两个 Skill 目录，并在 Trae / Trae CN 的 `skill-config.json` 中移除本产品的两个 `managedSkills` 条目。
