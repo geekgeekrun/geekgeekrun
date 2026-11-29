@@ -144,6 +144,16 @@ describe('摸鱼模式状态与立即结束', () => {
     expect(svc.listTasks().find((it) => it.workerId === 'w')?.runtimeStorage.sageTime).toEqual(state)
   })
 
+  it('getSageTimeState 返回最近一次快照；没有时返回 null', () => {
+    seedWorker('w')
+    expect(svc.getSageTimeState('w')).toBeNull()
+
+    const state = { enabled: true, phase: 'counting', recordedOpCount: 3 }
+    svc.relayGuiMessage('w', sageMsg(state))
+    expect(svc.getSageTimeState('w')).toEqual(state)
+    expect(svc.getSageTimeState('nobody')).toBeNull()
+  })
+
   it('「立即结束」请求读取即清除', () => {
     seedWorker('w')
     expect(svc.requestSageTimeSkip('w')).toBe(true)

@@ -166,6 +166,47 @@ describe.skipIf(process.platform === 'win32')('外部终止任务进程（系统
   }, 15_000)
 })
 
+/**
+ * 摸鱼运行态跨自动重启保留：用户要求「计数/倒计时不因 worker 重启清零」。
+ * daemon 只在内存里传递，用户重新启动任务（`startTask`）视为新一次运行。
+ */
+describe('摸鱼运行态跨自动重启保留', () => {
+  const sageState = {
+    enabled: true,
+    opTimes: 100,
+    pauseMinute: 15,
+    recordedOpCount: 40,
+    totalEnabledTimes: 1,
+    phase: 'counting',
+    sageTimeEndAt: null
+  }
+
+  it('自动重启后的新任务登记带着上一份快照', async () => {
+    await start('wsage', 'setTimeout(() => process.exit(1), 1200)')
+    const oldPid = pidOf('wsage')!
+
+    svc.relayGuiMessage('wsage', { type: 'sage-time-state', state: sageState })
+    expect(svc.getSageTimeState('wsage')).toMatchObject({ recordedOpCount: 40 })
+
+    const newPid = await waitForRestart('wsage', oldPid)
+    expect(newPid).not.toBe(oldPid)
+    // 新 worker 启动时会来取这份快照续上计数/倒计时
+    expect(svc.getSageTimeState('wsage')).toMatchObject({ recordedOpCount: 40 })
+  }, 20_000)
+
+  it('用户重新启动任务不携带上一轮快照（新一次运行从 0 开始）', async () => {
+    await start('wnew-sage', PUPPET_NO_HANDLER)
+    svc.relayGuiMessage('wnew-sage', { type: 'sage-time-state', state: sageState })
+
+    svc.stopTask('wnew-sage')
+    await waitFor(() => exitedEvent('wnew-sage'))
+    await new Promise((r) => setTimeout(r, 2600))
+
+    await start('wnew-sage', PUPPET_NO_HANDLER)
+    expect(svc.getSageTimeState('wnew-sage')).toBeNull()
+  }, 20_000)
+})
+
 describe('用户主动停止：不受退出码影响', () => {
   it('**无论以什么码退出，用户停止一律是 USER_STOPPED 且不重启**', async () => {
     await start('wstop', PUPPET_EXIT_143)

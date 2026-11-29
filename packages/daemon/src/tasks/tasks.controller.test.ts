@@ -24,7 +24,8 @@ function makeTaskManager(existing: unknown = null) {
       taskId: 'task-x'
     })),
     requestSageTimeSkip: vi.fn(() => false),
-    consumeSageTimeSkipRequest: vi.fn(() => false)
+    consumeSageTimeSkipRequest: vi.fn(() => false),
+    getSageTimeState: vi.fn(() => null)
   }
 }
 
@@ -154,5 +155,22 @@ describe('TasksController 摸鱼模式「立即结束」', () => {
     expect(controller.consumeSageTimeSkip('geekAutoStartWithBossMain')).toEqual({
       skipRequested: true
     })
+  })
+})
+
+describe('TasksController 摸鱼状态取回', () => {
+  it('worker 可取回最近一次摸鱼快照', () => {
+    const taskManager = makeTaskManager()
+    const state = { phase: 'counting', recordedOpCount: 3 }
+    taskManager.getSageTimeState.mockReturnValue(state)
+    const controller = controllerWith(taskManager)
+
+    expect(controller.getSageTimeState('geekAutoStartWithBossMain')).toEqual({ state })
+    expect(taskManager.getSageTimeState).toHaveBeenCalledWith('geekAutoStartWithBossMain')
+  })
+
+  it('没有快照时返回 null（新一次运行）', () => {
+    const controller = controllerWith(makeTaskManager())
+    expect(controller.getSageTimeState('w')).toEqual({ state: null })
   })
 })

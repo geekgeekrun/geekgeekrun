@@ -248,7 +248,15 @@ export class TaskManagerService {
   // 区别在于 runtime 覆盖复用 daemon 包自己的 resolveRuntimeSync。
   private async _spawnAndRegister(
     { workerId, command, args, env, owner, persistent }: StartTaskRequest,
-    restartCount: number
+    restartCount: number,
+    /**
+     * 自动重启时从上一次 worker 携带过来的摸鱼运行态。
+     *
+     * 只在这一个进程内存里传递，不落盘：用户重新启动任务（`startTask`）视为
+     * 新一次运行，不携带；崩溃/异常退出的自动重启则保留计数与倒计时，
+     * 新 worker 启动时会来取这份快照并续上。
+     */
+    carrySageTimeState?: unknown
   ): Promise<string> {
     const protocol = await getProtocol()
     const taskId = createTaskId()
@@ -427,7 +435,9 @@ export class TaskManagerService {
             if (!sharedTyped.workers.has(workerId) && !sharedTyped.stoppedWorkers.has(workerId)) {
               void this._spawnAndRegister(
                 { workerId, command, args, env, owner, persistent: workerInfo.persistent },
-                nextRestartCount
+                nextRestartCount,
+                // 进程重启不打断摸鱼节奏：新 worker 会来取这份快照续上计数/倒计时
+                workerInfo.runtimeStorage.sageTime
               )
             } else if (sharedTyped.stoppedWorkers.has(workerId)) {
               sharedTyped.stoppedWorkers.delete(workerId)
@@ -453,7 +463,10 @@ export class TaskManagerService {
       status: 'running',
       startTime: Date.now(),
       restartCount,
-      runtimeStorage: { stepStatusMapByStepId: {} },
+      runtimeStorage: {
+        stepStatusMapByStepId: {},
+        ...(carrySageTimeState ? { sageTime: carrySageTimeState } : {})
+      },
       lastHeartbeatAt: Date.now(),
       command: finalCommand,
       args: finalArgs,
@@ -736,6 +749,17 @@ export class TaskManagerService {
     if (!msg.state || typeof msg.state !== 'object') return
     info.runtimeStorage.sageTime = msg.state
     info.sageTimeSkipRequested = false
+  }
+
+  /**
+   * 取任务最近一次上报的摸鱼运行态。
+   *
+   * worker 重启后启动时会来取它并续上计数/倒计时；界面也通过任务列表里的
+   * `runtimeStorage.sageTime` 拿到同一份。仅内存存在，进程退出即失效。
+   */
+  getSageTimeState(workerId: string): unknown | null {
+    const info = sharedTyped.workers.get(workerId)
+    return info?.runtimeStorage.sageTime ?? null
   }
 
   /** 界面请求立即结束本次摸鱼；worker 不在时返回 false */
