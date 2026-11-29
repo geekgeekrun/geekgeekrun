@@ -1,7 +1,7 @@
 /**
  * tools/index.ts —— MCP 工具集（McpServer 高层 API）
  *
- * 只读 7 个 + 写类 6 个，另有 1 个 `tail_logs` 因对端端点尚未实现而不注册。
+ * 只读 7 个 + 写类 7 个，另有 1 个 `tail_logs` 因对端端点尚未实现而不注册。
  * 写类工具通过 `writeEnabled` 开关控制：
  * - 默认关闭：工具不注册，listTools 时不会出现（design D3）
  * - 开启后才注册
@@ -86,6 +86,23 @@ const ensureSkillVersionSchema = z.object({
     .describe('仅在用户明确选择「降级覆盖」后填入对应工具 id；默认空数组，不会覆盖较新的本地 Skill')
 })
 
+const importResumesSchema = z.object({
+  resumes: z
+    .array(
+      z.object({
+        content: z
+          .record(z.unknown())
+          .describe(
+            '已解析的结构化简历（字段与应用「从文件解析简历内容」一致：name/expectJob/geekWorkExpList/geekProjExpList/educationList 等）'
+          ),
+        alias: z.string().max(30).optional().describe('简历别名；缺省为「简历N」'),
+        enabled: z.boolean().optional().default(true).describe('是否参与 AI 匹配与已读不回生成')
+      })
+    )
+    .min(1)
+    .describe('本次用户上传并已解析的全部简历；一次调用原子写入')
+})
+
 /**
  * 定时任务的形状**是固定间隔，不是 cron**。
  *
@@ -143,7 +160,8 @@ export const WRITE_TOOL_NAMES = [
   'update_config',
   'configure_filters',
   'upsert_schedule',
-  'ensure_skill_version'
+  'ensure_skill_version',
+  'import_resumes'
 ] as const
 
 /** 对端端点尚未实现，默认不注册（见 RegisterOptions.pendingEndpointsReady） */
@@ -323,6 +341,17 @@ export function registerTools({
     async ({ downgradeToolIds }) => {
       try {
         return ok(await client.ensureSkillVersion(downgradeToolIds))
+      } catch (e) { return fail((e as Error).message) }
+    }
+  )
+
+  mcp.tool(
+    'import_resumes',
+    '把用户本次上传、且已由你分别解析成结构化 JSON 的简历导入本机简历库。语义是「以本次上传为准」：本次简历启用；与已有简历内容一致的直接启用已有条目（reused:true）不重复追加；其余历史简历保留但停用。只回 id/alias/enabled/count 等元数据，不读取也不回传已有正文。简历库最多 20 条。',
+    importResumesSchema.shape,
+    async ({ resumes }) => {
+      try {
+        return ok(await client.importResumes(resumes))
       } catch (e) { return fail((e as Error).message) }
     }
   )

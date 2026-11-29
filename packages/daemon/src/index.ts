@@ -14,6 +14,7 @@ import { SessionRegistry } from './sessions/session-registry.js'
 import { UiRequestsService } from './ui/ui-requests.service.js'
 import { ConfigController } from './config/config.controller.js'
 import { FilterConfigureController } from './filters/filter-configure.controller.js'
+import { ResumesController } from './resumes/resumes.controller.js'
 import { ConfigService } from './config/config.service.js'
 import { createTerminalNotifier } from './notifications/terminal-notifier.js'
 import { ScheduleService } from './schedules/schedule.service.js'
@@ -158,6 +159,7 @@ export async function bootstrapDaemonService(
   // 配置变更也要广播——界面与 worker 据此感知热更新
   app.get(ConfigController).setBroadcast(events.broadcast)
   app.get(FilterConfigureController).setBroadcast(events.broadcast)
+  app.get(ResumesController).setBroadcast(events.broadcast)
 
   // 定时调度：守护进程在的时候按 schedules 表触发任务。
   // 注意它与 IdleSupervisor 的关系——`readScheduleCount() > 0` 时守护进程不空转退出，

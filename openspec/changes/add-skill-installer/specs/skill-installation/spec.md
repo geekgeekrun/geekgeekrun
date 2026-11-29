@@ -207,6 +207,18 @@ Skill 目录不存在且不在安装中的行 MUST NOT 显示该操作。
 - **WHEN** 某工具下没有 `skills` 目录且不在安装中
 - **THEN** 操作列不显示「打开Skill目录」
 
+### Requirement: Skill 的简历库指引
+
+`skills/geekgeekrun/SKILL.md` SHALL 说明简历库：入口在「全局设置 → 简历维护」，支持多份简历、启用开关、别名与文件导入；已启用简历用于 AI 匹配与已读不回催单。
+
+Skill SHALL 说明 `jobFilterUseResume` 仅在 `jobFilterMatchType: "ai"` 时生效；没有启用简历时 MUST NOT 设为 `true`，应引导用户先维护并启用简历。通过 Agent 上传简历时 SHALL 说明用 `import_resumes` 一次写入本次全部简历：命中已有简历时复用并启用，其余历史简历停用但保留；不需要读取或比较历史列表。Agent MUST NOT 读取、打印或转发 `resumes.json` 的简历正文。
+
+#### Scenario: 用户要求用简历做 AI 筛选
+
+- **WHEN** 用户说「用我的简历做 AI 匹配」
+- **THEN** 指引用户到「全局设置 → 简历维护」新增/导入并启用至少一份简历
+- **AND** 用户确认后，Skill 才把 `jobFilterUseResume` 设为 `true`
+
 ### Requirement: Skill 的职位来源与组合条件指引
 
 `skills/geekgeekrun/SKILL.md` SHALL 指导 Agent 直接修改 `boss.json` 的职位来源与固定组合条件：

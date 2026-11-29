@@ -27,6 +27,7 @@
 - **行内打开Skill目录**：只要该工具的 Skill 目录存在（无论是否安装本产品 Skill，含安装中），操作列提供「打开Skill目录」，用系统默认文件管理器打开该目录；只读，不创建/修改文件。
 - **兼容 Trae 配置的 UTF-8 BOM**：Trae / Trae CN 写出的 `skill-config.json` 带 BOM，读取时先去 BOM 再解析，避免把合法配置误判为损坏而拒绝安装/删除。
 - **Skill 指引覆盖职位来源与组合条件**：允许 Agent 直接改 `boss.json`；来源默认 expect → search → recommend，筛选用固定组合条件，所有字段可选且第一条默认空条件。
+- **Skill 指引覆盖多简历库**：说明「全局设置 → 简历维护」的多简历/启用/导入，以及 AI 匹配与已读不回对启用简历的使用；`jobFilterUseResume` 仅在 AI 匹配下生效，不读取简历正文；通过 Agent 上传简历时用 `import_resumes`，命中已有简历则复用启用、其余历史停用保留。
 - 仍不改安装程序：Skill 内容由 `scripts/sync-skill-bundled-content.mjs` 从仓库 `skills/` 生成为普通 ESM，随 `@geekgeekrun/utils/skill-installer` 打进各进程 bundle（替代 Vite `?raw`），UI / daemon / MCP 共用同一份。
 
 ## Capabilities

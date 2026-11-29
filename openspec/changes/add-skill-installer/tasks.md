@@ -84,3 +84,10 @@
 - [x] 10.2 本次只更新 Skill 内容、版本号暂保持 1.0.0（由维护者手动升版），重新生成 `bundled-content.mjs`。
 - [x] 10.3 更新受版本影响的单测/E2E，跑相关验证并重打安装包。
   - 相关单测 66 条通过；4 条 Skill 安装管理 E2E 在 `build:unpack` 与已安装 exe 上均通过（写入版本 1.0.0）。
+
+## 11. Skill 指引：多简历库（feature/ui 合入后新增）
+
+- [x] 11.1 更新 `skills/geekgeekrun/SKILL.md`：说明简历库入口、多简历/启用/导入、已启用简历用于 AI 匹配与已读不回；`jobFilterUseResume` 仅在 AI 匹配下生效，无启用简历不得置 true，不读取简历正文。
+- [x] 11.2 更新 `skills/geekgeekrun-launch/SKILL.md` 首次配置：AI 匹配/已读不回前引导用户维护并启用简历。
+- [x] 11.3 重新生成 `bundled-content.mjs` 并跑相关单测。
+  - `bundled-content.mjs` 与 `skills/` 一致；skill-installer 相关单测 51 条通过；版本仍保持 1.0.0。

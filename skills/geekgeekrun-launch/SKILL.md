@@ -182,6 +182,8 @@ if (Test-Path $lockPath) {
    先问匹配方式（字符串/正则 vs AI），检查 `llmConfigured`，缺配置时打开
    `geekgeekrun.exe --mode=llmConfig` 让用户配好，再调用 `configure_filters` 写入。
    用户也可以直接选「随便投」。
+   - 如果用户想用 **AI 匹配**或**已读不回催单**，引导到「全局设置 → 简历维护」新增/从文件导入并启用至少一份简历；
+     勾选「使用简历进行匹配」对应 `boss.json` 的 `jobFilterUseResume`。Agent 不读取简历正文。
 5. **开始任务**：按 [`skills/geekgeekrun/SKILL.md`](../geekgeekrun/SKILL.md) 的交互模式（先查后动 + 轮询）执行 `list_tasks` → `start_task`。
 
 ## 6. 边界

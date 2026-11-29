@@ -47,9 +47,9 @@ metadata:
 
 - **不要读取** `boss-cookies.json`、其它 cookie / localStorage 文件，以及 `config/resumes.json`。
   登录是否有效，让用户在应用里确认。`storage/last-used-browser-record` 只用于判断浏览器，不属于凭据。
-- **`boss.json` 允许改**：职位来源列表、固定组合条件、求职期望等字段可以直接读改写
-  （本地文件，或 MCP `update_config`）。写之前先读完整文件，只改目标字段、其余原样保留；
-  `boss.json` 不含凭据，可以读。
+- **`boss.json` 允许改**：职位来源列表、固定组合条件、求职期望、AI 匹配是否使用简历
+  （`jobFilterUseResume`）等字段可以直接读改写（本地文件，或 MCP `update_config`）。
+  写之前先读完整文件，只改目标字段、其余原样保留；`boss.json` 不含凭据，可以读。
 - **职位名称/类型/描述正则与 AI 筛选 Prompt** 优先用 `configure_filters`（它走应用同款生成器与字段规范化）；
   确有需要也可直接写 `expectJobNameRegExpStr` / `expectJobTypeRegExpStr` / `expectJobDescRegExpStr` /
   `jobFilterLlmPrompt`，但必须符合配置页语义，见下面「把用户的话写成筛选条件」。
@@ -107,6 +107,8 @@ AI 匹配的价值是**理解职位描述的整体含义**。一旦把条件写�
 
 - **只提取，不改写**：prompt 只保留用户原话中的筛选条件（城市、方向、薪资、经验、排除的岗位/公司性质），
   保持用户措辞；**不得扩写成检查清单**，**不得加入用户没说的条件**（例如用户没提「人力」，就不要加）。
+- **勾选「使用简历进行匹配」时不要把简历内容写进 Prompt**：应用会自动把已启用简历的 LLM 投影
+  （技能/经历/学历等，已排除联系方式、生日、期望薪资）附在筛选请求里；Agent 不读取简历正文。
 - **禁止字面匹配规则**：
   - ❌ 「职位名称或描述包含『全栈』『Java』『后端』就排除」
   - ✅ 「职位的主要职责是后端 / 全栈 / 客户端开发时不符合；仅在技术栈或协作对象中提到不算」
@@ -147,6 +149,45 @@ AI 匹配的价值是**理解职位描述的整体含义**。一旦把条件写�
 - 既没有 `get_startup_state`、也没有本地 shell 时，读不到 `boss.json`（`get_config` 只返回文件名与修改时间）。这种情况直接问用户「是否已在应用里配置过筛选条件」，并请用户去应用里确认——**不要假装验证过**。
 - 正则/AI 筛选规则优先经 `configure_filters` 写入（它由守护进程调用应用同款生成器，并处理 `boss.json` 的字段形状）；职位来源、求职期望与固定组合条件见下一节，可直接改 `boss.json`。
 - 已配置时：用一两句话复述当前条件（城市/薪资/方向），让用户确认后开始。
+
+## 简历库与 AI 匹配（多简历）
+
+feature 后简历是**简历库**：入口在「全局设置 → 简历维护」，支持多份简历、启用开关、别名和「从文件解析简历内容」导入；没有「默认简历」。Agent 只引导用户操作，**不读取简历正文**。
+
+- 已启用的简历会用于：**AI 匹配**（勾选「使用简历进行匹配」时）和**已读不回催单**的内容生成。
+- 多份启用简历视为同一候选人的不同版本，任意一份匹配即可；关闭的简历不参与，也不参与「是否有可用简历」判定。
+- 对应 `boss.json` 字段：`jobFilterUseResume: true`，仅在 `jobFilterMatchType: "ai"` 时生效；默认 `false`。
+- 用户要用简历时：先请用户到「全局设置 → 简历维护」新增/导入并**启用至少一份**；用户确认后再把 `jobFilterUseResume` 设为 `true`（可与 AI 匹配 Prompt 一起直接写 `boss.json`）。
+- 没有启用简历时不要设 `true`：应用在保存/运行前会弹窗要求「去维护简历 / 取消 / 继续但不使用简历」。不要绕过这个提示，也不要替用户读简历内容。
+- **凭据边界**：`config/resumes.json` 是简历正文，Agent MUST NOT 读取、打印或转发；只能通过界面引导用户维护。
+
+### 由 Agent 解析用户提供的简历
+
+用户在对话里直接把简历（文件内容/文本）交给你，并要求用 AI 求职时，你可以先解析，再写入简历库：
+
+1. **解析成下面的结构**（与应用「从文件解析简历内容」完全一致）；只依据原文，缺失留空，不编造；
+   日期用 `YYYY-MM` 或 `YYYY`，长文本保持纯文本：
+
+   ```json
+   {"name":"","birthday":"","expectJob":"","expectCity":"","expectSalary":["",""],"workYearDesc":"","workStartYearMon":"","email":"","phone":"","gender":"","wechat":"","hometown":"","politicalStatus":"","userDescription":"","geekWorkExpList":[{"company":"","positionName":"","startYearMon":"","endYearMon":"","performance":"","workDescription":""}],"geekProjExpList":[{"name":"","startYearMon":"","endYearMon":"","roleName":"","projectDescription":"","performance":""}],"educationList":[{"school":"","degree":"","startYear":"","endYear":"","major":"","inSchoolDescription":""}]}
+   ```
+
+2. 用户一次传多份时，**分别解析**成多条（除非用户明确说这些文件属于同一份简历，才合并成一条）。
+3. **一次调用**写类工具 `import_resumes { resumes: [{ alias, content, enabled: true }, ...] }`，
+   把本次上传的全部简历原子写入。语义是「以本次上传为准」：
+   - 本次简历启用；
+   - 如果某份解析结果与简历库里已有简历内容一致，服务端会直接启用已有那条并返回它的 id
+     （`reused: true`），不会新增重复项；
+   - 其余历史简历**保留但停用**，不会再参与 AI 匹配，用户仍可在简历维护里手动重新启用；
+   - 你不需要读取或比较历史简历列表。
+   成功返回 `added` 列表（含每条 `id` 与 `reused`）。没有这个工具（旧版 MCP 或只读模式）时，
+   不要手写 `resumes.json`，改为引导用户到「全局设置 → 简历维护」导入（应用内导入是追加，
+   需要提醒用户停用旧简历）。
+4. 导入成功后，如果要走 AI 匹配，把 `jobFilterUseResume` 设为 `true`，然后按正常流程开始匹配。
+   用户以后修改/重新上传简历时，重复第 1–4 步即可；前一次上传的简历会自动停用。
+5. 简历库最多 20 条（含历史）。超限时让用户到「全局设置 → 简历维护」删除不再需要的条目。
+6. **隐私边界**：不要读取/复述历史简历，也不要把手机号、邮箱、微信等联系方式写进筛选 Prompt 或回复；
+   应用发给大模型时会自动排除这些字段。
 
 ## 职位来源与固定组合条件（直接改 boss.json）
 

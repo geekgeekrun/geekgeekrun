@@ -247,6 +247,13 @@ export class DaemonClient {
     return this._fetch('POST', '/api/skills/ensure', { downgradeToolIds })
   }
 
+  /** 以本次上传为准导入简历：历史简历保留但停用；响应只含元数据，不回传正文 */
+  async importResumes(
+    resumes: Array<{ content: Record<string, unknown>; alias?: string; enabled?: boolean }>
+  ): Promise<unknown> {
+    return this._fetch('POST', '/api/resumes', { resumes })
+  }
+
   /** 读单个配置文件的内容 */
   async getConfigFile(name: string): Promise<unknown> {
     return this._fetch('GET', `/api/config/${encodeURIComponent(name)}`)

@@ -131,9 +131,10 @@ describe('注册清单', () => {
     expect([...handlers.keys()].sort()).toEqual([...ALL_TOOL_NAMES].sort())
   })
 
-  it('不注册读取配置文件正文/凭据文件的工具', () => {
+  it('不注册读取配置文件正文/凭据文件/简历正文的工具', () => {
     for (const name of ALL_TOOL_NAMES) {
-      expect(name).not.toMatch(/config_file|read_file|read_cookie|resume|export/i)
+      // import_resumes 是只写的导入工具，不读取已有简历正文；读取/导出类仍然禁止
+      expect(name).not.toMatch(/config_file|read_file|read_cookie|read_resume|export/i)
     }
   })
 })
@@ -159,7 +160,29 @@ describe('每个已注册工具都打得通真实 daemon', () => {
     configure_filters: { prompt: '杭州 前端 25-40K', matchType: 'ai' },
     upsert_schedule: { id: 'contract-sched', taskName: 'contract-task', intervalMinutes: 60, enabled: true },
     // 技能根目录在 beforeAll 里指向临时目录，这里只会扫描空目录
-    ensure_skill_version: {}
+    ensure_skill_version: {},
+    import_resumes: {
+      resumes: [
+        {
+          alias: '合同测试简历',
+          enabled: false,
+          content: {
+            name: '合同测试候选人',
+            expectJob: '前端工程师',
+            geekWorkExpList: [
+              {
+                company: '示例公司',
+                positionName: '前端',
+                startYearMon: '2021-01',
+                endYearMon: '2023-01',
+                performance: '',
+                workDescription: '- 前端开发'
+              }
+            ]
+          }
+        }
+      ]
+    }
   }
 
   // start_task 要先跑，stop_task 最后跑；其余顺序无所谓
@@ -176,6 +199,7 @@ describe('每个已注册工具都打得通真实 daemon', () => {
     'list_schedules',
     'upsert_schedule',
     'ensure_skill_version',
+    'import_resumes',
     'stop_task'
   ]
 
