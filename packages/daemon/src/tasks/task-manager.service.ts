@@ -77,7 +77,10 @@ export interface WorkerInfo {
   status: 'running' | 'stopped' | 'exited'
   startTime: number
   restartCount: number
-  runtimeStorage: { stepStatusMapByStepId: Record<string, unknown> }
+  runtimeStorage: {
+    stepStatusMapByStepId: Record<string, unknown>
+    sageTime?: unknown
+  }
   command: string
   args: string[]
   env?: Record<string, string>
@@ -95,6 +98,13 @@ export interface WorkerInfo {
   lastHeartbeatAt: number
   /** 已被判失能、正在回收。防止判定轮询在进程尚未退出的这段时间里重复回收 */
   reclaiming?: boolean
+  /**
+   * 界面请求「立即结束」本次摸鱼模式。
+   *
+   * worker 在摸鱼等待期间按秒轮询 `consume`，读取即清除；任何新的摸鱼状态
+   * 消息到达时也会清除，避免上一轮遗留的点击把下一轮摸鱼直接跳过。
+   */
+  sageTimeSkipRequested?: boolean
   socket?: unknown // JSONL socket 引用，HTTP 侧不关心
 }
 
@@ -138,7 +148,11 @@ export interface TaskStatusItem {
    * 而且**不在本投影里**——于是界面那条「重新挂载后恢复运行态」的链路整条是死的：
    * 恢复不出 runRecordId（对话框不再出现）、也应用不出步骤状态（步骤永远全是待办）。
    */
-  runtimeStorage: { stepStatusMapByStepId: Record<string, unknown> }
+  runtimeStorage: {
+    stepStatusMapByStepId: Record<string, unknown>
+    /** 摸鱼模式的最新状态（界面重新挂载后据此恢复进度与倒计时） */
+    sageTime?: unknown
+  }
 }
 
 // ── Service ─────────────────────────────────────────────────────────────────
@@ -701,8 +715,44 @@ export class TaskManagerService {
       return false
     }
     this.recordStepStatus(info, data)
+    this.recordSageTimeState(info, data)
     this.broadcast({ type: 'worker-to-gui-message', workerId, data })
     return true
+  }
+
+  /**
+   * 记录摸鱼模式的运行态快照。
+   *
+   * 与步骤状态同理：广播只对当时在线的界面有效，界面重新挂载后要能从
+   * `runtimeStorage` 里恢复倒计时与进度，而不是等下一次状态推送（可能几分钟后）。
+   *
+   * 同时把上一轮遗留的「立即结束」请求清掉——一条新的摸鱼状态说明 worker
+   * 已经在推进自己的节奏，旧点击不该跨轮生效。
+   */
+  private recordSageTimeState(info: WorkerInfo, data: unknown): void {
+    if (!data || typeof data !== 'object') return
+    const msg = data as { type?: unknown; state?: unknown }
+    if (msg.type !== 'sage-time-state') return
+    if (!msg.state || typeof msg.state !== 'object') return
+    info.runtimeStorage.sageTime = msg.state
+    info.sageTimeSkipRequested = false
+  }
+
+  /** 界面请求立即结束本次摸鱼；worker 不在时返回 false */
+  requestSageTimeSkip(workerId: string): boolean {
+    const info = sharedTyped.workers.get(workerId)
+    if (!info) return false
+    info.sageTimeSkipRequested = true
+    return true
+  }
+
+  /** worker 轮询：是否有待处理的「立即结束」请求（读取即清除） */
+  consumeSageTimeSkipRequest(workerId: string): boolean {
+    const info = sharedTyped.workers.get(workerId)
+    if (!info) return false
+    const requested = info.sageTimeSkipRequested === true
+    info.sageTimeSkipRequested = false
+    return requested
   }
 
   /**

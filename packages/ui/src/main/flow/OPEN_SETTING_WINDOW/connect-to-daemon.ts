@@ -247,7 +247,9 @@ export const MAPPED_MESSAGE_TYPES = [
   'check-should-exit',
   'worker-screenshot',
   'worker-to-gui-message',
-  'worker-heartbeat'
+  'worker-heartbeat',
+  'request-sage-time-skip',
+  'check-sage-time-skip'
 ] as const
 
 interface MappedRequest {
@@ -307,6 +309,18 @@ function mapMessageToRequest(
       return {
         method: 'POST',
         url: `${baseUrl}/api/tasks/${encodeURIComponent(workerId ?? '')}/heartbeat`
+      }
+
+    case 'request-sage-time-skip':
+      return {
+        method: 'POST',
+        url: `${baseUrl}/api/tasks/${encodeURIComponent(workerId ?? '')}/sage-time/skip`
+      }
+
+    case 'check-sage-time-skip':
+      return {
+        method: 'GET',
+        url: `${baseUrl}/api/tasks/${encodeURIComponent(workerId ?? '')}/sage-time/skip-requested`
       }
 
     case 'worker-screenshot': {

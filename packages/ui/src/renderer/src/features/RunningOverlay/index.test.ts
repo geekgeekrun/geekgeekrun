@@ -13,6 +13,21 @@ const ElDialogStub = {
     </div>`
 }
 
+// 遮罩自己的「立即结束」按钮。测试不装 Element Plus，用真实 <button> 透传
+// fallthrough 的 class / @click。
+const ElButtonStub = {
+  name: 'ElButton',
+  template: '<button><slot /></button>'
+}
+
+// 摸鱼进度条。断言的是「传进去的百分比与颜色」，不是 Element Plus 内部结构。
+const ElProgressStub = {
+  name: 'ElProgress',
+  props: ['percentage', 'color', 'strokeWidth', 'showText', 'strokeLinecap'],
+  template:
+    '<div class="el-progress-stub" :data-percentage="percentage" :data-color="color" :data-stroke-width="strokeWidth"></div>'
+}
+
 const invoke = vi.fn()
 const send = vi.fn()
 // 记录各 channel 注册的 handler，便于测试中主动触发
@@ -28,7 +43,11 @@ function mountOverlay(props: Record<string, unknown> = {}) {
   return mount(RunningOverlay, {
     props: { workerId: 'w1', runRecordId: 1, ...props },
     global: {
-      stubs: { 'el-dialog': ElDialogStub }
+      stubs: {
+        'el-dialog': ElDialogStub,
+        'el-button': ElButtonStub,
+        'el-progress': ElProgressStub
+      }
     }
   })
 }
@@ -96,6 +115,7 @@ describe('RunningOverlay', () => {
     ipcHandlers['worker-to-gui-message'](
       {},
       {
+        workerId: 'w1',
         data: {
           type: 'prerequisite-step-by-step-check',
           runRecordId: 1,
@@ -113,6 +133,7 @@ describe('RunningOverlay', () => {
       ipcHandlers['worker-to-gui-message'](
         {},
         {
+          workerId: 'w1',
           data: {
             type: 'prerequisite-step-by-step-check',
             runRecordId: 1,
@@ -141,6 +162,7 @@ describe('RunningOverlay', () => {
     ipcHandlers['worker-to-gui-message'](
       {},
       {
+        workerId: 'w1',
         data: {
           type: 'prerequisite-step-by-step-check',
           runRecordId: 999,
@@ -157,6 +179,7 @@ describe('RunningOverlay', () => {
     ipcHandlers['worker-to-gui-message'](
       {},
       {
+        workerId: 'w1',
         data: {
           type: 'prerequisite-step-by-step-check',
           runRecordId: '1',
@@ -391,4 +414,148 @@ describe('RunningOverlay', () => {
     })
   })
 
+  /**
+   * 摸鱼模式：计数 → 进入（倒计时）→ 用户点「立即结束」。
+   *
+   * 状态由 worker 推送，界面自己按秒重算倒计时；未启用时一条也不展示，
+   * 运行结束后立即消失。
+   */
+  describe('摸鱼模式进度与立即结束', () => {
+    const countingState = {
+      enabled: true,
+      opTimes: 100,
+      pauseMinute: 15,
+      recordedOpCount: 40,
+      totalEnabledTimes: 0,
+      phase: 'counting',
+      sageTimeEndAt: null
+    }
+
+    const sendSageState = (state: Record<string, unknown>) => {
+      ipcHandlers['worker-to-gui-message'](
+        {},
+        {
+          workerId: 'w1',
+          data: { type: 'sage-time-state', state }
+        }
+      )
+    }
+
+    it('计数阶段展示「还剩多少次请求」与橙色进度条', async () => {
+      const wrapper = mountOverlay()
+      sendSageState(countingState)
+      await wrapper.vm.$nextTick()
+
+      expect(wrapper.text()).toContain('60次请求后进入摸鱼模式')
+      const bar = wrapper.find('.sage-time-progress')
+      expect(bar.exists()).toBe(true)
+      // 40/100
+      expect(bar.attributes('data-percentage')).toBe('40')
+      expect(bar.attributes('data-color')).toBe('#f0a020')
+      expect(bar.attributes('data-stroke-width')).toBe('4')
+    })
+
+    it('摸鱼模式未启用时不展示任何摸鱼信息', async () => {
+      const wrapper = mountOverlay()
+      sendSageState({ ...countingState, enabled: false })
+      await wrapper.vm.$nextTick()
+      expect(wrapper.find('.sage-time-progress').exists()).toBe(false)
+      expect(wrapper.text()).not.toContain('次请求后进入摸鱼模式')
+    })
+
+    it('只处理自己这个 worker 的状态消息', async () => {
+      const wrapper = mountOverlay()
+      ipcHandlers['worker-to-gui-message'](
+        {},
+        {
+          workerId: 'another-worker',
+          data: { type: 'sage-time-state', state: countingState }
+        }
+      )
+      await wrapper.vm.$nextTick()
+      expect(wrapper.find('.sage-time-progress').exists()).toBe(false)
+    })
+
+    it('进入摸鱼后展示倒计时与「立即结束」，点击请求主进程跳过', async () => {
+      const wrapper = mountOverlay()
+      sendSageState({
+        enabled: true,
+        opTimes: 100,
+        pauseMinute: 15,
+        recordedOpCount: 101,
+        totalEnabledTimes: 1,
+        phase: 'saging',
+        pauseMs: 900_000,
+        sageTimeEndAt: Date.now() + 90_000
+      })
+      await wrapper.vm.$nextTick()
+
+      expect(wrapper.text()).toContain('90秒后结束摸鱼模式')
+      const bar = wrapper.find('.sage-time-progress')
+      expect(bar.attributes('data-color')).toBe('#22a6e0')
+      // 剩余 90s / 总 900s
+      expect(bar.attributes('data-percentage')).toBe('10')
+
+      // 测试里没有注册 Element Plus，<el-button> 会渲染成同名原生元素，
+      // 按 class 定位即可（@click 仍作为原生监听生效）
+      const skipButton = wrapper.find('.sage-time-inline__button')
+      expect(skipButton.exists()).toBe(true)
+      expect(skipButton.text()).toContain('立即结束')
+      await skipButton.trigger('click')
+      await flushPromises()
+
+      expect(invoke).toHaveBeenCalledWith('skip-sage-time', { workerId: 'w1' })
+    })
+
+    it('倒计时期间按秒刷新剩余时间', async () => {
+      const wrapper = mountOverlay()
+      sendSageState({
+        enabled: true,
+        opTimes: 100,
+        pauseMinute: 15,
+        recordedOpCount: 101,
+        totalEnabledTimes: 1,
+        phase: 'saging',
+        pauseMs: 900_000,
+        sageTimeEndAt: Date.now() + 90_000
+      })
+      await wrapper.vm.$nextTick()
+      expect(wrapper.text()).toContain('90秒后结束摸鱼模式')
+
+      await vi.advanceTimersByTimeAsync(5_000)
+      await wrapper.vm.$nextTick()
+      expect(wrapper.text()).toContain('85秒后结束摸鱼模式')
+    })
+
+    it('运行结束后直接消失（遮罩保留以呈现退出原因）', async () => {
+      const wrapper = mountOverlay()
+      sendSageState(countingState)
+      await wrapper.vm.$nextTick()
+      expect(wrapper.find('.sage-time-progress').exists()).toBe(true)
+
+      ipcHandlers['worker-exited']({}, { workerId: 'w1', code: 0 })
+      await wrapper.vm.$nextTick()
+      expect(wrapper.find('.sage-time-progress').exists()).toBe(false)
+      expect(wrapper.text()).not.toContain('次请求后进入摸鱼模式')
+    })
+
+    it('挂载时从任务运行态快照恢复摸鱼状态', async () => {
+      invoke.mockResolvedValue({
+        workers: [
+          {
+            workerId: 'w1',
+            runtimeStorage: {
+              stepStatusMapByStepId: {},
+              sageTime: countingState
+            }
+          }
+        ]
+      })
+      const wrapper = mountOverlay()
+      await flushPromises()
+      await wrapper.vm.$nextTick()
+
+      expect(wrapper.text()).toContain('60次请求后进入摸鱼模式')
+    })
+  })
 })

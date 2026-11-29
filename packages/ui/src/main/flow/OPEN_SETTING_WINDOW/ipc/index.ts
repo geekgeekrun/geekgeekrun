@@ -171,6 +171,23 @@ export default function initIpc() {
     mainWindow?.webContents.send('read-no-reply-auto-reminder-stopped')
   })
 
+  // 运行遮罩里的「立即结束摸鱼模式」：只放一个标记，worker 在暂停期间轮询到后
+  // 自己提前结束本次 sleep（见 sage-time-gui-plugin / TaskManagerService）。
+  ipcMain.handle('skip-sage-time', async (_ev, payload: { workerId?: string }) => {
+    if (!payload?.workerId) {
+      throw new Error('workerId is required')
+    }
+    return await sendToDaemon(
+      {
+        type: 'request-sage-time-skip',
+        workerId: payload.workerId
+      },
+      {
+        needCallback: true
+      }
+    )
+  })
+
   ipcMain.handle('get-task-manager-list', async () => {
     // 渲染层每 2s 轮询一次：顺带当作守护进程心跳，崩了就在后台重新拉起
     try {

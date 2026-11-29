@@ -22,7 +22,9 @@ function makeTaskManager(existing: unknown = null) {
       success: true,
       workerId: req.workerId,
       taskId: 'task-x'
-    }))
+    })),
+    requestSageTimeSkip: vi.fn(() => false),
+    consumeSageTimeSkipRequest: vi.fn(() => false)
   }
 }
 
@@ -120,5 +122,37 @@ describe('TasksController.startKnownTask', () => {
     await expect(
       controller.startKnownTask({ workerId: 'geekAutoStartWithBossMain' })
     ).rejects.toMatchObject({ status: 409 })
+  })
+})
+
+describe('TasksController 摸鱼模式「立即结束」', () => {
+  it('worker 存在时转发请求', () => {
+    const taskManager = makeTaskManager()
+    taskManager.requestSageTimeSkip.mockReturnValue(true)
+    const controller = controllerWith(taskManager)
+
+    expect(controller.requestSageTimeSkip('geekAutoStartWithBossMain')).toEqual({ ok: true })
+    expect(taskManager.requestSageTimeSkip).toHaveBeenCalledWith('geekAutoStartWithBossMain')
+  })
+
+  it('worker 不存在时返回 404，而不是假装成功', () => {
+    const controller = controllerWith(makeTaskManager())
+
+    expect(() => controller.requestSageTimeSkip('nobody')).toThrow(HttpException)
+    try {
+      controller.requestSageTimeSkip('nobody')
+    } catch (err) {
+      expect((err as HttpException).getStatus()).toBe(404)
+    }
+  })
+
+  it('worker 轮询跳过标记', () => {
+    const taskManager = makeTaskManager()
+    taskManager.consumeSageTimeSkipRequest.mockReturnValue(true)
+    const controller = controllerWith(taskManager)
+
+    expect(controller.consumeSageTimeSkip('geekAutoStartWithBossMain')).toEqual({
+      skipRequested: true
+    })
   })
 })

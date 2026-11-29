@@ -5,7 +5,7 @@ import {
   requestBrowserAssistant,
   requestLlmConfig
 } from '../../features/ui-request-client.js'
-import { SyncHook, AsyncSeriesHook } from 'tapable'
+import { SyncHook, AsyncSeriesHook, AsyncSeriesBailHook } from 'tapable'
 import {
   migrateBossConfigFile,
   readConfigFile,
@@ -30,6 +30,7 @@ import { checkShouldExit } from '../../utils/worker'
 import { CookieInvalidHandlePlugin } from '../../features/cookie-invalid-handle-plugin'
 import { registerIdleTracking } from '../../features/idle-hooks'
 import { resolveMainLoopTerminalReason } from '../../features/main-loop-error'
+import SageTimeGuiPlugin from '../../features/sage-time-gui-plugin'
 import { resolveChromiumBrowser } from '../DOWNLOAD_DEPENDENCIES/utils/puppeteer-executable'
 const { default: SqlitePlugin } = SqlitePluginModule
 
@@ -53,6 +54,7 @@ const initPlugins = (hooks) => {
   new GtagPlugin().apply(hooks)
   // new PeriodPushCurrentPageScreenshotPlugin().apply(hooks)
   new CookieInvalidHandlePlugin().apply(hooks)
+  new SageTimeGuiPlugin().apply(hooks)
 }
 
 const runRecordId = minimist(process.argv.slice(2))['run-record-id'] ?? null
@@ -262,7 +264,11 @@ const runAutoChat = async () => {
     errorEncounter: new SyncHook(['errorInfo']),
     encounterEmptyRecommendJobList: new AsyncSeriesHook(['args']),
     sageTimeEnter: new AsyncSeriesHook(['args']),
-    sageTimeExit: new AsyncSeriesHook(['args'])
+    sageTimeExit: new AsyncSeriesHook(['args']),
+    /** 每次请求计数（未进入摸鱼时也会触发），界面据此画进度条 */
+    sageTimeProgress: new AsyncSeriesHook(['state']),
+    /** 摸鱼等待期间轮询「用户是否点了立即结束」；返回 true 则提前结束本次暂停 */
+    sageTimeSkipCheck: new AsyncSeriesBailHook(['args'])
   }
   hooks.browserInitTestPassed.tap('ReportBrowserInitTestStep', () => {
     sendToDaemon({

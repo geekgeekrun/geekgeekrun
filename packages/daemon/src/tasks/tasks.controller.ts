@@ -186,4 +186,25 @@ export class TasksController {
   checkShouldExit(@Param('workerId') workerId: string): { shouldExit: boolean } {
     return { shouldExit: this.taskManager.checkShouldExit(workerId) }
   }
+
+  /**
+   * 界面请求「立即结束」当前摸鱼模式。
+   *
+   * worker 正在摸鱼暂停里按秒轮询下一个端点；这里只放一个标记，真正的提前
+   * 退出由 worker 完成——守护进程不能替它跳过 `sleep`。
+   */
+  @Post(':workerId/sage-time/skip')
+  @HttpCode(HttpStatus.OK)
+  requestSageTimeSkip(@Param('workerId') workerId: string): { ok: true } {
+    if (!this.taskManager.requestSageTimeSkip(workerId)) {
+      throw new HttpException(`worker ${workerId} not found`, HttpStatus.NOT_FOUND)
+    }
+    return { ok: true }
+  }
+
+  /** worker 轮询：是否被请求立即结束摸鱼模式（读取即清除） */
+  @Get(':workerId/sage-time/skip-requested')
+  consumeSageTimeSkip(@Param('workerId') workerId: string): { skipRequested: boolean } {
+    return { skipRequested: this.taskManager.consumeSageTimeSkipRequest(workerId) }
+  }
 }
