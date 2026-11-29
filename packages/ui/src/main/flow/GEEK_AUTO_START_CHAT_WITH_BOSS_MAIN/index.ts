@@ -5,7 +5,7 @@ import {
   requestBrowserAssistant,
   requestLlmConfig
 } from '../../features/ui-request-client.js'
-import { SyncHook, AsyncSeriesHook } from 'tapable'
+import { SyncHook, AsyncSeriesHook, AsyncSeriesBailHook } from 'tapable'
 import {
   migrateBossConfigFile,
   readConfigFile,
@@ -30,6 +30,7 @@ import { checkShouldExit } from '../../utils/worker'
 import { CookieInvalidHandlePlugin } from '../../features/cookie-invalid-handle-plugin'
 import { registerIdleTracking } from '../../features/idle-hooks'
 import { resolveMainLoopTerminalReason } from '../../features/main-loop-error'
+import SageTimeGuiPlugin from '../../features/sage-time-gui-plugin'
 import { resolveChromiumBrowser } from '../DOWNLOAD_DEPENDENCIES/utils/puppeteer-executable'
 const { default: SqlitePlugin } = SqlitePluginModule
 
@@ -47,12 +48,15 @@ const rerunInterval = (() => {
 
 const { groupRobotAccessToken: dingTalkAccessToken } = readConfigFile('dingtalk.json')
 
-const initPlugins = (hooks) => {
+const initPlugins = async (hooks) => {
   new DingtalkPlugin(dingTalkAccessToken).apply(hooks)
   new SqlitePlugin(getPublicDbFilePath()).apply(hooks)
   new GtagPlugin().apply(hooks)
   // new PeriodPushCurrentPageScreenshotPlugin().apply(hooks)
   new CookieInvalidHandlePlugin().apply(hooks)
+  // 需要先从守护进程取回上一次的摸鱼运行态，因此是异步的；
+  // 必须等它完成再进入 mainLoop，否则第一个计数点会按 0 开始。
+  await new SageTimeGuiPlugin().apply(hooks)
 }
 
 const runRecordId = minimist(process.argv.slice(2))['run-record-id'] ?? null
@@ -252,7 +256,11 @@ const runAutoChat = async () => {
     errorEncounter: new SyncHook(['errorInfo']),
     encounterEmptyRecommendJobList: new AsyncSeriesHook(['args']),
     sageTimeEnter: new AsyncSeriesHook(['args']),
-    sageTimeExit: new AsyncSeriesHook(['args'])
+    sageTimeExit: new AsyncSeriesHook(['args']),
+    /** 每次请求计数（未进入摸鱼时也会触发），界面据此画进度条 */
+    sageTimeProgress: new AsyncSeriesHook(['state']),
+    /** 摸鱼等待期间轮询「用户是否点了立即结束」；返回 true 则提前结束本次暂停 */
+    sageTimeSkipCheck: new AsyncSeriesBailHook(['args'])
   }
   hooks.browserInitTestPassed.tap('ReportBrowserInitTestStep', () => {
     sendToDaemon({
@@ -272,7 +280,7 @@ const runAutoChat = async () => {
   // 不退出——BOSS 会陆续推新职位，挂一整晚的本意就是等它们。
   registerIdleTracking(hooks)
 
-  initPlugins(hooks)
+  await initPlugins(hooks)
 
   gtag('run_auto_chat_with_boss_main_ready')
 

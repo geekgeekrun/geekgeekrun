@@ -130,6 +130,42 @@ describe('每条 type 映射都打得通（不 mock 传输层）', () => {
     ).resolves.toBeDefined()
   })
 
+  it('request-sage-time-skip / check-sage-time-skip —— 读取即清除', async () => {
+    await expect(
+      cover('request-sage-time-skip', () =>
+        sendToDaemon(
+          { type: 'request-sage-time-skip', workerId: 'contract-probe' },
+          { needCallback: true }
+        )
+      )
+    ).resolves.toMatchObject({ ok: true })
+
+    const first = await cover('check-sage-time-skip', () =>
+      sendToDaemon(
+        { type: 'check-sage-time-skip', workerId: 'contract-probe' },
+        { needCallback: true }
+      )
+    )
+    expect(first).toMatchObject({ skipRequested: true })
+
+    const second = await sendToDaemon(
+      { type: 'check-sage-time-skip', workerId: 'contract-probe' },
+      { needCallback: true }
+    )
+    expect(second).toMatchObject({ skipRequested: false })
+  })
+
+  it('get-sage-time-state —— worker 启动时取回上一份运行态', async () => {
+    const res = await cover('get-sage-time-state', () =>
+      sendToDaemon(
+        { type: 'get-sage-time-state', workerId: 'contract-probe' },
+        { needCallback: true }
+      )
+    )
+    // 该探针没有上报过摸鱼状态：接口存在且如实返回 null
+    expect(res).toMatchObject({ state: null })
+  })
+
   it('worker-heartbeat —— 并且对端认得这个 worker', async () => {
     const result = await cover('worker-heartbeat', () =>
       sendToDaemon({ type: 'worker-heartbeat', workerId: 'contract-probe' }, { needCallback: true })

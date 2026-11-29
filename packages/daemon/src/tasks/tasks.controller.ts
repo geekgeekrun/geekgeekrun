@@ -5,6 +5,7 @@ import {
   HttpCode,
   HttpException,
   HttpStatus,
+  Logger,
   Param,
   Post
 } from '@nestjs/common'
@@ -14,9 +15,13 @@ import {
   WorkerLaunchUnavailableError,
   resolveKnownWorkerLaunch
 } from './known-worker.js'
+import { getDataSource } from '../data/data-source.js'
+import { saveAndGetCurrentRunRecord } from '../data/queries.js'
 
 @Controller('api/tasks')
 export class TasksController {
+  private readonly logger = new Logger(TasksController.name)
+
   constructor(private readonly taskManager: TaskManagerService) {}
 
   /** 启动一个 worker 任务 */
@@ -51,7 +56,7 @@ export class TasksController {
    */
   @Post('known')
   @HttpCode(HttpStatus.ACCEPTED)
-  startKnownTask(
+  async startKnownTask(
     @Body() body: { workerId?: string; owner?: string; persistent?: boolean }
   ) {
     if (!body || typeof body.workerId !== 'string' || body.workerId.length === 0) {
@@ -71,14 +76,39 @@ export class TasksController {
       throw err
     }
 
+    // 与界面链路（run-common.ts）对齐：一次运行必须带 `--run-record-id`。
+    //
+    // 此前这条路径只拼出 `[...entryArgs, --mode]`，worker 里的 `runRecordId` 恒为
+    // null：前置步骤消息带出去的 runRecordId 也是 null，界面据此恢复不出运行态
+    // （重新挂载后运行遮罩不再出现），开聊记录也全部落到 0 号运行记录上。
+    // 任务已在运行时不能再建记录——否则 Agent 每次重复 start_task 都会留下一条
+    // 空运行记录。
+    const args = this.taskManager.getTask(body.workerId)
+      ? launch.args
+      : [...launch.args, `--run-record-id=${(await this.createRunRecordId()) ?? 0}`]
+
     return this.taskManager.startTask({
       workerId: body.workerId,
       command: launch.command,
-      args: launch.args,
+      args,
       env: launch.env,
       owner: body.owner,
       persistent: body.persistent ?? false
     })
+  }
+
+  /** 新建一条运行记录；失败时返回 null（任务照常启动，只是不带运行记录）。 */
+  private async createRunRecordId(): Promise<number | null> {
+    try {
+      const record = await saveAndGetCurrentRunRecord(await getDataSource())
+      const id = Number(record?.id)
+      return Number.isInteger(id) && id > 0 ? id : null
+    } catch (err) {
+      this.logger.warn(
+        `创建运行记录失败，本次任务将不带运行记录：${err instanceof Error ? err.message : String(err)}`
+      )
+      return null
+    }
   }
 
   /** 停止一个运行中的 worker */
@@ -155,5 +185,38 @@ export class TasksController {
   @Get(':workerId/check-should-exit')
   checkShouldExit(@Param('workerId') workerId: string): { shouldExit: boolean } {
     return { shouldExit: this.taskManager.checkShouldExit(workerId) }
+  }
+
+  /**
+   * 界面请求「立即结束」当前摸鱼模式。
+   *
+   * worker 正在摸鱼暂停里按秒轮询下一个端点；这里只放一个标记，真正的提前
+   * 退出由 worker 完成——守护进程不能替它跳过 `sleep`。
+   */
+  @Post(':workerId/sage-time/skip')
+  @HttpCode(HttpStatus.OK)
+  requestSageTimeSkip(@Param('workerId') workerId: string): { ok: true } {
+    if (!this.taskManager.requestSageTimeSkip(workerId)) {
+      throw new HttpException(`worker ${workerId} not found`, HttpStatus.NOT_FOUND)
+    }
+    return { ok: true }
+  }
+
+  /** worker 轮询：是否被请求立即结束摸鱼模式（读取即清除） */
+  @Get(':workerId/sage-time/skip-requested')
+  consumeSageTimeSkip(@Param('workerId') workerId: string): { skipRequested: boolean } {
+    return { skipRequested: this.taskManager.consumeSageTimeSkipRequest(workerId) }
+  }
+
+  /**
+   * worker 启动时取回上一次的运行态。
+   *
+   * 自动重启时 daemon 会把上一份快照带进新的任务登记（见
+   * `TaskManagerService._spawnAndRegister`），worker 据此续上计数与摸鱼倒计时，
+   * 而不是从 0 开始。仅内存存在，daemon 重启后失效。
+   */
+  @Get(':workerId/sage-time/state')
+  getSageTimeState(@Param('workerId') workerId: string): { state: unknown } {
+    return { state: this.taskManager.getSageTimeState(workerId) }
   }
 }

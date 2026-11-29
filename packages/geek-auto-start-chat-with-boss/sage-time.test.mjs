@@ -151,3 +151,182 @@ describe('waitForSageTimeOrJustContinue 计数与暂停触发', () => {
     expect(sleepMock).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('摸鱼模式进度与立即结束', () => {
+  const withProgress = () => ({
+    ...makeHooks(),
+    sageTimeProgress: { promise: vi.fn().mockResolvedValue(undefined) }
+  })
+
+  it('每次计数都触发进度事件，带上当前次数与阈值', async () => {
+    const { mod } = await load({ sageTimeOpTimes: 5 })
+    const hooks = withProgress()
+    await callN(mod.waitForSageTimeOrJustContinue, 3, { hooks })
+
+    expect(hooks.sageTimeProgress.promise).toHaveBeenCalledTimes(3)
+    expect(hooks.sageTimeProgress.promise.mock.calls.at(-1)[0]).toMatchObject({
+      enabled: true,
+      opTimes: 5,
+      recordedOpCount: 3,
+      phase: 'counting'
+    })
+  })
+
+  it('进入摸鱼时带绝对结束时间与暂停时长；退出后进度回到 0', async () => {
+    const { mod } = await load({ sageTimeOpTimes: 1, sageTimePauseMinute: 1 })
+    const hooks = withProgress()
+    const before = Date.now()
+    await callN(mod.waitForSageTimeOrJustContinue, 3, { hooks })
+
+    expect(hooks.sageTimeEnter.promise).toHaveBeenCalledTimes(1)
+    const enter = hooks.sageTimeEnter.promise.mock.calls[0][0]
+    expect(enter).toMatchObject({ phase: 'saging', pauseMs: 60_000 })
+    expect(enter.sageTimeEndAt).toBeGreaterThanOrEqual(before + 60_000)
+
+    const exit = hooks.sageTimeExit.promise.mock.calls[0][0]
+    expect(exit).toMatchObject({ phase: 'counting', skipped: false })
+    expect(hooks.sageTimeProgress.promise.mock.calls.at(-1)[0].recordedOpCount).toBe(0)
+  })
+
+  it('「立即结束」返回 true 时只睡一个轮询间隔就提前退出', async () => {
+    const { mod, sleepMock } = await load({ sageTimeOpTimes: 1, sageTimePauseMinute: 5 })
+    const hooks = {
+      ...withProgress(),
+      sageTimeSkipCheck: { promise: vi.fn().mockResolvedValue(true) }
+    }
+    await callN(mod.waitForSageTimeOrJustContinue, 3, { hooks })
+
+    expect(hooks.sageTimeSkipCheck.promise).toHaveBeenCalledTimes(1)
+    expect(sleepMock).toHaveBeenCalledTimes(1)
+    expect(sleepMock).toHaveBeenCalledWith(1000)
+    expect(hooks.sageTimeExit.promise.mock.calls[0][0]).toMatchObject({ skipped: true })
+  })
+
+  it('探测「立即结束」抛错时继续等满暂停，不中断任务', async () => {
+    const { mod, sleepMock } = await load({ sageTimeOpTimes: 1, sageTimePauseMinute: 1 })
+    const hooks = {
+      ...withProgress(),
+      sageTimeSkipCheck: { promise: vi.fn().mockRejectedValue(new Error('daemon down')) }
+    }
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await callN(mod.waitForSageTimeOrJustContinue, 3, { hooks })
+
+    // 60s / 1s = 60 次轮询
+    expect(hooks.sageTimeSkipCheck.promise).toHaveBeenCalledTimes(60)
+    expect(sleepMock).toHaveBeenCalledTimes(60)
+    expect(hooks.sageTimeExit.promise.mock.calls[0][0]).toMatchObject({ skipped: false })
+  })
+
+  it('未启用时既不推进度也不推进入事件', async () => {
+    const { mod } = await load({ isSageTimeEnabled: false })
+    const hooks = withProgress()
+    await callN(mod.waitForSageTimeOrJustContinue, 10, { hooks })
+    expect(hooks.sageTimeProgress.promise).not.toHaveBeenCalled()
+    expect(hooks.sageTimeEnter.promise).not.toHaveBeenCalled()
+  })
+})
+
+describe('重启后恢复摸鱼状态', () => {
+  const withProgress = () => ({
+    ...makeHooks(),
+    sageTimeProgress: { promise: vi.fn().mockResolvedValue(undefined) }
+  })
+
+  it('恢复计数与累计次数：后续进度从恢复值继续', async () => {
+    const { mod } = await load({ sageTimeOpTimes: 10 })
+    const hooks = withProgress()
+
+    expect(
+      mod.restoreSageTimeState({
+        phase: 'counting',
+        recordedOpCount: 4,
+        totalEnabledTimes: 2
+      })
+    ).toMatchObject({ phase: 'counting' })
+
+    await mod.waitForSageTimeOrJustContinue({ hooks })
+    expect(hooks.sageTimeProgress.promise.mock.calls.at(-1)[0]).toMatchObject({
+      recordedOpCount: 5,
+      totalEnabledTimes: 2
+    })
+  })
+
+  it('摸鱼中重启：下一个计数点等完剩余时间再收尾，不重开一整段', async () => {
+    const { mod, sleepMock } = await load({ sageTimeOpTimes: 1, sageTimePauseMinute: 5 })
+    // 生产链路里插件始终会挂 skipCheck；带上它才会按 1s 轮询切分等待
+    const hooks = {
+      ...withProgress(),
+      sageTimeSkipCheck: { promise: vi.fn().mockResolvedValue(false) }
+    }
+    const endAt = Date.now() + 3_000
+
+    expect(
+      mod.restoreSageTimeState({
+        phase: 'saging',
+        sageTimeEndAt: endAt,
+        recordedOpCount: 101,
+        totalEnabledTimes: 1,
+        pauseMs: 300_000
+      })
+    ).toMatchObject({ phase: 'saging', sageTimeEndAt: endAt, pauseMs: 300_000 })
+
+    await mod.waitForSageTimeOrJustContinue({ hooks })
+
+    // 剩余约 3s → 3 次 1s 轮询，而不是重新等 5 分钟
+    expect(sleepMock).toHaveBeenCalledTimes(3)
+    expect(hooks.sageTimeExit.promise).toHaveBeenCalledTimes(1)
+    expect(hooks.sageTimeExit.promise.mock.calls[0][0]).toMatchObject({
+      phase: 'counting',
+      skipped: false
+    })
+    expect(hooks.sageTimeProgress.promise.mock.calls.at(-1)[0].recordedOpCount).toBe(0)
+    // 续接不重发 enter、也不额外计数
+    expect(hooks.sageTimeEnter.promise).not.toHaveBeenCalled()
+  })
+
+  it('停机期间摸鱼已结束：恢复为计数状态、计数清零、保留累计次数', async () => {
+    const { mod } = await load({ sageTimeOpTimes: 10 })
+
+    expect(
+      mod.restoreSageTimeState({
+        phase: 'saging',
+        sageTimeEndAt: Date.now() - 1_000,
+        recordedOpCount: 101,
+        totalEnabledTimes: 3
+      })
+    ).toEqual({ phase: 'counting', sageTimeEndAt: null })
+
+    const hooks = withProgress()
+    await mod.waitForSageTimeOrJustContinue({ hooks })
+    expect(hooks.sageTimeProgress.promise.mock.calls.at(-1)[0]).toMatchObject({
+      recordedOpCount: 1,
+      totalEnabledTimes: 3
+    })
+  })
+
+  it('未启用 / 无快照时不恢复', async () => {
+    const disabled = await load({ isSageTimeEnabled: false })
+    expect(disabled.mod.restoreSageTimeState({ phase: 'counting', recordedOpCount: 5 })).toBeNull()
+
+    const enabled = await load({ sageTimeOpTimes: 10 })
+    expect(enabled.mod.restoreSageTimeState(null)).toBeNull()
+    expect(
+      enabled.mod.restoreSageTimeState({ phase: 'counting', recordedOpCount: -1 })
+    ).toMatchObject({ phase: 'counting' })
+  })
+
+  it('续接摸鱼期间也支持「立即结束」', async () => {
+    const { mod, sleepMock } = await load({ sageTimeOpTimes: 1, sageTimePauseMinute: 5 })
+    const hooks = {
+      ...withProgress(),
+      sageTimeSkipCheck: { promise: vi.fn().mockResolvedValue(true) }
+    }
+
+    mod.restoreSageTimeState({ phase: 'saging', sageTimeEndAt: Date.now() + 60_000 })
+    await mod.waitForSageTimeOrJustContinue({ hooks })
+
+    expect(hooks.sageTimeSkipCheck.promise).toHaveBeenCalledTimes(1)
+    expect(sleepMock).toHaveBeenCalledTimes(1)
+    expect(hooks.sageTimeExit.promise.mock.calls[0][0].skipped).toBe(true)
+  })
+})

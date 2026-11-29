@@ -1286,6 +1286,10 @@ import RunningOverlay from '@renderer/features/RunningOverlay/index.vue'
 import { RUNNING_STATUS_ENUM } from '../../../../../common/enums/auto-start-chat'
 import { useTaskManagerStore } from '@renderer/store'
 import {
+  useRunningTaskAdoption,
+  type RunningOverlayExposed
+} from '@renderer/hooks/useRunningTaskAdoption'
+import {
   getJobDetailRegExpMatchLogicConfig,
   isJobDetailRegExpEmpty,
   expectSalaryCalculateWayOption,
@@ -1774,10 +1778,17 @@ const formRules = computed(() => ({
 }))
 
 const formRef = ref<InstanceType<typeof ElForm>>()
-const runRecordId = ref(null)
-const runningOverlayRef = ref(null)
+const runRecordId = ref<number | null>(null)
+const runningOverlayRef = ref<RunningOverlayExposed | null>(null)
 const taskManagerStore = useTaskManagerStore()
 const CURRENT_WORKER_ID = 'geekAutoStartWithBossMain'
+// 接管不是本页启动的运行中任务（MCP / 定时任务 / 另一个窗口）：
+// 轮询里出现同名 worker 就打开运行遮罩，并从运行态快照恢复 runRecordId。
+useRunningTaskAdoption({
+  workerId: CURRENT_WORKER_ID,
+  runRecordId,
+  overlayRef: runningOverlayRef
+})
 const mockPreviewSupported = ref(false)
 const resumeSummary = ref({ count: 0, aliases: [] as string[], hasValid: false })
 const resumeSummaryLoaded = ref(false)
@@ -1840,18 +1851,9 @@ onMounted(async () => {
     .catch(() => {
       mockPreviewSupported.value = false
     })
+  // 运行浮层的接管由 useRunningTaskAdoption 负责（也覆盖「页面挂载之后
+  // 任务才被外部启动」的情况，这里不再单独做一次 onMounted 判定）。
   await taskManagerStore.getRunningTasks()
-  const existingWorker = taskManagerStore.runningTasks?.find(
-    (it) => it.workerId === CURRENT_WORKER_ID
-  )
-  if (existingWorker) {
-    runRecordId.value = existingWorker.runtimeStorage?.stepStatusMapByStepId
-      ? Object.values(existingWorker.runtimeStorage.stepStatusMapByStepId)[0]?.runRecordId
-      : null
-    if (runRecordId.value) {
-      runningOverlayRef.value?.show()
-    }
-  }
 })
 
 // #region 简历匹配拦截对话框：10s 倒计时后自动继续（不使用简历）

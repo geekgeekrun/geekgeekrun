@@ -120,6 +120,69 @@ describe('状态投影带上运行态快照', () => {
 
 
 /**
+ * 摸鱼模式状态：界面据此展示「还剩多少次请求 / 倒计时」，并支持「立即结束」。
+ */
+describe('摸鱼模式状态与立即结束', () => {
+  const sageMsg = (state: Record<string, unknown>) => ({ type: 'sage-time-state', state })
+
+  it('把摸鱼状态记进运行态快照，界面重新挂载后能恢复', () => {
+    const info = seedWorker('w')
+    const state = {
+      enabled: true,
+      opTimes: 100,
+      pauseMinute: 15,
+      recordedOpCount: 101,
+      totalEnabledTimes: 1,
+      phase: 'saging',
+      pauseMs: 900_000,
+      sageTimeEndAt: 123_456
+    }
+    svc.relayGuiMessage('w', sageMsg(state))
+
+    expect(info.runtimeStorage.sageTime).toEqual(state)
+    expect(svc.getTask('w')?.runtimeStorage.sageTime).toEqual(state)
+    expect(svc.listTasks().find((it) => it.workerId === 'w')?.runtimeStorage.sageTime).toEqual(state)
+  })
+
+  it('getSageTimeState 返回最近一次快照；没有时返回 null', () => {
+    seedWorker('w')
+    expect(svc.getSageTimeState('w')).toBeNull()
+
+    const state = { enabled: true, phase: 'counting', recordedOpCount: 3 }
+    svc.relayGuiMessage('w', sageMsg(state))
+    expect(svc.getSageTimeState('w')).toEqual(state)
+    expect(svc.getSageTimeState('nobody')).toBeNull()
+  })
+
+  it('「立即结束」请求读取即清除', () => {
+    seedWorker('w')
+    expect(svc.requestSageTimeSkip('w')).toBe(true)
+    expect(svc.consumeSageTimeSkipRequest('w')).toBe(true)
+    expect(svc.consumeSageTimeSkipRequest('w')).toBe(false)
+  })
+
+  it('新的摸鱼状态到达时，上一轮遗留的请求作废', () => {
+    seedWorker('w')
+    expect(svc.requestSageTimeSkip('w')).toBe(true)
+    svc.relayGuiMessage('w', sageMsg({ enabled: true, phase: 'saging' }))
+    expect(svc.consumeSageTimeSkipRequest('w')).toBe(false)
+  })
+
+  it('对不存在的 worker：请求与消费都返回 false，不抛错', () => {
+    expect(svc.requestSageTimeSkip('nobody')).toBe(false)
+    expect(svc.consumeSageTimeSkipRequest('nobody')).toBe(false)
+  })
+
+  it('畸形/无关消息不会写入摸鱼状态', () => {
+    const info = seedWorker('w')
+    svc.relayGuiMessage('w', { type: 'sage-time-state' })
+    svc.relayGuiMessage('w', { type: 'sage-time-state', state: 'bad' })
+    svc.relayGuiMessage('w', { type: 'something-else', state: { enabled: true } })
+    expect(info.runtimeStorage.sageTime).toBeUndefined()
+  })
+})
+
+/**
  * 任务存活判定（KI-23）。守护进程此前没有任何存活性判定——进程还在就一直算 running，
  * 于是休眠后卡死的 worker 长期占住任务名。
  */

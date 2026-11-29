@@ -7,7 +7,8 @@ import {
   createIsolatedRuntimeDir,
   launchApp,
   closeApp,
-  findWindow
+  findWindow,
+  waitForDaemonReady
 } from './fixtures/electron-app'
 
 /**
@@ -118,6 +119,219 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     } catch {
       // 后台进程可能短暂占用
     }
+  })
+
+  test('外部（Agent / MCP）启动的任务：配置页接管弹出运行遮罩，结束后呈现终态', async () => {
+    await launchWithBoss()
+    const daemon = await waitForDaemonReady(runtimeDir)
+
+    // 用一个「只会挂住」的假 worker 冒充自动开聊：本用例只验证界面链路，
+    // 不触发 BOSS 站内交互、也不启动真实浏览器。
+    const startRes = await fetch(`${daemon.endpoint}/api/tasks`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${daemon.token}`
+      },
+      body: JSON.stringify({
+        workerId: 'geekAutoStartWithBossMain',
+        command: process.execPath,
+        args: ['-e', 'setInterval(() => {}, 1000)'],
+        env: {}
+      })
+    })
+    expect(startRes.status).toBe(202)
+
+    // 不是本页点「开始」启动的，也要在 2 秒一次的任务轮询里被接管
+    await expect(page.locator('.el-overlay.running-overlay__modal')).toBeVisible({
+      timeout: 15_000
+    })
+    await expect(page.getByRole('button', { name: '结束任务' })).toBeVisible()
+
+    // 外部结束任务后，界面应收到 worker-exited 并切到终态（不是永远「运行中」）
+    const stopRes = await fetch(
+      `${daemon.endpoint}/api/tasks/geekAutoStartWithBossMain/stop`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${daemon.token}` }
+      }
+    )
+    expect(stopRes.status).toBe(200)
+    await expect(page.getByRole('button', { name: '关闭' })).toBeVisible({ timeout: 15_000 })
+  })
+
+  test('摸鱼模式：进度/倒计时展示，「立即结束」送达守护进程，运行结束后消失', async () => {
+    await launchWithBoss()
+    const daemon = await waitForDaemonReady(runtimeDir)
+    const auth = {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${daemon.token}`
+    }
+
+    const startRes = await fetch(`${daemon.endpoint}/api/tasks`, {
+      method: 'POST',
+      headers: auth,
+      body: JSON.stringify({
+        workerId: 'geekAutoStartWithBossMain',
+        command: process.execPath,
+        args: ['-e', 'setInterval(() => {}, 1000)'],
+        env: {}
+      })
+    })
+    expect(startRes.status).toBe(202)
+    await expect(page.locator('.el-overlay.running-overlay__modal')).toBeVisible({
+      timeout: 15_000
+    })
+
+    // worker 直接推状态（真实运行时由 SageTimeGuiPlugin 推同样形状的消息）
+    const sendSageState = (state: unknown) =>
+      fetch(`${daemon.endpoint}/api/tasks/geekAutoStartWithBossMain/gui-message`, {
+        method: 'POST',
+        headers: auth,
+        body: JSON.stringify({ data: { type: 'sage-time-state', state } })
+      })
+
+    // 未启用：不展示
+    await sendSageState({
+      enabled: false,
+      opTimes: 100,
+      pauseMinute: 15,
+      recordedOpCount: 0,
+      totalEnabledTimes: 0,
+      phase: 'counting',
+      sageTimeEndAt: null
+    })
+    await expect(page.getByText(/次请求后进入摸鱼模式/)).toHaveCount(0)
+
+    // 计数阶段：还剩多少次请求
+    await sendSageState({
+      enabled: true,
+      opTimes: 100,
+      pauseMinute: 15,
+      recordedOpCount: 40,
+      totalEnabledTimes: 0,
+      phase: 'counting',
+      sageTimeEndAt: null
+    })
+    await expect(page.getByText('60次请求后进入摸鱼模式')).toBeVisible({ timeout: 10_000 })
+
+    // 摸鱼阶段：倒计时 + 「立即结束」
+    await sendSageState({
+      enabled: true,
+      opTimes: 100,
+      pauseMinute: 15,
+      recordedOpCount: 101,
+      totalEnabledTimes: 1,
+      phase: 'saging',
+      pauseMs: 900_000,
+      sageTimeEndAt: Date.now() + 90_000
+    })
+    await expect(page.getByText(/\d+秒后结束摸鱼模式/)).toBeVisible({ timeout: 10_000 })
+
+    // 版面：进度条左端与「运行自动开聊」文字对齐、4px 高、上方紧凑、下方留出更大间距
+    const stepBox = await page.getByText('运行自动开聊', { exact: true }).boundingBox()
+    const barBox = await page.locator('.sage-time-progress').boundingBox()
+    expect(stepBox && barBox).toBeTruthy()
+    expect(Math.abs(barBox!.x - stepBox!.x)).toBeLessThanOrEqual(2)
+    expect(barBox!.height).toBeLessThanOrEqual(5)
+    expect(barBox!.y - (stepBox!.y + stepBox!.height)).toBeLessThan(10)
+    const stopBox = await page.getByRole('button', { name: '结束任务' }).boundingBox()
+    expect(stopBox!.y - (barBox!.y + barBox!.height)).toBeGreaterThan(12)
+
+    await page.getByRole('button', { name: '立即结束' }).click()
+
+    // 点击只放一个标记，读取即清除
+    await expect
+      .poll(
+        async () => {
+          const res = await fetch(
+            `${daemon.endpoint}/api/tasks/geekAutoStartWithBossMain/sage-time/skip-requested`,
+            { headers: { Authorization: `Bearer ${daemon.token}` } }
+          )
+          return ((await res.json()) as { skipRequested?: boolean }).skipRequested
+        },
+        { timeout: 10_000 }
+      )
+      .toBe(true)
+
+    // 运行结束后直接消失（遮罩保留以呈现退出态）
+    await fetch(`${daemon.endpoint}/api/tasks/geekAutoStartWithBossMain/stop`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${daemon.token}` }
+    })
+    await expect(page.getByRole('button', { name: '关闭' })).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByText(/秒后结束摸鱼模式|次请求后进入摸鱼模式/)).toHaveCount(0)
+  })
+
+  test('摸鱼状态跨 worker 自动重启保留（内存，不落盘）', async () => {
+    await launchWithBoss()
+    const daemon = await waitForDaemonReady(runtimeDir)
+    const auth = {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${daemon.token}`
+    }
+
+    // 假 worker：2.5s 后以非 0 退出 → 守护进程按可重启原因自动拉起新进程
+    const startRes = await fetch(`${daemon.endpoint}/api/tasks`, {
+      method: 'POST',
+      headers: auth,
+      body: JSON.stringify({
+        workerId: 'geekAutoStartWithBossMain',
+        command: process.execPath,
+        args: ['-e', 'setTimeout(() => process.exit(1), 2500)'],
+        env: {}
+      })
+    })
+    expect(startRes.status).toBe(202)
+    await expect(page.locator('.el-overlay.running-overlay__modal')).toBeVisible({
+      timeout: 15_000
+    })
+
+    const sageUrl = `${daemon.endpoint}/api/tasks/geekAutoStartWithBossMain`
+    const sendState = await fetch(`${sageUrl}/gui-message`, {
+      method: 'POST',
+      headers: auth,
+      body: JSON.stringify({
+        data: {
+          type: 'sage-time-state',
+          state: {
+            enabled: true,
+            opTimes: 100,
+            pauseMinute: 15,
+            recordedOpCount: 40,
+            totalEnabledTimes: 1,
+            phase: 'counting',
+            sageTimeEndAt: null
+          }
+        }
+      })
+    })
+    expect(sendState.status).toBe(202)
+    await expect(page.getByText('60次请求后进入摸鱼模式')).toBeVisible({ timeout: 10_000 })
+
+    // 等第一次自动重启完成：新任务的登记里应带着上一份快照
+    await expect
+      .poll(
+        async () => {
+          const res = await fetch(`${sageUrl}/sage-time/state`, {
+            headers: { Authorization: `Bearer ${daemon.token}` }
+          })
+          const body = (await res.json()) as { state?: { recordedOpCount?: number } | null }
+          return body?.state?.recordedOpCount
+        },
+        { timeout: 15_000 }
+      )
+      .toBe(40)
+
+    // 界面仍应显示重启前的计数，而不是跳回满阈值
+    await page.waitForTimeout(2500)
+    await expect(page.getByText('60次请求后进入摸鱼模式')).toBeVisible()
+
+    await fetch(`${sageUrl}/stop`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${daemon.token}` }
+    })
+    await expect(page.getByRole('button', { name: '关闭' })).toBeVisible({ timeout: 15_000 })
   })
 
   test('渲染 + 点击“仅保存配置”写回 boss.json', async () => {

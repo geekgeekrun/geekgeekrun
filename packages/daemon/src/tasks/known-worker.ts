@@ -19,6 +19,9 @@ import { parseUiEntryArgs, UI_ENTRY_ARGS_ENV_KEY } from '@geekgeekrun/protocol/s
  * `GEEKGEEKRUN_UI_ENTRY_ARGS` 传给守护进程（见 protocol/spawn-contract.mjs）。
  * 也就是说，只有由界面拉起的守护进程才具备派生 worker 的条件；纯 CLI
  * 拉起的守护进程会明确失败，而不是静默派生一个没有 app 的 Electron。
+ *
+ * `--run-record-id` 不在这里拼：它需要先写一条运行记录（异步、要连库），
+ * 由调用方（TasksController.startKnownTask）拿到 id 后追加。
  */
 
 export class UnknownWorkerModeError extends Error {
