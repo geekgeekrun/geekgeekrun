@@ -889,7 +889,7 @@ async function setFilterCondition (selectedFilters) {
       if (!filterDropdownCssList.includes('is-select') && !currentFilterConditions.length) {
         continue
       } else {
-        await filterDropdownProxy.scrollIntoView()
+        await filterDropdownProxy.scrollIntoViewIfNeeded()
         const filterDropdownElBBox = await filterDropdownProxy.boundingBox()
         await page.mouse.move(
           filterDropdownElBBox.x + filterDropdownElBBox.width / 2,
@@ -950,7 +950,7 @@ async function setFilterCondition (selectedFilters) {
               optionValue = conditionToCheck[j]
             }
             await sleepWithRandomDelay(500)
-            await filterDropdownProxy.scrollIntoView()
+            await filterDropdownProxy.scrollIntoViewIfNeeded()
             const filterDropdownElBBox = await filterDropdownProxy.boundingBox()
             await page.mouse.move(
               filterDropdownElBBox.x + filterDropdownElBBox.width / 2,
