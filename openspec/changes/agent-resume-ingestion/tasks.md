@@ -25,4 +25,5 @@
 
 ## 5. 验收
 
-- [ ] 5.1 相关单测、`openspec validate --strict`、typecheck 棘轮通过。
+- [x] 5.1 相关单测、`openspec validate --strict`、typecheck 棘轮通过。
+  - 2026-12-01 在 devbox（`C:\work\geekgeekrun-startup-state`，同步自 `claude/cool-solomon-34ffc7`）实测：`pnpm test:unit` 2665 通过 / 11 跳过 / 0 失败；`openspec validate --changes --strict` 5 项全过；`pnpm verify:typecheck-ratchet` 94 = 基线 94、语法错误 0。另附 `pnpm verify`、`pnpm test:coverage`（行 85.84%）、`pnpm --filter geekgeekrun-ui build` 均通过。
