@@ -94,6 +94,12 @@ function extractSpecifiers(src) {
   return out
 }
 
+/**
+ * Vite 的资源查询后缀（`?raw` / `?url` / `?inline` ...）只影响构建器如何导入，
+ * 不改变磁盘上的文件路径。校验解析时去掉它，报告里仍保留原说明符。
+ */
+const stripViteQuery = (spec) => spec.replace(/\?.*$/, '')
+
 const isFile = (p) => fs.existsSync(p) && fs.statSync(p).isFile()
 
 /** 按打包器 + TypeScript 的规则试探一个绝对路径（含扩展名补全、.js→.ts 改写与 /index.*） */
@@ -129,11 +135,12 @@ for (const file of walk(path.join(ROOT, 'packages'))) {
 
   for (const spec of extractSpecifiers(src)) {
     let target = null
+    const specToResolve = stripViteQuery(spec)
 
-    if (spec.startsWith('.')) {
-      target = path.resolve(path.dirname(file), spec)
-    } else if (spec.startsWith('@geekgeekrun/')) {
-      const [scope, name, ...rest] = spec.split('/')
+    if (specToResolve.startsWith('.')) {
+      target = path.resolve(path.dirname(file), specToResolve)
+    } else if (specToResolve.startsWith('@geekgeekrun/')) {
+      const [scope, name, ...rest] = specToResolve.split('/')
       const pkgDir = workspace.get(`${scope}/${name}`)
       if (!pkgDir) {
         failures.push({ file, spec, why: `workspace 里没有名为 ${scope}/${name} 的包` })

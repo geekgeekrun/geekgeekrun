@@ -27,4 +27,6 @@ export function formatResumeJsonToMarkdown(resume: { content?: unknown } | null 
 
 export function formatResumeEntryToMarkdown(entry: { content?: unknown } | null | undefined): string
 
+export function isResumeContentValid(content: unknown): boolean
+
 export function formatResumesForLlm(entries: unknown): string

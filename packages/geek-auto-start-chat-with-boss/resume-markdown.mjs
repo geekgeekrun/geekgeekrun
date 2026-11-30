@@ -139,9 +139,16 @@ export function formatResumeEntryToMarkdown(entry) {
  *
  * 每条用 `# 简历：别名` 分节；enabled 缺省视为 true（兼容旧文件）。
  */
+export function isResumeContentValid(content) {
+  return Boolean(
+    content?.geekWorkExpList?.[0]?.company?.trim() &&
+      content?.geekProjExpList?.[0]?.name?.trim()
+  )
+}
+
 export function formatResumesForLlm(entries) {
   return (Array.isArray(entries) ? entries : [])
-    .filter((entry) => entry?.enabled !== false)
+    .filter((entry) => entry?.enabled !== false && isResumeContentValid(entry?.content))
     .map((entry) => {
       const markdown = formatResumeForLlm(entry?.content)
       if (!markdown) return ''

@@ -71,7 +71,13 @@ describe('write-gate', () => {
       'stop_task',
       // 2026-09-27 并回：对端已由 daemon-config-api / schedules-engine 落地
       'update_config',
-      'upsert_schedule'
+      // 2026-11-28：把用户的一句话写成筛选条件（写入 boss.json）
+      'configure_filters',
+      'upsert_schedule',
+      // 2026-11-29：Skill 启动前自检（只会升级本程序安装且较低的副本）
+      'ensure_skill_version',
+      // 2026-11-29：以本次 Agent 上传为准导入简历（历史停用、不回读正文）
+      'import_resumes'
     ])
     // 只剩 tail_logs 仍无对端（/api/logs/tail 未实现）
     expect(PENDING_WRITE_TOOL_NAMES).toEqual([])

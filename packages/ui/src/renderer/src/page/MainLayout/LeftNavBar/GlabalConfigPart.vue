@@ -39,6 +39,11 @@
           <TopRight w-1em h-1em mr10px />
         </div>
       </a>
+      <a href="javascript:void(0)" @click="handleClickSkillInstaller">
+        Skill 安装管理
+        <span v-if="skillInstallerStore.hasUpdate" class="skill-new-badge">NEW</span>
+        <TopRight w-1em h-1em mr10px />
+      </a>
       <a href="javascript:void(0)" @click="handleClickResumeMaintenance">
         简历维护<TopRight w-1em h-1em mr10px />
       </a>
@@ -66,6 +71,7 @@
         </a>
       </el-tooltip>
     </div>
+    <SkillInstallerDialog v-model="skillInstallerVisible" />
   </div>
 </template>
 
@@ -74,6 +80,17 @@ import { onMounted, ref } from 'vue'
 import { gtagRenderer } from '@renderer/utils/gtag'
 import { ElMessage } from 'element-plus'
 import { TopRight, QuestionFilled } from '@element-plus/icons-vue'
+import { useSkillInstallerStore } from '@renderer/features/SkillInstaller/store'
+import SkillInstallerDialog from '@renderer/features/SkillInstaller/index.vue'
+
+const skillInstallerStore = useSkillInstallerStore()
+const skillInstallerVisible = ref(false)
+void skillInstallerStore.scan()
+
+function handleClickSkillInstaller() {
+  gtagRenderer('open_skill_installer_clicked')
+  skillInstallerVisible.value = true
+}
 
 /**
  * 开机自启。

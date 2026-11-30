@@ -18,6 +18,12 @@ files:
   - '!node_modules/date-fns/esm/*'
   - '!node_modules/highlight.js/{styles,scss}/*'
   - '!node_modules/typeorm/browser/*'
+  # @napi-rs/canvas 的 optionalDependencies 会带上所有平台的预编译二进制（约 290MB）。
+  # Windows x64 只需要 canvas-win32-x64-msvc；其余平台不进安装包。
+  - '!node_modules/@napi-rs/canvas-android-*/**'
+  - '!node_modules/@napi-rs/canvas-darwin-*/**'
+  - '!node_modules/@napi-rs/canvas-linux-*/**'
+  - '!node_modules/@napi-rs/canvas-win32-arm64-*/**'
 extraResources:
   # 对客的「测试筛选条件 / 模拟运行」需要 mock 预览页与本地服务随包分发
   - from: ../mock-boss-site/dist

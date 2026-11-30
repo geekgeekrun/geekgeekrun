@@ -173,3 +173,66 @@ MCP 的凭据边界 SHALL 由回归测试覆盖**全部已注册工具**，而�
 - **WHEN** 审计发现某个守护进程端点仍可返回简历正文或凭据
 - **THEN** 该端点 MUST 在 MCP 的 Skill 与 README 中标记为界面专用/已知缺口
 - **AND** 在该缺口关闭前，MUST NOT 为它新增 MCP 工具
+
+### Requirement: 筛选条件可由 Agent 配置
+
+MCP SHALL 提供写类工具 `configure_filters`，接受用户描述的筛选条件与匹配方式（`regex` / `ai`），经守护进程写入 `boss.json`。
+
+该工具 MUST 默认不注册，只有显式开启写权限（`--write` 或 `GGR_MCP_WRITE_ENABLED=true`）后才出现在工具列表中。
+
+工具 MUST NOT 接受调用方自带的字段对象或整份 `boss.json`；字段的生成、规范化与写入 SHALL 全部在守护进程内完成。
+
+#### Scenario: 默认不暴露
+
+- **WHEN** 未开启写权限
+- **THEN** 工具列表中 MUST NOT 出现 `configure_filters`
+
+#### Scenario: 匹配方式缺失或非法
+
+- **WHEN** 调用方未提供 `matchType`，或提供了 `regex` / `ai` 之外的值
+- **THEN** 调用 MUST 失败并如实返回错误，MUST NOT 猜测匹配方式
+
+#### Scenario: 大模型未配置
+
+- **WHEN** 守护进程没有可用的大模型配置
+- **THEN** 工具 MUST 返回可识别的 `LLM_CONFIG_MISSING` 错误
+- **AND** Agent 应引导用户完成大模型配置后重试，MUST NOT 改用手写正则绕过
+
+#### Scenario: 启动状态可判断模型配置
+
+- **WHEN** 调用 `get_startup_state`
+- **THEN** 返回值 SHALL 包含 `llmConfigured` 与 `filters.matchType`
+- **AND** MUST NOT 包含 `llm.json` 正文、apiKey 或其它凭据
+
+### Requirement: 启动前置状态可查询
+
+MCP 服务 SHALL 提供一个只读工具，返回 Agent 开始求职前需要判断的两项状态：
+
+- 用户协议是否已同意；
+- 筛选条件是否已配置，以及筛选摘要。
+
+该工具 MUST NOT 返回配置文件全文、守护进程令牌、cookie 或简历正文。筛选摘要 MAY 包含用户填写的城市、经验、薪资、职位正则与公司名单，因为这些是筛选条件本身，不属于凭据。
+
+判定口径 SHALL 与配置页一致：任意一项筛选条件非空即视为「已配置」；全部为空即视为「未配置」，此时本地匹配不会额外限制职位。
+
+#### Scenario: 协议未同意
+
+- **WHEN** 协议标记文件 `<运行时目录>/storage/ui-first-launch-notice-flag` 不存在
+- **THEN** 工具 SHALL 返回 `agreementAccepted: false`
+- **AND** MUST NOT 代替用户写入该标记
+
+#### Scenario: 筛选条件为空
+
+- **WHEN** `boss.json` 中的城市、经验、薪资、职位正则、AI Prompt、排除公司、期望公司与组合筛选全部为空
+- **THEN** 工具 SHALL 返回 `filters.configured: false`
+
+#### Scenario: 筛选条件已配置
+
+- **WHEN** 至少一项筛选条件非空
+- **THEN** 工具 SHALL 返回 `filters.configured: true` 与对应字段的摘要
+- **AND** 返回中 MUST NOT 包含 cookie、本地存储会话信息或简历正文
+
+#### Scenario: 纯 MCP 客户端与本地读取结论一致
+
+- **WHEN** 同一台机器上，Agent 经工具查询与直接读取 `boss.json` / 协议标记
+- **THEN** 两边的 `agreementAccepted` 与 `filters.configured` 判定 SHALL 一致

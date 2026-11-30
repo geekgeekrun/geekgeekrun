@@ -1,7 +1,7 @@
 /**
  * tools/index.ts —— MCP 工具集（McpServer 高层 API）
  *
- * 只读 6 个 + 写类 4 个，另有 1 个 `tail_logs` 因对端端点尚未实现而不注册。
+ * 只读 7 个 + 写类 7 个，另有 1 个 `tail_logs` 因对端端点尚未实现而不注册。
  * 写类工具通过 `writeEnabled` 开关控制：
  * - 默认关闭：工具不注册，listTools 时不会出现（design D3）
  * - 开启后才注册
@@ -47,6 +47,8 @@ const RECORD_QUERY = {
 
 const getConfigSchema = z.object({})
 
+const getStartupStateSchema = z.object({})
+
 const listSchedulesSchema = z.object({})
 
 const tailLogsSchema = z.object({
@@ -67,6 +69,38 @@ const stopTaskSchema = z.object({
 const updateConfigSchema = z.object({
   name: z.string().describe('配置文件名，如 llm.json（须在守护进程白名单内）'),
   data: z.unknown().describe('整份写入的内容——端点语义是覆盖，不是合并')
+})
+
+const configureFiltersSchema = z.object({
+  prompt: z.string().describe('用户描述的职位筛选条件（原文）'),
+  matchType: z
+    .enum(['regex', 'ai'])
+    .describe('regex = 按“使用大模型生成筛选条件”生成字符串/正则规则；ai = 把这句话原样写成 AI 筛选 Prompt')
+})
+
+const ensureSkillVersionSchema = z.object({
+  downgradeToolIds: z
+    .array(z.string())
+    .optional()
+    .default([])
+    .describe('仅在用户明确选择「降级覆盖」后填入对应工具 id；默认空数组，不会覆盖较新的本地 Skill')
+})
+
+const importResumesSchema = z.object({
+  resumes: z
+    .array(
+      z.object({
+        content: z
+          .record(z.unknown())
+          .describe(
+            '已解析的结构化简历（字段与应用「从文件解析简历内容」一致：name/expectJob/geekWorkExpList/geekProjExpList/educationList 等）'
+          ),
+        alias: z.string().max(30).optional().describe('简历别名；缺省为「简历N」'),
+        enabled: z.boolean().optional().default(true).describe('是否参与 AI 匹配与已读不回生成')
+      })
+    )
+    .min(1)
+    .describe('本次用户上传并已解析的全部简历；一次调用原子写入')
 })
 
 /**
@@ -115,6 +149,8 @@ export const READ_TOOL_NAMES = [
   'query_job_library',
   // 2026-09-27 解封：对端已由 daemon-config-api / schedules-engine 落地
   'get_config',
+  // 2026-11-28：启动前检查（协议 / 筛选摘要），对端为 /api/startup-state
+  'get_startup_state',
   'list_schedules'
 ] as const
 
@@ -122,7 +158,10 @@ export const WRITE_TOOL_NAMES = [
   'start_task',
   'stop_task',
   'update_config',
-  'upsert_schedule'
+  'configure_filters',
+  'upsert_schedule',
+  'ensure_skill_version',
+  'import_resumes'
 ] as const
 
 /** 对端端点尚未实现，默认不注册（见 RegisterOptions.pendingEndpointsReady） */
@@ -212,6 +251,12 @@ export function registerTools({
     } catch (e) { return fail((e as Error).message) }
   })
 
+  mcp.tool('get_startup_state', '返回启动前置状态：用户协议是否已同意（agreementAccepted）、筛选条件是否已配置（filters.configured）及筛选摘要。只返回摘要，不含 cookie、简历或配置全文。', getStartupStateSchema.shape, async () => {
+    try {
+      return ok(await client.getStartupState())
+    } catch (e) { return fail((e as Error).message) }
+  })
+
   mcp.tool('list_schedules', '列出所有定时任务及其执行状态（含 nextRunAt / lastRunAt / lastError）。', listSchedulesSchema.shape, async () => {
     try {
       return ok(await client.listSchedules())
@@ -268,12 +313,45 @@ export function registerTools({
   )
 
   mcp.tool(
+    'configure_filters',
+    '把用户的一句话写成筛选条件：matchType=regex 时按「使用大模型生成筛选条件」同一套逻辑生成并写入 boss.json；matchType=ai 时把 prompt（用户对职位的筛选描述，保持原意，不要改写成「包含某关键词就排除」的检查清单）写成 AI 筛选 Prompt。没有可用大模型配置时返回 LLM_CONFIG_MISSING。',
+    configureFiltersSchema.shape,
+    async ({ prompt, matchType }) => {
+      try {
+        return ok(await client.configureFilters(prompt, matchType))
+      } catch (e) { return fail((e as Error).message) }
+    }
+  )
+
+  mcp.tool(
     'upsert_schedule',
     '新增或更新一条定时任务（固定间隔触发，不是 cron）。id 已存在则更新，不存在则创建。',
     upsertScheduleSchema.shape,
     async ({ id, taskName, intervalMinutes, enabled }) => {
       try {
         return ok(await client.upsertSchedule({ id, taskName, intervalMinutes, enabled }))
+      } catch (e) { return fail((e as Error).message) }
+    }
+  )
+
+  mcp.tool(
+    'ensure_skill_version',
+    'Agent Skill 启动前自检：检查本机各 AI 工具里由 GeekGeekRun 安装的 Skill 版本。只有「带安装标记且低于应用内置版本」的副本会自动升级；本地更高（appOutdated）、未识别（unmanaged）、未安装（notInstalled）只报告不写文件。返回 appVersion/bundledVersion/releasePageUrl/results。',
+    ensureSkillVersionSchema.shape,
+    async ({ downgradeToolIds }) => {
+      try {
+        return ok(await client.ensureSkillVersion(downgradeToolIds))
+      } catch (e) { return fail((e as Error).message) }
+    }
+  )
+
+  mcp.tool(
+    'import_resumes',
+    '把用户本次上传、且已由你分别解析成结构化 JSON 的简历导入本机简历库。语义是「以本次上传为准」：本次简历启用；与已有简历内容一致的直接启用已有条目（reused:true）不重复追加；其余历史简历保留但停用。只回 id/alias/enabled/count 等元数据，不读取也不回传已有正文。简历库最多 20 条。',
+    importResumesSchema.shape,
+    async ({ resumes }) => {
+      try {
+        return ok(await client.importResumes(resumes))
       } catch (e) { return fail((e as Error).message) }
     }
   )

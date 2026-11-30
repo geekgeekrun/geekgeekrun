@@ -119,6 +119,14 @@ describe('readConfigFile', () => {
     expect(m.readConfigFile('boss.json')).toEqual({ foo: 42 })
   })
 
+  it('带 BOM 的配置按正常 JSON 读取，且不会被误删重建', async () => {
+    const m = await loadModule({
+      config: { 'boss.json': String.fromCharCode(0xFEFF) + JSON.stringify({ foo: 1 }) }
+    })
+    expect(m.readConfigFile('boss.json')).toEqual({ foo: 1 })
+    expect(fs.existsSync(path.join(ctx.configDir, 'boss.json'))).toBe(true)
+  })
+
   it('已登记文件缺失时用模板重建并返回默认内容', async () => {
     const m = await loadModule()
     // 确保 boss.json 也不存在
@@ -191,6 +199,13 @@ describe('storage 文件', () => {
       readTemplate('default-storage-file/boss-cookies.json')
     )
     expect(fs.existsSync(path.join(ctx.storageDir, 'boss-cookies.json'))).toBe(true)
+  })
+
+  it('readStorageFile 带 BOM 仍按 JSON 解析', async () => {
+    const m = await loadModule({
+      storage: { 'boss-cookies.json': String.fromCharCode(0xFEFF) + JSON.stringify([{ name: 'a' }]) }
+    })
+    expect(m.readStorageFile('boss-cookies.json')).toEqual([{ name: 'a' }])
   })
 
   it('readStorageFile 默认按 JSON 解析', async () => {

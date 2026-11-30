@@ -25,6 +25,7 @@ let tempDir: string
 let prevRuntimeDir: string | undefined
 let prevEntryArgs: string | undefined
 let prevWorkerCommand: string | undefined
+let prevSkillHome: string | undefined
 let client: DaemonClient
 /** name -> handler，由 registerTools 经 mock McpServer 收集 */
 const handlers = new Map<string, (args: Record<string, unknown>) => Promise<ToolResult>>()
@@ -47,6 +48,9 @@ beforeAll(async () => {
   // readScheduleCount() > 0、守护进程不再空转退出（实际踩过）。
   prevRuntimeDir = process.env[RUNTIME_DIR_ENV_KEY]
   process.env[RUNTIME_DIR_ENV_KEY] = tempDir
+  // ensure_skill_version 会扫描/可能写入技能目录：绝不能碰真实用户 HOME
+  prevSkillHome = process.env.GEEKGEEKRUN_SKILL_HOME
+  process.env.GEEKGEEKRUN_SKILL_HOME = path.join(tempDir, 'skill-home')
 
   // 写入带哨兵值的配置文件与凭据样例。它们只用于断言「工具输出不含内容」，
   // 不会被任何工具读取；get_config 只应返回文件名与 mtime。
@@ -54,6 +58,18 @@ beforeAll(async () => {
   fs.writeFileSync(
     path.join(tempDir, 'config', 'resumes.json'),
     JSON.stringify([{ content: `${SENSITIVE_MARKER}_RESUME` }])
+  )
+  // configure_filters 的 ai 模式只校验 llm.json 是否可用，不会真的请求模型
+  fs.writeFileSync(
+    path.join(tempDir, 'config', 'llm.json'),
+    JSON.stringify([
+      {
+        providerCompleteApiUrl: 'https://example.invalid/v1',
+        providerApiSecret: 'test-secret',
+        model: 'test-model',
+        enabled: true
+      }
+    ])
   )
   fs.mkdirSync(path.join(tempDir, 'storage'), { recursive: true })
   fs.writeFileSync(
@@ -103,6 +119,8 @@ afterAll(async () => {
   else process.env.GEEKGEEKRUN_UI_ENTRY_ARGS = prevEntryArgs
   if (prevWorkerCommand === undefined) delete process.env.GEEKGEEKRUN_KNOWN_WORKER_COMMAND
   else process.env.GEEKGEEKRUN_KNOWN_WORKER_COMMAND = prevWorkerCommand
+  if (prevSkillHome === undefined) delete process.env.GEEKGEEKRUN_SKILL_HOME
+  else process.env.GEEKGEEKRUN_SKILL_HOME = prevSkillHome
   fs.rmSync(tempDir, { recursive: true, force: true })
 })
 
@@ -113,9 +131,10 @@ describe('注册清单', () => {
     expect([...handlers.keys()].sort()).toEqual([...ALL_TOOL_NAMES].sort())
   })
 
-  it('不注册读取配置文件正文/凭据文件的工具', () => {
+  it('不注册读取配置文件正文/凭据文件/简历正文的工具', () => {
     for (const name of ALL_TOOL_NAMES) {
-      expect(name).not.toMatch(/config_file|read_file|read_cookie|resume|export/i)
+      // import_resumes 是只写的导入工具，不读取已有简历正文；读取/导出类仍然禁止
+      expect(name).not.toMatch(/config_file|read_file|read_cookie|read_resume|export/i)
     }
   })
 })
@@ -134,9 +153,36 @@ describe('每个已注册工具都打得通真实 daemon', () => {
     },
     stop_task: { workerId: 'geekAutoStartWithBossMain' },
     get_config: {},
+    get_startup_state: {},
     list_schedules: {},
-    update_config: { name: 'llm.json', data: { model: 'contract-test' } },
-    upsert_schedule: { id: 'contract-sched', taskName: 'contract-task', intervalMinutes: 60, enabled: true }
+    // 不要写 llm.json：下面的 configure_filters 依赖 beforeAll 里写入的可用配置
+    update_config: { name: 'dingtalk.json', data: { webhook: 'https://example.invalid' } },
+    configure_filters: { prompt: '杭州 前端 25-40K', matchType: 'ai' },
+    upsert_schedule: { id: 'contract-sched', taskName: 'contract-task', intervalMinutes: 60, enabled: true },
+    // 技能根目录在 beforeAll 里指向临时目录，这里只会扫描空目录
+    ensure_skill_version: {},
+    import_resumes: {
+      resumes: [
+        {
+          alias: '合同测试简历',
+          enabled: false,
+          content: {
+            name: '合同测试候选人',
+            expectJob: '前端工程师',
+            geekWorkExpList: [
+              {
+                company: '示例公司',
+                positionName: '前端',
+                startYearMon: '2021-01',
+                endYearMon: '2023-01',
+                performance: '',
+                workDescription: '- 前端开发'
+              }
+            ]
+          }
+        }
+      ]
+    }
   }
 
   // start_task 要先跑，stop_task 最后跑；其余顺序无所谓
@@ -147,9 +193,13 @@ describe('每个已注册工具都打得通真实 daemon', () => {
     'query_chat_records',
     'query_job_library',
     'get_config',
+    'get_startup_state',
     'update_config',
+    'configure_filters',
     'list_schedules',
     'upsert_schedule',
+    'ensure_skill_version',
+    'import_resumes',
     'stop_task'
   ]
 

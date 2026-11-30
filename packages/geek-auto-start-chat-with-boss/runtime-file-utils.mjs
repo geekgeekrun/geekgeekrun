@@ -13,6 +13,15 @@ import defaultBossLocalStorageStorage from './default-storage-file/boss-local-st
 import defaultJobNotSuitReasonCodeToTextCacheStorage from './default-storage-file/job-not-suit-reason-code-to-text-cache.json' assert { type: 'json' }
 export const configFileNameList = ['boss.json', 'dingtalk.json', 'llm.json']
 
+/**
+ * Node 的 `JSON.parse` 不接受 BOM。配置文件由应用写入时没有 BOM，但用户/外部工具
+ * 用带 BOM 的 UTF-8 保存过之后，读取会失败——`readConfigFile` 还会把它当成损坏文件
+ * 删除并重建（用户配置直接丢失）。所有读入口统一剥掉 BOM。
+ */
+function stripBom(text) {
+  return typeof text === 'string' && text.charCodeAt(0) === 0xfeff ? text.slice(1) : text
+}
+
 const defaultConfigFileContentMap = {
   'boss.json': JSON.stringify(defaultBossConf),
   'dingtalk.json': JSON.stringify(defaultDingtalkConf),
@@ -35,7 +44,7 @@ export const writeConfigFile = (fileName, content, { isSync } = {}) => {
 function readJsonIfExists(filePath) {
   try {
     if (!fs.existsSync(filePath)) return { ok: false, value: null }
-    return { ok: true, value: JSON.parse(fs.readFileSync(filePath, 'utf8')) }
+    return { ok: true, value: JSON.parse(stripBom(fs.readFileSync(filePath, 'utf8'))) }
   } catch (err) {
     console.warn(`[runtime-file-utils] 读取 ${path.basename(filePath)} 失败，跳过迁移：`, err)
     return { ok: false, value: null }
@@ -152,7 +161,7 @@ export const readConfigFile = (fileName) => {
     const overridePath = process.env.GEEKGEEKRUN_BOSS_CONFIG_OVERRIDE?.trim()
     if (overridePath) {
       try {
-        return JSON.parse(fs.readFileSync(overridePath, 'utf8'))
+        return JSON.parse(stripBom(fs.readFileSync(overridePath, 'utf8')))
       } catch {
         // 覆盖文件损坏时退回真实配置，避免 worker 直接崩在读取阶段
       }
@@ -168,7 +177,7 @@ export const readConfigFile = (fileName) => {
   let o
   try {
     o = JSON.parse(
-      fs.readFileSync(joinedPath)
+      stripBom(fs.readFileSync(joinedPath, 'utf8'))
     )
   } catch {
     fs.existsSync(joinedPath) && fs.unlinkSync(joinedPath)
@@ -222,12 +231,12 @@ export const readStorageFile = (fileName, { isJson } = {}) => {
 
   let o
   try {
-    const content = fs.readFileSync(joinedPath)
+    const content = fs.readFileSync(joinedPath, 'utf8')
     if (isJson) {
-      o = JSON.parse(content)
+      o = JSON.parse(stripBom(content))
     }
     else {
-      o = content.toString()
+      o = content
     }
   } catch {
     fs.existsSync(joinedPath) && fs.unlinkSync(joinedPath)

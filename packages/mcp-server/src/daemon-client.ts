@@ -232,6 +232,28 @@ export class DaemonClient {
     return this._fetch('GET', '/api/config')
   }
 
+  /** 启动前置状态：协议是否已同意、筛选是否已配置（摘要，不含凭据） */
+  async getStartupState(): Promise<unknown> {
+    return this._fetch('GET', '/api/startup-state')
+  }
+
+  /** 把用户的一句话写成筛选条件（regex 走生成器；ai 写 Prompt） */
+  async configureFilters(prompt: string, matchType: 'regex' | 'ai'): Promise<unknown> {
+    return this._fetch('POST', '/api/filters/configure', { prompt, matchType })
+  }
+
+  /** Agent Skill 启动前自检：仅自动升级本程序安装且版本较低的副本 */
+  async ensureSkillVersion(downgradeToolIds: string[] = []): Promise<unknown> {
+    return this._fetch('POST', '/api/skills/ensure', { downgradeToolIds })
+  }
+
+  /** 以本次上传为准导入简历：历史简历保留但停用；响应只含元数据，不回传正文 */
+  async importResumes(
+    resumes: Array<{ content: Record<string, unknown>; alias?: string; enabled?: boolean }>
+  ): Promise<unknown> {
+    return this._fetch('POST', '/api/resumes', { resumes })
+  }
+
   /** 读单个配置文件的内容 */
   async getConfigFile(name: string): Promise<unknown> {
     return this._fetch('GET', `/api/config/${encodeURIComponent(name)}`)

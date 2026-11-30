@@ -412,20 +412,24 @@ const isLlmJobFilterEnabled =
  * 就当作「没有简历」，真正的启动门槛由 worker 入口 `GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN`
  * 预检（勾选时至少一份已启用且有效，否则弹窗终止）。
  */
-const jobFilterUseResume = bossConfigForLlm.jobFilterUseResume === true
+const jobFilterUseResumeRequested = bossConfigForLlm.jobFilterUseResume === true
 const jobFilterResumeMarkdown = (() => {
-  if (!jobFilterUseResume) return ''
+  if (!jobFilterUseResumeRequested) return ''
   try {
     const raw = fs.readFileSync(
       path.join(getRuntimeFolderPath(), 'config', 'resumes.json'),
       'utf-8'
     )
     const list = JSON.parse(raw)
+    // formatResumesForLlm 会过滤停用与无效简历；没有有效简历时返回 ''
     return formatResumesForLlm(Array.isArray(list) ? list : [])
   } catch {
     return ''
   }
 })()
+// 勾选但没有任何有效简历时，本次实际按「不带简历」匹配；快照也记录为 false，避免误导
+const jobFilterUseResume =
+  jobFilterUseResumeRequested && jobFilterResumeMarkdown.length > 0
 const jobFilterResumeHash = jobFilterResumeMarkdown
   ? sha256Hex(jobFilterResumeMarkdown)
   : ''

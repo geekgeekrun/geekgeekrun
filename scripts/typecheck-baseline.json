@@ -1,5 +1,5 @@
 {
-  "maxErrors": 100,
+  "maxErrors": 94,
   "note": "历史遗留的类型错误上限。只许降不许升；修好一批后跑 `pnpm verify:typecheck-ratchet --update` 下调。目标是最终归零并把本棘轮换成硬门槛。",
-  "updatedAt": "2026-11-22"
+  "updatedAt": "2026-11-28"
 }

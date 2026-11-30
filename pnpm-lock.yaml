@@ -64,6 +64,9 @@ importers:
       '@geekgeekrun/dingtalk-plugin':
         specifier: workspace:*
         version: link:../dingtalk-plugin
+      '@geekgeekrun/geek-auto-start-chat-with-boss':
+        specifier: workspace:*
+        version: link:../geek-auto-start-chat-with-boss
       '@geekgeekrun/protocol':
         specifier: workspace:*
         version: link:../protocol

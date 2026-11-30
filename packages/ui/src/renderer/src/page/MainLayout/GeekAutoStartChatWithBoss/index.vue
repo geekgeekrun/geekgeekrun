@@ -1958,8 +1958,10 @@ async function validateJobFilterMatchType(): Promise<boolean> {
           : '但目前没有启用任何简历；您需要在简历维护中启用至少一份简历'
       )
       if (action === 'continue') {
-        // 本次运行不使用简历：取消勾选，后续保存/模拟按 false 执行
-        formContent.value.jobFilterUseResume = false
+        // 保留勾选：worker 发现没有有效简历时会自动按「不带简历」匹配。
+        // 这样下次启动如果仍没有有效简历，这个提示还会再次出现；
+        // 用户补全简历后，保留的勾选会自然生效。
+        formContent.value.jobFilterUseResume = true
       } else {
         if (action === 'edit') await openResumeMaintenance()
         return false

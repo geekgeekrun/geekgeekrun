@@ -3,7 +3,8 @@ import {
   formatResumeForExport as formatResumeForExportImpl,
   formatResumeForLlm as formatResumeForLlmImpl,
   formatResumeJsonToMarkdown as formatResumeJsonToMarkdownImpl,
-  formatResumesForLlm as formatResumesForLlmImpl
+  formatResumesForLlm as formatResumesForLlmImpl,
+  isResumeContentValid
 } from '@geekgeekrun/geek-auto-start-chat-with-boss/resume-markdown.mjs'
 
 export interface ResumeEducationItem {
@@ -306,11 +307,7 @@ export function formatResumesForLlm(entries: ResumeEntry[] | null | undefined): 
 export function checkIsResumeContentValid(
   resumeItem: { content?: ResumeContent } | null | undefined
 ) {
-  return (
-    !!resumeItem?.content &&
-    resumeItem.content.geekProjExpList?.[0]?.name?.trim() &&
-    resumeItem.content.geekWorkExpList?.[0]?.company?.trim()
-  )
+  return isResumeContentValid(resumeItem?.content)
 }
 
 export function resumeContentEnoughDetect(

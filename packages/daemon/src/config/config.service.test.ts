@@ -39,6 +39,15 @@ afterEach(() => {
 })
 
 describe('读写', () => {
+  it('带 BOM 的 JSON 也能读取（编辑器写入的 UTF-8 BOM 不算损坏）', () => {
+    fs.writeFileSync(
+      path.join(dir, 'llm.json'),
+      String.fromCharCode(0xFEFF) + JSON.stringify({ model: 'bom' }),
+      'utf8'
+    )
+    expect(svc.get('llm.json').data).toEqual({ model: 'bom' })
+  })
+
   it('写入后读回一致', () => {
     const { mtime } = svc.set('llm.json', { model: 'x', list: [1, 2] })
     expect(mtime).toBeGreaterThan(0)

@@ -46,6 +46,17 @@ export class InvalidConfigNameError extends Error {}
 /** 文件存在但不是合法 JSON */
 export class InvalidConfigJsonError extends Error {}
 
+/**
+ * Node 的 `JSON.parse` 不接受 BOM。
+ *
+ * 配置文件由应用写入时没有 BOM，但用户/外部工具用带 BOM 的 UTF-8 保存过之后，
+ * 直接解析会被当成「损坏」——在 `runtime-file-utils` 里甚至会删掉文件重建。
+ * 这里在读入口统一剥掉，BOM 不再影响可读性。
+ */
+function stripBom(text: string): string {
+  return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text
+}
+
 @Injectable()
 export class ConfigService {
   /**
@@ -89,7 +100,7 @@ export class ConfigService {
       return { data: null, mtime: 0 }
     }
     try {
-      return { data: JSON.parse(raw), mtime: fs.statSync(file).mtimeMs }
+      return { data: JSON.parse(stripBom(raw)), mtime: fs.statSync(file).mtimeMs }
     } catch {
       throw new InvalidConfigJsonError(`config "${name}" is not valid JSON`)
     }

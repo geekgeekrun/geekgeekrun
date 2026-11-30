@@ -87,7 +87,9 @@ async function ensureLlmConfigForPromptFilter(): Promise<boolean> {
     return false
   }
 
-  // 勾选「使用简历进行匹配」时，使用所有启用简历；至少一份启用且有效
+  // 勾选「使用简历进行匹配」但没有任何有效简历时，这个选项实际上没有可用的输入。
+  // 不因此阻断求职：继续运行，只是本次不携带简历（prompt-only 匹配）。
+  // 保留 boss.json 的原勾选，用户补全简历后下次运行会自然生效。
   if (bossConfig.jobFilterUseResume === true) {
     let enabledResumes: ResumeEntry[] = []
     try {
@@ -99,21 +101,9 @@ async function ensureLlmConfigForPromptFilter(): Promise<boolean> {
       Boolean(checkIsResumeContentValid(entry))
     )
     if (!hasValidResume) {
-      try {
-        await requestMessageBox({
-          type: 'warning',
-          message: enabledResumes.length
-            ? '已启用的简历内容无效'
-            : '已勾选使用简历匹配，但没有可用的简历',
-          detail:
-            '请到「全局设置 → 简历维护」启用并完善至少一份简历' +
-            '（至少填写第一条工作经历的公司名称与第一条项目经历的项目名称），' +
-            '或取消勾选「使用简历进行匹配」后重新运行。'
-        })
-      } catch {
-        // 弹窗不可用也必须终止，否则会在没有简历的情况下继续匹配
-      }
-      return false
+      console.warn(
+        '[resume] 已勾选“使用简历进行匹配”，但没有有效简历（第一条工作经历公司名 + 第一条项目经历项目名）；本次将不使用简历，继续运行'
+      )
     }
   }
 
