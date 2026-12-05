@@ -2580,8 +2580,8 @@ const handleBlockCompanyNameRegExpTemplateClicked =
 }
 
 /* 仅「使用简历进行匹配」这一块：放宽行高，避免复选框与两行说明过紧 */
-.resume-match-form-item :deep(.el-form-item__content) {
-  line-height: 1.5 !important;
+.resume-match-form-item .el-form-item__content {
+  line-height: 1.5em;
 }
 
 </style>
