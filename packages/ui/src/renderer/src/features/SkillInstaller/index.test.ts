@@ -28,7 +28,7 @@ function tool(
     skillDirExists: exists,
     status,
     installedVersion,
-    skills: ['geekgeekrun', 'geekgeekrun-launch'].map((name) => ({
+    skills: ['geekgeekrun'].map((name) => ({
       name,
       exists,
       version,

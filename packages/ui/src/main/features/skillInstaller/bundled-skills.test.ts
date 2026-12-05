@@ -9,14 +9,10 @@ import {
 } from './version'
 
 describe('内置 Skill', () => {
-  it('两个 Skill 都带合法版本，且版本一致', () => {
-    expect(BUNDLED_SKILLS.map((skill) => skill.name).sort()).toEqual([
-      'geekgeekrun',
-      'geekgeekrun-launch'
-    ])
+  it('内置 Skill 带合法版本', () => {
+    expect(BUNDLED_SKILLS.map((skill) => skill.name).sort()).toEqual(['geekgeekrun'])
     const versions = BUNDLED_SKILLS.map((skill) => normalizeVersion(skill.version))
     expect(versions.every((version) => version !== null)).toBe(true)
-    expect(new Set(versions).size).toBe(1)
     expect(BUNDLED_SKILL_VERSION).toBe(versions[0])
   })
 

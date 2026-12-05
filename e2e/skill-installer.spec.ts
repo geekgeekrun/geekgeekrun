@@ -13,7 +13,7 @@ import { createIsolatedRuntimeDir, launchApp, closeApp } from './fixtures/electr
  * 应用运行时仍走 fixture 的 GEEKGEEKRUN_HOME 隔离。
  */
 
-const SKILLS = ['geekgeekrun', 'geekgeekrun-launch'] as const
+const SKILLS = ['geekgeekrun'] as const
 
 function seedSkill(
   home: string,
@@ -47,7 +47,6 @@ function prepareSkillHome(): string {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ggr-e2e-skill-home-'))
   // Trae CN：旧版本 + 其它配置条目
   seedSkill(home, '.trae-cn', 'geekgeekrun', '0.9.0')
-  seedSkill(home, '.trae-cn', 'geekgeekrun-launch', '0.9.0')
   fs.writeFileSync(
     path.join(home, '.trae-cn', 'skill-config.json'),
     // Trae CN 实际写出的配置带 UTF-8 BOM
@@ -56,12 +55,10 @@ function prepareSkillHome(): string {
   )
   // Qoder CN：已安装当前版本
   seedSkill(home, '.qoder-cn', 'geekgeekrun', '1.0.0')
-  seedSkill(home, '.qoder-cn', 'geekgeekrun-launch', '1.0.0')
   // Claude：同名文件有版本，但不是本程序写入（缺 managed 标记）→ 未识别
   seedSkill(home, '.claude', 'geekgeekrun', '2.0.0', false)
   // ChatGPT（~/.agents）：本程序安装但版本更高 → 应用过旧
   seedSkill(home, '.agents', 'geekgeekrun', '2.0.0')
-  seedSkill(home, '.agents', 'geekgeekrun-launch', '2.0.0')
   // Qoder：目录存在但没装本产品 Skill → 未安装，仍可打开目录
   fs.mkdirSync(path.join(home, '.qoder', 'skills'), { recursive: true })
   return home

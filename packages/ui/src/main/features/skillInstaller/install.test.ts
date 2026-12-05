@@ -53,14 +53,13 @@ afterEach(() => {
 })
 
 describe('installSkills', () => {
-  it('未安装 → 安装成功，写入两个 Skill', async () => {
+  it('未安装 → 安装成功，写入内置 Skill', async () => {
     const home = makeHome()
     const results = await installSkills(['qoder-cn'], { home, delayMs: 0 })
     expect(results).toEqual([
       expect.objectContaining({ toolId: 'qoder-cn', action: 'install', status: 'success' })
     ])
     expect(readInstalled(home, '.qoder-cn', 'geekgeekrun')).toBe(BUNDLED_SKILL_VERSION)
-    expect(readInstalled(home, '.qoder-cn', 'geekgeekrun-launch')).toBe(BUNDLED_SKILL_VERSION)
     expect(scanSkills({ home }).tools.find((tool) => tool.id === 'qoder-cn')?.status).toBe(
       'installed'
     )
@@ -69,7 +68,6 @@ describe('installSkills', () => {
   it('旧版本 → 升级成功，并保留 Trae 配置里的其它条目', async () => {
     const home = makeHome()
     writeSkill(home, '.trae-cn', 'geekgeekrun', '0.9.0')
-    writeSkill(home, '.trae-cn', 'geekgeekrun-launch', '0.9.0')
     fs.writeFileSync(
       path.join(home, '.trae-cn', 'skill-config.json'),
       JSON.stringify({ managedSkills: { other: 'user_upload' }, keep: 1 }),
@@ -84,15 +82,13 @@ describe('installSkills', () => {
     expect(config.keep).toBe(1)
     expect(config.managedSkills).toMatchObject({
       other: 'user_upload',
-      geekgeekrun: 'user_upload',
-      'geekgeekrun-launch': 'user_upload'
+      geekgeekrun: 'user_upload'
     })
   })
 
   it('Trae 配置带 UTF-8 BOM 时仍能解析并保留其它条目', async () => {
     const home = makeHome()
     writeSkill(home, '.trae-cn', 'geekgeekrun', '0.9.0')
-    writeSkill(home, '.trae-cn', 'geekgeekrun-launch', '0.9.0')
     fs.writeFileSync(
       path.join(home, '.trae-cn', 'skill-config.json'),
       '\uFEFF' + JSON.stringify({ managedSkills: { other: 'user_upload' }, keep: 1 }),
@@ -108,8 +104,7 @@ describe('installSkills', () => {
     expect(config.keep).toBe(1)
     expect(config.managedSkills).toMatchObject({
       other: 'user_upload',
-      geekgeekrun: 'user_upload',
-      'geekgeekrun-launch': 'user_upload'
+      geekgeekrun: 'user_upload'
     })
   })
 
@@ -124,7 +119,6 @@ describe('installSkills', () => {
   it('已安装 + force → 重装并返回 upgrade', async () => {
     const home = makeHome()
     writeSkill(home, '.openclaw', 'geekgeekrun', BUNDLED_SKILL_VERSION)
-    writeSkill(home, '.openclaw', 'geekgeekrun-launch', BUNDLED_SKILL_VERSION)
     const results = await installSkills(['openclaw'], {
       home,
       delayMs: 0,
@@ -136,7 +130,6 @@ describe('installSkills', () => {
   it('已是最新 → noop，不覆盖文件', async () => {
     const home = makeHome()
     writeSkill(home, '.openclaw', 'geekgeekrun', BUNDLED_SKILL_VERSION)
-    writeSkill(home, '.openclaw', 'geekgeekrun-launch', BUNDLED_SKILL_VERSION)
     const before = fs.readFileSync(
       path.join(home, '.openclaw', 'skills', 'geekgeekrun', 'SKILL.md'),
       'utf8'
@@ -151,7 +144,6 @@ describe('installSkills', () => {
   it('本地版本更高默认 noop，只有 allowDowngradeIds 才覆盖', async () => {
     const home = makeHome()
     writeSkill(home, '.qoder', 'geekgeekrun', '2.0.0')
-    writeSkill(home, '.qoder', 'geekgeekrun-launch', '2.0.0')
     const before = fs.readFileSync(
       path.join(home, '.qoder', 'skills', 'geekgeekrun', 'SKILL.md'),
       'utf8'
@@ -175,7 +167,6 @@ describe('installSkills', () => {
   it('单个工具失败不影响其它工具', async () => {
     const home = makeHome()
     writeSkill(home, '.trae', 'geekgeekrun', '0.9.0')
-    writeSkill(home, '.trae', 'geekgeekrun-launch', '0.9.0')
     fs.writeFileSync(path.join(home, '.trae', 'skill-config.json'), '{ 半截', 'utf8')
 
     const results = await installSkills(['trae', 'qoder'], { home, delayMs: 0 })
@@ -210,17 +201,15 @@ describe('installSkills', () => {
 })
 
 describe('deleteSkills', () => {
-  it('删除两个 Skill 与 Trae 条目，保留其它条目', async () => {
+  it('删除 Skill 与 Trae 条目，保留其它条目', async () => {
     const home = makeHome()
     writeSkill(home, '.trae-cn', 'geekgeekrun', BUNDLED_SKILL_VERSION)
-    writeSkill(home, '.trae-cn', 'geekgeekrun-launch', BUNDLED_SKILL_VERSION)
     fs.writeFileSync(
       path.join(home, '.trae-cn', 'skill-config.json'),
       JSON.stringify({
         managedSkills: {
           other: 'user_upload',
-          geekgeekrun: 'user_upload',
-          'geekgeekrun-launch': 'user_upload'
+          geekgeekrun: 'user_upload'
         },
         keep: 1
       }),
@@ -230,7 +219,6 @@ describe('deleteSkills', () => {
     const results = await deleteSkills(['trae-cn'], { home, delayMs: 0 })
     expect(results[0]).toMatchObject({ toolId: 'trae-cn', status: 'success' })
     expect(fs.existsSync(path.join(home, '.trae-cn', 'skills', 'geekgeekrun'))).toBe(false)
-    expect(fs.existsSync(path.join(home, '.trae-cn', 'skills', 'geekgeekrun-launch'))).toBe(false)
 
     const config = JSON.parse(
       fs.readFileSync(path.join(home, '.trae-cn', 'skill-config.json'), 'utf8')
@@ -250,7 +238,6 @@ describe('deleteSkills', () => {
   it('Trae 配置损坏 → 失败、目录保留、配置不被覆盖', async () => {
     const home = makeHome()
     writeSkill(home, '.trae', 'geekgeekrun', BUNDLED_SKILL_VERSION)
-    writeSkill(home, '.trae', 'geekgeekrun-launch', BUNDLED_SKILL_VERSION)
     fs.writeFileSync(path.join(home, '.trae', 'skill-config.json'), '{ 半截', 'utf8')
 
     const results = await deleteSkills(['trae'], { home, delayMs: 0 })

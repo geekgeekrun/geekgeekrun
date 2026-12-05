@@ -1,6 +1,6 @@
 ## Why
 
-产品的两个 Agent Skill（`geekgeekrun`、`geekgeekrun-launch`）现在只能手动复制到 Trae / Qoder / OpenClaw / Claude / ChatGPT 的技能目录，用户既不知道要装、也不知道装到哪里；Skill 更新后本地副本会长期停留在旧版本。
+产品的 Agent Skill（`geekgeekrun`）现在只能手动复制到 Trae / Qoder / OpenClaw / Claude / ChatGPT 的技能目录，用户既不知道要装、也不知道装到哪里；Skill 更新后本地副本会长期停留在旧版本。
 
 第一版交互把入口放在左下角，并用「选择 → 进度 → 结果」三段式对话框；实际使用中它更像一个**管理页**：用户需要看到每个 Agent 的当前状态、单独升级/重装/删除，也要能批量操作。因此推翻第一版交互，改为「全局设置 → Skill 安装管理」里的表格。
 
@@ -19,7 +19,7 @@
   - 不再有单独的进度/结果对话框；操作过程中行状态即进度；
   - 操作结束后用 toast 反馈：单条成功 success、单条失败 error；批量全成功提示数量，全失败/部分成功用 error toast 汇总成功与失败数量（部分成功附第一条失败原因）；
 - **关闭即取消**：安装/删除过程中关闭对话框，正常取消剩余操作；重新打开按实际 Skill 目录重新扫描。
-- **删除能力**：删除两个 Skill 目录；Trae / Trae CN 同时移除 `skill-config.json` 中本产品的条目，保留其它条目。
+- **删除能力**：删除内置 Skill 目录；Trae / Trae CN 同时移除 `skill-config.json` 中本产品的条目，保留其它条目。
 - **不落状态文件**：不在 `~/.geekgeekrun` 记录安装状态，始终直接读各 Agent 的 Skill 目录。
 - **规范兼容的 frontmatter**：自定义信息（`author`、`version`）放进规范支持的 `metadata:` 映射；公开源文件不放任何自定义顶层键。
 - **安装标记**：`geekgeekrun-managed` 不进公开源文件，由安装器在写入本地时注入到 `metadata`；「未识别」= 同名 Skill 没有该标记，或版本不可解析。

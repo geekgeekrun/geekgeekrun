@@ -133,3 +133,13 @@
 - [x] 18.2 补齐正则口径与安全边界：命中才通过、固定 `im`、空串不限制、排除用负向先行断言、写入前校验可编译（非法正则在「全部命中」下会静默放行）；先读完整 `boss.json`，MCP 的 `get_config` 不含正文、`update_config` 整份覆盖，拿不到全文不盲写。
 - [x] 18.3 重新生成 `bundled-content.mjs`；版本仍保持 1.0.0（由维护者手动升版）。
 - [x] 18.4 验证：`bundled-content.mjs` 与 `skills/` 一致；skill-installer 单测 9 条通过；`openspec validate add-skill-installer --strict` 与 `skill-installation` spec 校验通过。
+
+## 19. 合并 launch 到 geekgeekrun Skill
+
+- [x] 19.1 把 `geekgeekrun-launch` 的安装、浏览器、启动、等待守护进程与首次配置指引压缩进 `geekgeekrun` 的「准备与启动」一节；description 同时覆盖安装/启动与操作触发，去掉跨 Skill 引用。
+- [x] 19.2 删除 `skills/geekgeekrun-launch/`，重新生成 `bundled-content.mjs`；版本仍保持 1.0.0（由维护者手动升版）。
+- [x] 19.3 安装器测试与 E2E 改为单个 Skill：状态文案、Trae 条目、删除断言；补「旧 launch 残留不算已安装」用例。
+  - 单测 9 个文件 74 条通过（utils skill-installer、UI 主进程、渲染层）。
+- [x] 19.4 同步主 spec / 增量 spec / design / proposal 的「两个 Skill」措辞；`openspec validate --strict` 与 spec 校验通过。
+- [ ] 19.5 目标 E2E（`build:unpack` 后跑 `skill-installer.spec.ts`）尚未执行；本次只改 Skill 内容与测试数据，安装器逻辑未变。
+- [x] 19.6 description 补充 BOSS直聘 / 求职 / 找工作 / 投简历 / 批量开聊 / 自动开聊 / 筛选职位等触发词；用户没提 GeekGeekRun 但明确要在 BOSS直聘 上批量求职时也会命中。

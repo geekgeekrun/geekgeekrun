@@ -69,40 +69,37 @@ describe('scanSkills', () => {
     }
   })
 
-  it('两个 Skill 都是当前版本 → installed', () => {
+  it('内置 Skill 是当前版本 → installed', () => {
     const home = makeHome()
     writeSkill(home, '.trae-cn', 'geekgeekrun', '1.0.0')
-    writeSkill(home, '.trae-cn', 'geekgeekrun-launch', '1.0.0')
     const tool = scanSkills({ home }).tools.find((item) => item.id === 'trae-cn')!
     expect(tool.toolInstalled).toBe(true)
     expect(tool.status).toBe('installed')
     expect(tool.installedVersion).toBe('1.0.0')
   })
 
-  it('任一 Skill 版本落后 → outdated，并取较低版本', () => {
+  it('版本落后 → outdated', () => {
     const home = makeHome()
     writeSkill(home, '.qoder-cn', 'geekgeekrun', '0.9.0')
-    writeSkill(home, '.qoder-cn', 'geekgeekrun-launch', '1.0.0')
     const tool = scanSkills({ home }).tools.find((item) => item.id === 'qoder-cn')!
     expect(tool.status).toBe('outdated')
     expect(tool.installedVersion).toBe('0.9.0')
   })
 
-  it('缺一个 Skill → outdated', () => {
+  it('旧 geekgeekrun-launch 残留不算已安装', () => {
     const home = makeHome()
-    writeSkill(home, '.openclaw', 'geekgeekrun', '1.0.0')
-    const missing = scanSkills({ home }).tools.find((item) => item.id === 'openclaw')!
-    expect(missing.status).toBe('outdated')
-    expect(missing.installedVersion).toBe('1.0.0')
+    writeSkill(home, '.openclaw', 'geekgeekrun-launch', '1.0.0')
+    const tool = scanSkills({ home }).tools.find((item) => item.id === 'openclaw')!
+    expect(tool.status).toBe('not-installed')
+    expect(tool.installedVersion).toBeNull()
   })
 
-  it('任一 Skill 版本高于内置 → appOutdated', () => {
+  it('版本高于内置 → appOutdated', () => {
     const home = makeHome()
     writeSkill(home, '.qoder', 'geekgeekrun', '2.0.0')
-    writeSkill(home, '.qoder', 'geekgeekrun-launch', '1.0.0')
     const tool = scanSkills({ home }).tools.find((item) => item.id === 'qoder')!
     expect(tool.status).toBe('appOutdated')
-    expect(tool.installedVersion).toBe('1.0.0')
+    expect(tool.installedVersion).toBe('2.0.0')
   })
 
   it('存在同名 Skill 但版本不可解析 → unknown', () => {

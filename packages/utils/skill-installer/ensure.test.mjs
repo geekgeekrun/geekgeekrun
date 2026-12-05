@@ -54,7 +54,6 @@ describe('ensureSkills', async () => {
 
   it('本程序管理且版本较低时自动升级，并写入安装标记', async () => {
     writeSkill('.trae', { version: '0.9.0' })
-    writeSkill('.trae', { version: '0.9.0', name: 'geekgeekrun-launch' })
 
     const report = await ensureSkills({ home })
     const trae = statusOf(report, 'trae')
@@ -68,7 +67,6 @@ describe('ensureSkills', async () => {
 
   it('本地版本更高时报 appOutdated，保持文件不动', async () => {
     const file = writeSkill('.qoder', { version: '2.0.0', name: 'geekgeekrun' })
-    writeSkill('.qoder', { version: '2.0.0', name: 'geekgeekrun-launch' })
     const before = fs.readFileSync(file, 'utf8')
 
     const report = await ensureSkills({ home })
@@ -81,7 +79,6 @@ describe('ensureSkills', async () => {
 
   it('只有显式传入 downgradeToolIds 才降级覆盖 appOutdated', async () => {
     const file = writeSkill('.qoder', { version: '2.0.0' })
-    writeSkill('.qoder', { version: '2.0.0', name: 'geekgeekrun-launch' })
 
     const skipped = await ensureSkills({ home })
     expect(statusOf(skipped, 'qoder').status).toBe('appOutdated')
@@ -107,7 +104,6 @@ describe('ensureSkills', async () => {
 
   it('已是内置版本时报 upToDate，latestRelease 原样带回', async () => {
     writeSkill('.openclaw', { version: BUNDLED_SKILL_VERSION })
-    writeSkill('.openclaw', { version: BUNDLED_SKILL_VERSION, name: 'geekgeekrun-launch' })
 
     const report = await ensureSkills({
       home,

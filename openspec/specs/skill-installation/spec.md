@@ -2,7 +2,7 @@
 
 ## Purpose
 
-管理随应用分发的 Agent Skill：在「全局设置 → Skill 安装管理」中扫描、安装、升级、重装和删除本产品的两个 Skill，并在启动任务前做版本自检。
+管理随应用分发的 Agent Skill：在「全局设置 → Skill 安装管理」中扫描、安装、升级、重装和删除本产品的内置 Skill，并在启动任务前做版本自检。
 
 ## Requirements
 
@@ -33,11 +33,11 @@
 
 每个工具 SHALL 呈现为以下状态之一：
 
-- **已安装**：两个 Skill 都存在且版本都等于内置版本；
-- **可升级**：至少一个 Skill 存在，且缺失或版本低于内置版本；
-- **本地版本更高（appOutdated）**：两个 Skill 都存在且带标记，但任一版本高于内置版本（应用过旧）；
-- **未安装**：两个 Skill 都不存在；
-- **未识别**：至少一个同名 Skill 文件存在，但在 `metadata` 中**没有本程序的安装标记**（可能由其它应用创建），或版本号缺失/不可解析；
+- **已安装**：Skill 存在且版本等于内置版本；
+- **可升级**：Skill 存在且版本低于内置版本；
+- **本地版本更高（appOutdated）**：Skill 存在且带标记，版本高于内置版本（应用过旧）；
+- **未安装**：Skill 不存在；
+- **未识别**：同名 Skill 文件存在，但在 `metadata` 中**没有本程序的安装标记**（可能由其它应用创建），或版本号缺失/不可解析；
 - **正在安装 / 正在删除**：操作进行中的临时状态。
 
 状态优先级：未识别 > 本地版本更高 > 可升级 > 未安装；`appOutdated` 时 MUST NOT 自动写入。
@@ -76,7 +76,7 @@
 
 ### Requirement: Skill 版本语义
 
-两个内置 Skill（`geekgeekrun`、`geekgeekrun-launch`）SHALL 在 `metadata.version` 中声明相同版本号，应用内置版本以两者为准。
+内置 Skill（`geekgeekrun`）SHALL 在 `metadata.version` 中声明版本号，应用内置版本以它为准。
 
 本地版本 SHALL 从目标 Skill 的 `metadata.version` 读取（兼容旧的顶层 `version`）；缺失或不可解析时 MUST NOT 按 `0.0.0` 冒充版本，应按「未识别」处理。
 
@@ -300,14 +300,14 @@ Skill SHALL 说明 `jobFilterUseResume` 仅在 `jobFilterMatchType: "ai"` 时生
 
 ### Requirement: 删除
 
-删除 SHALL 移除目标工具下的两个 Skill 目录，并在 Trae / Trae CN 的 `skill-config.json` 中移除本产品的两个 `managedSkills` 条目。
+删除 SHALL 移除目标工具下的内置 Skill 目录，并在 Trae / Trae CN 的 `skill-config.json` 中移除本产品的 `managedSkills` 条目。
 
 配置文件中的其它条目 MUST 保留；配置文件损坏时 MUST NOT 覆盖，应让该工具删除失败并报告。
 
 #### Scenario: 删除已安装
 
 - **WHEN** 用户对已安装工具执行删除
-- **THEN** 两个 Skill 目录被移除
+- **THEN** Skill 目录被移除
 - **AND** 该工具状态变为「未安装」
 
 #### Scenario: Trae 配置保留其它条目

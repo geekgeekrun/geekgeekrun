@@ -8,10 +8,7 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../
 
 describe('随包分发的 Skill 内容', () => {
   it('与仓库 skills/ 下的源文件逐字一致（改完要跑同步脚本）', () => {
-    expect(BUNDLED_SKILLS.map((skill) => skill.name).sort()).toEqual([
-      'geekgeekrun',
-      'geekgeekrun-launch'
-    ])
+    expect(BUNDLED_SKILLS.map((skill) => skill.name).sort()).toEqual(['geekgeekrun'])
     for (const skill of BUNDLED_SKILLS) {
       const source = fs.readFileSync(
         path.join(repoRoot, 'skills', skill.name, 'SKILL.md'),

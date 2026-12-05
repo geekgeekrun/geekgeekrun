@@ -1,6 +1,6 @@
 ---
 name: geekgeekrun
-description: 通过 MCP 操作已运行的 GeekGeekRun：先查后动、轮询长时任务、停止任务、查询开聊记录与职位库、管理定时任务、配置筛选条件（没有大模型时可直接写 boss.json 的正则/字符串），并守住凭据边界（不读取 cookie/简历正文）。Use when the user asks to 用 GeekGeekRun 开始求职、开聊职位、催已读不回、查看开聊记录或职位库、配置筛选条件/正则筛选，or when geekgeekrun MCP tools are available. 应用未启动或未安装时，先按 geekgeekrun-launch skill 准备。
+description: 通过 MCP 操作 GeekGeekRun（BOSS直聘自动批量开聊/求职工具）：安装/启动客户端、准备浏览器、等待守护进程就绪；开始或停止批量开聊、轮询长时任务、查询开聊记录与职位库、管理定时任务、配置职位筛选条件（没有大模型时可直接写 boss.json 的正则/字符串），并守住凭据边界（不读取 cookie/简历正文）。Use when the user asks to 安装/打开/启动 GeekGeekRun、把客户端跑起来，或在 BOSS直聘 上找工作/求职/投简历/批量投递/批量开聊/自动开聊/筛选职位/催已读不回/查看开聊记录或职位库/配置筛选条件，or when geekgeekrun MCP tools are available or the daemon is not reachable. 用户没提 GeekGeekRun、但明确要在 BOSS直聘 上批量求职或自动开聊时，也使用本 Skill。
 metadata:
   author: geekgeekrun-maintainer
   version: "1.0.0"
@@ -11,8 +11,7 @@ metadata:
 > 本文档告诉 Agent **怎么安全、高效地操作 geekgeekrun**。它不是工具清单——
 > 工具会随版本演进，但交互模式和安全边界不变。
 >
-> 应用还没启动时，先按 [`skills/geekgeekrun-launch/SKILL.md`](../geekgeekrun-launch/SKILL.md)
-> 把成品客户端跑起来。
+> 应用还没安装或没启动时，先看文末「准备与启动」一节，把成品客户端跑起来再回来。
 
 ## 启动自检：Skill 与应用版本
 
@@ -73,7 +72,7 @@ metadata:
   2. 轮询 `get_startup_state` 或标记文件（每 2 秒一次，最多 5 分钟）。
   3. 变为已同意 → 继续；用户关闭窗口或超时 → **停止流程**，不要启动任何任务。
   4. **禁止**自行创建该标记文件，也**禁止**替用户勾选/点击同意。
-- 应用还没运行时，先按启动技能把客户端拉起来——协议窗口只有应用能弹。
+- 应用还没运行时，先按文末「准备与启动」把客户端拉起来——协议窗口只有应用能弹。
 - 既没有 `get_startup_state`、也没有本地 shell 时：请用户在应用里完成协议后回复「已同意」，并明确说明你没有独立验证过。
 
 ### 检查 2：筛选条件
@@ -417,6 +416,10 @@ MCP 进程启动时必须显式开写权限（`--write` 或 `GGR_MCP_WRITE_ENABL
 | 症状 | 先查什么 |
 |---|---|
 | 工具调用报连接错 | 用 `list_tasks` 试一下确认是单点还是全局；再查守护进程是否在跑、`GEEKGEEKRUN_HOME` 是否与界面一致 |
+| 找不到 `geekgeekrun.exe` | 是否安装被取消/被拦截；注册表 InstallLocation；再问用户 |
+| 安装包/浏览器下载失败 | 网络/代理；给用户 Releases 链接或交给应用「浏览器助手」，不要反复重试 |
+| 应用启动但反复要浏览器 | `cache\chrome\win64-<buildId>\chrome-win64\chrome.exe` 是否存在、版本是否与应用匹配 |
+| `/healthz` 不通 | 首次配置窗口是否停在协议/浏览器/登录步骤；等用户完成 |
 | 任务立即退出 | 再查一次 `get_task_status` 的 `lastExit`；detail 字段通常有原因 |
 | 任务“启动后瞬间消失、日志无输出” | 几乎一定是走了 `POST /api/tasks` 并伪造了 `command`；改用 `start_task` 或 `POST /api/tasks/known` |
 | 客户端里看不到 `start_task` | MCP 没配，或没以 `--write` 启动；不要改用猜 HTTP 端点的方式绕过 |
@@ -443,3 +446,116 @@ MCP 进程启动时必须显式开写权限（`--write` 或 `GGR_MCP_WRITE_ENABL
 - 本 SKILL 是 Agent 的使用说明，**不是运行时可调用的 API**；不要把“读 SKILL”当成生成规则的前置条件。
 - 生成正则后必须先展示字段级预览，用户确认后才写入表单；非法正则/模型失败时保持原表单不变。
 - 历史与收藏只保存用户写的筛选文字/正则，不保存 cookie、密钥、简历正文。
+
+## 准备与启动（应用未安装或未启动时）
+
+只在应用不可用（找不到 `geekgeekrun.exe`、MCP 报 daemon 不可达、`/healthz` 不通）时走本节。
+任何下载/安装动作都要**先征得用户同意**，且只从官方来源下载。运行时目录默认
+`%USERPROFILE%\.geekgeekrun`，设置了 `GEEKGEEKRUN_HOME` 时以它为准。
+
+应用是单实例的：重复启动只会把已有窗口带到前台。守护进程由应用自己拉起，启动后在运行时目录写
+`run/daemon.lock`（含 `pid` / `port` / `token`）。锁文件**只取 port，不要打印内容**。
+
+### 1. 找到或安装应用
+
+```powershell
+$rt = if ($env:GEEKGEEKRUN_HOME) { $env:GEEKGEEKRUN_HOME } else { Join-Path $env:USERPROFILE '.geekgeekrun' }
+$candidates = @()
+foreach ($root in @('HKCU:\Software\6e77d8c4-a51d-50a2-8d0d-bc2b82019990',
+                    'HKLM:\Software\6e77d8c4-a51d-50a2-8d0d-bc2b82019990')) {
+  $p = (Get-ItemProperty $root -ErrorAction SilentlyContinue).InstallLocation
+  if ($p) { $candidates += (Join-Path $p 'geekgeekrun.exe') }
+}
+foreach ($k in @('HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
+                 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*')) {
+  Get-ItemProperty $k -ErrorAction SilentlyContinue |
+    Where-Object { $_.DisplayName -like 'GeekGeekRun*' -and $_.InstallLocation } |
+    ForEach-Object { $candidates += (Join-Path $_.InstallLocation 'geekgeekrun.exe') }
+}
+$candidates += @(
+  (Join-Path $env:LOCALAPPDATA 'Programs\geekgeekrun-ui\geekgeekrun.exe'),
+  (Join-Path $env:LOCALAPPDATA 'Programs\GeekGeekRun\geekgeekrun.exe'),
+  (Join-Path $env:ProgramFiles 'geekgeekrun-ui\geekgeekrun.exe')
+)
+$exe = $candidates | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+```
+
+找到 → 第 2 步。没找到 → 先问用户：自己下载（给
+<https://github.com/geekgeekrun/geekgeekrun/releases>）还是由 Agent 代装。同意代装时：
+
+```powershell
+$rel = Invoke-RestMethod 'https://api.github.com/repos/geekgeekrun/geekgeekrun/releases/latest' -Headers @{ 'User-Agent' = 'geekgeekrun' }
+$asset = $rel.assets | Where-Object { $_.name -match '^geekgeekrun-ui_.*_x64_setup\.exe$' } | Select-Object -First 1
+if (-not $asset) { throw '没有找到 Windows 安装包资源' }
+$setup = Join-Path $env:TEMP $asset.name
+Invoke-WebRequest $asset.browser_download_url -OutFile $setup
+Start-Process -FilePath $setup -ArgumentList '/S' -Wait
+```
+
+`/S` 是静默安装；安装界面仍弹出就让用户点完。装完最多等 3 分钟重复上面的查找；仍未出现就查
+杀毒拦截或让用户手动装，不要跳过。装完通常会自己启动，已启动则直接第 3 步。
+
+### 2. 确认浏览器
+
+应用会自己识别系统 Chrome / Edge，或在「浏览器助手」里下载受管理的 Chrome for Testing。
+通常不需要 Agent 预装浏览器：直接启动应用（第 3 步），让它自己处理。
+
+只有用户明确要求离线准备时才手动下载（约 170 MB）：按安装版本的 ProductVersion 取
+`x.y.z`，从对应 tag 的 `packages/ui/src/common/constant.ts` 读 `EXPECT_CHROMIUM_BUILD_ID`；
+取不到就取最新 Release 的同名文件，仍失败再用回退值并说明。解压后必须形成
+`cache\chrome\win64-<buildId>\chrome-win64\chrome.exe`：
+
+```powershell
+$ver = ((Get-Item $exe).VersionInfo.ProductVersion -split '\.')[0..2] -join '.'
+$u = "https://raw.githubusercontent.com/geekgeekrun/geekgeekrun/ui-v$ver/packages/ui/src/common/constant.ts"
+$buildId = (((Invoke-WebRequest $u).Content | Select-String "EXPECT_CHROMIUM_BUILD_ID\s*=\s*'([^']+)'").Matches[0].Groups[1].Value)
+$zip = Join-Path $env:TEMP "chrome-win64-$buildId.zip"
+Invoke-WebRequest "https://registry.npmmirror.com/-/binary/chrome-for-testing/$buildId/win64/chrome-win64.zip" -OutFile $zip
+$dest = Join-Path $rt "cache\chrome\win64-$buildId"
+New-Item -ItemType Directory -Force -Path $dest | Out-Null
+Expand-Archive -Path $zip -DestinationPath $dest -Force
+Test-Path (Join-Path $dest 'chrome-win64\chrome.exe')   # 必须为 True
+```
+
+不要放进 PATH、不要覆盖用户自己的 Chrome；下载失败不要反复重试，交给应用的浏览器助手。
+
+### 3. 启动应用
+
+```powershell
+Start-Process -FilePath $exe
+```
+
+只启动、不阻塞。不要附加开发参数，也不要用管理员权限。进程在但探活失败时先问用户要不要
+重启，不要直接 `taskkill /F`。
+
+### 4. 等守护进程就绪
+
+每 2 秒读一次 `run\daemon.lock` 并探 `/healthz`，最多 60 秒：
+
+```powershell
+$lockPath = Join-Path $rt 'run\daemon.lock'
+if (Test-Path $lockPath) {
+  $lock = Get-Content $lockPath -Raw | ConvertFrom-Json
+  try {
+    $h = Invoke-RestMethod "http://127.0.0.1:$($lock.port)/healthz" -TimeoutSec 2
+    if ($h.ok -and $h.pid -eq $lock.pid) { 'ready' }
+  } catch { 'stale' }
+}
+```
+
+ready → 第 5 步；超时 → 按「故障排查」处理，并**如实说明没有起来**。
+
+### 5. 首次配置（不能跳过）
+
+1. **用户协议**：`get_startup_state` 或 `<运行时目录>\storage\ui-first-launch-notice-flag`。
+   未同意时协议窗口由应用自己弹，请用户阅读并点同意，轮询到已同意再继续。
+   **不要替用户点同意，也不要自行创建标记文件。**
+2. **浏览器助手**：应用弹出时让用户按提示完成；Agent 不代替点选。
+3. **BOSS 登录**：引导用户用 Cookie 助手完成。Agent **不读取、不转发** cookie，也不代登录。
+4. **筛选条件**：按本文「开始求职前 → 检查 2」执行。
+5. **简历**：要用 AI 匹配或已读不回催单时，引导用户到「全局设置 → 简历维护」新增/导入并启用
+   至少一份；Agent 不读取简历正文。
+6. **开始任务**：按「启动任务的唯一正确方式」与「先查后动 + 轮询」执行。
+
+边界：不删除或「清理」`~/.geekgeekrun`；配置只经界面、MCP 或 `boss.json` 修改；不通过源码构建
+或开发命令来「启动产品」。
