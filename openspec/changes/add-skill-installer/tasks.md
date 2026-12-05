@@ -126,3 +126,10 @@
 
 - [x] 17.1 将 `kimi` 固定为 Kimi 桌面版 `%APPDATA%/kimi-desktop/daimon-share/daimon/skills`；新增 `kimi-code` 使用 `$KIMI_CODE_HOME/skills`（默认 `~/.kimi-code/skills`），并支持 `KIMI_CODE_HOME` 覆盖。
 - [ ] 17.2 实机验证：Kimi Code 中确认 `~/.kimi-code/skills` 被读取；Kimi 桌面版确认新路径仍读取。
+
+## 18. Skill 指引：无大模型时的筛选条件直写
+
+- [x] 18.1 更新 `skills/geekgeekrun/SKILL.md`：拆成路径 A（`configure_filters`）与路径 B（直接写 `boss.json`）；路径 B 补齐 `jobFilterMatchType`、三个正则、`jobDetailRegExpMatchLogic`、公司黑白名单、城市/经验/薪资/活跃度字段的取值与判定口径；删除「旧版本不要手写正则/Prompt」。
+- [x] 18.2 补齐正则口径与安全边界：命中才通过、固定 `im`、空串不限制、排除用负向先行断言、写入前校验可编译（非法正则在「全部命中」下会静默放行）；先读完整 `boss.json`，MCP 的 `get_config` 不含正文、`update_config` 整份覆盖，拿不到全文不盲写。
+- [x] 18.3 重新生成 `bundled-content.mjs`；版本仍保持 1.0.0（由维护者手动升版）。
+- [x] 18.4 验证：`bundled-content.mjs` 与 `skills/` 一致；skill-installer 单测 9 条通过；`openspec validate add-skill-installer --strict` 与 `skill-installation` spec 校验通过。

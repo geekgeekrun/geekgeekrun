@@ -1,6 +1,6 @@
 ---
 name: geekgeekrun
-description: 通过 MCP 操作已运行的 GeekGeekRun：先查后动、轮询长时任务、停止任务、查询开聊记录与职位库、管理定时任务，并守住凭据边界（不读取 cookie/简历正文）。Use when the user asks to 用 GeekGeekRun 开始求职、开聊职位、催已读不回、查看开聊记录或职位库，or when geekgeekrun MCP tools are available. 应用未启动或未安装时，先按 geekgeekrun-launch skill 准备。
+description: 通过 MCP 操作已运行的 GeekGeekRun：先查后动、轮询长时任务、停止任务、查询开聊记录与职位库、管理定时任务、配置筛选条件（没有大模型时可直接写 boss.json 的正则/字符串），并守住凭据边界（不读取 cookie/简历正文）。Use when the user asks to 用 GeekGeekRun 开始求职、开聊职位、催已读不回、查看开聊记录或职位库、配置筛选条件/正则筛选，or when geekgeekrun MCP tools are available. 应用未启动或未安装时，先按 geekgeekrun-launch skill 准备。
 metadata:
   author: geekgeekrun-maintainer
   version: "1.0.0"
@@ -47,12 +47,15 @@ metadata:
 
 - **不要读取** `boss-cookies.json`、其它 cookie / localStorage 文件，以及 `config/resumes.json`。
   登录是否有效，让用户在应用里确认。`storage/last-used-browser-record` 只用于判断浏览器，不属于凭据。
-- **`boss.json` 允许改**：职位来源列表、固定组合条件、求职期望、AI 匹配是否使用简历
-  （`jobFilterUseResume`）等字段可以直接读改写（本地文件，或 MCP `update_config`）。
+- **`boss.json` 允许改**：职位来源列表、固定组合条件、求职期望、筛选条件、AI 匹配是否使用简历
+  （`jobFilterUseResume`）等字段都可以直接读改写（本地文件，或 MCP `update_config`）。
   写之前先读完整文件，只改目标字段、其余原样保留；`boss.json` 不含凭据，可以读。
-- **职位名称/类型/描述正则与 AI 筛选 Prompt** 优先用 `configure_filters`（它走应用同款生成器与字段规范化）；
-  确有需要也可直接写 `expectJobNameRegExpStr` / `expectJobTypeRegExpStr` / `expectJobDescRegExpStr` /
-  `jobFilterLlmPrompt`，但必须符合配置页语义，见下面「把用户的话写成筛选条件」。
+- **筛选条件有两条写入路径**：
+  - 有大模型（`get_startup_state.llmConfigured === true`）时优先 `configure_filters`：
+    它复用应用「使用大模型生成筛选条件」的同一套提示词与字段规范化；
+  - 没有大模型、端点不可用，或用户只要几条明确的字符串/正则条件时，**直接写 `boss.json` 的字段**
+    （见「路径 B」）。这条路径不需要任何模型，是正则/字符串筛选的正式路径，不是仅限旧版本。
+- AI 匹配（`jobFilterLlmPrompt`）在运行期依赖大模型；没有大模型配置时不可用，不要承诺。
 
 ## 开始求职前：两项检查（必须按顺序做完）
 
@@ -96,9 +99,10 @@ metadata:
 #### 把用户的话写成筛选条件
 
 1. **先确定匹配方式**（用户没明说时必须问）：
-   - **字符串/正则匹配**：按应用「使用大模型生成筛选条件」的同一套逻辑生成规则，写入 `boss.json`；
+   - **字符串/正则匹配**：规则是确定性的，写入 `boss.json`；有大模型时可交给 `configure_filters`
+     生成，没有时由你直接写（路径 B）；
    - **AI 匹配**：从用户原话中**只提取与职位筛选相关的句子**作为「AI 筛选 Prompt」，保持原措辞；
-     运行期由大模型按职位描述的整体含义判断。
+     运行期由大模型按职位描述的整体含义判断。没有大模型配置时这条路不可用。
 
 #### AI 筛选 Prompt 的写法（避免误杀）
 
@@ -122,32 +126,84 @@ AI 匹配的价值是**理解职位描述的整体含义**。一旦把条件写�
 **regex 模式的边界**：正则/字符串匹配本质是字面匹配，无法理解「外包公司」这类语义；
 用户的条件偏语义时，优先建议 AI 匹配，除非用户明确要精确文本/正则。
 
-2. **确认大模型可用**：看 `get_startup_state.llmConfigured`。为 `false` 时打开大模型配置窗口，
-   等它关闭后再查一次：
-   ```powershell
-   Start-Process -FilePath <geekgeekrun.exe 路径> -ArgumentList '--mode=llmConfig' -Wait
-   ```
-   - 关闭后重新查询；仍为 `false` → 说明还没配好，继续问用户（最多重复 3 次），不要跳过。
-   - 两种匹配方式都依赖大模型配置，没有它不要往下走。
-3. **调用写入能力**：
+2. **选择写入路径**：
+
+   | 路径 | 何时用 | 依赖 |
+   |---|---|---|
+   | **A：`configure_filters`** | 有大模型，用户要一句话生成规则或 AI 匹配 | `llmConfigured === true` |
+   | **B：直接写 `boss.json`** | 没有大模型、没有该端点，或用户只要几条明确的字符串/正则 | 无（仅正则/字符串） |
+
+   不要因为缺大模型就把用户打发去界面——正则/字符串筛选在路径 B 里完全可用。
+
+#### 路径 A：configure_filters（需要大模型）
+
+1. 看 `get_startup_state.llmConfigured`。为 `false` 时先问用户：
+   - 愿意配大模型 → 打开配置窗口，关闭后重查，最多重复 3 次：
+     ```powershell
+     Start-Process -FilePath <geekgeekrun.exe 路径> -ArgumentList '--mode=llmConfig' -Wait
+     ```
+   - 不愿意配 → 正则/字符串改走路径 B；AI 匹配只能放弃并说明原因。
+   - 读不到 `llmConfigured`（旧版没有该字段）时：要 AI 匹配就先打开 `--mode=llmConfig` 或直接问用户；
+     只做正则则直接走路径 B。
+2. 调用写入能力：
    - 有 MCP：`configure_filters { prompt, matchType: "regex" | "ai" }`。
-   - 没有 MCP：`POST /api/filters/configure`，body 同上；token 与端口从 `run/daemon.lock` 读取，
-     使用规则同「启动任务的唯一正确方式」。
-   - `regex` 模式的返回值带 `fields` 与 `errors`：把关键字段和 errors 转述给用户确认；
-     返回 409 / `LLM_CONFIG_MISSING` → 回到第 2 步。
-   - **旧版本应用没有这个端点（404）或工具列表里没有 `configure_filters`**：不要手写正则/Prompt，
-     改为引导用户在应用「筛选条件」页填写。职位来源与固定组合条件仍按下面「职位来源与固定组合条件」
-     直接改 `boss.json`（这两块不依赖该端点）。
-4. 写完后重新调用 `get_startup_state`，确认 `filters.configured` 为 `true`、`filters.matchType`
-   与用户选择一致，再开始任务。
-5. 读不到 `llmConfigured`（旧版本没有该字段）时：需要生成/AI 匹配就先打开
-   `--mode=llmConfig` 让用户确认配置，或直接询问用户「是否已经配好大模型」。
+   - 没有 MCP 但有 shell：`POST /api/filters/configure`，body 同上；token 与端口从
+     `run/daemon.lock` 读取，使用规则同「启动任务的唯一正确方式」。
+   - `regex` 模式返回 `fields` 与 `errors`：把关键字段和 errors 转述给用户确认；
+     返回 409 / `LLM_CONFIG_MISSING` → 回到第 1 步。
+3. 端点不存在（404）或工具列表里没有 `configure_filters`：**改走路径 B**；不要只让用户去界面。
+
+#### 路径 B：直接写 boss.json（不需要大模型）
+
+只适用于字符串/正则；AI 匹配必须在运行期调用大模型，没有配置时不可用。
+
+**必须先拿到完整 `boss.json` 再改**（读改写方式见「职位来源与固定组合条件」的「读写方式」），
+只改目标字段，其余原样保留。必设 `jobFilterMatchType: "regex"`；之前是 `"ai"` 的要改回来。
+
+| 字段 | 作用 | 取值与判定 |
+|---|---|---|
+| `jobFilterMatchType` | 匹配方式 | `"regex"`；只有 `"ai"` 会走大模型，其余一律按 regex |
+| `expectJobNameRegExpStr` | 职位名称正则 | 命中才通过；匹配 `jobName`；应用固定加 `im` 标志 |
+| `expectJobTypeRegExpStr` | 职位类型/分类正则 | 命中才通过；匹配 BOSS 职位类型名（`positionName`），用官方分类名 |
+| `expectJobDescRegExpStr` | 职位描述正则 | 命中才通过；匹配描述全文；应用已去掉换行 |
+| `jobDetailRegExpMatchLogic` | 三个正则的组合 | `1`/省略 = 已填写的全部命中；`2` = 任一命中即可 |
+| `expectCompanies` | 公司白名单 | 公司名包含任一名称（不区分大小写）才通过；`[]` = 不限 |
+| `blockCompanyNameRegExpStr` | 公司黑名单 | 公司名命中即不匹配；空字符串 = 不屏蔽 |
+| `expectCityList` | 城市 | BOSS 城市名精确匹配（`深圳`，不是 `深圳市`）；`[]` = 不限 |
+| `expectWorkExpList` | 工作经验 | 文案精确匹配：`在校生`、`应届生`、`1年以内`、`1-3年`、`3-5年`、`5-10年`、`10年以上`；`[]` = 不限 |
+| `expectSalaryTypeList` | 计薪方式白名单 | `1`=月薪 K、`2`=元/月、`3`=元/周、`4`=元/天、`5`=元/时，至少一项；默认 `[1]`。只有五项全选且各类型区间都留空才完全不限制；`[]` 是无效配置，会拦下所有职位，不要写 |
+| `expectSalaryCalculateWay` | 类型 1 的算法 | `1`=月薪 K，`2`=年包（万元/年） |
+| `expectSalaryLow/High` 等 | 期望区间 | 类型 1 用 `expectSalaryLow/High`；类型 2-5 用 `expectSalaryMonthYuanLow/High`、`Week`、`Day`、`Hour`；区间有交集即通过，`null`/0 不设限 |
+| `markAsNotActiveSelectedTimeRange` | 活跃度下限 | `0`=不筛选；`1`=半年前活跃 … `10`=3日内活跃；所选档位及更不活跃的都判为不匹配 |
+
+**正则写法（很关键）**：
+
+- 存**纯正则源码字符串**，不要带 `/.../` 定界符或 `i`/`m` 标志（应用会自己加 `im`）；
+  JSON 里的反斜杠要转义，例如 `"\\d{3}"`。
+- 写入前去掉首尾空白：只有全空白才被视为未配置，首尾空格会被当作正则的一部分。
+- 空字符串 = 该维度不限制；不要用 `.*` 表示「不限」。
+- 名称/类型/描述三个正则都是**白名单**（命中才通过）。排除用负向先行断言：
+  `"^(?!.*(外包|驻场|劳务派遣))"`，不要单写 `外包|驻场`。
+- 类型正则用 BOSS 官方分类名；用户只说「前端」这类泛称时，展开为
+  `前端开发工程师|Web前端|H5前端|前端架构师` 等官方名称，或改用名称/描述正则。
+- **写入前必须确认每个非空正则能被 JS 编译**。非法正则在「全部命中」模式下会被当作通过，
+  等于规则失效。有 Node 时逐条校验：
+  ```powershell
+  node -e "new RegExp(process.argv[1], 'im')" "<正则>"
+  ```
+  没有 Node 就用当前 Agent 的运行时校验；编译不过就改到通过再写，不要写非法正则。
+
+**写完确认**：
+
+- 重新调用 `get_startup_state`，确认 `filters.configured === true`、`filters.matchType === "regex"`；
+  旧版没有该字段时，重新读一遍 `boss.json` 确认已落盘。
+- 向用户复述：名称/类型/描述各用了什么正则、公司黑白名单、城市/经验/薪资/活跃度限制。
+- 不要为了验证筛选效果去启动任务或联网请求 BOSS。
 
 约束：
 
 - 空条件在本地匹配里**不产生限制**，所以「随便投」= 不做额外筛选，按当前配置直接跑。
 - 既没有 `get_startup_state`、也没有本地 shell 时，读不到 `boss.json`（`get_config` 只返回文件名与修改时间）。这种情况直接问用户「是否已在应用里配置过筛选条件」，并请用户去应用里确认——**不要假装验证过**。
-- 正则/AI 筛选规则优先经 `configure_filters` 写入（它由守护进程调用应用同款生成器，并处理 `boss.json` 的字段形状）；职位来源、求职期望与固定组合条件见下一节，可直接改 `boss.json`。
 - 已配置时：用一两句话复述当前条件（城市/薪资/方向），让用户确认后开始。
 
 ## 简历库与 AI 匹配（多简历）
@@ -218,9 +274,12 @@ feature 后简历是**简历库**：入口在「全局设置 → 简历维护」
 
 ### 读写方式
 
-- **本地有 shell**：读取完整 `boss.json`，只改目标字段，整份写回。
-- **有 MCP**：`update_config { name: "boss.json", data: <完整对象> }`。它的语义是**整份覆盖**，
-  所以必须先拿到完整内容；拿不到就不要盲写（会把其它字段清空），改为让用户去界面配置。
+- **本地有 shell**：读 `<运行时目录>\config\boss.json` 全文，只改目标字段，整份写回；
+  也可以带锁文件 token 调 `GET /api/config/boss.json` 取 `{ data }`，改完用
+  `PUT /api/config/boss.json`（body `{ data: <完整对象> }`）。两者都会触发 `config-updated`。
+- **只有 MCP**：`update_config { name: "boss.json", data: <完整对象> }` 是**整份覆盖**，
+  而 `get_config` 不返回正文；拿不到完整内容 **MUST NOT 盲写**（会把其它字段清空）。
+  如实说明当前 MCP 读不到 `boss.json` 全文，让用户用有 shell 的客户端改，或去界面配置。
 - 写入时保留未知字段与用户手写的来源条目，不要只写一个最小 JSON。
 
 ### 求职期望（expect 来源使用）

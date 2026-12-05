@@ -277,6 +277,27 @@ Skill SHALL 说明 `jobFilterUseResume` 仅在 `jobFilterMatchType: "ai"` 时生
 - **THEN** 来源顺序为 expect、search、recommend，search 含前端相关关键词
 - **AND** 固定组合条件第一条为空，随后一条包含深圳、20-50K 与用户明确给出的其它条件
 
+### Requirement: Skill 的筛选条件直写指引
+
+`skills/geekgeekrun/SKILL.md` SHALL 提供不依赖大模型的字符串/正则筛选写入路径：
+
+- 当 `configure_filters` 不可用、`llmConfigured` 为 `false`，或用户明确不想用大模型时，Agent SHALL 直接改写 `boss.json` 的筛选字段，MUST NOT 仅要求用户去界面手动填写。
+- SHALL 说明 `jobFilterMatchType: "regex"`、`expectJobNameRegExpStr` / `expectJobTypeRegExpStr` / `expectJobDescRegExpStr`、`jobDetailRegExpMatchLogic`、`expectCompanies`、`blockCompanyNameRegExpStr`、`expectCityList`、`expectWorkExpList`、薪资字段与 `markAsNotActiveSelectedTimeRange` 的取值和判定口径。
+- SHALL 说明正则判定口径：命中才通过、应用固定加 `im` 标志、空字符串不限制、排除使用负向先行断言、非法正则在「全部命中」模式下会被静默放行。
+- SHALL 要求写入前校验每个非空正则可被 JS 编译；写入前先读完整 `boss.json`；MCP 的 `get_config` 不含正文且 `update_config` 整份覆盖，拿不到全文 MUST NOT 盲写。
+- SHALL 要求写入后重新调用 `get_startup_state` 验证 `filters.configured` 与 `matchType`。
+
+#### Scenario: 没有大模型时配置正则筛选
+
+- **WHEN** 用户给出职位名称/描述条件，且应用的 `llmConfigured` 为 `false`
+- **THEN** Skill 指导 Agent 直接写 `boss.json` 的 regex 字段，而不是要求用户去界面填写
+- **AND** 写入前校验正则合法，写入后确认 `filters.configured === true` 且 `matchType === "regex"`
+
+#### Scenario: 只有 MCP 且读不到全文
+
+- **WHEN** Agent 只有 MCP，`get_config` 返回的清单不含 `boss.json` 正文
+- **THEN** Skill 要求 Agent 不调用 `update_config` 盲写，并如实说明当前读不到全文
+
 ### Requirement: 删除
 
 删除 SHALL 移除目标工具下的两个 Skill 目录，并在 Trae / Trae CN 的 `skill-config.json` 中移除本产品的两个 `managedSkills` 条目。
