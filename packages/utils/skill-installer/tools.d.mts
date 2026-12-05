@@ -6,6 +6,8 @@ export type SkillToolId =
   | 'openclaw'
   | 'claude'
   | 'chatgpt'
+  | 'workbuddy'
+  | 'codebuddy'
 
 export interface SkillTool {
   id: SkillToolId

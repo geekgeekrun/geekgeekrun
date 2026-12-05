@@ -38,9 +38,9 @@ afterEach(() => {
 })
 
 describe('scanSkills', () => {
-  it('空主目录：七种工具都未安装、Skill 未安装', () => {
+  it('空主目录：九种工具都未安装、Skill 未安装', () => {
     const result = scanSkills({ home: makeHome() })
-    expect(result.tools).toHaveLength(7)
+    expect(result.tools).toHaveLength(9)
     expect(result.tools.map((tool) => tool.id)).toEqual([
       'trae',
       'trae-cn',
@@ -48,7 +48,9 @@ describe('scanSkills', () => {
       'qoder-cn',
       'openclaw',
       'claude',
-      'chatgpt'
+      'chatgpt',
+      'workbuddy',
+      'codebuddy'
     ])
     for (const tool of result.tools) {
       expect(tool.status).toBe('not-installed')
@@ -133,5 +135,16 @@ describe('scanSkills', () => {
     const tool = scanSkills({ home }).tools.find((item) => item.id === 'chatgpt')!
     expect(tool.toolInstalled).toBe(true)
     expect(tool.skillDir).toBe(path.join(home, '.agents', 'skills'))
+  })
+
+  it('WorkBuddy / CodeBuddy 使用各自独立的 .workbuddy / .codebuddy', () => {
+    const home = makeHome()
+    fs.mkdirSync(path.join(home, '.workbuddy'), { recursive: true })
+    fs.mkdirSync(path.join(home, '.codebuddy'), { recursive: true })
+    const tools = scanSkills({ home }).tools
+    const workbuddy = tools.find((item) => item.id === 'workbuddy')!
+    const codebuddy = tools.find((item) => item.id === 'codebuddy')!
+    expect(workbuddy.skillDir).toBe(path.join(home, '.workbuddy', 'skills'))
+    expect(codebuddy.skillDir).toBe(path.join(home, '.codebuddy', 'skills'))
   })
 })

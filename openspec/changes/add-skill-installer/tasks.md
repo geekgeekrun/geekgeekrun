@@ -91,3 +91,8 @@
 - [x] 11.2 更新 `skills/geekgeekrun-launch/SKILL.md` 首次配置：AI 匹配/已读不回前引导用户维护并启用简历。
 - [x] 11.3 重新生成 `bundled-content.mjs` 并跑相关单测。
   - `bundled-content.mjs` 与 `skills/` 一致；skill-installer 相关单测 51 条通过；版本仍保持 1.0.0。
+
+## 12. WorkBuddy / CodeBuddy 支持
+
+- [x] 12.1 工具表增加 WorkBuddy（`~/.workbuddy/skills`）与 CodeBuddy（`~/.codebuddy/skills`），补充扫描路径测试与 OpenSpec 工具清单。
+- [ ] 12.2 实机验证：安装 WorkBuddy / CodeBuddy 后确认用户级 Skill 目录被读取；如只认项目级目录，再决定是否补充项目级写入。

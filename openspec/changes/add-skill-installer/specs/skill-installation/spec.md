@@ -21,9 +21,9 @@
 - **WHEN** 主窗口左下方渲染版本与反馈链接
 - **THEN** MUST NOT 出现 Skill 安装/升级入口
 
-### Requirement: 七种 Agent 工具的状态检测
+### Requirement: 九种 Agent 工具的状态检测
 
-应用 SHALL 支持 Trae、Trae CN、Qoder、Qoder CN、OpenClaw、Claude、ChatGPT 七种工具，按固定路径表读取各自 Skill 目录。
+应用 SHALL 支持 Trae、Trae CN、Qoder、Qoder CN、OpenClaw、Claude、ChatGPT、WorkBuddy、CodeBuddy 九种工具，按固定路径表读取各自 Skill 目录。
 
 每个工具 SHALL 呈现为以下状态之一：
 
@@ -54,6 +54,12 @@
 - **WHEN** 应用重启后再次打开管理对话框
 - **THEN** 状态与 Skill 目录内容一致
 - **AND** MUST NOT 读取任何安装记录
+
+#### Scenario: WorkBuddy / CodeBuddy 使用独立目录
+
+- **WHEN** 主目录下存在 `.workbuddy` 或 `.codebuddy`
+- **THEN** WorkBuddy 的 Skill 目录为 `<home>/.workbuddy/skills`，CodeBuddy 为 `<home>/.codebuddy/skills`
+- **AND** 两者与其它工具的目录互不重叠
 
 ### Requirement: Skill 版本语义
 
@@ -293,5 +299,5 @@ Trae / Trae CN 写出的 `skill-config.json` 可能以 UTF-8 BOM 开头；读取
 #### Scenario: 页面只传工具 id
 
 - **WHEN** 渲染层发起扫描、安装或删除
-- **THEN** 只能使用预定义的七个工具 id
+- **THEN** 只能使用预定义的九个工具 id
 - **AND** 路径解析全部发生在主进程

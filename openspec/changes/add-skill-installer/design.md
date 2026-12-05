@@ -2,7 +2,7 @@
 
 已实现的第一版（底部入口 + 选择/进度/结果三段式）与本仓库「全局设置」的入口习惯不一致，也缺少删除与未识别状态的表达。实际需求是**管理页**：看到每个 Agent 的状态、逐行操作、批量操作，操作过程中行内反馈即可。
 
-保留第一版已经验证过的底层能力：七种工具的固定路径表、frontmatter 版本比较、Skill 内容经 `?raw` 随主进程 bundle、原子写、Trae 配置合并、临时目录隔离测试。
+保留第一版已经验证过的底层能力：七种工具的固定路径表（后续扩展 WorkBuddy / CodeBuddy）、frontmatter 版本比较、Skill 内容经 `?raw` 随主进程 bundle、原子写、Trae 配置合并、临时目录隔离测试。
 
 ## Goals / Non-Goals
 
@@ -98,7 +98,7 @@ Agent Skills 规范只认 `name` / `description` / `license` / `compatibility` /
 
 ### D8：保留第一版的底层约定
 
-- 七种工具固定路径表（Trae / Trae CN / Qoder / Qoder CN / OpenClaw / Claude / ChatGPT），渲染层只传工具 id；
+- 九种工具固定路径表（Trae / Trae CN / Qoder / Qoder CN / OpenClaw / Claude / ChatGPT / WorkBuddy / CodeBuddy），渲染层只传工具 id；
 - 版本来自 `SKILL.md` 的 `metadata.version`（兼容旧的顶层 `version`），缺失按未识别（不再按 0.0.0 当可升级）；
 - 公开源文件保持规范干净：`author` / `version` 放在 `metadata`，不带安装标记；
 - 安装器写入本地时把 `geekgeekrun-managed: "true"` 注入到 `metadata`；没有该标记的同名 Skill 一律按未识别，覆盖/删除前确认；

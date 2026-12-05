@@ -16,7 +16,9 @@ export const SKILL_TOOL_IDS = [
   'qoder-cn',
   'openclaw',
   'claude',
-  'chatgpt'
+  'chatgpt',
+  'workbuddy',
+  'codebuddy'
 ] as const
 
 export type SkillToolId = (typeof SKILL_TOOL_IDS)[number]

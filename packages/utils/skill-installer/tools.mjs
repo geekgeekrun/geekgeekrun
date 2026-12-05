@@ -8,7 +8,9 @@ export const SKILL_TOOL_IDS = Object.freeze([
   'qoder-cn',
   'openclaw',
   'claude',
-  'chatgpt'
+  'chatgpt',
+  'workbuddy',
+  'codebuddy'
 ])
 
 export const SKILL_TOOLS = Object.freeze([
@@ -18,7 +20,9 @@ export const SKILL_TOOLS = Object.freeze([
   { id: 'qoder-cn', label: 'Qoder CN', dataDirName: '.qoder-cn' },
   { id: 'openclaw', label: 'OpenClaw', dataDirName: '.openclaw' },
   { id: 'claude', label: 'Claude', dataDirName: '.claude' },
-  { id: 'chatgpt', label: 'ChatGPT', dataDirName: '.agents' }
+  { id: 'chatgpt', label: 'ChatGPT', dataDirName: '.agents' },
+  { id: 'workbuddy', label: 'WorkBuddy', dataDirName: '.workbuddy' },
+  { id: 'codebuddy', label: 'CodeBuddy', dataDirName: '.codebuddy' }
 ])
 
 /**
