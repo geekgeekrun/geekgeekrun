@@ -104,7 +104,7 @@ Agent Skills 规范只认 `name` / `description` / `license` / `compatibility` /
 
 ### D8：保留第一版的底层约定
 
-- 十七种工具固定路径表（Trae / Trae CN / Qoder / Qoder CN / OpenClaw / Claude / ChatGPT / WorkBuddy / CodeBuddy / DeepSeek Harness / Kimi / 千问办公 / GLM / ZCode / MiniMax / 豆包工作 / NamiWork / AutoClaw / Cursor），渲染层只传工具 id；
+- 十九种工具固定路径表（Trae / Trae CN / Qoder / Qoder CN / OpenClaw / Claude / ChatGPT / WorkBuddy / CodeBuddy / DeepSeek Harness / Kimi / Kimi Code / 千问办公 / GLM / ZCode / MiniMax / 豆包工作 / NamiWork / AutoClaw / Cursor），渲染层只传工具 id；
 - 版本来自 `SKILL.md` 的 `metadata.version`（兼容旧的顶层 `version`），缺失按未识别（不再按 0.0.0 当可升级）；
 - 公开源文件保持规范干净：`author` / `version` 放在 `metadata`，不带安装标记；
 - 安装器写入本地时把 `geekgeekrun-managed: "true"` 注入到 `metadata`；没有该标记的同名 Skill 一律按未识别，覆盖/删除前确认；

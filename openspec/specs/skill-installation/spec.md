@@ -27,9 +27,9 @@
 - **WHEN** 主窗口左下方渲染版本与反馈链接
 - **THEN** MUST NOT 出现 Skill 安装/升级入口
 
-### Requirement: 十八种 Agent 工具的状态检测
+### Requirement: 十九种 Agent 工具的状态检测
 
-应用 SHALL 支持 Trae、Trae CN、Qoder、Qoder CN、OpenClaw、Claude、ChatGPT、WorkBuddy、CodeBuddy、DeepSeek Harness、Kimi、千问办公、GLM / ZCode、MiniMax、豆包工作、NamiWork、AutoClaw、Cursor 十八种工具，按固定路径表读取各自 Skill 目录。
+应用 SHALL 支持 Trae、Trae CN、Qoder、Qoder CN、OpenClaw、Claude、ChatGPT、WorkBuddy、CodeBuddy、DeepSeek Harness、Kimi、Kimi Code、千问办公、GLM / ZCode、MiniMax、豆包工作、NamiWork、AutoClaw、Cursor 十九种工具，按固定路径表读取各自 Skill 目录。
 
 每个工具 SHALL 呈现为以下状态之一：
 
@@ -70,7 +70,7 @@
 #### Scenario: 新增工具使用独立目录
 
 - **WHEN** 对应工具的数据目录存在
-- **THEN** DeepSeek Harness 使用 `<home>/.dsh/skills`，Kimi 使用 `<home>/.kimi/skills` / `<home>/.kimi-code/skills`（Kimi 桌面版使用 `%APPDATA%/kimi-desktop/daimon-share/daimon/skills`），千问办公使用 `<home>/.qwenworkcn/skills`，GLM / ZCode 使用 `<home>/.zcode/skills`，MiniMax 使用 `<home>/.minimax/skills`
+- **THEN** DeepSeek Harness 使用 `<home>/.dsh/skills`，Kimi 桌面版使用 `%APPDATA%/kimi-desktop/daimon-share/daimon/skills`，Kimi Code 使用 `$KIMI_CODE_HOME/skills`（默认 `<home>/.kimi-code/skills`），千问办公使用 `<home>/.qwenworkcn/skills`，GLM / ZCode 使用 `<home>/.zcode/skills`，MiniMax 使用 `<home>/.minimax/skills`
 - **AND** 豆包工作使用 `%LOCALAPPDATA%/DoubaoWork/User Data/Default/.doubaowork/agent_mode/workspace/.user_skills`，或 `DOUBAO_SKILLS_DIR` 覆盖
 - **AND** NamiWork 使用 `<home>/.namiwork/engine/.claude/skills`（兼容 `.namwork`），AutoClaw 使用 `%APPDATA%/AutoClaw-official/accounts/<account>/runtime/zwork-agent/skills`（兼容旧 `<home>/.openclaw-autoclaw/skills`），Cursor 使用 `<home>/.cursor/skills`
 
@@ -336,5 +336,5 @@ Trae / Trae CN 写出的 `skill-config.json` 可能以 UTF-8 BOM 开头；读取
 #### Scenario: 页面只传工具 id
 
 - **WHEN** 渲染层发起扫描、安装或删除
-- **THEN** 只能使用预定义的十八个工具 id
+- **THEN** 只能使用预定义的十九个工具 id
 - **AND** 路径解析全部发生在主进程

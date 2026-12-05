@@ -10,6 +10,7 @@ export type SkillToolId =
   | 'codebuddy'
   | 'deepseek-harness'
   | 'kimi'
+  | 'kimi-code'
   | 'qwenwork'
   | 'glm'
   | 'minimax'

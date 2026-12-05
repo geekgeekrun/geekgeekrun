@@ -118,3 +118,8 @@
 
 - [x] 16.1 工具表增加 Cursor（`~/.cursor/skills`），补充扫描路径测试与 OpenSpec 清单。
 - [ ] 16.2 实机验证：安装 Cursor 后确认 `~/.cursor/skills` 被读取；云端 Agent 需在 Settings 中开启 Sync Skills。
+
+## 17. 拆分 Kimi 与 Kimi Code
+
+- [x] 17.1 将 `kimi` 固定为 Kimi 桌面版 `%APPDATA%/kimi-desktop/daimon-share/daimon/skills`；新增 `kimi-code` 使用 `$KIMI_CODE_HOME/skills`（默认 `~/.kimi-code/skills`），并支持 `KIMI_CODE_HOME` 覆盖。
+- [ ] 17.2 实机验证：Kimi Code 中确认 `~/.kimi-code/skills` 被读取；Kimi 桌面版确认新路径仍读取。
