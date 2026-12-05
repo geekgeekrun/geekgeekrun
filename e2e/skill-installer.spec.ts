@@ -145,6 +145,39 @@ test.describe('Skill 安装管理', () => {
     expect(traeConfig.managedSkills).toEqual({ existing: 'user_upload' })
   })
 
+  test('全选、中间态与操作 toast', async () => {
+    await openDialog()
+    const header = dialog().locator('thead label.el-checkbox')
+    const headerInput = dialog().locator('thead input[type="checkbox"]')
+    const rowChecks = dialog().locator('tbody input[type="checkbox"]')
+    await header.click()
+    await expect.poll(async () => rowChecks.evaluateAll((els) => els.length)).toBeGreaterThan(0)
+    const count = await rowChecks.count()
+    for (let i = 0; i < count; i += 1) {
+      await expect(rowChecks.nth(i)).toBeChecked()
+    }
+
+    await dialog().locator('tbody label.el-checkbox').first().click()
+    await expect.poll(() => headerInput.evaluate((el) => (el as HTMLInputElement).indeterminate)).toBe(
+      true
+    )
+
+    await header.click()
+    await header.click()
+    await expect(rowChecks.first()).not.toBeChecked()
+
+    await rowFor('Trae CN').getByRole('button', { name: '升级' }).click()
+    await expect(win.locator('.el-message--success', { hasText: '安装成功' })).toBeVisible({
+      timeout: 20_000
+    })
+    await expect(rowFor('Trae CN')).toContainText('已安装 v1.0.0', { timeout: 20_000 })
+
+    await rowFor('Trae CN').getByRole('button', { name: '删除' }).click()
+    await expect(win.locator('.el-message--success', { hasText: '删除成功' })).toBeVisible({
+      timeout: 20_000
+    })
+  })
+
   test('本地版本更高时降级覆盖需确认', async () => {
     await openDialog()
     await expect(rowFor('ChatGPT')).toContainText('本地版本更高 v2.0.0（应用过旧）')

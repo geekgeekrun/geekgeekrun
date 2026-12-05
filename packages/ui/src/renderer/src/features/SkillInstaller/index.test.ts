@@ -267,14 +267,125 @@ describe('SkillInstallerDialog', () => {
     })
   })
 
+  it('表头支持全选/全不选与中间态', async () => {
+    const wrapper = mountDialog()
+    await wrapper.setProps({ modelValue: true })
+    await flushPromises()
+
+    let inputs = wrapper.findAll('input[type="checkbox"]')
+    await inputs[0].setValue(true)
+    await flushPromises()
+    inputs = wrapper.findAll('input[type="checkbox"]')
+    for (const input of inputs.slice(1)) {
+      expect(input.element.checked).toBe(true)
+    }
+
+    await inputs[0].setValue(false)
+    await flushPromises()
+    inputs = wrapper.findAll('input[type="checkbox"]')
+    for (const input of inputs.slice(1)) {
+      expect(input.element.checked).toBe(false)
+    }
+
+    await inputs[0].setValue(true)
+    await flushPromises()
+    inputs = wrapper.findAll('input[type="checkbox"]')
+    await inputs[1].setValue(false)
+    await flushPromises()
+    inputs = wrapper.findAll('input[type="checkbox"]')
+    expect(inputs[0].element.indeterminate).toBe(true)
+  })
+
+  it('安装/删除成功与失败使用 toast 提示', async () => {
+    const success = vi.spyOn(ElMessage, 'success').mockImplementation(() => undefined as never)
+    const error = vi.spyOn(ElMessage, 'error').mockImplementation(() => undefined as never)
+    const wrapper = mountDialog()
+    await wrapper.setProps({ modelValue: true })
+    await flushPromises()
+
+    await rowButtons(wrapper, 0)[1].trigger('click')
+    await flushPromises()
+    expect(success).toHaveBeenCalledWith(expect.stringContaining('安装成功'))
+
+    invoke.mockImplementation((channel: string, payload?: unknown) => {
+      if (channel === 'skill-installer:scan') return Promise.resolve(currentScan)
+      if (channel === 'skill-installer:install') {
+        const body = payload as { toolIds: SkillToolId[] }
+        return Promise.resolve(
+          body.toolIds.map((id) => ({
+            toolId: id,
+            label: id,
+            action: 'install',
+            status: 'failed',
+            previousVersion: null,
+            version: '1.0.0',
+            error: '模拟失败'
+          }))
+        )
+      }
+      return Promise.resolve(undefined)
+    })
+    await rowButtons(wrapper, 0)[1].trigger('click')
+    await flushPromises()
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('模拟失败'))
+  })
+
+  it('删除成功使用 success toast', async () => {
+    const success = vi.spyOn(ElMessage, 'success').mockImplementation(() => undefined as never)
+    const wrapper = mountDialog()
+    await wrapper.setProps({ modelValue: true })
+    await flushPromises()
+
+    await rowButtons(wrapper, 1)[2].trigger('click')
+    await flushPromises()
+    expect(success).toHaveBeenCalledWith(expect.stringContaining('删除成功'))
+  })
+
+  it('批量部分成功时用 error toast 汇总成功/失败数量', async () => {
+    const error = vi.spyOn(ElMessage, 'error').mockImplementation(() => undefined as never)
+    invoke.mockImplementation((channel: string, payload?: unknown) => {
+      if (channel === 'skill-installer:scan') return Promise.resolve(currentScan)
+      if (channel === 'skill-installer:install') {
+        const body = payload as { toolIds: SkillToolId[] }
+        return Promise.resolve(
+          body.toolIds.map((id) => ({
+            toolId: id,
+            label: id,
+            action: 'install',
+            status: id === 'qoder-cn' ? 'success' : 'failed',
+            previousVersion: null,
+            version: '1.0.0',
+            ...(id === 'qoder-cn' ? {} : { error: '模拟失败' })
+          }))
+        )
+      }
+      if (channel === 'skill-installer:open-dir') return Promise.resolve({ ok: true })
+      return Promise.resolve(undefined)
+    })
+
+    const wrapper = mountDialog()
+    await wrapper.setProps({ modelValue: true })
+    await flushPromises()
+
+    const inputs = wrapper.findAll('input[type="checkbox"]')
+    await inputs[2].setValue(true) // Qoder CN
+    await inputs[3].setValue(true) // OpenClaw
+    await buttonByText(wrapper, '一键安装/重装/升级')!.trigger('click')
+    await flushPromises()
+
+    expect(error).toHaveBeenCalledWith(
+      expect.stringContaining('批量安装：成功 1 个，失败 1 个')
+    )
+  })
+
   it('批量安装按状态区分 force，并清空勾选', async () => {
     const wrapper = mountDialog()
     await wrapper.setProps({ modelValue: true })
     await flushPromises()
 
     const inputs = wrapper.findAll('input[type="checkbox"]')
-    await inputs[1].setValue(true) // Qoder CN：已安装 → 重装
-    await inputs[2].setValue(true) // OpenClaw：未安装 → 安装
+    await inputs[2].setValue(true) // Qoder CN：已安装 → 重装
+    await inputs[3].setValue(true) // OpenClaw：未安装 → 安装
 
     await buttonByText(wrapper, '一键安装/重装/升级')!.trigger('click')
     await flushPromises()
@@ -345,8 +456,8 @@ describe('SkillInstallerDialog', () => {
     await flushPromises()
 
     const inputs = wrapper.findAll('input[type="checkbox"]')
-    await inputs[0].setValue(true) // Trae CN：appOutdated → 跳过
-    await inputs[2].setValue(true) // OpenClaw：未安装
+    await inputs[1].setValue(true) // Trae CN：appOutdated → 跳过
+    await inputs[3].setValue(true) // OpenClaw：未安装
 
     await buttonByText(wrapper, '一键安装/重装/升级')!.trigger('click')
     await flushPromises()

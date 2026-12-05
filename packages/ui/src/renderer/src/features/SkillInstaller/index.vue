@@ -19,7 +19,15 @@
     <table v-else class="skill-table">
       <thead>
         <tr>
-          <th class="col-check" />
+          <th class="col-check">
+            <el-checkbox
+              :model-value="allChecked"
+              :indeterminate="someChecked"
+              :disabled="store.isBusy || !selectableTools.length"
+              data-testid="skill-installer-select-all"
+              @change="toggleAll"
+            />
+          </th>
           <th>AI Agent</th>
           <th>Skill 安装状态</th>
           <th>操作</th>
@@ -159,6 +167,30 @@ const checkedIds = ref<SkillToolId[]>([])
 
 const tools = computed(() => store.scanResult?.tools ?? [])
 
+const selectableTools = computed(() =>
+  tools.value.filter((row) => !store.isBusy && !isRowBusy(row))
+)
+
+const allChecked = computed(() => {
+  const selectable = selectableTools.value
+  return (
+    selectable.length > 0 &&
+    selectable.every((row) => checkedIds.value.includes(row.id))
+  )
+})
+
+const someChecked = computed(() => {
+  const selectable = selectableTools.value
+  const checked = selectable.filter((row) => checkedIds.value.includes(row.id)).length
+  return checked > 0 && checked < selectable.length
+})
+
+function toggleAll(value: string | number | boolean): void {
+  checkedIds.value = Boolean(value)
+    ? selectableTools.value.map((row) => row.id)
+    : []
+}
+
 function isRowBusy(row: ToolSkillState): boolean {
   return Boolean(store.busy[row.id])
 }
@@ -246,12 +278,39 @@ async function confirmUnknown(rows: ToolSkillState[], actionText: string): Promi
   }
 }
 
-function reportFailures(results: Array<SkillInstallResult | SkillDeleteResult>): void {
-  for (const result of results) {
-    if (result.status === 'failed') {
-      ElMessage.error(`${result.label}：${result.error ?? '操作失败'}`)
-    }
+function reportResults(
+  results: Array<SkillInstallResult | SkillDeleteResult>,
+  actionLabel: string
+): void {
+  if (!results.length) {
+    return
   }
+  const succeeded = results.filter((result) => result.status === 'success')
+  const failed = results.filter((result) => result.status === 'failed')
+  const firstError = failed[0]?.error
+  const firstErrorText = firstError ? `；${failed[0].label}：${firstError}` : ''
+
+  if (results.length === 1) {
+    const result = results[0]
+    if (result.status === 'success') {
+      ElMessage.success(`${result.label}：${actionLabel}成功`)
+    } else {
+      ElMessage.error(`${result.label}：${result.error ?? `${actionLabel}失败`}`)
+    }
+    return
+  }
+
+  if (!failed.length) {
+    ElMessage.success(`${actionLabel}成功：${succeeded.length} 个`)
+    return
+  }
+  if (!succeeded.length) {
+    ElMessage.error(`${actionLabel}失败：${failed.length} 个${firstErrorText}`)
+    return
+  }
+  ElMessage.error(
+    `${actionLabel}：成功 ${succeeded.length} 个，失败 ${failed.length} 个${firstErrorText}`
+  )
 }
 
 async function handleInstall(row: ToolSkillState): Promise<void> {
@@ -262,7 +321,7 @@ async function handleInstall(row: ToolSkillState): Promise<void> {
     return
   }
   uncheck(row.id)
-  reportFailures(await store.installTools([row.id]))
+  reportResults(await store.installTools([row.id]), '安装')
 }
 
 async function handleReinstall(row: ToolSkillState): Promise<void> {
@@ -270,7 +329,7 @@ async function handleReinstall(row: ToolSkillState): Promise<void> {
     return
   }
   uncheck(row.id)
-  reportFailures(await store.installTools([row.id], [row.id]))
+  reportResults(await store.installTools([row.id], [row.id]), '重装')
 }
 
 async function handleDowngrade(row: ToolSkillState): Promise<void> {
@@ -295,7 +354,7 @@ async function handleDowngrade(row: ToolSkillState): Promise<void> {
     return
   }
   uncheck(row.id)
-  reportFailures(await store.installTools([row.id], [], [row.id]))
+  reportResults(await store.installTools([row.id], [], [row.id]), '降级覆盖')
 }
 
 async function handleDelete(row: ToolSkillState): Promise<void> {
@@ -306,7 +365,7 @@ async function handleDelete(row: ToolSkillState): Promise<void> {
     return
   }
   uncheck(row.id)
-  reportFailures(await store.deleteTools([row.id]))
+  reportResults(await store.deleteTools([row.id]), '删除')
 }
 
 async function handleBatchInstall(): Promise<void> {
@@ -330,7 +389,7 @@ async function handleBatchInstall(): Promise<void> {
     .filter((row) => row.status === 'installed')
     .map((row) => row.id)
   checkedIds.value = []
-  reportFailures(await store.installTools(ids, forceIds))
+  reportResults(await store.installTools(ids, forceIds), '批量安装')
 }
 
 async function handleBatchDelete(): Promise<void> {
@@ -344,7 +403,7 @@ async function handleBatchDelete(): Promise<void> {
   }
   const ids = rows.map((row) => row.id)
   checkedIds.value = []
-  reportFailures(await store.deleteTools(ids))
+  reportResults(await store.deleteTools(ids), '批量删除')
 }
 
 function handleVisibleChange(value: boolean): void {
