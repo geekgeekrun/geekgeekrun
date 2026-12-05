@@ -74,9 +74,31 @@ function resolveKimiCodePaths(home) {
 }
 
 function resolveAutoClawPaths(home) {
-  // AutoClaw 官方 UI 导入与社区安装文档使用的全局技能目录
-  const dataDir = path.join(home, '.openclaw-autoclaw')
-  return { dataDir, skillDir: path.join(dataDir, 'skills') }
+  const fallback = {
+    dataDir: path.join(home, '.openclaw-autoclaw'),
+    skillDir: path.join(home, '.openclaw-autoclaw', 'skills')
+  }
+  if (path.resolve(home) !== path.resolve(os.homedir())) return fallback
+  const appData =
+    process.platform === 'win32'
+      ? process.env.APPDATA || path.join(home, 'AppData', 'Roaming')
+      : path.join(home, 'Library', 'Application Support')
+  const roots = [
+    path.join(appData, 'AutoClaw-official', 'accounts'),
+    path.join(appData, 'AutoClaw', 'accounts'),
+    path.join(appData, 'AutoClaw2', 'accounts')
+  ]
+  const accounts = roots.flatMap((root) => {
+    if (!fs.existsSync(root)) return []
+    return fs.readdirSync(root, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => path.join(root, entry.name))
+  })
+  const candidates = accounts.map((account) => ({
+    dataDir: account,
+    skillDir: path.join(account, 'runtime', 'zwork-agent', 'skills')
+  }))
+  return candidates.find((item) => fs.existsSync(item.skillDir)) ?? candidates[0] ?? fallback
 }
 
 function resolveDoubaoPaths(home) {
