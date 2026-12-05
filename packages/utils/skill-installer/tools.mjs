@@ -53,14 +53,49 @@ export function resolveSkillHome(env = process.env) {
   return override ? path.resolve(override) : os.homedir()
 }
 
-function resolveKimiDataDir(home) {
-  const legacy = path.join(home, '.kimi')
-  const next = path.join(home, '.kimi-code')
-  // 新版 Kimi Code 使用 ~/.kimi-code；已有旧目录时继续沿用旧目录
-  if (fs.existsSync(next) && !fs.existsSync(legacy)) {
-    return next
+function resolveKimiPaths(home) {
+  const candidates = [
+    { dataDir: path.join(home, '.kimi'), skillDir: path.join(home, '.kimi', 'skills') },
+    { dataDir: path.join(home, '.kimi-code'), skillDir: path.join(home, '.kimi-code', 'skills') }
+  ]
+  if (path.resolve(home) === path.resolve(os.homedir())) {
+    const appData = process.env.APPDATA || path.join(home, 'AppData', 'Roaming')
+    const desktop = path.join(appData, 'kimi-desktop', 'daimon-share', 'daimon')
+    candidates.push({ dataDir: desktop, skillDir: path.join(desktop, 'skills') })
   }
-  return legacy
+  const existing = candidates.find((item) => fs.existsSync(item.skillDir))
+  if (existing) return existing
+  // 没有现成 skills 目录时：新版 Kimi Code 优先 .kimi-code，否则回落旧版 .kimi
+  if (fs.existsSync(path.join(home, '.kimi-code'))) return candidates[1]
+  return candidates[0]
+}
+
+function resolveAutoClawPaths(home) {
+  const fallback = {
+    dataDir: path.join(home, '.openclaw-autoclaw'),
+    skillDir: path.join(home, '.openclaw-autoclaw', 'skills')
+  }
+  if (path.resolve(home) !== path.resolve(os.homedir())) return fallback
+  const appData =
+    process.platform === 'win32'
+      ? process.env.APPDATA || path.join(home, 'AppData', 'Roaming')
+      : path.join(home, 'Library', 'Application Support')
+  const roots = [
+    path.join(appData, 'AutoClaw-official', 'accounts'),
+    path.join(appData, 'AutoClaw', 'accounts'),
+    path.join(appData, 'AutoClaw2', 'accounts')
+  ]
+  const accounts = roots.flatMap((root) => {
+    if (!fs.existsSync(root)) return []
+    return fs.readdirSync(root, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => path.join(root, entry.name))
+  })
+  const candidates = accounts.map((account) => ({
+    dataDir: account,
+    skillDir: path.join(account, 'runtime', 'zwork-agent', 'skills')
+  }))
+  return candidates.find((item) => fs.existsSync(item.skillDir)) ?? candidates[0] ?? fallback
 }
 
 function resolveDoubaoPaths(home) {
@@ -108,8 +143,9 @@ function resolveNamiworkPaths(home) {
 export function getToolPaths(home, tool) {
   if (tool.id === 'doubao') return resolveDoubaoPaths(home)
   if (tool.id === 'namiwork') return resolveNamiworkPaths(home)
-  const dataDir =
-    tool.id === 'kimi' ? resolveKimiDataDir(home) : path.join(home, tool.dataDirName)
+  if (tool.id === 'kimi') return resolveKimiPaths(home)
+  if (tool.id === 'autoclaw') return resolveAutoClawPaths(home)
+  const dataDir = path.join(home, tool.dataDirName)
   return {
     dataDir,
     skillDir: path.join(dataDir, 'skills'),

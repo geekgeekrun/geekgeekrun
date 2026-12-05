@@ -106,12 +106,12 @@
 
 ## 14. DeepSeek Harness / Kimi / 千问办公 / GLM / MiniMax / 豆包工作
 
-- [x] 14.1 工具表增加六个工具：DeepSeek Harness（`~/.dsh/skills`）、Kimi（`~/.kimi/skills`，新版 `~/.kimi-code/skills`）、千问办公（`~/.qwenworkcn/skills`）、GLM / ZCode（`~/.zcode/skills`）、MiniMax（`~/.minimax/skills`）、豆包工作（`%LOCALAPPDATA%/DoubaoWork/User Data/Default/.doubaowork/agent_mode/workspace/.user_skills`，支持 `DOUBAO_SKILLS_DIR` 覆盖）。
+- [x] 14.1 工具表增加六个工具：DeepSeek Harness（`~/.dsh/skills`）、Kimi（`~/.kimi/skills`、`~/.kimi-code/skills`，Kimi 桌面版 `%APPDATA%/kimi-desktop/daimon-share/daimon/skills`）、千问办公（`~/.qwenworkcn/skills`）、GLM / ZCode（`~/.zcode/skills`）、MiniMax（`~/.minimax/skills`）、豆包工作（`%LOCALAPPDATA%/DoubaoWork/User Data/Default/.doubaowork/agent_mode/workspace/.user_skills`，支持 `DOUBAO_SKILLS_DIR` 覆盖）。
 - [ ] 14.2 实机验证：各安装一次并确认工具能读取 Skill；豆包需先进入工作模式并选本地电脑生成 `.user_skills` 目录。
 
 ## 15. NamiWork / AutoClaw 支持
 
-- [x] 15.1 工具表增加 NamiWork（`~/.namiwork/engine/.claude/skills`，兼容 `.namwork`）与 AutoClaw（`~/.openclaw-autoclaw/skills`），补充扫描路径测试与 OpenSpec 清单。
+- [x] 15.1 工具表增加 NamiWork（`~/.namiwork/engine/.claude/skills`，兼容 `.namwork`）与 AutoClaw（`%APPDATA%/AutoClaw-official/accounts/<account>/runtime/zwork-agent/skills`，旧版回落 `~/.openclaw-autoclaw/skills`），补充扫描路径测试与 OpenSpec 清单。
 - [ ] 15.2 实机验证：安装 NamiWork / AutoClaw 后确认各自读取用户级目录；NamiWork 目录名存在 `.namiwork` / `.namwork` 两种写法，需以实际版本为准。
 
 ## 16. Cursor 支持
