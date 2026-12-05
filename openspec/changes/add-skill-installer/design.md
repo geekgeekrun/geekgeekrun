@@ -64,6 +64,7 @@ Agent Skills 规范只认 `name` / `description` / `license` / `compatibility` /
 
 - 列：勾选、AI Agent、Skill 安装状态、操作。
 - 复选框：多选，用于批量操作；**正在安装/正在删除的行禁用并取消勾选**。
+- 表头勾选列提供全选复选框：全选、全不选、部分选中显示中间态（indeterminate）；操作进行中禁用。
 - 行内操作：
   - 未安装：安装
   - 可升级：升级、删除
@@ -72,7 +73,12 @@ Agent Skills 规范只认 `name` / `description` / `license` / `compatibility` /
 - 底部按钮：
   - 「一键安装/重装/升级」：对勾选行按各自状态执行安装/升级/重装；若包含未识别行，先弹一次确认列出这些 Agent；
   - 「一键删除」：对勾选行删除；若包含未识别行，先弹一次确认列出这些 Agent。
-- 无单独进度/结果对话框：操作开始时行状态变为「正在安装/正在删除」；完成后重新扫描并回到目标状态；失败用 `ElMessage` 报错并把行恢复到操作前状态。
+- 无单独进度/结果对话框：操作开始时行状态变为「正在安装/正在删除」；完成后重新扫描并回到目标状态。
+- 操作结果用 `ElMessage` toast 反馈：
+  - 单条成功 → success toast（含工具名与操作名）；单条失败 → error toast（含工具名与原因）；
+  - 批量全成功 → success toast 含数量；全失败 → error toast 含数量；
+  - 批量部分成功 → error toast 汇总「成功 X 个，失败 Y 个」，并附第一条失败原因。
+  失败后行状态由重新扫描恢复，不保留假的成功态。
 - 单飞：同一时间只执行一个操作（行内或批量）；执行中其余行操作与底部按钮禁用，避免并发写同一目录。
 
 ### D4：关闭即取消
@@ -98,7 +104,7 @@ Agent Skills 规范只认 `name` / `description` / `license` / `compatibility` /
 
 ### D8：保留第一版的底层约定
 
-- 九种工具固定路径表（Trae / Trae CN / Qoder / Qoder CN / OpenClaw / Claude / ChatGPT / WorkBuddy / CodeBuddy），渲染层只传工具 id；
+- 十七种工具固定路径表（Trae / Trae CN / Qoder / Qoder CN / OpenClaw / Claude / ChatGPT / WorkBuddy / CodeBuddy / DeepSeek Harness / Kimi / 千问办公 / GLM / ZCode / MiniMax / 豆包工作 / NamiWork / AutoClaw / Cursor），渲染层只传工具 id；
 - 版本来自 `SKILL.md` 的 `metadata.version`（兼容旧的顶层 `version`），缺失按未识别（不再按 0.0.0 当可升级）；
 - 公开源文件保持规范干净：`author` / `version` 放在 `metadata`，不带安装标记；
 - 安装器写入本地时把 `geekgeekrun-managed: "true"` 注入到 `metadata`；没有该标记的同名 Skill 一律按未识别，覆盖/删除前确认；

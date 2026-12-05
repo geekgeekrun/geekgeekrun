@@ -18,7 +18,16 @@ export const SKILL_TOOL_IDS = [
   'claude',
   'chatgpt',
   'workbuddy',
-  'codebuddy'
+  'codebuddy',
+  'deepseek-harness',
+  'kimi',
+  'qwenwork',
+  'glm',
+  'minimax',
+  'doubao',
+  'namiwork',
+  'autoclaw',
+  'cursor'
 ] as const
 
 export type SkillToolId = (typeof SKILL_TOOL_IDS)[number]

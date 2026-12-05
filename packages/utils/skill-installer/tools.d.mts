@@ -8,6 +8,15 @@ export type SkillToolId =
   | 'chatgpt'
   | 'workbuddy'
   | 'codebuddy'
+  | 'deepseek-harness'
+  | 'kimi'
+  | 'qwenwork'
+  | 'glm'
+  | 'minimax'
+  | 'doubao'
+  | 'namiwork'
+  | 'autoclaw'
+  | 'cursor'
 
 export interface SkillTool {
   id: SkillToolId

@@ -21,9 +21,9 @@
 - **WHEN** 主窗口左下方渲染版本与反馈链接
 - **THEN** MUST NOT 出现 Skill 安装/升级入口
 
-### Requirement: 九种 Agent 工具的状态检测
+### Requirement: 十八种 Agent 工具的状态检测
 
-应用 SHALL 支持 Trae、Trae CN、Qoder、Qoder CN、OpenClaw、Claude、ChatGPT、WorkBuddy、CodeBuddy 九种工具，按固定路径表读取各自 Skill 目录。
+应用 SHALL 支持 Trae、Trae CN、Qoder、Qoder CN、OpenClaw、Claude、ChatGPT、WorkBuddy、CodeBuddy、DeepSeek Harness、Kimi、千问办公、GLM / ZCode、MiniMax、豆包工作、NamiWork、AutoClaw、Cursor 十八种工具，按固定路径表读取各自 Skill 目录。
 
 每个工具 SHALL 呈现为以下状态之一：
 
@@ -60,6 +60,13 @@
 - **WHEN** 主目录下存在 `.workbuddy` 或 `.codebuddy`
 - **THEN** WorkBuddy 的 Skill 目录为 `<home>/.workbuddy/skills`，CodeBuddy 为 `<home>/.codebuddy/skills`
 - **AND** 两者与其它工具的目录互不重叠
+
+#### Scenario: 新增工具使用独立目录
+
+- **WHEN** 对应工具的数据目录存在
+- **THEN** DeepSeek Harness 使用 `<home>/.dsh/skills`，Kimi 使用 `<home>/.kimi/skills`（新版 `.kimi-code` 优先），千问办公使用 `<home>/.qwenworkcn/skills`，GLM / ZCode 使用 `<home>/.zcode/skills`，MiniMax 使用 `<home>/.minimax/skills`
+- **AND** 豆包工作使用 `%LOCALAPPDATA%/DoubaoWork/User Data/Default/.doubaowork/agent_mode/workspace/.user_skills`，或 `DOUBAO_SKILLS_DIR` 覆盖
+- **AND** NamiWork 使用 `<home>/.namiwork/engine/.claude/skills`（兼容 `.namwork`），AutoClaw 使用 `<home>/.openclaw-autoclaw/skills`，Cursor 使用 `<home>/.cursor/skills`
 
 ### Requirement: Skill 版本语义
 
@@ -163,6 +170,8 @@ Skill 收到 `appOutdated` 后 MUST 停下来让用户选择，MUST NOT 自行�
 
 对话框 SHALL 以表格展示：勾选、AI Agent、Skill 安装状态、操作。
 
+表头勾选列 SHALL 提供全选复选框：全部选中、全部未选中、部分选中（中间态）；操作进行中 SHALL 禁用。
+
 行内操作 SHALL 为：
 
 - 未安装：安装；
@@ -174,7 +183,16 @@ Skill 收到 `appOutdated` 后 MUST 停下来让用户选择，MUST NOT 自行�
 
 底部 SHALL 提供「一键安装/重装/升级」与「一键删除」，对勾选行批量执行。
 
-操作过程中 MUST NOT 显示独立的进度或结果对话框；进度由行内状态表达，失败 SHALL 以提示告知并恢复行状态。
+操作过程中 MUST NOT 显示独立的进度或结果对话框；进度由行内状态表达。
+
+操作结束后 SHALL 用 toast 反馈结果：
+
+- 单条成功 → success toast（含工具名与操作名）；单条失败 → error toast（含工具名与原因）；
+- 批量全部成功 → success toast，含成功数量；
+- 批量全部失败 → error toast，含失败数量；
+- 批量部分成功 → error toast，汇总「成功 X 个，失败 Y 个」，并可附第一条失败原因。
+
+失败后 SHALL 重新扫描并恢复真实行状态。
 
 #### Scenario: 行内升级
 
@@ -187,6 +205,19 @@ Skill 收到 `appOutdated` 后 MUST 停下来让用户选择，MUST NOT 自行�
 - **WHEN** 用户勾选多个工具并点击「一键安装/重装/升级」
 - **THEN** 按各自状态执行安装、升级或重装
 - **AND** 任一工具失败不影响其它工具
+- **AND** 全部成功时用 success toast 提示成功数量
+
+#### Scenario: 表头全选与中间态
+
+- **WHEN** 用户点击表头全选复选框
+- **THEN** 所有可操作行被选中；再次点击则全部取消
+- **AND** 部分行被选中时表头显示中间态
+
+#### Scenario: 批量部分成功
+
+- **WHEN** 批量操作中部分工具成功、部分失败
+- **THEN** 用 error toast 汇总成功与失败数量
+- **AND** 提示中包含第一条失败原因
 
 #### Scenario: 操作中关闭
 
@@ -299,5 +330,5 @@ Trae / Trae CN 写出的 `skill-config.json` 可能以 UTF-8 BOM 开头；读取
 #### Scenario: 页面只传工具 id
 
 - **WHEN** 渲染层发起扫描、安装或删除
-- **THEN** 只能使用预定义的九个工具 id
+- **THEN** 只能使用预定义的十八个工具 id
 - **AND** 路径解析全部发生在主进程

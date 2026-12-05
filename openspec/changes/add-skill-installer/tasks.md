@@ -39,6 +39,7 @@
 - [x] 6.2 `pnpm test:unit`、`pnpm test:coverage`、`pnpm verify`、`pnpm verify:typecheck-ratchet`、`pnpm --filter geekgeekrun-ui build` 通过。
 - [x] 6.3 `build:unpack` 后目标 E2E 通过。
 - [ ] 6.4 实机验证：本机 Trae CN / Qoder CN 与装有国际版 Trae 的机器上各扫描、安装、升级、删除一次；确认 Trae 配置其它条目保留。
+  - 2026-12-05 已完成 Trae CN（host）与 Qoder CN（devbox）的扫描 → 安装/重装 → 模拟旧版本后升级 → 删除；Trae CN 的 7 个其它 managedSkills 条目保留。国际版 Trae 机器当前不可用，此项仍未完成。
 - [ ] 6.5 ChatGPT 实机确认：`~/.agents/skills` 是否被桌面版/Codex 读取；只支持 UI 上传时如实提示。
 
 ## 7. 启动前版本自检与本地版本更高处理（新增）
@@ -96,3 +97,24 @@
 
 - [x] 12.1 工具表增加 WorkBuddy（`~/.workbuddy/skills`）与 CodeBuddy（`~/.codebuddy/skills`），补充扫描路径测试与 OpenSpec 工具清单。
 - [ ] 12.2 实机验证：安装 WorkBuddy / CodeBuddy 后确认用户级 Skill 目录被读取；如只认项目级目录，再决定是否补充项目级写入。
+
+## 13. 表头全选与操作结果 toast
+
+- [x] 13.1 表头勾选列增加全选/全不选复选框，部分选中显示中间态；操作中禁用。
+- [x] 13.2 单条成功/失败、批量全成功/全失败/部分成功统一用 toast 反馈；部分成功用 error toast 汇总数量并附第一条失败原因。
+- [x] 13.3 组件测试覆盖全选、中间态与各类 toast；新增目标 E2E 并通过。
+
+## 14. DeepSeek Harness / Kimi / 千问办公 / GLM / MiniMax / 豆包工作
+
+- [x] 14.1 工具表增加六个工具：DeepSeek Harness（`~/.dsh/skills`）、Kimi（`~/.kimi/skills`，新版 `~/.kimi-code/skills`）、千问办公（`~/.qwenworkcn/skills`）、GLM / ZCode（`~/.zcode/skills`）、MiniMax（`~/.minimax/skills`）、豆包工作（`%LOCALAPPDATA%/DoubaoWork/User Data/Default/.doubaowork/agent_mode/workspace/.user_skills`，支持 `DOUBAO_SKILLS_DIR` 覆盖）。
+- [ ] 14.2 实机验证：各安装一次并确认工具能读取 Skill；豆包需先进入工作模式并选本地电脑生成 `.user_skills` 目录。
+
+## 15. NamiWork / AutoClaw 支持
+
+- [x] 15.1 工具表增加 NamiWork（`~/.namiwork/engine/.claude/skills`，兼容 `.namwork`）与 AutoClaw（`~/.openclaw-autoclaw/skills`），补充扫描路径测试与 OpenSpec 清单。
+- [ ] 15.2 实机验证：安装 NamiWork / AutoClaw 后确认各自读取用户级目录；NamiWork 目录名存在 `.namiwork` / `.namwork` 两种写法，需以实际版本为准。
+
+## 16. Cursor 支持
+
+- [x] 16.1 工具表增加 Cursor（`~/.cursor/skills`），补充扫描路径测试与 OpenSpec 清单。
+- [ ] 16.2 实机验证：安装 Cursor 后确认 `~/.cursor/skills` 被读取；云端 Agent 需在 Settings 中开启 Sync Skills。

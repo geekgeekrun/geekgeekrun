@@ -15,7 +15,9 @@
   - 行内操作：未安装→安装；可升级→升级/删除；已安装→重装/删除；未识别→安装/删除（执行前弹窗确认）；
   - 正在安装/正在删除：该行勾选与操作禁用并取消勾选；
   - 底部「一键安装/重装/升级」「一键删除」对勾选行批量执行；
+  - 表头勾选列提供全选/全不选，部分选中显示中间态；操作进行中禁用；
   - 不再有单独的进度/结果对话框；操作过程中行状态即进度；
+  - 操作结束后用 toast 反馈：单条成功 success、单条失败 error；批量全成功提示数量，全失败/部分成功用 error toast 汇总成功与失败数量（部分成功附第一条失败原因）；
 - **关闭即取消**：安装/删除过程中关闭对话框，正常取消剩余操作；重新打开按实际 Skill 目录重新扫描。
 - **删除能力**：删除两个 Skill 目录；Trae / Trae CN 同时移除 `skill-config.json` 中本产品的条目，保留其它条目。
 - **不落状态文件**：不在 `~/.geekgeekrun` 记录安装状态，始终直接读各 Agent 的 Skill 目录。
@@ -28,14 +30,14 @@
 - **兼容 Trae 配置的 UTF-8 BOM**：Trae / Trae CN 写出的 `skill-config.json` 带 BOM，读取时先去 BOM 再解析，避免把合法配置误判为损坏而拒绝安装/删除。
 - **Skill 指引覆盖职位来源与组合条件**：允许 Agent 直接改 `boss.json`；来源默认 expect → search → recommend，筛选用固定组合条件，所有字段可选且第一条默认空条件。
 - **Skill 指引覆盖多简历库**：说明「全局设置 → 简历维护」的多简历/启用/导入，以及 AI 匹配与已读不回对启用简历的使用；`jobFilterUseResume` 仅在 AI 匹配下生效，不读取简历正文；通过 Agent 上传简历时用 `import_resumes`，命中已有简历则复用启用、其余历史停用保留。
-- 工具范围包含 Trae / Trae CN / Qoder / Qoder CN / OpenClaw / Claude / ChatGPT / WorkBuddy / CodeBuddy。
+- 工具范围包含 Trae / Trae CN / Qoder / Qoder CN / OpenClaw / Claude / ChatGPT / WorkBuddy / CodeBuddy / DeepSeek Harness / Kimi / 千问办公 / GLM / ZCode / MiniMax / 豆包工作 / NamiWork / AutoClaw / Cursor。
 - 仍不改安装程序：Skill 内容由 `scripts/sync-skill-bundled-content.mjs` 从仓库 `skills/` 生成为普通 ESM，随 `@geekgeekrun/utils/skill-installer` 打进各进程 bundle（替代 Vite `?raw`），UI / daemon / MCP 共用同一份。
 
 ## Capabilities
 
 ### New Capabilities
 
-- `skill-installation`: 全局设置入口、九种 Agent 工具的状态检测、安装/升级/重装/删除、批量操作、未识别确认、关闭取消，以及启动前版本自检与本地版本更高时的用户选择。
+- `skill-installation`: 全局设置入口、十八种 Agent 工具的状态检测、安装/升级/重装/删除、批量操作、未识别确认、关闭取消，以及启动前版本自检与本地版本更高时的用户选择。
 
 ### Modified Capabilities
 

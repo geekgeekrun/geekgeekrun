@@ -38,9 +38,9 @@ afterEach(() => {
 })
 
 describe('scanSkills', () => {
-  it('空主目录：九种工具都未安装、Skill 未安装', () => {
+  it('空主目录：十八种工具都未安装、Skill 未安装', () => {
     const result = scanSkills({ home: makeHome() })
-    expect(result.tools).toHaveLength(9)
+    expect(result.tools).toHaveLength(18)
     expect(result.tools.map((tool) => tool.id)).toEqual([
       'trae',
       'trae-cn',
@@ -50,7 +50,16 @@ describe('scanSkills', () => {
       'claude',
       'chatgpt',
       'workbuddy',
-      'codebuddy'
+      'codebuddy',
+      'deepseek-harness',
+      'kimi',
+      'qwenwork',
+      'glm',
+      'minimax',
+      'doubao',
+      'namiwork',
+      'autoclaw',
+      'cursor'
     ])
     for (const tool of result.tools) {
       expect(tool.status).toBe('not-installed')
@@ -146,5 +155,64 @@ describe('scanSkills', () => {
     const codebuddy = tools.find((item) => item.id === 'codebuddy')!
     expect(workbuddy.skillDir).toBe(path.join(home, '.workbuddy', 'skills'))
     expect(codebuddy.skillDir).toBe(path.join(home, '.codebuddy', 'skills'))
+  })
+
+  it('DeepSeek / Kimi / 千问办公 / GLM / MiniMax 使用各自独立目录', () => {
+    const home = makeHome()
+    const expected = {
+      'deepseek-harness': '.dsh',
+      kimi: '.kimi',
+      qwenwork: '.qwenworkcn',
+      glm: '.zcode',
+      minimax: '.minimax'
+    }
+    for (const [id, dir] of Object.entries(expected)) {
+      fs.mkdirSync(path.join(home, dir), { recursive: true })
+      const tool = scanSkills({ home }).tools.find((item) => item.id === id)!
+      expect(tool.skillDir).toBe(path.join(home, dir, 'skills'))
+    }
+  })
+
+  it('Kimi 新版本使用 ~/.kimi-code', () => {
+    const home = makeHome()
+    fs.mkdirSync(path.join(home, '.kimi-code'), { recursive: true })
+    const tool = scanSkills({ home }).tools.find((item) => item.id === 'kimi')!
+    expect(tool.skillDir).toBe(path.join(home, '.kimi-code', 'skills'))
+  })
+
+  it('NamiWork 使用 engine/.claude/skills，AutoClaw 使用 .openclaw-autoclaw/skills', () => {
+    const home = makeHome()
+    fs.mkdirSync(path.join(home, '.namiwork'), { recursive: true })
+    fs.mkdirSync(path.join(home, '.openclaw-autoclaw'), { recursive: true })
+    const tools = scanSkills({ home }).tools
+    const namiwork = tools.find((item) => item.id === 'namiwork')!
+    const autoclaw = tools.find((item) => item.id === 'autoclaw')!
+    expect(namiwork.skillDir).toBe(
+      path.join(home, '.namiwork', 'engine', '.claude', 'skills')
+    )
+    expect(autoclaw.skillDir).toBe(
+      path.join(home, '.openclaw-autoclaw', 'skills')
+    )
+  })
+
+  it('Cursor 使用 ~/.cursor/skills', () => {
+    const home = makeHome()
+    fs.mkdirSync(path.join(home, '.cursor'), { recursive: true })
+    const tool = scanSkills({ home }).tools.find((item) => item.id === 'cursor')!
+    expect(tool.skillDir).toBe(path.join(home, '.cursor', 'skills'))
+  })
+
+  it('豆包工作支持 DOUBAO_SKILLS_DIR 覆盖', () => {
+    const home = makeHome()
+    const dir = path.join(home, 'doubao-skills')
+    const prev = process.env.DOUBAO_SKILLS_DIR
+    process.env.DOUBAO_SKILLS_DIR = dir
+    try {
+      const tool = scanSkills({ home }).tools.find((item) => item.id === 'doubao')!
+      expect(tool.skillDir).toBe(dir)
+    } finally {
+      if (prev === undefined) delete process.env.DOUBAO_SKILLS_DIR
+      else process.env.DOUBAO_SKILLS_DIR = prev
+    }
   })
 })

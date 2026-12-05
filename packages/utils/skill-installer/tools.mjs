@@ -1,3 +1,4 @@
+import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -10,7 +11,16 @@ export const SKILL_TOOL_IDS = Object.freeze([
   'claude',
   'chatgpt',
   'workbuddy',
-  'codebuddy'
+  'codebuddy',
+  'deepseek-harness',
+  'kimi',
+  'qwenwork',
+  'glm',
+  'minimax',
+  'doubao',
+  'namiwork',
+  'autoclaw',
+  'cursor'
 ])
 
 export const SKILL_TOOLS = Object.freeze([
@@ -22,7 +32,16 @@ export const SKILL_TOOLS = Object.freeze([
   { id: 'claude', label: 'Claude', dataDirName: '.claude' },
   { id: 'chatgpt', label: 'ChatGPT', dataDirName: '.agents' },
   { id: 'workbuddy', label: 'WorkBuddy', dataDirName: '.workbuddy' },
-  { id: 'codebuddy', label: 'CodeBuddy', dataDirName: '.codebuddy' }
+  { id: 'codebuddy', label: 'CodeBuddy', dataDirName: '.codebuddy' },
+  { id: 'deepseek-harness', label: 'DeepSeek Harness', dataDirName: '.dsh' },
+  { id: 'kimi', label: 'Kimi', dataDirName: '.kimi' },
+  { id: 'qwenwork', label: '千问办公', dataDirName: '.qwenworkcn' },
+  { id: 'glm', label: 'GLM / ZCode', dataDirName: '.zcode' },
+  { id: 'minimax', label: 'MiniMax', dataDirName: '.minimax' },
+  { id: 'doubao', label: '豆包工作', dataDirName: '.doubaowork' },
+  { id: 'namiwork', label: 'NamiWork', dataDirName: '.namiwork' },
+  { id: 'autoclaw', label: 'AutoClaw', dataDirName: '.openclaw-autoclaw' },
+  { id: 'cursor', label: 'Cursor', dataDirName: '.cursor' }
 ])
 
 /**
@@ -34,8 +53,63 @@ export function resolveSkillHome(env = process.env) {
   return override ? path.resolve(override) : os.homedir()
 }
 
+function resolveKimiDataDir(home) {
+  const legacy = path.join(home, '.kimi')
+  const next = path.join(home, '.kimi-code')
+  // 新版 Kimi Code 使用 ~/.kimi-code；已有旧目录时继续沿用旧目录
+  if (fs.existsSync(next) && !fs.existsSync(legacy)) {
+    return next
+  }
+  return legacy
+}
+
+function resolveDoubaoPaths(home) {
+  const override = process.env.DOUBAO_SKILLS_DIR?.trim()
+  if (override) {
+    const skillDir = path.resolve(override)
+    return { dataDir: path.dirname(skillDir), skillDir, configPath: null }
+  }
+  // 测试/便携场景会传非真实 HOME，此时不要把测试写到真实 %LOCALAPPDATA%
+  if (path.resolve(home) !== path.resolve(os.homedir())) {
+    const dataDir = path.join(home, '.doubaowork')
+    return {
+      dataDir,
+      skillDir: path.join(dataDir, 'agent_mode', 'workspace', '.user_skills'),
+      configPath: null
+    }
+  }
+  const dataDir =
+    process.platform === 'win32'
+      ? path.join(
+          process.env.LOCALAPPDATA || path.join(home, 'AppData', 'Local'),
+          'DoubaoWork',
+          'User Data',
+          'Default'
+        )
+      : path.join(home, 'Library', 'Application Support', 'DoubaoWork', 'Default')
+  return {
+    dataDir,
+    skillDir: path.join(dataDir, '.doubaowork', 'agent_mode', 'workspace', '.user_skills'),
+    configPath: null
+  }
+}
+
+function resolveNamiworkPaths(home) {
+  const candidates = [path.join(home, '.namiwork'), path.join(home, '.namwork')]
+  const dataDir = candidates.find((dir) => fs.existsSync(dir)) ?? candidates[0]
+  // 纳米Work 的托管技能实际落在 engine/.claude/skills，而不是 dataDir/skills
+  return {
+    dataDir,
+    skillDir: path.join(dataDir, 'engine', '.claude', 'skills'),
+    configPath: null
+  }
+}
+
 export function getToolPaths(home, tool) {
-  const dataDir = path.join(home, tool.dataDirName)
+  if (tool.id === 'doubao') return resolveDoubaoPaths(home)
+  if (tool.id === 'namiwork') return resolveNamiworkPaths(home)
+  const dataDir =
+    tool.id === 'kimi' ? resolveKimiDataDir(home) : path.join(home, tool.dataDirName)
   return {
     dataDir,
     skillDir: path.join(dataDir, 'skills'),

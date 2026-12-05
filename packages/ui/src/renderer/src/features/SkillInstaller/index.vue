@@ -16,7 +16,8 @@
       检测失败。
       <el-button type="text" size="small" @click="store.scan()">重试</el-button>
     </div>
-    <table v-else class="skill-table">
+    <div v-else class="skill-table-wrap">
+      <table class="skill-table">
       <thead>
         <tr>
           <th class="col-check">
@@ -119,8 +120,9 @@
             </el-button>
           </td>
         </tr>
-      </tbody>
-    </table>
+        </tbody>
+      </table>
+    </div>
 
     <template #footer>
       <div class="footer-actions">
@@ -446,6 +448,10 @@ watch(
     color: #909399;
     padding: 16px 0;
   }
+  .skill-table-wrap {
+    max-height: 60vh;
+    overflow: auto;
+  }
   .skill-table {
     width: 100%;
     border-collapse: collapse;
@@ -460,6 +466,10 @@ watch(
       color: #909399;
       font-weight: 500;
       font-size: 12px;
+      position: sticky;
+      top: 0;
+      z-index: 1;
+      background: #fff;
     }
     .col-check {
       width: 40px;
