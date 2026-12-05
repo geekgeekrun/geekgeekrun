@@ -38,9 +38,9 @@ afterEach(() => {
 })
 
 describe('scanSkills', () => {
-  it('空主目录：十八种工具都未安装、Skill 未安装', () => {
+  it('空主目录：十七种工具都未安装、Skill 未安装', () => {
     const result = scanSkills({ home: makeHome() })
-    expect(result.tools).toHaveLength(18)
+    expect(result.tools).toHaveLength(17)
     expect(result.tools.map((tool) => tool.id)).toEqual([
       'trae',
       'trae-cn',
@@ -53,7 +53,6 @@ describe('scanSkills', () => {
       'codebuddy',
       'deepseek-harness',
       'kimi',
-      'kimi-code',
       'qwenwork',
       'glm',
       'minimax',
@@ -175,24 +174,6 @@ describe('scanSkills', () => {
     expect(tool.skillDir).toBe(
       path.join(home, 'AppData', 'Roaming', 'kimi-desktop', 'daimon-share', 'daimon', 'skills')
     )
-  })
-
-  it('Kimi Code 使用 ~/.kimi-code/skills，并支持 KIMI_CODE_HOME', () => {
-    const home = makeHome()
-    fs.mkdirSync(path.join(home, '.kimi-code'), { recursive: true })
-    const tool = scanSkills({ home }).tools.find((item) => item.id === 'kimi-code')!
-    expect(tool.skillDir).toBe(path.join(home, '.kimi-code', 'skills'))
-
-    const override = path.join(home, 'custom-kimi-code')
-    const prev = process.env.KIMI_CODE_HOME
-    process.env.KIMI_CODE_HOME = override
-    try {
-      const overridden = scanSkills({ home }).tools.find((item) => item.id === 'kimi-code')!
-      expect(overridden.skillDir).toBe(path.join(override, 'skills'))
-    } finally {
-      if (prev === undefined) delete process.env.KIMI_CODE_HOME
-      else process.env.KIMI_CODE_HOME = prev
-    }
   })
 
   it('NamiWork 使用 engine/.claude/skills', () => {

@@ -21,7 +21,6 @@ export const SKILL_TOOL_IDS = [
   'codebuddy',
   'deepseek-harness',
   'kimi',
-  'kimi-code',
   'qwenwork',
   'glm',
   'minimax',

@@ -125,7 +125,7 @@
 ## 17. 拆分 Kimi 与 Kimi Code
 
 - [x] 17.1 将 `kimi` 固定为 Kimi 桌面版 `%APPDATA%/kimi-desktop/daimon-share/daimon/skills`；新增 `kimi-code` 使用 `$KIMI_CODE_HOME/skills`（默认 `~/.kimi-code/skills`），并支持 `KIMI_CODE_HOME` 覆盖。
-- [ ] 17.2 实机验证：Kimi Code 中确认 `~/.kimi-code/skills` 被读取；Kimi 桌面版确认新路径仍读取。
+- [x] 17.2 验证取消：Kimi Code 支持已移除（见 20.1）；Kimi 桌面版路径未在本次变更中重新验证。
 
 ## 18. Skill 指引：无大模型时的筛选条件直写
 
@@ -133,6 +133,7 @@
 - [x] 18.2 补齐正则口径与安全边界：命中才通过、固定 `im`、空串不限制、排除用负向先行断言、写入前校验可编译（非法正则在「全部命中」下会静默放行）；先读完整 `boss.json`，MCP 的 `get_config` 不含正文、`update_config` 整份覆盖，拿不到全文不盲写。
 - [x] 18.3 重新生成 `bundled-content.mjs`；版本仍保持 1.0.0（由维护者手动升版）。
 - [x] 18.4 验证：`bundled-content.mjs` 与 `skills/` 一致；skill-installer 单测 9 条通过；`openspec validate add-skill-installer --strict` 与 `skill-installation` spec 校验通过。
+- [x] 18.5 排除词否定识别：名称/描述不能写朴素的 `^(?!.*(外包|驻场))`，改为与 `exclude-keyword-regexp.mjs` 同款的否定感知模板；补模板、Node 自测命令与「非外包」OpenSpec 场景。
 
 ## 19. 合并 launch 到 geekgeekrun Skill
 
@@ -143,3 +144,8 @@
 - [x] 19.4 同步主 spec / 增量 spec / design / proposal 的「两个 Skill」措辞；`openspec validate --strict` 与 spec 校验通过。
 - [ ] 19.5 目标 E2E（`build:unpack` 后跑 `skill-installer.spec.ts`）尚未执行；本次只改 Skill 内容与测试数据，安装器逻辑未变。
 - [x] 19.6 description 补充 BOSS直聘 / 求职 / 找工作 / 投简历 / 批量开聊 / 自动开聊 / 筛选职位等触发词；用户没提 GeekGeekRun 但明确要在 BOSS直聘 上批量求职时也会命中。
+
+## 20. 不再支持 Kimi Code
+
+- [x] 20.1 从 `SKILL_TOOL_IDS`、`SKILL_TOOLS`、`SkillToolId`、渲染层工具 id 与扫描测试中移除 `kimi-code`；工具数回到 17，Kimi 仍只支持桌面版 `%APPDATA%/kimi-desktop/daimon-share/daimon/skills`。
+- [x] 20.2 同步主 spec / 增量 spec / design / proposal 的工具清单与路径场景；`openspec validate --strict` 通过。

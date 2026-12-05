@@ -14,7 +14,6 @@ export const SKILL_TOOL_IDS = Object.freeze([
   'codebuddy',
   'deepseek-harness',
   'kimi',
-  'kimi-code',
   'qwenwork',
   'glm',
   'minimax',
@@ -35,7 +34,6 @@ export const SKILL_TOOLS = Object.freeze([
   { id: 'codebuddy', label: 'CodeBuddy', dataDirName: '.codebuddy' },
   { id: 'deepseek-harness', label: 'DeepSeek Harness', dataDirName: '.dsh' },
   { id: 'kimi', label: 'Kimi', dataDirName: '.kimi' },
-  { id: 'kimi-code', label: 'Kimi Code', dataDirName: '.kimi-code' },
   { id: 'qwenwork', label: '千问办公', dataDirName: '.qwenworkcn' },
   { id: 'glm', label: 'GLM / ZCode', dataDirName: '.zcode' },
   { id: 'minimax', label: 'MiniMax', dataDirName: '.minimax' },
@@ -62,12 +60,6 @@ function resolveKimiDesktopPaths(home) {
         : path.join(home, 'AppData', 'Roaming')
       : path.join(home, 'Library', 'Application Support')
   const dataDir = path.join(appData, 'kimi-desktop', 'daimon-share', 'daimon')
-  return { dataDir, skillDir: path.join(dataDir, 'skills') }
-}
-
-function resolveKimiCodePaths(home) {
-  const override = process.env.KIMI_CODE_HOME?.trim()
-  const dataDir = override ? path.resolve(override) : path.join(home, '.kimi-code')
   return { dataDir, skillDir: path.join(dataDir, 'skills') }
 }
 
@@ -117,7 +109,6 @@ export function getToolPaths(home, tool) {
   if (tool.id === 'doubao') return resolveDoubaoPaths(home)
   if (tool.id === 'namiwork') return resolveNamiworkPaths(home)
   if (tool.id === 'kimi') return resolveKimiDesktopPaths(home)
-  if (tool.id === 'kimi-code') return resolveKimiCodePaths(home)
   const dataDir = path.join(home, tool.dataDirName)
   return {
     dataDir,

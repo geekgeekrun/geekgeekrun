@@ -21,9 +21,9 @@
 - **WHEN** 主窗口左下方渲染版本与反馈链接
 - **THEN** MUST NOT 出现 Skill 安装/升级入口
 
-### Requirement: 十八种 Agent 工具的状态检测
+### Requirement: 十七种 Agent 工具的状态检测
 
-应用 SHALL 支持 Trae、Trae CN、Qoder、Qoder CN、OpenClaw、Claude、ChatGPT、WorkBuddy、CodeBuddy、DeepSeek Harness、Kimi、Kimi Code、千问办公、GLM / ZCode、MiniMax、豆包工作、NamiWork、Cursor 十八种工具，按固定路径表读取各自 Skill 目录。
+应用 SHALL 支持 Trae、Trae CN、Qoder、Qoder CN、OpenClaw、Claude、ChatGPT、WorkBuddy、CodeBuddy、DeepSeek Harness、Kimi、千问办公、GLM / ZCode、MiniMax、豆包工作、NamiWork、Cursor 十七种工具，按固定路径表读取各自 Skill 目录。
 
 每个工具 SHALL 呈现为以下状态之一：
 
@@ -64,7 +64,7 @@
 #### Scenario: 新增工具使用独立目录
 
 - **WHEN** 对应工具的数据目录存在
-- **THEN** DeepSeek Harness 使用 `<home>/.dsh/skills`，Kimi 桌面版使用 `%APPDATA%/kimi-desktop/daimon-share/daimon/skills`，Kimi Code 使用 `$KIMI_CODE_HOME/skills`（默认 `<home>/.kimi-code/skills`），千问办公使用 `<home>/.qwenworkcn/skills`，GLM / ZCode 使用 `<home>/.zcode/skills`，MiniMax 使用 `<home>/.minimax/skills`
+- **THEN** DeepSeek Harness 使用 `<home>/.dsh/skills`，Kimi 桌面版使用 `%APPDATA%/kimi-desktop/daimon-share/daimon/skills`，千问办公使用 `<home>/.qwenworkcn/skills`，GLM / ZCode 使用 `<home>/.zcode/skills`，MiniMax 使用 `<home>/.minimax/skills`
 - **AND** 豆包工作使用 `%LOCALAPPDATA%/DoubaoWork/User Data/Default/.doubaowork/agent_mode/workspace/.user_skills`，或 `DOUBAO_SKILLS_DIR` 覆盖
 - **AND** NamiWork 使用 `<home>/.namiwork/engine/.claude/skills`（兼容 `.namwork`），Cursor 使用 `<home>/.cursor/skills`
 
@@ -278,6 +278,7 @@ Skill SHALL 说明 `jobFilterUseResume` 仅在 `jobFilterMatchType: "ai"` 时生
 - 当 `configure_filters` 不可用、`llmConfigured` 为 `false`，或用户明确不想用大模型时，Agent SHALL 直接改写 `boss.json` 的筛选字段，MUST NOT 仅要求用户去界面手动填写。
 - SHALL 说明 `jobFilterMatchType: "regex"`、`expectJobNameRegExpStr` / `expectJobTypeRegExpStr` / `expectJobDescRegExpStr`、`jobDetailRegExpMatchLogic`、`expectCompanies`、`blockCompanyNameRegExpStr`、`expectCityList`、`expectWorkExpList`、薪资字段与 `markAsNotActiveSelectedTimeRange` 的取值和判定口径。
 - SHALL 说明正则判定口径：命中才通过、应用固定加 `im` 标志、空字符串不限制、排除使用负向先行断言、非法正则在「全部命中」模式下会被静默放行。
+- SHALL 说明排除词的否定说法（非外包 / 不是外包 / 不接受外包 / 无需驻场 / 外包勿扰）不能按朴素的 `^(?!.*(外包|驻场))` 处理；直接写 `boss.json` 时必须使用识别否定的模板，经 `configure_filters` 时由生成器自动升级。
 - SHALL 要求写入前校验每个非空正则可被 JS 编译；写入前先读完整 `boss.json`；MCP 的 `get_config` 不含正文且 `update_config` 整份覆盖，拿不到全文 MUST NOT 盲写。
 - SHALL 要求写入后重新调用 `get_startup_state` 验证 `filters.configured` 与 `matchType`。
 
@@ -286,6 +287,12 @@ Skill SHALL 说明 `jobFilterUseResume` 仅在 `jobFilterMatchType: "ai"` 时生
 - **WHEN** 用户给出职位名称/描述条件，且应用的 `llmConfigured` 为 `false`
 - **THEN** Skill 指导 Agent 直接写 `boss.json` 的 regex 字段，而不是要求用户去界面填写
 - **AND** 写入前校验正则合法，写入后确认 `filters.configured === true` 且 `matchType === "regex"`
+
+#### Scenario: 排除外包但描述写「非外包」
+
+- **WHEN** 用户说不去外包 / 派遣，而职位描述里写「公司承诺非外包，不驻场」
+- **THEN** Skill 要求使用识别否定说法的负向先行断言，MUST NOT 用 `^(?!.*(外包|派遣))` 误杀
+- **AND** 写入前用样例自测：否定描述应通过，明确的外包描述应不通过
 
 #### Scenario: 只有 MCP 且读不到全文
 
@@ -351,5 +358,5 @@ Trae / Trae CN 写出的 `skill-config.json` 可能以 UTF-8 BOM 开头；读取
 #### Scenario: 页面只传工具 id
 
 - **WHEN** 渲染层发起扫描、安装或删除
-- **THEN** 只能使用预定义的十八个工具 id
+- **THEN** 只能使用预定义的十七个工具 id
 - **AND** 路径解析全部发生在主进程
