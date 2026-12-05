@@ -72,7 +72,7 @@
 - **WHEN** 对应工具的数据目录存在
 - **THEN** DeepSeek Harness 使用 `<home>/.dsh/skills`，Kimi 桌面版使用 `%APPDATA%/kimi-desktop/daimon-share/daimon/skills`，Kimi Code 使用 `$KIMI_CODE_HOME/skills`（默认 `<home>/.kimi-code/skills`），千问办公使用 `<home>/.qwenworkcn/skills`，GLM / ZCode 使用 `<home>/.zcode/skills`，MiniMax 使用 `<home>/.minimax/skills`
 - **AND** 豆包工作使用 `%LOCALAPPDATA%/DoubaoWork/User Data/Default/.doubaowork/agent_mode/workspace/.user_skills`，或 `DOUBAO_SKILLS_DIR` 覆盖
-- **AND** NamiWork 使用 `<home>/.namiwork/engine/.claude/skills`（兼容 `.namwork`），AutoClaw 使用 `%APPDATA%/AutoClaw-official/accounts/<account>/runtime/zwork-agent/skills`（兼容旧 `<home>/.openclaw-autoclaw/skills`），Cursor 使用 `<home>/.cursor/skills`
+- **AND** NamiWork 使用 `<home>/.namiwork/engine/.claude/skills`（兼容 `.namwork`），AutoClaw 使用 `<home>/.openclaw-autoclaw/skills`，Cursor 使用 `<home>/.cursor/skills`
 
 ### Requirement: Skill 版本语义
 

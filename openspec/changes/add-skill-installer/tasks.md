@@ -111,8 +111,10 @@
 
 ## 15. NamiWork / AutoClaw 支持
 
-- [x] 15.1 工具表增加 NamiWork（`~/.namiwork/engine/.claude/skills`，兼容 `.namwork`）与 AutoClaw（`%APPDATA%/AutoClaw-official/accounts/<account>/runtime/zwork-agent/skills`，旧版回落 `~/.openclaw-autoclaw/skills`），补充扫描路径测试与 OpenSpec 清单。
-- [ ] 15.2 实机验证：安装 NamiWork / AutoClaw 后确认各自读取用户级目录；NamiWork 目录名存在 `.namiwork` / `.namwork` 两种写法，需以实际版本为准。
+- [x] 15.1 工具表增加 NamiWork（`~/.namiwork/engine/.claude/skills`，兼容 `.namwork`）与 AutoClaw（`~/.openclaw-autoclaw/skills`），补充扫描路径测试与 OpenSpec 清单。
+- [ ] 15.2 实机验证：安装 NamiWork / AutoClaw 后确认各自读取用户级目录；NamiWork 目录名存在 `.namiwork` / `.namwork` 两种写法，需以实际版本为准。AutoClaw 改为官方/社区文档的全局目录后仍需 UI Refresh 验证。
+  - 2026-12-05 验证：AutoClaw 已改为 `~/.openclaw-autoclaw/skills` 并在 Skill 页执行 Refresh，搜索 `geekgeekrun` 仍显示“没有匹配”；说明该版本仅靠文件系统目录不足以进入 Skill Store，需继续研究 UI 导入后的实际存储位置。
+
 
 ## 16. Cursor 支持
 

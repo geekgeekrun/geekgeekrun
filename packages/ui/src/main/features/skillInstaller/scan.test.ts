@@ -199,7 +199,7 @@ describe('scanSkills', () => {
     }
   })
 
-  it('NamiWork 使用 engine/.claude/skills，AutoClaw 使用 .openclaw-autoclaw/skills', () => {
+  it('NamiWork 使用 engine/.claude/skills，AutoClaw 使用 ~/.openclaw-autoclaw/skills', () => {
     const home = makeHome()
     fs.mkdirSync(path.join(home, '.namiwork'), { recursive: true })
     fs.mkdirSync(path.join(home, '.openclaw-autoclaw'), { recursive: true })
