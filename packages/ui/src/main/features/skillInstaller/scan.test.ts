@@ -38,9 +38,9 @@ afterEach(() => {
 })
 
 describe('scanSkills', () => {
-  it('空主目录：十九种工具都未安装、Skill 未安装', () => {
+  it('空主目录：十八种工具都未安装、Skill 未安装', () => {
     const result = scanSkills({ home: makeHome() })
-    expect(result.tools).toHaveLength(19)
+    expect(result.tools).toHaveLength(18)
     expect(result.tools.map((tool) => tool.id)).toEqual([
       'trae',
       'trae-cn',
@@ -59,7 +59,6 @@ describe('scanSkills', () => {
       'minimax',
       'doubao',
       'namiwork',
-      'autoclaw',
       'cursor'
     ])
     for (const tool of result.tools) {
@@ -199,18 +198,12 @@ describe('scanSkills', () => {
     }
   })
 
-  it('NamiWork 使用 engine/.claude/skills，AutoClaw 使用 ~/.openclaw-autoclaw/skills', () => {
+  it('NamiWork 使用 engine/.claude/skills', () => {
     const home = makeHome()
     fs.mkdirSync(path.join(home, '.namiwork'), { recursive: true })
-    fs.mkdirSync(path.join(home, '.openclaw-autoclaw'), { recursive: true })
-    const tools = scanSkills({ home }).tools
-    const namiwork = tools.find((item) => item.id === 'namiwork')!
-    const autoclaw = tools.find((item) => item.id === 'autoclaw')!
+    const namiwork = scanSkills({ home }).tools.find((item) => item.id === 'namiwork')!
     expect(namiwork.skillDir).toBe(
       path.join(home, '.namiwork', 'engine', '.claude', 'skills')
-    )
-    expect(autoclaw.skillDir).toBe(
-      path.join(home, '.openclaw-autoclaw', 'skills')
     )
   })
 

@@ -27,7 +27,6 @@ export const SKILL_TOOL_IDS = [
   'minimax',
   'doubao',
   'namiwork',
-  'autoclaw',
   'cursor'
 ] as const
 

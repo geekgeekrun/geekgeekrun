@@ -20,7 +20,6 @@ export const SKILL_TOOL_IDS = Object.freeze([
   'minimax',
   'doubao',
   'namiwork',
-  'autoclaw',
   'cursor'
 ])
 
@@ -42,7 +41,6 @@ export const SKILL_TOOLS = Object.freeze([
   { id: 'minimax', label: 'MiniMax', dataDirName: '.minimax' },
   { id: 'doubao', label: '豆包工作', dataDirName: '.doubaowork' },
   { id: 'namiwork', label: 'NamiWork', dataDirName: '.namiwork' },
-  { id: 'autoclaw', label: 'AutoClaw', dataDirName: '.openclaw-autoclaw' },
   { id: 'cursor', label: 'Cursor', dataDirName: '.cursor' }
 ])
 
@@ -71,34 +69,6 @@ function resolveKimiCodePaths(home) {
   const override = process.env.KIMI_CODE_HOME?.trim()
   const dataDir = override ? path.resolve(override) : path.join(home, '.kimi-code')
   return { dataDir, skillDir: path.join(dataDir, 'skills') }
-}
-
-function resolveAutoClawPaths(home) {
-  const fallback = {
-    dataDir: path.join(home, '.openclaw-autoclaw'),
-    skillDir: path.join(home, '.openclaw-autoclaw', 'skills')
-  }
-  if (path.resolve(home) !== path.resolve(os.homedir())) return fallback
-  const appData =
-    process.platform === 'win32'
-      ? process.env.APPDATA || path.join(home, 'AppData', 'Roaming')
-      : path.join(home, 'Library', 'Application Support')
-  const roots = [
-    path.join(appData, 'AutoClaw-official', 'accounts'),
-    path.join(appData, 'AutoClaw', 'accounts'),
-    path.join(appData, 'AutoClaw2', 'accounts')
-  ]
-  const accounts = roots.flatMap((root) => {
-    if (!fs.existsSync(root)) return []
-    return fs.readdirSync(root, { withFileTypes: true })
-      .filter((entry) => entry.isDirectory())
-      .map((entry) => path.join(root, entry.name))
-  })
-  const candidates = accounts.map((account) => ({
-    dataDir: account,
-    skillDir: path.join(account, 'runtime', 'zwork-agent', 'skills')
-  }))
-  return candidates.find((item) => fs.existsSync(item.skillDir)) ?? candidates[0] ?? fallback
 }
 
 function resolveDoubaoPaths(home) {
@@ -148,7 +118,6 @@ export function getToolPaths(home, tool) {
   if (tool.id === 'namiwork') return resolveNamiworkPaths(home)
   if (tool.id === 'kimi') return resolveKimiDesktopPaths(home)
   if (tool.id === 'kimi-code') return resolveKimiCodePaths(home)
-  if (tool.id === 'autoclaw') return resolveAutoClawPaths(home)
   const dataDir = path.join(home, tool.dataDirName)
   return {
     dataDir,

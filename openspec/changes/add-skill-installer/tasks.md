@@ -109,13 +109,14 @@
 - [x] 14.1 工具表增加六个工具：DeepSeek Harness（`~/.dsh/skills`）、Kimi（`~/.kimi/skills`、`~/.kimi-code/skills`，Kimi 桌面版 `%APPDATA%/kimi-desktop/daimon-share/daimon/skills`）、千问办公（`~/.qwenworkcn/skills`）、GLM / ZCode（`~/.zcode/skills`）、MiniMax（`~/.minimax/skills`）、豆包工作（`%LOCALAPPDATA%/DoubaoWork/User Data/Default/.doubaowork/agent_mode/workspace/.user_skills`，支持 `DOUBAO_SKILLS_DIR` 覆盖）。
 - [ ] 14.2 实机验证：各安装一次并确认工具能读取 Skill；豆包需先进入工作模式并选本地电脑生成 `.user_skills` 目录。
 
-## 15. NamiWork / AutoClaw 支持
+## 15. NamiWork 支持
 
-- [x] 15.1 工具表增加 NamiWork（`~/.namiwork/engine/.claude/skills`，兼容 `.namwork`）与 AutoClaw（`~/.openclaw-autoclaw/skills`），补充扫描路径测试与 OpenSpec 清单。
-- [ ] 15.2 实机验证：安装 NamiWork / AutoClaw 后确认各自读取用户级目录；NamiWork 目录名存在 `.namiwork` / `.namwork` 两种写法，需以实际版本为准。AutoClaw 改为官方/社区文档的全局目录后仍需 UI Refresh 验证。
-  - 2026-12-05 验证：AutoClaw 实际目录确认为 `%APPDATA%/AutoClaw-official/accounts/<account>/runtime/zwork-agent/skills`。直接写入 SKILL.md、补 `_store_meta.json` 并在 Skill 页 Refresh 后，搜索 `geekgeekrun` 仍显示“没有匹配”；说明仅靠文件系统写入不足以进入 Skill Store，必须走 UI「创建 → 添加技能文件夹」或同步其 ledger/缓存。
+- [x] 15.1 工具表增加 NamiWork（`~/.namiwork/engine/.claude/skills`，兼容 `.namwork`），补充扫描路径测试与 OpenSpec 清单。
+- [ ] 15.2 实机验证：安装 NamiWork 后确认其 Skill 页读取用户级目录；目录名存在 `.namiwork` / `.namwork` 两种写法，需以实际版本为准。
 
+## 15A. AutoClaw 不再支持
 
+- [x] 15A.1 移除 AutoClaw 工具项与解析逻辑：官方仅支持 UI 导入，直接写文件系统无法进入 Skill Store；不再作为安装器支持目标。
 ## 16. Cursor 支持
 
 - [x] 16.1 工具表增加 Cursor（`~/.cursor/skills`），补充扫描路径测试与 OpenSpec 清单。

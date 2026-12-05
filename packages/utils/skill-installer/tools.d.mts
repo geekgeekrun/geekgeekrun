@@ -16,7 +16,6 @@ export type SkillToolId =
   | 'minimax'
   | 'doubao'
   | 'namiwork'
-  | 'autoclaw'
   | 'cursor'
 
 export interface SkillTool {
