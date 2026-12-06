@@ -100,16 +100,27 @@ function scheduleSlowHint(): void {
 
 async function enterMainLayout(): Promise<void> {
   try {
-    await electron.ipcRenderer.invoke('pre-enter-setting-ui')
+    try {
+      await electron.ipcRenderer.invoke('pre-enter-setting-ui')
+    } catch (err) {
+      // 首启协议/浏览器检查的失败由主进程决定是否退出；这里只记录
+      console.log('pre-enter-setting-ui error', err)
+    }
+    const remaining = MIN_SPLASH_MS - (Date.now() - mountedAt)
+    if (remaining > 0) {
+      await sleep(remaining)
+    }
+    await router.replace('/main-layout')
   } catch (err) {
-    // 首启协议/浏览器检查的失败由主进程决定是否退出；这里只记录
-    console.log('pre-enter-setting-ui error', err)
+    // 路由失败也不要把用户留在 loading 里没有任何出口
+    clearSlowTimer()
+    failure.value = {
+      ok: false,
+      reason: 'spawn-error',
+      message: `进入主界面失败：${err instanceof Error ? err.message : String(err)}`
+    }
+    phase.value = 'error'
   }
-  const remaining = MIN_SPLASH_MS - (Date.now() - mountedAt)
-  if (remaining > 0) {
-    await sleep(remaining)
-  }
-  router.replace('/main-layout')
 }
 
 function applyResult(result: DaemonLaunchResult): void {
@@ -127,7 +138,16 @@ async function startWait(): Promise<void> {
   phase.value = 'loading'
   failure.value = null
   scheduleSlowHint()
-  applyResult(await window.api.startup.wait())
+  try {
+    applyResult(await window.api.startup.wait())
+  } catch (err) {
+    // IPC 本身失败（主进程异常退出等）也必须落到失败态，不能永远 loading
+    applyResult({
+      ok: false,
+      reason: 'spawn-error',
+      message: err instanceof Error ? err.message : String(err)
+    })
+  }
 }
 
 async function runStartupAction(

@@ -23,6 +23,14 @@ export function isProcessAlive(pid) {
 }
 
 /**
+ * 查询进程启动时刻的超时。
+ *
+ * 这是同步调用（`spawnSync`），会阻塞调用方的事件循环；PowerShell / WMI 在少数机器上
+ * 可能卡住。读不到就按「身份无法核验」处理，绝不能把界面或守护进程无限挂住。
+ */
+const START_TIME_QUERY_TIMEOUT_MS = 3_000
+
+/**
  * 读进程的启动时刻（毫秒时间戳）。读不到时为 null。
  *
  * 这是交叉核验的主要依据：若该进程的启动时刻**晚于**锁文件的写入时刻，它就不可能
@@ -41,7 +49,11 @@ export function readProcessStartTime(pid) {
           '-Command',
           `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CreationDate.ToFileTimeUtc()`
         ],
-        { encoding: 'utf-8' }
+        {
+          encoding: 'utf-8',
+          timeout: START_TIME_QUERY_TIMEOUT_MS,
+          windowsHide: true
+        }
       )
       if (result.status !== 0) {
         return null
@@ -54,7 +66,9 @@ export function readProcessStartTime(pid) {
       return Math.floor(fileTime / 10_000 - 11_644_473_600_000)
     }
     const result = childProcess.spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], {
-      encoding: 'utf-8'
+      encoding: 'utf-8',
+      timeout: START_TIME_QUERY_TIMEOUT_MS,
+      windowsHide: true
     })
     if (result.status !== 0) {
       return null

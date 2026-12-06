@@ -56,6 +56,16 @@ describe('启动状态页', () => {
     expect(wrapper.find('[data-testid="startup-force-restart"]').exists()).toBe(false)
   })
 
+  it('IPC 本身拒绝时也落到失败态，不永远 loading', async () => {
+    wait.mockRejectedValue(new Error('主进程挂了'))
+
+    const wrapper = mountSplash()
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="startup-error"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('主进程挂了')
+  })
+
   it('无响应且身份可核验时展示强制重启', async () => {
     wait.mockResolvedValue({
       ok: false,

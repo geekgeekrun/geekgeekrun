@@ -67,4 +67,5 @@
 - [x] 5.3 `openspec validate startup-loading-and-retry --strict` 通过
 - [x] 5.4 在 tasks.md 就地补注实现偏离、实测结果与未验证项（如 macOS 专项），再进入归档
   - 偏离：移除单独的 HTTP `ping`（启动链的 WS 建连已下发 `session-established`）；`startDaemonForStartup` 缓存的结论由 `waitForStartupResult` 复用，避免渲染层重复尝试。
+  - 加固（回应启动卡死风险）：`readProcessStartTime` 的 `spawnSync` 增加 3s 超时与 `windowsHide`，超时按「无法核验」返回 null；守护进程改在 `ready-to-show` 之后启动，避免同步进程查询阻塞窗口出现；启动 IPC 与渲染层均兜底拒绝，异常时落到失败态而不是永远 loading。
   - 未验证项：macOS / Linux 实机（启动页与强制重启的进程信号语义只在 Windows 验证）；第二实例 E2E 未新增（见 1.2）。

@@ -31,6 +31,8 @@
 
 `openSettingWindow()` 仍然最先抢单实例锁（抢不到就 `app.exit(0)`，第二实例不会创建窗口、也不会再连一次守护进程），然后在 `whenReady` 后创建主窗口，并由一个 `startDaemonForStartup()` 单飞 Promise 在后台启动守护进程。
 
+启动动作放在主窗口 **`ready-to-show` 之后**执行：进程身份核验里有同步的 PowerShell / ps 查询，提前执行可能阻塞主进程事件循环、推迟窗口出现。
+
 - 备选「先建独立 splash 窗口」：会让 E2E 的 `firstWindow` 指向 splash，需要改大量断言与 fixture，且多一个窗口生命周期，不划算。
 - 备选「保持先起守护进程、延长 splash」：无法消除窗口出现前的空白期。
 
@@ -60,6 +62,8 @@ loading →（超过阈值）slow → success（路由 /main-layout）
 
 主进程维护一个启动单飞 Promise：重复调用 `wait` 共享同一次启动；`retry` 会作废它并触发新一次尝试，并发点击仍共享同一次重试。
 
+四个 handler MUST 统一兜底：即使底层 Promise 意外拒绝，也返回 `{ ok: false, reason: 'spawn-error', message }`，不能把拒绝透给渲染层。渲染层的首次 `wait` 与路由跳转同样要 catch，异常时落到失败态而不是永远停在 loading。
+
 ### D4 失败要早、要带原因
 
 `launchDaemon()` 在派生之前先读锁分类，再在等待阶段把「等待就绪」与「派生子进程退出」竞速：
@@ -72,6 +76,8 @@ loading →（超过阈值）slow → success（路由 /main-layout）
 - daemon 侧仲裁 giveup（如空锁长时间不写入）→ 沿用其错误文案，归入 `reason = 'unavailable'`。
 
 保留现有的「超时后终止本次派生、清理陈旧锁、重试一次」逻辑，但失败信息要能区分「第一次超时 / 第二次失败」。渲染层只展示最后一次失败的原因，完整日志仍写主进程控制台。
+
+进程身份查询是同步的（`spawnSync`）：`readProcessStartTime` MUST 带超时（3s，`windowsHide`），超时按「无法核验」返回 null。没有超时的话，PowerShell / WMI 卡住会把主进程或守护进程无限挂住。
 
 ### D5 重试语义
 
