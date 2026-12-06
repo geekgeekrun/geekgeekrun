@@ -1,4 +1,4 @@
-import type { SkillToolId } from './tools.mjs'
+import type { SkillPlatform, SkillToolId } from './tools.mjs'
 
 export type EnsureSkillStatus =
   | 'upToDate'
@@ -27,6 +27,7 @@ export interface EnsureSkillsReport {
 
 export interface EnsureSkillsOptions {
   home?: string
+  platform?: SkillPlatform
   appVersion?: string | null
   latestRelease?: unknown
   downgradeToolIds?: SkillToolId[]

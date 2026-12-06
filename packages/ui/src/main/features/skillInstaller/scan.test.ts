@@ -69,6 +69,22 @@ describe('scanSkills', () => {
     }
   })
 
+  it('Windows / macOS 显示全部十八种工具', () => {
+    for (const platform of ['win32', 'darwin'] as const) {
+      const result = scanSkills({ home: makeHome(), platform })
+      expect(result.tools).toHaveLength(18)
+    }
+  })
+
+  it('Linux 隐藏 Kimi / 豆包工作 / MiniMax', () => {
+    const result = scanSkills({ home: makeHome(), platform: 'linux' })
+    expect(result.tools).toHaveLength(15)
+    const ids = result.tools.map((tool) => tool.id)
+    expect(ids).not.toContain('kimi')
+    expect(ids).not.toContain('doubao')
+    expect(ids).not.toContain('minimax')
+  })
+
   it('内置 Skill 是当前版本 → installed', () => {
     const home = makeHome()
     writeSkill(home, '.trae-cn', 'geekgeekrun', '1.0.0')
@@ -198,6 +214,16 @@ describe('scanSkills', () => {
     const tool = scanSkills({ home }).tools.find((item) => item.id === 'cherry-studio')!
     expect(tool.skillDir).toBe(
       path.join(home, 'AppData', 'Roaming', 'CherryStudio', 'Data', 'Skills')
+    )
+  })
+
+  it('Cherry Studio 在 Linux 使用 ~/.config/CherryStudio/Data/Skills', () => {
+    const home = makeHome()
+    const tool = scanSkills({ home, platform: 'linux' }).tools.find(
+      (item) => item.id === 'cherry-studio'
+    )!
+    expect(tool.skillDir).toBe(
+      path.join(home, '.config', 'CherryStudio', 'Data', 'Skills')
     )
   })
 

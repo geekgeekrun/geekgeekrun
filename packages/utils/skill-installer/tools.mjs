@@ -34,11 +34,26 @@ export const SKILL_TOOLS = Object.freeze([
   { id: 'workbuddy', label: 'WorkBuddy', dataDirName: '.workbuddy' },
   { id: 'codebuddy', label: 'CodeBuddy', dataDirName: '.codebuddy' },
   { id: 'deepseek-harness', label: 'DeepSeek Harness', dataDirName: '.dsh' },
-  { id: 'kimi', label: 'Kimi', dataDirName: '.kimi' },
+  {
+    id: 'kimi',
+    label: 'Kimi',
+    dataDirName: '.kimi',
+    platforms: Object.freeze(['win32', 'darwin'])
+  },
   { id: 'qwenwork', label: '千问办公', dataDirName: '.qwenworkcn' },
   { id: 'glm', label: 'GLM / ZCode', dataDirName: '.zcode' },
-  { id: 'minimax', label: 'MiniMax', dataDirName: '.minimax' },
-  { id: 'doubao', label: '豆包工作', dataDirName: '.doubaowork' },
+  {
+    id: 'minimax',
+    label: 'MiniMax',
+    dataDirName: '.minimax',
+    platforms: Object.freeze(['win32', 'darwin'])
+  },
+  {
+    id: 'doubao',
+    label: '豆包工作',
+    dataDirName: '.doubaowork',
+    platforms: Object.freeze(['win32', 'darwin'])
+  },
   { id: 'namiwork', label: 'NamiWork', dataDirName: '.namiwork' },
   { id: 'cursor', label: 'Cursor', dataDirName: '.cursor' },
   { id: 'cherry-studio', label: 'Cherry Studio', dataDirName: 'CherryStudio' }
@@ -65,14 +80,22 @@ function resolveKimiDesktopPaths(home) {
   return { dataDir, skillDir: path.join(dataDir, 'skills') }
 }
 
-function resolveCherryStudioPaths(home) {
+function resolveCherryStudioPaths(home, platform = process.platform) {
   const customHome = path.resolve(home) !== path.resolve(os.homedir())
-  const appData =
-    process.platform === 'win32' || customHome
-      ? process.env.APPDATA && !customHome
+  let appData
+  if (platform === 'win32') {
+    appData =
+      process.env.APPDATA && !customHome
         ? process.env.APPDATA
         : path.join(home, 'AppData', 'Roaming')
-      : path.join(home, 'Library', 'Application Support')
+  } else if (platform === 'darwin') {
+    appData = path.join(home, 'Library', 'Application Support')
+  } else {
+    appData =
+      process.env.XDG_CONFIG_HOME && !customHome
+        ? process.env.XDG_CONFIG_HOME
+        : path.join(home, '.config')
+  }
   const dataDir = path.join(appData, 'CherryStudio', 'Data')
   return { dataDir, skillDir: path.join(dataDir, 'Skills') }
 }
@@ -119,11 +142,21 @@ function resolveNamiworkPaths(home) {
   }
 }
 
-export function getToolPaths(home, tool) {
+export const SKILL_PLATFORMS = Object.freeze(['win32', 'darwin', 'linux'])
+
+export function isToolSupportedOnPlatform(tool, platform = process.platform) {
+  return !tool?.platforms || tool.platforms.includes(platform)
+}
+
+export function getSupportedSkillTools(platform = process.platform) {
+  return SKILL_TOOLS.filter((tool) => isToolSupportedOnPlatform(tool, platform))
+}
+
+export function getToolPaths(home, tool, platform = process.platform) {
   if (tool.id === 'doubao') return resolveDoubaoPaths(home)
   if (tool.id === 'namiwork') return resolveNamiworkPaths(home)
   if (tool.id === 'kimi') return resolveKimiDesktopPaths(home)
-  if (tool.id === 'cherry-studio') return resolveCherryStudioPaths(home)
+  if (tool.id === 'cherry-studio') return resolveCherryStudioPaths(home, platform)
   const dataDir = path.join(home, tool.dataDirName)
   return {
     dataDir,
