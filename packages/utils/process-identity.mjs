@@ -59,7 +59,7 @@ export function readProcessStartTime(pid) {
         return null
       }
       const fileTime = Number.parseInt(String(result.stdout).trim(), 10)
-      if (!Number.isFinite(fileTime)) {
+      if (!Number.isFinite(fileTime) || fileTime <= 0) {
         return null
       }
       // FILETIME（100ns 自 1601-01-01）→ Unix 毫秒
@@ -68,13 +68,17 @@ export function readProcessStartTime(pid) {
     const result = childProcess.spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], {
       encoding: 'utf-8',
       timeout: START_TIME_QUERY_TIMEOUT_MS,
-      windowsHide: true
+      windowsHide: true,
+      // `lstart` 的输出随 locale 变化；中文 locale 下 Date.parse 解析不了，
+      // 会得到 NaN 或 0。强制 C locale 保证输出是 `Sat Dec  6 16:07:16 2026`。
+      env: { ...process.env, LC_ALL: 'C', LANG: 'C' }
     })
     if (result.status !== 0) {
       return null
     }
     const parsed = Date.parse(String(result.stdout).trim())
-    return Number.isFinite(parsed) ? parsed : null
+    // 0 会被误当成「很早启动」从而绕过 pid 复用判断；视为无法核验
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : null
   } catch {
     return null
   }

@@ -23,4 +23,32 @@ describe('readProcessStartTime 的超时保护', () => {
     expect(options.timeout).toBeGreaterThan(0)
     expect(options.windowsHide).toBe(true)
   })
+
+  it.runIf(process.platform !== 'win32')(
+    '非 Windows：强制 C locale，lstart 输出能被解析',
+    () => {
+      spawnSync.mockReturnValue({
+        status: 0,
+        stdout: 'Sat Dec  6 16:07:16 2026\n'
+      })
+
+      expect(readProcessStartTime(123)).toBe(Date.parse('Sat Dec  6 16:07:16 2026'))
+
+      const options = spawnSync.mock.calls[0][2]
+      expect(options.env.LC_ALL).toBe('C')
+      expect(options.env.LANG).toBe('C')
+    }
+  )
+
+  it.runIf(process.platform !== 'win32')(
+    '非 Windows：1970 / 0 视为无法核验，不能绕过 pid 复用判断',
+    () => {
+      spawnSync.mockReturnValue({
+        status: 0,
+        stdout: 'Thu Jan  1 00:00:00 1970\n'
+      })
+
+      expect(readProcessStartTime(123)).toBeNull()
+    }
+  )
 })

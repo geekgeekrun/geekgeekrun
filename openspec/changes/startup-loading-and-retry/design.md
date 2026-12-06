@@ -79,6 +79,8 @@ loading →（超过阈值）slow → success（路由 /main-layout）
 
 进程身份查询是同步的（`spawnSync`）：`readProcessStartTime` MUST 带超时（3s，`windowsHide`），超时按「无法核验」返回 null。没有超时的话，PowerShell / WMI 卡住会把主进程或守护进程无限挂住。
 
+非 Windows 分支用 `ps -o lstart=` 读启动时刻：输出随 locale 变化（中文 locale 下 `Date.parse` 解析不了），MUST 以 `LC_ALL=C` / `LANG=C` 执行；解析结果为 0 / 1970 时 MUST 视为「无法核验」返回 null，否则会把 pid 复用误判成「实例还在」。
+
 ### D5 重试语义
 
 用户点击「重试」时，主进程按以下顺序执行：

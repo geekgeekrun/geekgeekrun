@@ -68,4 +68,6 @@
 - [x] 5.4 在 tasks.md 就地补注实现偏离、实测结果与未验证项（如 macOS 专项），再进入归档
   - 偏离：移除单独的 HTTP `ping`（启动链的 WS 建连已下发 `session-established`）；`startDaemonForStartup` 缓存的结论由 `waitForStartupResult` 复用，避免渲染层重复尝试。
   - 加固（回应启动卡死风险）：`readProcessStartTime` 的 `spawnSync` 增加 3s 超时与 `windowsHide`，超时按「无法核验」返回 null；守护进程改在 `ready-to-show` 之后启动，避免同步进程查询阻塞窗口出现；启动 IPC 与渲染层均兜底拒绝，异常时落到失败态而不是永远 loading。
-  - 未验证项：macOS / Linux 实机（启动页与强制重启的进程信号语义只在 Windows 验证）；第二实例 E2E 未新增（见 1.2）。
+  - Linux 验证（2026-12-06，Ubuntu 24.04 容器）：目标单测 37/37、全量 2709 用例中 2708 通过（唯一失败是既有的 `mock-preview-launch.test.ts` Windows 盘符断言，已顺手改为平台感知）、verify 三关通过、build:unpack 成功、startup-loading 5/5 与 smoke 通过；借此修复了 `ps -o lstart=` 受 locale 影响的问题。
+  - E2E 环境：fixture 在存在 Playwright Chromium 时种子化 `last-used-browser-record`，避免无系统 Chrome 的机器在 pre-enter 阶段弹浏览器助手导致启动用例超时。
+  - 未验证项：macOS 实机（启动页、Dock 策略、.app 包结构）；第二实例 E2E 未新增（见 1.2）。

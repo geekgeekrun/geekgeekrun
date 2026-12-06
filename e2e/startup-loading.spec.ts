@@ -7,6 +7,10 @@ import {
   launchApp,
   closeApp
 } from './fixtures/electron-app'
+import {
+  resolveTestChromiumPath,
+  seedLastUsedBrowserRecord
+} from './fixtures/browser-runtime'
 
 /**
  * 启动状态页：真实加载态、失败态、重试、强制重启与退出。
@@ -19,6 +23,19 @@ import {
  */
 
 const FAILURE_ENV = 'GEEKGEEKRUN_TEST_DAEMON_LAUNCH_FAILURE'
+
+/**
+ * 启动用例只关心启动链，不关心浏览器配置：如果环境里有 Playwright Chromium，
+ * 种子化 last-used-browser-record，避免 pre-enter 阶段弹出浏览器助手窗口。
+ */
+function createRuntimeDir(): string {
+  const runtimeDir = createIsolatedRuntimeDir()
+  const chromiumPath = resolveTestChromiumPath()
+  if (chromiumPath) {
+    seedLastUsedBrowserRecord(runtimeDir, chromiumPath)
+  }
+  return runtimeDir
+}
 
 async function cleanup(app: Awaited<ReturnType<typeof launchApp>> | null, dir: string) {
   if (app) {
@@ -33,7 +50,7 @@ async function cleanup(app: Awaited<ReturnType<typeof launchApp>> | null, dir: s
 
 test.describe('启动加载态与失败处理', () => {
   test('正常启动：先显示加载态，随后进入主界面', async () => {
-    const runtimeDir = createIsolatedRuntimeDir()
+    const runtimeDir = createRuntimeDir()
     const app = await launchApp(runtimeDir)
     try {
       const win = await app.firstWindow()
@@ -48,7 +65,7 @@ test.describe('启动加载态与失败处理', () => {
   })
 
   test('启动失败：展示原因与重试/退出，应用不退出', async () => {
-    const runtimeDir = createIsolatedRuntimeDir()
+    const runtimeDir = createRuntimeDir()
     const app = await launchApp(runtimeDir, { [FAILURE_ENV]: 'always' })
     try {
       const win = await app.firstWindow()
@@ -65,7 +82,7 @@ test.describe('启动加载态与失败处理', () => {
   })
 
   test('重试：once 注入下点击重试后进入主界面', async () => {
-    const runtimeDir = createIsolatedRuntimeDir()
+    const runtimeDir = createRuntimeDir()
     const app = await launchApp(runtimeDir, { [FAILURE_ENV]: 'once' })
     try {
       const win = await app.firstWindow()
@@ -80,7 +97,7 @@ test.describe('启动加载态与失败处理', () => {
   })
 
   test('退出：失败态点击退出后应用进程结束', async () => {
-    const runtimeDir = createIsolatedRuntimeDir()
+    const runtimeDir = createRuntimeDir()
     const app = await launchApp(runtimeDir, { [FAILURE_ENV]: 'always' })
     try {
       const win = await app.firstWindow()
@@ -101,7 +118,7 @@ test.describe('启动加载态与失败处理', () => {
   })
 
   test('强制重启：锁指向无响应的假进程时终止并恢复', async () => {
-    const runtimeDir = createIsolatedRuntimeDir()
+    const runtimeDir = createRuntimeDir()
     const dummy = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
       stdio: 'ignore'
     })
