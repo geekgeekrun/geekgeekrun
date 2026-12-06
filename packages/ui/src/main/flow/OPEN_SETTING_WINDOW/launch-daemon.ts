@@ -13,9 +13,11 @@ import { UI_ENTRY_ARGS_ENV_KEY } from '@geekgeekrun/protocol/spawn-contract.mjs'
  * 替代旧 fd 3 上 `DAEMON_READY` 的做法：P8 删除旧 JSONL 协议后，daemon 的
  * 就绪判定与「已在运行」的判定统一到 /healthz——daemon 单例仲裁也用同一个。
  *
- * 总时限 10s，指数退避从 100ms 起。
+ * 总时限 30s，指数退避从 100ms 起。10s 对冷启动不够：Windows 上 Electron +
+ * NestJS + SQLite 首次初始化，实测会出现 11-12s 才写锁的情况；UI 先超时、
+ * daemon 随后才就绪，接着因无会话空转退出。留出 30s，失败时仍会清锁重试。
  */
-async function waitForDaemonReady(timeoutMs = 10_000): Promise<void> {
+async function waitForDaemonReady(timeoutMs = 30_000): Promise<void> {
   const deadline = Date.now() + timeoutMs
   let delay = 100
   while (Date.now() < deadline) {
