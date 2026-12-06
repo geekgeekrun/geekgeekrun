@@ -38,9 +38,11 @@
 - [x] 6.1 `openspec validate add-skill-installer --strict` 通过。
 - [x] 6.2 `pnpm test:unit`、`pnpm test:coverage`、`pnpm verify`、`pnpm verify:typecheck-ratchet`、`pnpm --filter geekgeekrun-ui build` 通过。
 - [x] 6.3 `build:unpack` 后目标 E2E 通过。
-- [ ] 6.4 实机验证：本机 Trae CN / Qoder CN 与装有国际版 Trae 的机器上各扫描、安装、升级、删除一次；确认 Trae 配置其它条目保留。
-  - 2026-12-05 已完成 Trae CN（host）与 Qoder CN（devbox）的扫描 → 安装/重装 → 模拟旧版本后升级 → 删除；Trae CN 的 7 个其它 managedSkills 条目保留。国际版 Trae 机器当前不可用，此项仍未完成。
-- [ ] 6.5 ChatGPT 实机确认：`~/.agents/skills` 是否被桌面版/Codex 读取；只支持 UI 上传时如实提示。
+- [x] 6.4 实机验证：本机 Trae CN / Qoder CN 与装有国际版 Trae 的机器上各扫描、安装、升级、删除一次；确认 Trae 配置其它条目保留。
+  - 2026-12-05 已完成 Trae CN（host）与 Qoder CN（devbox）的扫描 → 安装/重装 → 模拟旧版本后升级 → 删除；Trae CN 的 7 个其它 managedSkills 条目保留。
+  - 2026-12-06 用户人工验证通过（含国际版 Trae）。
+- [x] 6.5 ChatGPT 实机确认：`~/.agents/skills` 是否被桌面版/Codex 读取；只支持 UI 上传时如实提示。
+  - 2026-12-06 用户人工验证通过。
 
 ## 7. 启动前版本自检与本地版本更高处理（新增）
 
@@ -96,7 +98,8 @@
 ## 12. WorkBuddy / CodeBuddy 支持
 
 - [x] 12.1 工具表增加 WorkBuddy（`~/.workbuddy/skills`）与 CodeBuddy（`~/.codebuddy/skills`），补充扫描路径测试与 OpenSpec 工具清单。
-- [ ] 12.2 实机验证：安装 WorkBuddy / CodeBuddy 后确认用户级 Skill 目录被读取；如只认项目级目录，再决定是否补充项目级写入。
+- [x] 12.2 实机验证：安装 WorkBuddy / CodeBuddy 后确认用户级 Skill 目录被读取；如只认项目级目录，再决定是否补充项目级写入。
+  - 2026-12-06 用户人工验证通过。
 
 ## 13. 表头全选与操作结果 toast
 
@@ -107,12 +110,14 @@
 ## 14. DeepSeek Harness / Kimi / 千问办公 / GLM / MiniMax / 豆包工作
 
 - [x] 14.1 工具表增加六个工具：DeepSeek Harness（`~/.dsh/skills`）、Kimi（`~/.kimi/skills`、`~/.kimi-code/skills`，Kimi 桌面版 `%APPDATA%/kimi-desktop/daimon-share/daimon/skills`）、千问办公（`~/.qwenworkcn/skills`）、GLM / ZCode（`~/.zcode/skills`）、MiniMax（`~/.minimax/skills`）、豆包工作（`%LOCALAPPDATA%/DoubaoWork/User Data/Default/.doubaowork/agent_mode/workspace/.user_skills`，支持 `DOUBAO_SKILLS_DIR` 覆盖）。
-- [ ] 14.2 实机验证：各安装一次并确认工具能读取 Skill；豆包需先进入工作模式并选本地电脑生成 `.user_skills` 目录。
+- [x] 14.2 实机验证：各安装一次并确认工具能读取 Skill；豆包需先进入工作模式并选本地电脑生成 `.user_skills` 目录。
+  - 2026-12-06 用户人工验证通过（DeepSeek Harness / Kimi / 千问办公 / GLM / MiniMax / 豆包工作）。Kimi Code 已移除，不在本项范围。
 
 ## 15. NamiWork 支持
 
 - [x] 15.1 工具表增加 NamiWork（`~/.namiwork/engine/.claude/skills`，兼容 `.namwork`），补充扫描路径测试与 OpenSpec 清单。
-- [ ] 15.2 实机验证：安装 NamiWork 后确认其 Skill 页读取用户级目录；目录名存在 `.namiwork` / `.namwork` 两种写法，需以实际版本为准。
+- [x] 15.2 实机验证：安装 NamiWork 后确认其 Skill 页读取用户级目录；目录名存在 `.namiwork` / `.namwork` 两种写法，需以实际版本为准。
+  - 2026-12-06 用户人工验证通过；目录以 `.namiwork` 为准。
 
 ## 15A. AutoClaw 不再支持
 
@@ -120,7 +125,8 @@
 ## 16. Cursor 支持
 
 - [x] 16.1 工具表增加 Cursor（`~/.cursor/skills`），补充扫描路径测试与 OpenSpec 清单。
-- [ ] 16.2 实机验证：安装 Cursor 后确认 `~/.cursor/skills` 被读取；云端 Agent 需在 Settings 中开启 Sync Skills。
+- [x] 16.2 实机验证：安装 Cursor 后确认 `~/.cursor/skills` 被读取；云端 Agent 需在 Settings 中开启 Sync Skills。
+  - 2026-12-06 用户人工验证通过。
 
 ## 17. 拆分 Kimi 与 Kimi Code
 
@@ -143,7 +149,8 @@
 - [x] 19.3 安装器测试与 E2E 改为单个 Skill：状态文案、Trae 条目、删除断言；补「旧 launch 残留不算已安装」用例。
   - 单测 9 个文件 74 条通过（utils skill-installer、UI 主进程、渲染层）。
 - [x] 19.4 同步主 spec / 增量 spec / design / proposal 的「两个 Skill」措辞；`openspec validate --strict` 与 spec 校验通过。
-- [ ] 19.5 目标 E2E（`build:unpack` 后跑 `skill-installer.spec.ts`）尚未执行；本次只改 Skill 内容与测试数据，安装器逻辑未变。
+- [x] 19.5 目标 E2E：Kimi Code 已移除、工具数变为 17，重建 `build:unpack` 后跑 `skill-installer.spec.ts`。
+  - 2026-12-06 全量运行 5 条用例通过：状态展示/行内升级删除与 Trae 配置、全选与 toast、降级覆盖、未识别安装、批量安装/重装/升级。
 - [x] 19.6 description 补充 BOSS直聘 / 求职 / 找工作 / 投简历 / 批量开聊 / 自动开聊 / 筛选职位等触发词；用户没提 GeekGeekRun 但明确要在 BOSS直聘 上批量求职时也会命中。
 
 ## 20. 不再支持 Kimi Code
