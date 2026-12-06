@@ -31,6 +31,8 @@
 
 应用 SHALL 支持 Trae、Trae CN、Qoder、Qoder CN、OpenClaw、Claude、ChatGPT、WorkBuddy、CodeBuddy、DeepSeek Harness、Kimi、千问办公、GLM / ZCode、MiniMax、豆包工作、NamiWork、Cursor、Cherry Studio 十八种工具，按固定路径表读取各自 Skill 目录。
 
+平台可见性：Windows / macOS 显示全部十八种；Linux 不显示 Kimi、豆包工作、MiniMax（没有官方 Linux 桌面端），其余工具在 Linux 显示。扫描、安装、删除、启动前自检 MUST 与当前平台可见性一致。
+
 每个工具 SHALL 呈现为以下状态之一：
 
 - **已安装**：Skill 存在且版本等于内置版本；
@@ -72,7 +74,19 @@
 - **WHEN** 对应工具的数据目录存在
 - **THEN** DeepSeek Harness 使用 `<home>/.dsh/skills`，Kimi 桌面版使用 `%APPDATA%/kimi-desktop/daimon-share/daimon/skills`，千问办公使用 `<home>/.qwenworkcn/skills`，GLM / ZCode 使用 `<home>/.zcode/skills`，MiniMax 使用 `<home>/.minimax/skills`
 - **AND** 豆包工作使用 `%LOCALAPPDATA%/DoubaoWork/User Data/Default/.doubaowork/agent_mode/workspace/.user_skills`，或 `DOUBAO_SKILLS_DIR` 覆盖
-- **AND** NamiWork 使用 `<home>/.namiwork/engine/.claude/skills`（兼容 `.namwork`），Cursor 使用 `<home>/.cursor/skills`，Cherry Studio 使用 `%APPDATA%/CherryStudio/Data/Skills`
+- **AND** NamiWork 使用 `<home>/.namiwork/engine/.claude/skills`（兼容 `.namwork`），Cursor 使用 `<home>/.cursor/skills`
+- **AND** Cherry Studio 在 Windows 使用 `%APPDATA%/CherryStudio/Data/Skills`，macOS 使用 `~/Library/Application Support/CherryStudio/Data/Skills`，Linux 使用 `$XDG_CONFIG_HOME/CherryStudio/Data/Skills`（默认 `~/.config/CherryStudio/Data/Skills`）
+
+#### Scenario: Linux 不显示无桌面端的工具
+
+- **WHEN** 当前平台为 Linux
+- **THEN** 工具列表不包含 Kimi、豆包工作、MiniMax
+- **AND** 扫描、安装、删除、启动前自检均不处理这三个工具
+
+#### Scenario: Windows / macOS 显示全部工具
+
+- **WHEN** 当前平台为 Windows 或 macOS
+- **THEN** 十八种工具都出现在列表中
 
 ### Requirement: Skill 版本语义
 

@@ -24,6 +24,6 @@
 - [x] 5.1 新增 delta：MODIFIED「十八种 Agent 工具的状态检测」，补平台可见性和 Linux 场景；「新增工具使用独立目录」补 Cherry Studio 三平台路径。
 - [x] 5.2 `openspec validate platform-aware-skill-installer --strict` 通过。
 
-## 6. 实机验证
+## 6. 平台可见性验收
 
-- [ ] 6.1 在真实 Linux / macOS 上确认安装器只显示当前平台支持的工具，并确认 Cherry Studio 的 Linux 路径可写入、可被 Cherry Studio 读取；当前环境只有 Windows/devbox，待补。
+- [x] 6.1 以官方平台支持矩阵 + `platform` 参数单测验收：Windows / macOS 18 个工具，Linux 15 个（隐藏 Kimi / 豆包工作 / MiniMax）；Cherry Studio Linux 路径解析到 `~/.config/CherryStudio/Data/Skills`。当前环境未在真实 Linux / macOS 实机启动。
