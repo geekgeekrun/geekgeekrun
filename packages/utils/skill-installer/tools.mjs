@@ -19,7 +19,8 @@ export const SKILL_TOOL_IDS = Object.freeze([
   'minimax',
   'doubao',
   'namiwork',
-  'cursor'
+  'cursor',
+  'cherry-studio'
 ])
 
 export const SKILL_TOOLS = Object.freeze([
@@ -39,7 +40,8 @@ export const SKILL_TOOLS = Object.freeze([
   { id: 'minimax', label: 'MiniMax', dataDirName: '.minimax' },
   { id: 'doubao', label: '豆包工作', dataDirName: '.doubaowork' },
   { id: 'namiwork', label: 'NamiWork', dataDirName: '.namiwork' },
-  { id: 'cursor', label: 'Cursor', dataDirName: '.cursor' }
+  { id: 'cursor', label: 'Cursor', dataDirName: '.cursor' },
+  { id: 'cherry-studio', label: 'Cherry Studio', dataDirName: 'CherryStudio' }
 ])
 
 /**
@@ -61,6 +63,18 @@ function resolveKimiDesktopPaths(home) {
       : path.join(home, 'Library', 'Application Support')
   const dataDir = path.join(appData, 'kimi-desktop', 'daimon-share', 'daimon')
   return { dataDir, skillDir: path.join(dataDir, 'skills') }
+}
+
+function resolveCherryStudioPaths(home) {
+  const customHome = path.resolve(home) !== path.resolve(os.homedir())
+  const appData =
+    process.platform === 'win32' || customHome
+      ? process.env.APPDATA && !customHome
+        ? process.env.APPDATA
+        : path.join(home, 'AppData', 'Roaming')
+      : path.join(home, 'Library', 'Application Support')
+  const dataDir = path.join(appData, 'CherryStudio', 'Data')
+  return { dataDir, skillDir: path.join(dataDir, 'Skills') }
 }
 
 function resolveDoubaoPaths(home) {
@@ -109,6 +123,7 @@ export function getToolPaths(home, tool) {
   if (tool.id === 'doubao') return resolveDoubaoPaths(home)
   if (tool.id === 'namiwork') return resolveNamiworkPaths(home)
   if (tool.id === 'kimi') return resolveKimiDesktopPaths(home)
+  if (tool.id === 'cherry-studio') return resolveCherryStudioPaths(home)
   const dataDir = path.join(home, tool.dataDirName)
   return {
     dataDir,

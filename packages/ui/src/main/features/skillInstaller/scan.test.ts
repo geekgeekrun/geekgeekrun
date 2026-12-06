@@ -38,9 +38,9 @@ afterEach(() => {
 })
 
 describe('scanSkills', () => {
-  it('空主目录：十七种工具都未安装、Skill 未安装', () => {
+  it('空主目录：十八种工具都未安装、Skill 未安装', () => {
     const result = scanSkills({ home: makeHome() })
-    expect(result.tools).toHaveLength(17)
+    expect(result.tools).toHaveLength(18)
     expect(result.tools.map((tool) => tool.id)).toEqual([
       'trae',
       'trae-cn',
@@ -58,7 +58,8 @@ describe('scanSkills', () => {
       'minimax',
       'doubao',
       'namiwork',
-      'cursor'
+      'cursor',
+      'cherry-studio'
     ])
     for (const tool of result.tools) {
       expect(tool.status).toBe('not-installed')
@@ -190,6 +191,14 @@ describe('scanSkills', () => {
     fs.mkdirSync(path.join(home, '.cursor'), { recursive: true })
     const tool = scanSkills({ home }).tools.find((item) => item.id === 'cursor')!
     expect(tool.skillDir).toBe(path.join(home, '.cursor', 'skills'))
+  })
+
+  it('Cherry Studio 使用 AppData/Roaming/CherryStudio/Data/Skills', () => {
+    const home = makeHome()
+    const tool = scanSkills({ home }).tools.find((item) => item.id === 'cherry-studio')!
+    expect(tool.skillDir).toBe(
+      path.join(home, 'AppData', 'Roaming', 'CherryStudio', 'Data', 'Skills')
+    )
   })
 
   it('豆包工作支持 DOUBAO_SKILLS_DIR 覆盖', () => {

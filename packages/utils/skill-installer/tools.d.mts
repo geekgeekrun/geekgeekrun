@@ -16,6 +16,7 @@ export type SkillToolId =
   | 'doubao'
   | 'namiwork'
   | 'cursor'
+  | 'cherry-studio'
 
 export interface SkillTool {
   id: SkillToolId
