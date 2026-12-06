@@ -14,6 +14,16 @@
 export const UI_ENTRY_ARGS_ENV_KEY = 'GEEKGEEKRUN_UI_ENTRY_ARGS'
 
 /**
+ * 界面应用版本号的环境变量键。
+ *
+ * 守护进程改为以 `ELECTRON_RUN_AS_NODE` 直接运行自己的入口后，进程里没有
+ * `electron.app` 可取版本号；而锁文件、`/healthz` 与 `/api/skills` 的
+ * `appVersion` 都要求与界面一致。因此由界面进程在拉起时写入，守护进程读取，
+ * 缺省才回退到自身包的版本号。
+ */
+export const DAEMON_APP_VERSION_ENV_KEY = 'GEEKGEEKRUN_APP_VERSION'
+
+/**
  * 解析该环境变量。
  *
  * **「打包模式的空」与「没人设置」必须分得开**，所以读不到时抛错而不是返回 `[]`：

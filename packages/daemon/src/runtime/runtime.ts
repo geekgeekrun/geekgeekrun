@@ -7,7 +7,7 @@ import { getRuntimeFolderPath } from '@geekgeekrun/utils/runtime-dir.mjs'
  * P6: Runner 运行时可插拔。
  *
  * 设计原则（design.md D1-D5）：
- * D1 默认值 = 本程序自带 Electron（ELECTRON_RUN_AS_NODE=1），行为与变更前逐字节一致
+ * D1 默认值 = 本程序自带 Electron（任务仍以普通 Electron 进程启动，行为与变更前一致）
  * D2 探测靠跑 --version 自报，不靠文件名猜种类；带超时 + 缓存
  * D3 参数差异由派生方消化，任务代码不含运行时分支
  * D4 原生模块兼容只做如实告知，不做兼容
@@ -32,7 +32,7 @@ export interface RuntimeSpec {
   execPath: string
   /** 传给 execPath 的参数（不含入口脚本） */
   args: string[]
-  /** 需要合并进子进程的环境变量（如 ELECTRON_RUN_AS_NODE=1） */
+  /** 需要合并进子进程的环境变量（由运行时差异决定，默认运行时不需要） */
   env?: Record<string, string>
 }
 
@@ -50,13 +50,18 @@ export interface ProbeResult {
 
 // ─── 默认值 ──────────────────────────────────────────────────────────────
 
-/** 默认运行时 = 本程序自带 Electron，行为与变更前逐字节一致 */
+/**
+ * 默认运行时 = 本程序自带 Electron，行为与变更前逐字节一致。
+ *
+ * 刻意**不**注入 `ELECTRON_RUN_AS_NODE`：只有守护进程自身使用 Node 模式
+ * （由界面拉起时显式设置），任务 worker 仍是普通 Electron 进程。多一个默认 env
+ * 等于给派生路径留了一条隐式 Node 入口，容易在后续改动中被误接通。
+ */
 export function defaultRuntimeSpec(): RuntimeSpec {
   return {
     kind: 'electron',
     execPath: process.argv[0],
-    args: [],
-    env: { ELECTRON_RUN_AS_NODE: '1' }
+    args: []
   }
 }
 

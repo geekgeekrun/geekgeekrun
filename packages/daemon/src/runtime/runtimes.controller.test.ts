@@ -25,7 +25,8 @@ describe('RuntimesController /api/runtimes', () => {
     expect(body.activeKind).toBe('electron')
     expect(body.resolved.kind).toBe('electron')
     expect(body.activeProbe.ok).toBe(true)
-    expect('ELECTRON_RUN_AS_NODE' in body.resolved.env).toBe(true)
+    // 默认运行时不再为任务注入 Node 模式；runAsNode 只属于守护进程自身
+    expect(body.resolved.env ?? {}).not.toHaveProperty('ELECTRON_RUN_AS_NODE')
   })
 
   it('无令牌 → 401', async () => {

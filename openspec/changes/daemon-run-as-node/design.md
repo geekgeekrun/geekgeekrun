@@ -53,7 +53,7 @@ spawn(process.argv[0], [daemonEntry], {
 
 ### D3 环境隔离放在守护进程启动函数的最早期
 
-在 `startSingletonDaemonService()` 进入时立即 `delete process.env.ELECTRON_RUN_AS_NODE`，早于任何子进程派生。它覆盖 CLI、测试与未来所有入口，且变量未设置时是无操作。
+在 `bootstrapDaemonService()` 进入时立即 `delete process.env.ELECTRON_RUN_AS_NODE`，早于任何子进程派生。它覆盖 CLI、`startSingletonDaemonService()` 与直接调用 bootstrap 的测试，且变量未设置时是无操作。实现时从最初设想的 `startSingletonDaemonService()` 下移到 bootstrap——后者才是所有启动路径的共同入口。
 
 - 备选「在每个 spawn 点过滤」：当前有界面请求、任务派生、known-worker 三处，再加未来新增点，靠记性必然会漏。
 - 若将来某个子进程确实需要 Node 语义，由该派生点显式加回，与“只有守护进程用 Node 模式”的边界一致。
@@ -81,6 +81,7 @@ Node 模式把就绪时间压到 1 秒量级，30 秒上限有充足余量；自
 - **[环境隔离遗漏新的派生点]** → 子进程继承 Node 模式后窗口起不来。缓解：在启动函数集中清洗；新增单测断言守护进程派生子进程时不带该变量。
 - **[版本号注入缺失]** → 回退为守护进程包版本，`/api/skills` 的 `appVersion` 降级。缓解：UI 拉起路径固定注入；单测覆盖注入值。
 - **[旧入口长期保留]** → 两条启动路径并存，易混淆。缓解：标注废弃，下个变更删除；默认路径只走 Node 模式。
+- **[热缓存下启动收益不明显]** → devbox 上同一打包产物的热缓存实测：Node 模式 926ms、旧 `--mode=launchDaemon` 844ms，两者接近；11–12s 是原故障现场（冷缓存与安全软件）的数字，未能在 devbox 复现。本变更的确定收益是守护进程不再初始化图形子系统、极端冷启动不再受 Chromium 影响，不能以热缓存对比衡量；若收益不足，回滚只需恢复 spawn 参数。
 
 ## Migration Plan
 

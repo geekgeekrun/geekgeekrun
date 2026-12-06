@@ -32,6 +32,7 @@ import { acquireSingletonLock } from './runtime/singleton.js'
 import { readScheduleCount } from './lifecycle/schedules.js'
 import { sessionOwner } from './shared/task-model.js'
 import { closeDataSource } from './data/data-source.js'
+import { DAEMON_APP_VERSION_ENV_KEY } from '@geekgeekrun/protocol/spawn-contract.mjs'
 
 export { EVENTS_PATH }
 export { getLockFilePath, readLockFile, removeLockFile } from './runtime/lock-file.js'
@@ -50,6 +51,29 @@ function resolveOwnVersion(): string {
   } catch {
     return '0.0.0'
   }
+}
+
+/**
+ * 界面注入的版本号。
+ *
+ * 守护进程以 `ELECTRON_RUN_AS_NODE` 运行时，进程里没有 `electron.app`；而锁文件、
+ * `/healthz` 与 `/api/skills` 的 `appVersion` 仍需与界面一致，所以由拉起方经环境变量
+ * 传入，缺省才回退到守护进程包自身的版本号。
+ */
+function resolveInjectedVersion(): string | undefined {
+  const injected = process.env[DAEMON_APP_VERSION_ENV_KEY]?.trim()
+  return injected ? injected : undefined
+}
+
+/**
+ * 守护进程自身使用 Node 模式时，不能把这个开关留给子进程。
+ *
+ * 界面以 `ELECTRON_RUN_AS_NODE=1` 拉起守护进程，但它派生的界面窗口与 worker 必须
+ * 继续是普通 Electron 进程——否则窗口根本起不来。变量在这里从自身环境移除；
+ * 将来若某个子进程确实需要 Node 语义，由该派生点显式加回。
+ */
+function scrubNodeModeEnv(): void {
+  delete process.env.ELECTRON_RUN_AS_NODE
 }
 
 export interface DaemonServiceHandle {
@@ -92,9 +116,11 @@ export interface BootstrapOptions {
 export async function bootstrapDaemonService(
   options: BootstrapOptions = {}
 ): Promise<DaemonServiceHandle> {
+  // 必须早于任何子进程派生：守护进程自己的 Node 模式不能漏给界面窗口与 worker
+  scrubNodeModeEnv()
   const ctx = new DaemonContext({
     token: randomUUID(),
-    version: options.version ?? resolveOwnVersion()
+    version: options.version ?? resolveInjectedVersion() ?? resolveOwnVersion()
   })
 
   const app: NestExpressApplication = await NestFactory.create(

@@ -43,7 +43,8 @@ describe('runtime 配置回退', () => {
     const spec = resolveRuntimeSync()
     expect(spec.kind).toBe('electron')
     expect(spec.execPath).toBe(process.argv[0])
-    expect(spec.env?.ELECTRON_RUN_AS_NODE).toBe('1')
+    // 只有守护进程自身用 Node 模式；任务 worker 的默认 spec 不带这个开关
+    expect(spec.env).toBeUndefined()
   })
 
   it('1.3.2 空对象 {} → 缺省 kind=electron → 回退默认', () => {
@@ -96,7 +97,7 @@ describe('runtime 正常解析', () => {
     const spec = resolveRuntimeSync()
     expect(spec.kind).toBe('electron')
     expect(spec.execPath).toBe(process.argv[0])
-    expect(spec.env?.ELECTRON_RUN_AS_NODE).toBe('1')
+    expect(spec.env).toBeUndefined()
   })
 
   it('node kind + 有效路径 → **回退 electron**（当前 worker 入口跑不起非 Electron 运行时）', () => {
@@ -221,8 +222,10 @@ describe('3.5 参数等价性——跨 runtime spawn 行为对齐', () => {
     expect(specs.deno.args).toEqual(['run', '--allow-all'])
   })
 
-  it('3.5.4 env 差异：只有 electron 注入 ELECTRON_RUN_AS_NODE', () => {
-    expect(specs.electron.env).toEqual({ ELECTRON_RUN_AS_NODE: '1' })
+  it('3.5.4 env：默认与内建运行时都不注入 Node 模式', () => {
+    // 只有守护进程自身由界面以 ELECTRON_RUN_AS_NODE=1 拉起；任务派生路径
+    // 不再保留任何隐式的 Node 模式开关。
+    expect(specs.electron.env).toBeUndefined()
     expect(specs.node.env).toBeUndefined()
     expect(specs.bun.env).toBeUndefined()
     expect(specs.deno.env).toBeUndefined()
@@ -231,8 +234,7 @@ describe('3.5 参数等价性——跨 runtime spawn 行为对齐', () => {
 
   it('3.5.5 实际 spawn：electron spec 和 node spec 的子进程 argv 布局一致', async () => {
     // 测试环境没有 electron.exe——defaultRuntimeSpec() 在 vitest 里 execPath=node.exe
-    // electron spec args=[], node spec args=[]，args 前缀相同。
-    // env 不同（ELECTRON_RUN_AS_NODE 有无）但不影响 argv 布局。
+    // electron spec args=[], node spec args=[]，args 前缀相同，env 都不注入额外变量。
     const entryScript = path.join(tmpDir, 'echo-entry.mjs')
     // 让子进程直接把完整 argv 打印出来，父进程从 argv 里定位 entry 再 slice
     fs.writeFileSync(

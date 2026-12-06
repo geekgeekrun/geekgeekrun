@@ -3,8 +3,11 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import net from 'node:net'
+import { spawn } from 'node:child_process'
+import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { WebSocket } from 'ws'
+import { DAEMON_APP_VERSION_ENV_KEY } from '@geekgeekrun/protocol/spawn-contract.mjs'
 import { bootstrapDaemonService, type DaemonServiceHandle } from './index.js'
 import { readLockFile } from './runtime/lock-file.js'
 import * as state from './shared/state.js'
@@ -24,6 +27,17 @@ async function boot(): Promise<DaemonServiceHandle> {
   tempDirs.push(dir)
   const handle = await bootstrapDaemonService({
     version: '0.0.0-test',
+    lockFilePath: path.join(dir, 'run', 'daemon.lock')
+  })
+  started.push(handle)
+  return handle
+}
+
+/** 不显式传 version——用来验证环境变量注入与包版本回退 */
+async function bootWithoutVersion(): Promise<DaemonServiceHandle> {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ggr-daemon-env-'))
+  tempDirs.push(dir)
+  const handle = await bootstrapDaemonService({
     lockFilePath: path.join(dir, 'run', 'daemon.lock')
   })
   started.push(handle)
@@ -526,5 +540,74 @@ describe('退出原因上报端点', () => {
   it('上报同样要过令牌校验', async () => {
     const { handle } = await bootWithKnownWorkers(new Set(['t1']))
     expect((await post(handle, 't1', { code: 'X' }, false)).status).toBe(401)
+  })
+})
+
+describe('Node 模式环境隔离与版本注入', () => {
+  it('启动时清除 ELECTRON_RUN_AS_NODE，子进程继承不到', async () => {
+    const previous = process.env.ELECTRON_RUN_AS_NODE
+    process.env.ELECTRON_RUN_AS_NODE = '1'
+    try {
+      await bootWithoutVersion()
+      // 守护进程自身已经不需要这个开关
+      expect(process.env.ELECTRON_RUN_AS_NODE).toBeUndefined()
+
+      // 派生点都是 `{ ...process.env }`；用真实子进程验证继承结果
+      const inherited = await new Promise<string>((resolve, reject) => {
+        const child = spawn(
+          process.execPath,
+          ['-e', 'process.stdout.write(process.env.ELECTRON_RUN_AS_NODE ?? "unset")'],
+          { env: { ...process.env } }
+        )
+        let output = ''
+        child.stdout.on('data', (chunk: Buffer) => {
+          output += chunk.toString()
+        })
+        child.once('error', reject)
+        child.once('close', () => resolve(output))
+      })
+      expect(inherited).toBe('unset')
+    } finally {
+      if (previous === undefined) {
+        delete process.env.ELECTRON_RUN_AS_NODE
+      } else {
+        process.env.ELECTRON_RUN_AS_NODE = previous
+      }
+    }
+  })
+
+  it('注入 GEEKGEEKRUN_APP_VERSION 时锁文件与 /healthz 使用界面版本', async () => {
+    const previous = process.env[DAEMON_APP_VERSION_ENV_KEY]
+    process.env[DAEMON_APP_VERSION_ENV_KEY] = '9.8.7-injected'
+    try {
+      const handle = await bootWithoutVersion()
+      expect(readLockFile(handle.lockFilePath)!.version).toBe('9.8.7-injected')
+
+      const res = await fetch(`http://127.0.0.1:${handle.port}/healthz`)
+      expect(res.status).toBe(200)
+      expect(((await res.json()) as { version: string }).version).toBe('9.8.7-injected')
+    } finally {
+      if (previous === undefined) {
+        delete process.env[DAEMON_APP_VERSION_ENV_KEY]
+      } else {
+        process.env[DAEMON_APP_VERSION_ENV_KEY] = previous
+      }
+    }
+  })
+
+  it('未注入时回退到守护进程包自身的版本号', async () => {
+    const previous = process.env[DAEMON_APP_VERSION_ENV_KEY]
+    delete process.env[DAEMON_APP_VERSION_ENV_KEY]
+    try {
+      const handle = await bootWithoutVersion()
+      const pkgVersion = (
+        createRequire(import.meta.url)('../package.json') as { version: string }
+      ).version
+      expect(readLockFile(handle.lockFilePath)!.version).toBe(pkgVersion)
+    } finally {
+      if (previous !== undefined) {
+        process.env[DAEMON_APP_VERSION_ENV_KEY] = previous
+      }
+    }
   })
 })

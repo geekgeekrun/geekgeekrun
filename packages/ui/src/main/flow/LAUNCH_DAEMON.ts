@@ -1,5 +1,10 @@
 /**
- * 守护进程主入口（被 Electron 主进程以 `--mode=launchDaemon` 拉起）。
+ * 守护进程的旧 Electron 入口（以 `--mode=launchDaemon` 拉起）。
+ *
+ * **默认路径已不再使用**：界面现在以 `ELECTRON_RUN_AS_NODE=1` 直接运行守护进程
+ * 包的 CLI 入口，见 `launch-daemon.ts` 的 `resolveDaemonEntryScript()`。本入口保留
+ * 一个版本，仅用于人工回滚与排障——它仍能正常启动守护进程，只是要多付一次完整
+ * Electron 主进程的启动成本。
  *
  * P8 后：不再需要 import `@geekgeekrun/pm/daemon.js`——守护进程自身就是完整的
  * HTTP + WebSocket 服务端。启动逻辑简化为调 `startSingletonDaemonService()`，

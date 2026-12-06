@@ -1,11 +1,15 @@
 import { spawn } from 'child_process'
 import fs from 'node:fs'
 import path from 'node:path'
+import { app } from 'electron'
 import { getRuntimeFolderPath } from '@geekgeekrun/utils/runtime-dir.mjs'
 import { connectToDaemon } from './connect-to-daemon'
 import { getReLaunchEntryArgs } from '../../utils/relaunch-args'
 import { readDaemonEndpoint } from '../../features/daemon-endpoint'
-import { UI_ENTRY_ARGS_ENV_KEY } from '@geekgeekrun/protocol/spawn-contract.mjs'
+import {
+  DAEMON_APP_VERSION_ENV_KEY,
+  UI_ENTRY_ARGS_ENV_KEY
+} from '@geekgeekrun/protocol/spawn-contract.mjs'
 
 /**
  * 轮询 /healthz 直到守护进程就绪，或超时。
@@ -49,6 +53,25 @@ async function waitForDaemonReady(timeoutMs = 30_000): Promise<void> {
 /** 守护进程锁文件路径（与 daemon 侧 getLockFilePath 同一约定） */
 function getLockFilePath(): string {
   return path.join(getRuntimeFolderPath(), 'run', 'daemon.lock')
+}
+
+/**
+ * 守护进程入口脚本。
+ *
+ * 守护进程以 `ELECTRON_RUN_AS_NODE` 启动时，可执行文件之后必须给出要运行的脚本。
+ * 开发模式下 `app.getAppPath()` 是 `packages/ui`，`node_modules` 里是 pnpm 软链；
+ * 打包模式下是 `resources/app.asar`，入口在包内同名位置。两种布局落在同一个相对
+ * 路径，因此不用 `require.resolve`——那还需要处理 CJS 产物与 ESM 源码之间的差异。
+ */
+export function resolveDaemonEntryScript(): string {
+  return path.join(
+    app.getAppPath(),
+    'node_modules',
+    '@geekgeekrun',
+    'daemon',
+    'dist',
+    'index.js'
+  )
 }
 
 /** 本地回环探活；超过这个时间还没回应，就按「不在了」处理 */
@@ -117,12 +140,20 @@ export async function launchDaemon() {
     console.log('启动守护进程...')
     daemonProcess = spawn(
       process.argv[0],
-      [...getReLaunchEntryArgs(), `--mode=launchDaemon`],
+      [resolveDaemonEntryScript()],
       {
         stdio: ['ignore', 'pipe', 'pipe'],
         detached: true,
         env: {
           ...process.env,
+          // 只有守护进程用 Node 模式：它不创建窗口、不依赖任何 Electron API，
+          // 启动路径因此不含图形子系统初始化；原故障现场的 11–12s 冷启动不会再被
+          // Chromium 启动放大（devbox 热缓存下新旧路径都 <1s）。
+          // 守护进程会在启动后立刻把这个变量从自身环境删除，避免界面子进程与
+          // worker 继承后一起退化成 Node。
+          ELECTRON_RUN_AS_NODE: '1',
+          // 守护进程进程里没有 electron.app，版本号由界面注入；缺省才回退包版本。
+          [DAEMON_APP_VERSION_ENV_KEY]: app.getVersion(),
           // 守护进程派生 UI 子进程时要用同一套入口参数，但它不能 import electron
           // 的 `app`（纯 Node 环境会崩），所以这里算好传过去。
           // **打包模式也要写**（值为 `[]`）——让守护进程能把「打包模式本就不需要

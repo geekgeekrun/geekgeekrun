@@ -12,7 +12,23 @@
  * 「两侧各自都有测试、中间那根线没人测」就是这个形状。
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { UI_ENTRY_ARGS_ENV_KEY } from '@geekgeekrun/protocol/spawn-contract.mjs'
+import path from 'node:path'
+import {
+  DAEMON_APP_VERSION_ENV_KEY,
+  UI_ENTRY_ARGS_ENV_KEY
+} from '@geekgeekrun/protocol/spawn-contract.mjs'
+
+/** 可变的 app 替身：开发模式与打包模式只差 app.getAppPath() 的返回值 */
+const electronApp = vi.hoisted(() => ({
+  appPath: '/abs/app/root',
+  version: '9.9.9'
+}))
+vi.mock('electron', () => ({
+  app: {
+    getAppPath: () => electronApp.appPath,
+    getVersion: () => electronApp.version
+  }
+}))
 
 const spawn = vi.hoisted(() => vi.fn())
 vi.mock('child_process', () => ({ spawn }))
@@ -46,6 +62,8 @@ function spawnedEnv(): Record<string, string> {
 
 beforeEach(async () => {
   vi.resetModules()
+  electronApp.appPath = '/abs/app/root'
+  electronApp.version = '9.9.9'
   spawn.mockReset()
   connectToDaemon.mockReset()
   getReLaunchEntryArgs.mockReset()
@@ -82,12 +100,40 @@ describe('launchDaemon 传给守护进程的入口参数', () => {
     expect(spawnedEnv()[UI_ENTRY_ARGS_ENV_KEY]).toBe('[]')
   })
 
-  it('守护进程自身的 argv 仍按原样带上入口参数与 --mode', async () => {
-    getReLaunchEntryArgs.mockReturnValue(['/abs/app/root'])
+  it('以 Node 模式直接运行守护进程包自己的入口', async () => {
+    await mod.launchDaemon()
+
+    expect(spawn.mock.calls[0][0]).toBe(process.argv[0])
+    expect(spawn.mock.calls[0][1]).toEqual([mod.resolveDaemonEntryScript()])
+    expect(spawnedEnv().ELECTRON_RUN_AS_NODE).toBe('1')
+    expect(spawnedEnv()[DAEMON_APP_VERSION_ENV_KEY]).toBe('9.9.9')
+  })
+
+  it('开发模式：入口在 app 根目录的 node_modules 软链下', async () => {
+    electronApp.appPath = '/abs/app/root'
 
     await mod.launchDaemon()
 
-    expect(spawn.mock.calls[0][1]).toEqual(['/abs/app/root', '--mode=launchDaemon'])
+    expect(spawn.mock.calls[0][1]).toEqual([
+      path.join('/abs/app/root', 'node_modules', '@geekgeekrun', 'daemon', 'dist', 'index.js')
+    ])
+  })
+
+  it('打包模式：入口在 app.asar 包内', async () => {
+    electronApp.appPath = '/abs/resources/app.asar'
+
+    await mod.launchDaemon()
+
+    expect(spawn.mock.calls[0][1]).toEqual([
+      path.join(
+        '/abs/resources/app.asar',
+        'node_modules',
+        '@geekgeekrun',
+        'daemon',
+        'dist',
+        'index.js'
+      )
+    ])
   })
 })
 

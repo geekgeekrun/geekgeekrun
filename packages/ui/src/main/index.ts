@@ -80,6 +80,8 @@ installUnexpectedQuitGuard(app)
       break
     }
     case 'launchDaemon': {
+      // 旧入口：默认启动路径已改为 ELECTRON_RUN_AS_NODE + 守护进程包 CLI 入口。
+      // 保留一个版本用于回滚与排障，不要在新代码里依赖它。
       await import('./flow/LAUNCH_DAEMON')
       break
     }
