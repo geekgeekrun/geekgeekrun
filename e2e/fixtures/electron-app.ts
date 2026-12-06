@@ -398,6 +398,35 @@ function listWindowsProcesses(): WinProc[] {
 }
 
 /**
+ * 读取指定进程的命令行（跨平台；读不到返回 null）。
+ *
+ * 用来断言守护进程的启动方式：Node 模式下命令行是「应用 exe + 守护进程入口脚本」，
+ * 旧 Electron 模式下带 `--mode=launchDaemon`。Windows 复用上面的 CIM 枚举；
+ * Linux 读 `/proc/<pid>/cmdline`；macOS 走 `ps`。
+ */
+export function readProcessCommandLine(pid: number): string | null {
+  if (!Number.isInteger(pid) || pid <= 0) return null
+  if (process.platform === 'win32') {
+    return listWindowsProcesses().find((p) => p.pid === pid)?.commandLine ?? null
+  }
+  try {
+    return fs
+      .readFileSync(`/proc/${pid}/cmdline`, 'utf8')
+      .replace(/\0/g, ' ')
+      .trim()
+  } catch {
+    try {
+      const result = spawnSync('ps', ['-p', String(pid), '-o', 'command='], {
+        encoding: 'utf8'
+      })
+      return result.status === 0 ? (result.stdout ?? '').trim() : null
+    } catch {
+      return null
+    }
+  }
+}
+
+/**
  * 跨平台：拿到「挂在这个 runtimeDir 上的所有 pid」。
  * 命中条件（任一）：
  *   1) 进程 command line 包含 runtimeDir 路径

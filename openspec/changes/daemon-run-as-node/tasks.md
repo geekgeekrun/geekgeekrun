@@ -31,7 +31,8 @@
   - 验证：目标 5 个文件 67 条通过；随后全量 `pnpm test:coverage` 253 个文件通过，行覆盖率 86.01%（门槛 80%）。
 - [x] 3.2 打包 E2E：应用启动后守护进程在 Node 模式下就绪、设置主窗口可用；验证 `build:unpack` 后以 `-g "<用例名>"` 精确运行对应用例
   - 验证：`smoke.spec.ts -g "主窗口出现并渲染引导页"` 通过（9.6s）。
-  - 补充：同一打包产物上用隔离运行时目录实测，daemon 进程命令行指向 `app.asar\node_modules\@geekgeekrun\daemon\dist\index.js`，确认是 Node 模式。
+  - 补充：新增用例「守护进程以 ELECTRON_RUN_AS_NODE 模式启动，命令行指向守护进程包入口」（2.7s 通过）——从 daemon.lock 取 pid、读取进程命令行，断言入口为 `node_modules/@geekgeekrun/daemon/dist/index.js`、不含 `--mode=launchDaemon`，并断言锁文件版本等于 `app.getVersion()`。
+  - 负向依据：旧路径的命令行已在手工探针中实测为 `geekgeekrun.exe --mode=launchDaemon`，不含 daemon 入口，上述断言在其存在时必然红。
 - [x] 3.3 打包 E2E：界面子进程（消息框或独立助手窗口）仍以普通 Electron 打开，证明 `ELECTRON_RUN_AS_NODE` 未被继承；验证对应目标用例
   - 验证：`standalone-assistant.spec.ts -g "6.4 daemon 拉起独立 messageBox"` 通过（3.5s）。
 - [x] 3.4 打包 E2E：worker 派生与空转退出行为不变；验证 `e2e/daemon-lifecycle.spec.ts` 中目标用例（不跑全量）
