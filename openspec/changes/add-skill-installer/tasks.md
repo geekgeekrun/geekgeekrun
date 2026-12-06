@@ -134,6 +134,7 @@
 - [x] 18.3 重新生成 `bundled-content.mjs`；版本仍保持 1.0.0（由维护者手动升版）。
 - [x] 18.4 验证：`bundled-content.mjs` 与 `skills/` 一致；skill-installer 单测 9 条通过；`openspec validate add-skill-installer --strict` 与 `skill-installation` spec 校验通过。
 - [x] 18.5 排除词否定识别：名称/描述不能写朴素的 `^(?!.*(外包|驻场))`，改为与 `exclude-keyword-regexp.mjs` 同款的否定感知模板；补模板、Node 自测命令与「非外包」OpenSpec 场景。
+- [x] 18.6 能力边界与公司名规则：正则无法表达的行业/规模/性质/大厂/技术栈语义等条件先告知会被丢弃并询问是否接受；具体技术栈关键词可以写入正则但不能判断是否为主要技术栈；`expectCompanies` 始终留空，`blockCompanyNameRegExpStr` 仅用户点名具体公司时填；补「优先城市 / 类似职位」只能近似表达的示例与 OpenSpec 场景。
 
 ## 19. 合并 launch 到 geekgeekrun Skill
 

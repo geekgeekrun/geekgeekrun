@@ -279,6 +279,9 @@ Skill SHALL 说明 `jobFilterUseResume` 仅在 `jobFilterMatchType: "ai"` 时生
 - SHALL 说明 `jobFilterMatchType: "regex"`、`expectJobNameRegExpStr` / `expectJobTypeRegExpStr` / `expectJobDescRegExpStr`、`jobDetailRegExpMatchLogic`、`expectCompanies`、`blockCompanyNameRegExpStr`、`expectCityList`、`expectWorkExpList`、薪资字段与 `markAsNotActiveSelectedTimeRange` 的取值和判定口径。
 - SHALL 说明正则判定口径：命中才通过、应用固定加 `im` 标志、空字符串不限制、排除使用负向先行断言、非法正则在「全部命中」模式下会被静默放行。
 - SHALL 说明排除词的否定说法（非外包 / 不是外包 / 不接受外包 / 无需驻场 / 外包勿扰）不能按朴素的 `^(?!.*(外包|驻场))` 处理；直接写 `boss.json` 时必须使用识别否定的模板，经 `configure_filters` 时由生成器自动升级。
+- 当最终走字符串/正则（没有大模型，或路径 A 选择 regex）时，SHALL 先对齐能力边界：列出正则无法表达的条件（行业、公司规模/性质、融资阶段、大厂/独角兽、团队氛围、业务方向语义、技术栈语义等），明确告知这些条件会被丢弃并询问用户是否接受；用户不接受时 SHALL 建议改用 AI 匹配或到界面填写。
+- SHALL 区分技术栈关键词与技术栈语义：具体技术词（React / Vue / Go / Java 等）可以写入名称/描述正则，但无法判断是否为主要技术栈；「主要使用」「只是提及」「与我的简历匹配」等语义条件正则无法表达，应告知会被丢弃或建议 AI 匹配。
+- `expectCompanies`（公司白名单）MUST 始终为 `[]`；`blockCompanyNameRegExpStr`（公司黑名单）默认留空，只有用户点名具体公司时才写入，MUST NOT 从「外包/驻场」或行业/规模描述反推公司名。
 - SHALL 要求写入前校验每个非空正则可被 JS 编译；写入前先读完整 `boss.json`；MCP 的 `get_config` 不含正文且 `update_config` 整份覆盖，拿不到全文 MUST NOT 盲写。
 - SHALL 要求写入后重新调用 `get_startup_state` 验证 `filters.configured` 与 `matchType`。
 
@@ -287,6 +290,13 @@ Skill SHALL 说明 `jobFilterUseResume` 仅在 `jobFilterMatchType: "ai"` 时生
 - **WHEN** 用户给出职位名称/描述条件，且应用的 `llmConfigured` 为 `false`
 - **THEN** Skill 指导 Agent 直接写 `boss.json` 的 regex 字段，而不是要求用户去界面填写
 - **AND** 写入前校验正则合法，写入后确认 `filters.configured === true` 且 `matchType === "regex"`
+
+#### Scenario: 条件只能近似表达
+
+- **WHEN** 用户说「优先成都，西安/重庆/贵阳也可以；财务/会计/财会/出纳/审计等类似职位；总包 10w 以上；5-10 年；排除外包/驻场」，且没有大模型
+- **THEN** Skill 告知「优先成都」的优先级不表达、「等等类似职位」只能按列出关键词字面匹配，并询问是否接受
+- **AND** 用户接受后只写入城市集合、经验、薪资与名称/描述正则
+- **AND** `expectCompanies` 保持 `[]`，`blockCompanyNameRegExpStr` 保持空（用户没有点名具体公司）
 
 #### Scenario: 排除外包但描述写「非外包」
 
