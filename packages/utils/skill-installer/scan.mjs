@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { BUNDLED_SKILLS, BUNDLED_SKILL_VERSION } from './bundled.mjs'
-import { findSkillTool, getToolPaths, resolveSkillHome, SKILL_TOOLS } from './tools.mjs'
+import { findSkillTool, getSupportedSkillTools, getToolPaths, resolveSkillHome } from './tools.mjs'
 import { compareVersions, readSkillManaged, readSkillVersion } from './version.mjs'
 
 function readSkillFile(skillDir, name) {
@@ -53,8 +53,9 @@ function resolveInstalledVersion(skills) {
 
 export function scanSkills(options = {}) {
   const home = options.home ?? resolveSkillHome()
-  const tools = SKILL_TOOLS.map((tool) => {
-    const paths = getToolPaths(home, tool)
+  const platform = options.platform ?? process.platform
+  const tools = getSupportedSkillTools(platform).map((tool) => {
+    const paths = getToolPaths(home, tool, platform)
     const skills = BUNDLED_SKILLS.map((skill) => readSkillFile(paths.skillDir, skill.name))
     return {
       id: tool.id,
@@ -70,9 +71,9 @@ export function scanSkills(options = {}) {
   return { bundledVersion: BUNDLED_SKILL_VERSION, tools }
 }
 
-export function scanTool(home, id) {
+export function scanTool(home, id, platform = process.platform) {
   const tool = findSkillTool(id)
-  const paths = getToolPaths(home, tool)
+  const paths = getToolPaths(home, tool, platform)
   const skills = BUNDLED_SKILLS.map((skill) => readSkillFile(paths.skillDir, skill.name))
   return {
     id: tool.id,

@@ -1,4 +1,4 @@
-import type { SkillToolId } from './tools.mjs'
+import type { SkillPlatform, SkillToolId } from './tools.mjs'
 
 export type SkillToolStatus =
   | 'installed'
@@ -33,7 +33,12 @@ export interface SkillScanResult {
 
 export interface ScanOptions {
   home?: string
+  platform?: SkillPlatform
 }
 
 export function scanSkills(options?: ScanOptions): SkillScanResult
-export function scanTool(home: string, id: SkillToolId): ToolSkillState
+export function scanTool(
+  home: string,
+  id: SkillToolId,
+  platform?: SkillPlatform
+): ToolSkillState

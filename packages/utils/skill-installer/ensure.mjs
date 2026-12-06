@@ -15,7 +15,7 @@ export const SKILL_RELEASE_PAGE_URL =
 export async function ensureSkills(options = {}) {
   const home = options.home ?? resolveSkillHome()
   const downgradeToolIds = options.downgradeToolIds ?? []
-  const scan = scanSkills({ home })
+  const scan = scanSkills({ home, platform: options.platform })
   const results = []
 
   for (const tool of scan.tools) {
@@ -41,6 +41,7 @@ export async function ensureSkills(options = {}) {
       try {
         const [installed] = await installSkills([tool.id], {
           home,
+          platform: options.platform,
           delayMs: 0,
           allowDowngradeIds: [tool.id]
         })
@@ -68,7 +69,11 @@ export async function ensureSkills(options = {}) {
     }
 
     try {
-      const [installed] = await installSkills([tool.id], { home, delayMs: 0 })
+      const [installed] = await installSkills([tool.id], {
+        home,
+        platform: options.platform,
+        delayMs: 0
+      })
       if (installed?.status === 'success') {
         results.push({
           ...base,

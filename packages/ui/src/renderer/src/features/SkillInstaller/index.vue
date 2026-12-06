@@ -456,6 +456,8 @@ watch(
     width: 100%;
     border-collapse: collapse;
     font-size: 13px;
+    /* 让 sticky 表头与表体处于同一个 stacking context，表头的 z-index 才能压住行内复选框 */
+    isolation: isolate;
     th,
     td {
       padding: 8px 10px;
@@ -468,7 +470,7 @@ watch(
       font-size: 12px;
       position: sticky;
       top: 0;
-      z-index: 1;
+      z-index: 2;
       background: #fff;
     }
     .col-check {

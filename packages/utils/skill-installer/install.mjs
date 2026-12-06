@@ -3,7 +3,13 @@ import path from 'node:path'
 import { BUNDLED_SKILLS, BUNDLED_SKILL_VERSION } from './bundled.mjs'
 import { scanTool } from './scan.mjs'
 import { withManagedMarker } from './skill-content.mjs'
-import { findSkillTool, getToolPaths, isSkillToolId, resolveSkillHome } from './tools.mjs'
+import {
+  findSkillTool,
+  getToolPaths,
+  isSkillToolId,
+  isToolSupportedOnPlatform,
+  resolveSkillHome
+} from './tools.mjs'
 
 let cancelRequested = false
 
@@ -99,12 +105,19 @@ function toErrorMessage(err) {
  */
 export async function installSkills(toolIds, options = {}) {
   const home = options.home ?? resolveSkillHome()
+  const platform = options.platform ?? process.platform
   const delayMs = options.delayMs ?? 0
   const forceToolIds = options.forceToolIds ?? []
   const allowDowngradeIds = options.allowDowngradeIds ?? []
   cancelRequested = false
 
-  const ids = Array.from(new Set(toolIds.filter(isSkillToolId)))
+  const ids = Array.from(
+    new Set(
+      toolIds
+        .filter(isSkillToolId)
+        .filter((id) => isToolSupportedOnPlatform(findSkillTool(id), platform))
+    )
+  )
   const results = []
 
   for (let index = 0; index < ids.length; index += 1) {
@@ -113,7 +126,7 @@ export async function installSkills(toolIds, options = {}) {
     }
     const toolId = ids[index]
     const tool = findSkillTool(toolId)
-    const state = scanTool(home, toolId)
+    const state = scanTool(home, toolId, platform)
     const action = resolveAction(
       state.status,
       forceToolIds.includes(toolId),
@@ -130,7 +143,7 @@ export async function installSkills(toolIds, options = {}) {
 
     try {
       if (action !== 'noop') {
-        const paths = getToolPaths(home, tool)
+        const paths = getToolPaths(home, tool, platform)
         // 先合并配置：配置损坏时在写 Skill 之前失败，不留半装状态
         if (paths.configPath) {
           mergeTraeSkillConfig(
@@ -179,10 +192,17 @@ export async function installSkills(toolIds, options = {}) {
 
 export async function deleteSkills(toolIds, options = {}) {
   const home = options.home ?? resolveSkillHome()
+  const platform = options.platform ?? process.platform
   const delayMs = options.delayMs ?? 0
   cancelRequested = false
 
-  const ids = Array.from(new Set(toolIds.filter(isSkillToolId)))
+  const ids = Array.from(
+    new Set(
+      toolIds
+        .filter(isSkillToolId)
+        .filter((id) => isToolSupportedOnPlatform(findSkillTool(id), platform))
+    )
+  )
   const results = []
 
   for (let index = 0; index < ids.length; index += 1) {
@@ -192,7 +212,7 @@ export async function deleteSkills(toolIds, options = {}) {
     const toolId = ids[index]
     const tool = findSkillTool(toolId)
     try {
-      const paths = getToolPaths(home, tool)
+      const paths = getToolPaths(home, tool, platform)
       // 先改配置：配置损坏时直接失败，Skill 目录保持不动
       if (paths.configPath) {
         removeTraeSkillConfig(
