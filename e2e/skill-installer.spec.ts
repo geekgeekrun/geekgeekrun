@@ -205,6 +205,28 @@ test.describe('Skill 安装管理', () => {
     expect(readVersion(skillHome, '.claude', 'geekgeekrun')).toBe('1.0.0')
   })
 
+  test('滚动后表头复选框仍在表体之上', async () => {
+    await openDialog()
+    const wrap = dialog().locator('.skill-table-wrap')
+    await wrap.evaluate((el) => {
+      el.scrollTop = 160
+    })
+    await expect.poll(() => wrap.evaluate((el) => el.scrollTop)).toBeGreaterThan(100)
+
+    const headerCheckbox = dialog().locator('thead .col-check')
+    const box = await headerCheckbox.boundingBox()
+    expect(box).not.toBeNull()
+
+    const topmost = await win.evaluate(
+      ({ x, y }) => {
+        const el = document.elementFromPoint(x, y)
+        return el?.closest('thead') ? 'thead' : el?.closest('tbody') ? 'tbody' : 'other'
+      },
+      { x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 }
+    )
+    expect(topmost).toBe('thead')
+  })
+
   test('批量安装/重装/升级', async () => {
     await openDialog()
 

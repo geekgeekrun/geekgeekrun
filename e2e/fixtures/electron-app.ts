@@ -10,6 +10,10 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import {
+  resolveTestChromiumPath,
+  seedLastUsedBrowserRecord
+} from './browser-runtime'
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url))
 const repoRoot = path.resolve(currentDir, '..', '..')
@@ -680,6 +684,13 @@ type Fixtures = {
 export const test = base.extend<Fixtures>({
   runtimeDir: async ({}, use) => {
     const runtimeDir = createIsolatedRuntimeDir()
+    // 有 Playwright Chromium 时种子化 last-used-browser-record：
+    // 让主窗口的 pre-enter 阶段不因「本机没装 Chrome」而弹浏览器助手，
+    // 否则所有走 fixture 的用例在无系统浏览器的机器上都会卡在启动页。
+    const chromiumPath = resolveTestChromiumPath()
+    if (chromiumPath) {
+      seedLastUsedBrowserRecord(runtimeDir, chromiumPath)
+    }
     await use(runtimeDir)
     try {
       fs.rmSync(runtimeDir, { recursive: true, force: true })

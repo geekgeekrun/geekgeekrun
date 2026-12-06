@@ -26,7 +26,8 @@ export const SKILL_TOOL_IDS = [
   'minimax',
   'doubao',
   'namiwork',
-  'cursor'
+  'cursor',
+  'cherry-studio'
 ] as const
 
 export type SkillToolId = (typeof SKILL_TOOL_IDS)[number]

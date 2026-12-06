@@ -142,7 +142,8 @@ installUnexpectedQuitGuard(app)
     }
     default: {
       globalThis.GEEKGEEKRUN_PROCESS_ROLE = 'ui'
-      await launchDaemon()
+      // 窗口先出：守护进程由 openSettingWindow 在窗口创建后后台拉起，
+      // 真实启动状态由渲染层的 BootstrapSplash 呈现。
       const { openSettingWindow } = await import('./flow/OPEN_SETTING_WINDOW/index')
       openSettingWindow()
       break

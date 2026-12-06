@@ -40,7 +40,9 @@ describe('resolveMockPackageDirFrom', () => {
   })
 
   it('开发环境优先从工作目录找 mock-boss-site', () => {
-    const cwd = path.join('D:', 'repo')
+    // `D:` 只在 Windows 上代表盘符；Linux 上 `path.resolve(cwd, ...)` 与
+    // `path.join(cwd, ...)` 会得出不同结果，必须用平台对应的绝对路径。
+    const cwd = process.platform === 'win32' ? path.join('D:', 'repo') : path.resolve('/repo')
     const mockDir = path.join(cwd, 'packages', 'mock-boss-site')
     expect(
       resolveMockPackageDirFrom({

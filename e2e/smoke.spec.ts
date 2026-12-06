@@ -24,6 +24,8 @@ test.describe('应用启动冒烟', () => {
 
     // 引导启动页文案可见（BootstrapSplash），代表渲染完成
     await expect(mainWindow.getByText('愿你薪想事成')).toBeVisible()
+    // 启动状态页会等守护进程真实就绪后再进入主界面
+    await mainWindow.waitForURL(/#\/main-layout/, { timeout: 30_000 })
 
     // 主窗口在主进程侧确实创建且可见。
     // 窗口以 show:false 创建、在 ready-to-show 时才 show，故用 poll 等待其变为可见。

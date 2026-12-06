@@ -38,9 +38,9 @@ afterEach(() => {
 })
 
 describe('scanSkills', () => {
-  it('空主目录：十七种工具都未安装、Skill 未安装', () => {
+  it('空主目录：十八种工具都未安装、Skill 未安装', () => {
     const result = scanSkills({ home: makeHome() })
-    expect(result.tools).toHaveLength(17)
+    expect(result.tools).toHaveLength(18)
     expect(result.tools.map((tool) => tool.id)).toEqual([
       'trae',
       'trae-cn',
@@ -58,7 +58,8 @@ describe('scanSkills', () => {
       'minimax',
       'doubao',
       'namiwork',
-      'cursor'
+      'cursor',
+      'cherry-studio'
     ])
     for (const tool of result.tools) {
       expect(tool.status).toBe('not-installed')
@@ -66,6 +67,22 @@ describe('scanSkills', () => {
       expect(tool.skillDirExists).toBe(false)
       expect(tool.installedVersion).toBeNull()
     }
+  })
+
+  it('Windows / macOS 显示全部十八种工具', () => {
+    for (const platform of ['win32', 'darwin'] as const) {
+      const result = scanSkills({ home: makeHome(), platform })
+      expect(result.tools).toHaveLength(18)
+    }
+  })
+
+  it('Linux 隐藏 Kimi / 豆包工作 / MiniMax', () => {
+    const result = scanSkills({ home: makeHome(), platform: 'linux' })
+    expect(result.tools).toHaveLength(15)
+    const ids = result.tools.map((tool) => tool.id)
+    expect(ids).not.toContain('kimi')
+    expect(ids).not.toContain('doubao')
+    expect(ids).not.toContain('minimax')
   })
 
   it('内置 Skill 是当前版本 → installed', () => {
@@ -190,6 +207,24 @@ describe('scanSkills', () => {
     fs.mkdirSync(path.join(home, '.cursor'), { recursive: true })
     const tool = scanSkills({ home }).tools.find((item) => item.id === 'cursor')!
     expect(tool.skillDir).toBe(path.join(home, '.cursor', 'skills'))
+  })
+
+  it('Cherry Studio 使用 AppData/Roaming/CherryStudio/Data/Skills', () => {
+    const home = makeHome()
+    const tool = scanSkills({ home }).tools.find((item) => item.id === 'cherry-studio')!
+    expect(tool.skillDir).toBe(
+      path.join(home, 'AppData', 'Roaming', 'CherryStudio', 'Data', 'Skills')
+    )
+  })
+
+  it('Cherry Studio 在 Linux 使用 ~/.config/CherryStudio/Data/Skills', () => {
+    const home = makeHome()
+    const tool = scanSkills({ home, platform: 'linux' }).tools.find(
+      (item) => item.id === 'cherry-studio'
+    )!
+    expect(tool.skillDir).toBe(
+      path.join(home, '.config', 'CherryStudio', 'Data', 'Skills')
+    )
   })
 
   it('豆包工作支持 DOUBAO_SKILLS_DIR 覆盖', () => {

@@ -1,4 +1,4 @@
-import type { SkillToolId } from './tools.mjs'
+import type { SkillPlatform, SkillToolId } from './tools.mjs'
 
 export type SkillInstallAction = 'install' | 'upgrade' | 'noop'
 
@@ -31,6 +31,7 @@ export interface SkillDeleteResult {
 
 export interface InstallOptions {
   home?: string
+  platform?: SkillPlatform
   delayMs?: number
   forceToolIds?: SkillToolId[]
   allowDowngradeIds?: SkillToolId[]
@@ -44,7 +45,7 @@ export function installSkills(
 
 export function deleteSkills(
   toolIds: readonly unknown[],
-  options?: { home?: string; delayMs?: number }
+  options?: { home?: string; platform?: SkillPlatform; delayMs?: number }
 ): Promise<SkillDeleteResult[]>
 
 export function requestSkillInstallCancel(): void
