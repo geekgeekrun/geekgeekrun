@@ -1,4 +1,5 @@
 import { ElectronAPI } from '@electron-toolkit/preload'
+import type { DaemonLaunchResult } from '../common/startup-contract'
 
 interface AutostartStatus {
   enabled: boolean
@@ -19,6 +20,13 @@ declare global {
     api: {
       /** 查询守护进程 endpoint + token；null 表示守护进程未启动 */
       getDaemonEndpoint: () => Promise<DaemonEndpointInfo | null>
+      /** 启动状态：等待就绪 / 重试 / 强制重启 / 退出（失败返回结果对象，不 reject） */
+      startup: {
+        wait: () => Promise<DaemonLaunchResult>
+        retry: () => Promise<DaemonLaunchResult>
+        forceRestart: () => Promise<DaemonLaunchResult>
+        quit: () => Promise<void>
+      }
       /** 开机自启：读写都返回实际状态（含是否可设置与原因） */
       autostart: {
         get: () => Promise<AutostartStatus>

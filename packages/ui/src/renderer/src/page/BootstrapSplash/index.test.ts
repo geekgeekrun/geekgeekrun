@@ -1,0 +1,140 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import ElementPlus, { ElMessageBox } from 'element-plus'
+import BootstrapSplash from './index.vue'
+
+const replace = vi.fn()
+vi.mock('vue-router', () => ({ useRouter: () => ({ replace }) }))
+vi.mock('@renderer/utils/gtag', () => ({ gtagRenderer: vi.fn() }))
+vi.mock('@geekgeekrun/utils/sleep.mjs', () => ({ sleep: vi.fn(() => Promise.resolve()) }))
+
+const wait = vi.fn()
+const retry = vi.fn()
+const forceRestart = vi.fn()
+const quit = vi.fn()
+const invoke = vi.fn()
+const confirm = vi.fn()
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  wait.mockResolvedValue({ ok: true })
+  invoke.mockResolvedValue(undefined)
+  confirm.mockResolvedValue('confirm')
+  vi.spyOn(ElMessageBox, 'confirm').mockImplementation(confirm as never)
+  vi.stubGlobal('api', { startup: { wait, retry, forceRestart, quit } })
+  vi.stubGlobal('electron', { ipcRenderer: { invoke } })
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
+
+function mountSplash() {
+  return mount(BootstrapSplash, { global: { plugins: [ElementPlus] } })
+}
+
+describe('启动状态页', () => {
+  it('守护进程就绪后执行 pre-enter 并进入主界面', async () => {
+    mountSplash()
+    await flushPromises()
+
+    expect(invoke).toHaveBeenCalledWith('pre-enter-setting-ui')
+    expect(replace).toHaveBeenCalledWith('/main-layout')
+  })
+
+  it('失败时展示原因与重试/退出，不展示强制重启', async () => {
+    wait.mockResolvedValue({ ok: false, reason: 'timeout', message: '等待守护进程就绪超时' })
+
+    const wrapper = mountSplash()
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="startup-error"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('等待守护进程就绪超时')
+    expect(wrapper.find('[data-testid="startup-retry"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="startup-quit"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="startup-force-restart"]').exists()).toBe(false)
+  })
+
+  it('无响应且身份可核验时展示强制重启', async () => {
+    wait.mockResolvedValue({
+      ok: false,
+      reason: 'unresponsive',
+      message: '已有守护进程在运行，但没有响应。',
+      canForce: true
+    })
+
+    const wrapper = mountSplash()
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="startup-force-restart"]').exists()).toBe(true)
+  })
+
+  it('点击重试后回到加载态并最终进入主界面', async () => {
+    wait.mockResolvedValue({ ok: false, reason: 'spawn-exit', message: '启动失败' })
+    retry.mockResolvedValue({ ok: true })
+
+    const wrapper = mountSplash()
+    await flushPromises()
+    await wrapper.find('[data-testid="startup-retry"]').trigger('click')
+    await flushPromises()
+
+    expect(retry).toHaveBeenCalledTimes(1)
+    expect(replace).toHaveBeenCalledWith('/main-layout')
+  })
+
+  it('强制重启需要二次确认，确认后执行', async () => {
+    wait.mockResolvedValue({
+      ok: false,
+      reason: 'unresponsive',
+      message: '无响应',
+      canForce: true
+    })
+    forceRestart.mockResolvedValue({ ok: true })
+
+    const wrapper = mountSplash()
+    await flushPromises()
+    await wrapper.find('[data-testid="startup-force-restart"]').trigger('click')
+    await flushPromises()
+
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(forceRestart).toHaveBeenCalledTimes(1)
+  })
+
+  it('取消强制重启确认时不执行', async () => {
+    wait.mockResolvedValue({
+      ok: false,
+      reason: 'unresponsive',
+      message: '无响应',
+      canForce: true
+    })
+    confirm.mockRejectedValue(new Error('cancel'))
+
+    const wrapper = mountSplash()
+    await flushPromises()
+    await wrapper.find('[data-testid="startup-force-restart"]').trigger('click')
+    await flushPromises()
+
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(forceRestart).not.toHaveBeenCalled()
+  })
+
+  it('超过阈值仍未就绪时展示「仍在启动」', async () => {
+    vi.useFakeTimers()
+    let resolveWait: ((value: unknown) => void) | null = null
+    wait.mockReturnValue(
+      new Promise((resolve) => {
+        resolveWait = resolve
+      })
+    )
+
+    const wrapper = mountSplash()
+    await vi.advanceTimersByTimeAsync(3_100)
+    expect(wrapper.text()).toContain('仍在启动')
+
+    resolveWait!({ ok: true })
+    await vi.advanceTimersByTimeAsync(0)
+    await flushPromises()
+    expect(replace).toHaveBeenCalledWith('/main-layout')
+  })
+})

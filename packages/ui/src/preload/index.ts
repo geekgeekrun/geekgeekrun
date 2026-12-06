@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
+import { STARTUP_IPC, type DaemonLaunchResult } from '../common/startup-contract'
 
 // Custom APIs for renderer
 const api = {
@@ -36,6 +37,20 @@ const api = {
     pid: number | null
     version: string | null
   } | null> => ipcRenderer.invoke('get-daemon-endpoint'),
+
+  /**
+   * 桌面启动状态：等待就绪 / 重试 / 强制重启 / 退出。
+   *
+   * 返回值是结果对象（见 `common/startup-contract`），失败不 reject——渲染层要拿
+   * `reason` / `message` / `canForce` 决定展示哪些操作。
+   */
+  startup: {
+    wait: (): Promise<DaemonLaunchResult> => ipcRenderer.invoke(STARTUP_IPC.wait),
+    retry: (): Promise<DaemonLaunchResult> => ipcRenderer.invoke(STARTUP_IPC.retry),
+    forceRestart: (): Promise<DaemonLaunchResult> =>
+      ipcRenderer.invoke(STARTUP_IPC.forceRestart),
+    quit: (): Promise<void> => ipcRenderer.invoke(STARTUP_IPC.quit)
+  },
 
   /**
    * messageBox 渲染页向主进程请求弹窗参数（type / message / detail / buttons）。
