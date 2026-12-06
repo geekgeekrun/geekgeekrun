@@ -70,4 +70,5 @@
   - 加固（回应启动卡死风险）：`readProcessStartTime` 的 `spawnSync` 增加 3s 超时与 `windowsHide`，超时按「无法核验」返回 null；守护进程改在 `ready-to-show` 之后启动，避免同步进程查询阻塞窗口出现；启动 IPC 与渲染层均兜底拒绝，异常时落到失败态而不是永远 loading。
   - Linux 验证（2026-12-06，Ubuntu 24.04 容器）：目标单测 37/37、全量 2709 用例中 2708 通过（唯一失败是既有的 `mock-preview-launch.test.ts` Windows 盘符断言，已顺手改为平台感知）、verify 三关通过、build:unpack 成功、startup-loading 5/5 与 smoke 通过；借此修复了 `ps -o lstart=` 受 locale 影响的问题。
   - E2E 环境：fixture 在存在 Playwright Chromium 时种子化 `last-used-browser-record`，避免无系统 Chrome 的机器在 pre-enter 阶段弹浏览器助手导致启动用例超时。
-  - 未验证项：macOS 实机（启动页、Dock 策略、.app 包结构）；第二实例 E2E 未新增（见 1.2）。
+  - macOS 验证（2026-12-06，macOS 26.3.1 arm64）：目标单测 37/37；全量 2703/2709（5 条渲染测试在并行负载下超时、单跑 26/26 通过；1 条 `bundled.test.mjs` 为 SMB/Windows 工作树的 CRLF 行尾差异，既有环境问题）；typecheck 93/93、modules、worker-clean、build:unpack、startup-loading 5/5 + smoke 通过；Dock 策略实测 UI=Foreground、daemon=UIElement。
+  - 未验证项：第二实例 E2E 未新增（见 1.2）。
