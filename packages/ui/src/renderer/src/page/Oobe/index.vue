@@ -98,6 +98,7 @@
               :key="currentScreenKey"
               ref="stepRef"
               @advance="advanceFromStep"
+              @busy-change="stepBusy = $event"
             />
           </Transition>
         </section>
@@ -140,7 +141,7 @@
               v-if="!isLlmChoiceScreen"
               class="oobe-btn oobe-btn--primary"
               :disabled="!canGoNext"
-              :loading="busy"
+              :loading="busy || stepBusy"
               data-testid="oobe-next"
               @click="next"
             >
@@ -213,8 +214,13 @@ const state = computed(() => store.state)
 const loadError = ref('')
 const currentScreenKey = ref<OobeScreenKey>('welcome')
 const busy = ref(false)
+/** 当前步骤内部的异步忙碌（如确认页生成 AI Prompt）；期间禁用下一步 */
+const stepBusy = ref(false)
 const bodyEl = ref<HTMLElement | null>(null)
-const stepRef = ref<{ beforeNext?: () => Promise<boolean> } | null>(null)
+const stepRef = ref<{
+  beforeNext?: () => Promise<boolean>
+  cancelGeneratingPrompt?: () => void
+} | null>(null)
 
 const screens = computed(() => (state.value ? getScreens(state.value) : []))
 const currentScreen = computed(() => {
@@ -257,7 +263,7 @@ const railProgressPercent = computed(() => ((stepNumber.value - 1) / OOBE_STEPS.
 const panelProgressPercent = computed(() => (stepNumber.value / OOBE_STEPS.length) * 100)
 
 const canGoNext = computed(() => {
-  if (!state.value || busy.value) return false
+  if (!state.value || busy.value || stepBusy.value) return false
   switch (currentScreenKey.value) {
     case 'llmIntent':
       return state.value.llmIntent !== null
@@ -377,7 +383,10 @@ async function loadInitial(): Promise<void> {
 function goToStep(stepKey: OobeStepKey): void {
   if (!isStepClickable(OOBE_STEPS.find((it) => it.key === stepKey) ?? OOBE_STEPS[0])) return
   const target = screens.value.find((it) => it.stepKey === stepKey)
-  if (target) currentScreenKey.value = target.key
+  if (target) {
+    stepRef.value?.cancelGeneratingPrompt?.()
+    currentScreenKey.value = target.key
+  }
 }
 
 /** 完成向导：通知主进程后由主进程关闭本窗口，主窗口继续进入主面板。 */
@@ -455,6 +464,8 @@ async function next(): Promise<void> {
 
 function prev(): void {
   if (!state.value || busy.value) return
+  // 确认页可能在后台生成 Prompt；离开前立即中止，别等组件卸载
+  stepRef.value?.cancelGeneratingPrompt?.()
   // 配置大模型步骤内部：表单后退先回到选择页。放在 index 判断而不是依赖
   // 动态组件的 ref——Transition out-in 期间 ref 可能短暂为 null，会漏掉这次后退。
   if (
@@ -505,6 +516,7 @@ async function handleExit(): Promise<void> {
 watch(
   currentScreenKey,
   async () => {
+    stepBusy.value = false
     await nextTick()
     bodyEl.value?.scrollTo({ top: 0 })
   },

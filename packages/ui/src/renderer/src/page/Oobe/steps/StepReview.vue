@@ -130,6 +130,7 @@
           type="textarea"
           :autosize="{ minRows: 5, maxRows: 10 }"
           class="oobe-review__prompt"
+          :disabled="generating"
           placeholder="正在生成筛选 Prompt…"
           @input="state.llmPromptEdited = true"
         />
@@ -182,7 +183,7 @@
 
 <script setup lang="ts">
 import { useOobeStore } from '../store'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElIcon, ElMessage } from 'element-plus'
 import {
   InfoFilled,
@@ -204,11 +205,36 @@ import {
 } from '../model'
 const store = useOobeStore()
 const state = store.state!
+const emit = defineEmits<{ 'busy-change': [value: boolean] }>()
 
 const reviewVisible = ref(false)
 const generating = ref(false)
 const promptWarning = ref('')
 const saving = ref(false)
+
+let activePromptRequestId = ''
+let promptRequestAborted = false
+let disposed = false
+
+function setGenerating(value: boolean): void {
+  generating.value = value
+  emit('busy-change', value)
+}
+
+function createPromptRequestId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID()
+  }
+  return `oobe-prompt-${Date.now()}-${Math.random().toString(36).slice(2)}`
+}
+
+function cancelActivePromptRequest(): void {
+  const requestId = activePromptRequestId
+  activePromptRequestId = ''
+  if (!requestId) return
+  promptRequestAborted = true
+  void window.api.filterAuthoring.cancelBuildPrompt(requestId).catch(() => {})
+}
 
 const isAi = computed(() => state.matchType === 'ai')
 const salaryText = computed(() => describeSalaryTypes(state))
@@ -242,32 +268,40 @@ function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string)
 async function generatePrompt({ force = false } = {}): Promise<void> {
   if (!isAi.value || generating.value) return
   if (!force && state.llmPrompt.trim() && state.llmPromptEdited) return
-  generating.value = true
+  const requestId = createPromptRequestId()
+  activePromptRequestId = requestId
+  promptRequestAborted = false
+  setGenerating(true)
   promptWarning.value = ''
   try {
     const form = toIpcPlain(buildOobePromptForm(state))
     let result: { prompt: string; warning: string | null }
     try {
       result = await withTimeout(
-        window.api.filterAuthoring.buildPrompt({ form, mode: 'llm' }),
+        window.api.filterAuthoring.buildPrompt({ form, mode: 'llm', requestId }),
         PROMPT_POLISH_TIMEOUT_MS,
         `润色超时（${PROMPT_POLISH_TIMEOUT_MS / 1000} 秒）`
       )
     } catch (err) {
+      // 用户已经离开：不要再回落本地草稿，也不要更新已卸载的页面
+      if (promptRequestAborted || disposed) return
       // 润色失败/超时/模型不可用时至少保留本地草稿，不让流程卡死。
       result = await window.api.filterAuthoring.buildPrompt({ form, mode: 'local' })
       promptWarning.value = `大模型润色失败，已生成可编辑的本地草稿：${
         err instanceof Error ? err.message : String(err)
       }`
     }
+    if (promptRequestAborted || disposed) return
     state.llmPrompt = result.prompt
     if (result.warning) {
       promptWarning.value = result.warning
     }
   } catch (err) {
+    if (promptRequestAborted || disposed) return
     promptWarning.value = `生成 Prompt 失败：${err instanceof Error ? err.message : String(err)}`
   } finally {
-    generating.value = false
+    if (activePromptRequestId === requestId) activePromptRequestId = ''
+    if (!disposed) setGenerating(false)
   }
 }
 
@@ -315,11 +349,23 @@ async function beforeNext(): Promise<boolean> {
   }
 }
 
-defineExpose({ beforeNext })
+function cancelGeneratingPrompt(): void {
+  if (!generating.value) return
+  cancelActivePromptRequest()
+  setGenerating(false)
+}
+
+defineExpose({ beforeNext, cancelGeneratingPrompt })
 
 onMounted(() => {
   if (isAi.value && (!state.llmPrompt.trim() || !state.llmPromptEdited)) {
     void generatePrompt()
   }
+})
+
+onBeforeUnmount(() => {
+  disposed = true
+  cancelActivePromptRequest()
+  if (generating.value) setGenerating(false)
 })
 </script>

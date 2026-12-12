@@ -611,6 +611,92 @@ test.describe('OOBE 配置向导（非 BOSS 站内）', () => {
     expect(config.blockCompanyNameRegMatchStrategy).toBe(3)
   })
 
+  test('确认页生成 Prompt 时禁用下一步与输入框，返回上一步会取消请求', async () => {
+    await launchOobeWindow({
+      agreementAccepted: true,
+      llmConfigList: [MULTI_LLM_CONFIG[0]]
+    })
+
+    // 让润色请求挂起，验证 loading 与取消链路。
+    await app.evaluate(({ ipcMain }) => {
+      ;(globalThis as any).__promptBuildRequestId = ''
+      ;(globalThis as any).__cancelledPromptRequestId = ''
+      let rejectPending: ((reason: Error) => void) | null = null
+      ipcMain.removeHandler('filter-authoring:build-prompt')
+      ipcMain.handle('filter-authoring:build-prompt', async (_event, payload) => {
+        if (payload?.mode !== 'llm') return { prompt: '本地草稿', warning: null }
+        ;(globalThis as any).__promptBuildRequestId = payload?.requestId ?? ''
+        return await new Promise((_resolve, reject) => {
+          rejectPending = reject
+        })
+      })
+      ipcMain.removeHandler('filter-authoring:cancel-build-prompt')
+      ipcMain.handle('filter-authoring:cancel-build-prompt', async (_event, requestId) => {
+        ;(globalThis as any).__cancelledPromptRequestId = requestId
+        rejectPending?.(new Error('ABORTED'))
+        return true
+      })
+    })
+
+    const next = oobe.getByTestId('oobe-next')
+    await next.click()
+    await expect(oobe.getByRole('heading', { name: '选择浏览器' })).toBeVisible()
+    await next.click()
+    await expect(oobe.getByRole('heading', { name: '登录 BOSS 直聘' })).toBeVisible()
+    await next.click()
+    await expect(
+      oobe.getByRole('heading', { name: '你期望在本程序中使用大模型吗？' })
+    ).toBeVisible()
+    await next.click()
+    await expect(oobe.getByRole('heading', { name: '配置大模型' })).toBeVisible()
+    await next.click()
+
+    await expect(oobe.getByRole('heading', { name: '我先了解一下你的求职期望' })).toBeVisible()
+    await next.click()
+    await expect(oobe.getByRole('heading', { name: '你想获得怎样的薪资？' })).toBeVisible()
+    await oobe.locator('.oobe-salary__row').first().locator('.el-checkbox').click()
+    await next.click()
+    await expect(
+      oobe.getByRole('heading', { name: '请选择一些契合你求职期望的职位类型' })
+    ).toBeVisible()
+    await next.click()
+    await expect(
+      oobe.getByRole('heading', { name: '以上条件不适合，你想如何处理？' })
+    ).toBeVisible()
+    await next.click()
+    await expect(oobe.getByRole('heading', { name: '你倾向于如何筛选职位？' })).toBeVisible()
+    await oobe.getByRole('button', { name: /使用大模型匹配/ }).click()
+    await next.click()
+
+    await expect(
+      oobe.getByRole('heading', { name: '好的，如下是你设置的筛选，检查一下看是否有问题' })
+    ).toBeVisible()
+    const promptTextarea = oobe.locator('.oobe-review__prompt textarea')
+    await expect(promptTextarea).toBeDisabled()
+    await expect(next).toBeDisabled()
+    await expect(next).toHaveClass(/is-loading/)
+    await expect(oobe.getByText('正在让大模型润色 Prompt…')).toBeVisible()
+    await oobe.screenshot({
+      path: path.join('test-results', 'oobe', '09-review-ai-loading.png')
+    })
+
+    await oobe.getByRole('button', { name: '上一步' }).click()
+    await expect(oobe.getByRole('heading', { name: '你倾向于如何筛选职位？' })).toBeVisible()
+    await expect
+      .poll(() => app.evaluate(() => (globalThis as any).__cancelledPromptRequestId))
+      .toBeTruthy()
+    const requestedId = await app.evaluate(
+      () => (globalThis as any).__promptBuildRequestId as string
+    )
+    const cancelledId = await app.evaluate(
+      () => (globalThis as any).__cancelledPromptRequestId as string
+    )
+    expect(requestedId).not.toBe('')
+    expect(cancelledId).toBe(requestedId)
+    await expect(next).toBeEnabled()
+    await expect(next).not.toHaveClass(/is-loading/)
+  })
+
   test('未登录时可以跳过登录步骤，稍后再登录', async () => {
     await launchOobeWindow({ agreementAccepted: true, withBossCookies: false })
     const next = oobe.getByTestId('oobe-next')

@@ -9,7 +9,12 @@ export declare function completes(
     _extra?: Record<string, unknown>
   },
   messages: Array<{ role: string; content: string | Array<Record<string, unknown>> }>,
-  options?: { maxTokens?: number; temperature?: number; reasoningEffort?: string }
+  options?: {
+    maxTokens?: number
+    temperature?: number
+    reasoningEffort?: string
+    signal?: AbortSignal
+  }
 ): Promise<any>
 
 export declare function completesStream(

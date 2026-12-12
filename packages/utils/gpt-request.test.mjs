@@ -95,6 +95,19 @@ describe('completes', () => {
     expect(console.log).toHaveBeenCalledWith('打印我')
   })
 
+  it('传入 AbortSignal 时透传给 OpenAI SDK', async () => {
+    createMock.mockResolvedValue(makeCompletion())
+    const controller = new AbortController()
+    await completes(
+      { baseURL: 'b', apiKey: 'k', model: 'm' },
+      [],
+      { signal: controller.signal }
+    )
+    expect(createMock).toHaveBeenCalledWith(expect.any(Object), {
+      signal: controller.signal
+    })
+  })
+
   it('底层调用抛错时向上传播', async () => {
     createMock.mockRejectedValue(new Error('boom'))
     await expect(

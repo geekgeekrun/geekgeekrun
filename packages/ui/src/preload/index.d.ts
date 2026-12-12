@@ -51,7 +51,9 @@ declare global {
           wizard?: Record<string, unknown>
           draft?: string
           mode?: 'local' | 'llm'
+          requestId?: string
         }) => Promise<{ prompt: string; warning: string | null }>
+        cancelBuildPrompt: (requestId: string) => Promise<boolean>
         generateRules: (payload: {
           prompt: string
         }) => Promise<{ fields: Record<string, unknown>; errors: string[]; reasoning: string }>

@@ -100,8 +100,11 @@ const api = {
       wizard?: Record<string, unknown>
       draft?: string
       mode?: 'local' | 'llm'
+      requestId?: string
     }): Promise<{ prompt: string; warning: string | null }> =>
       ipcRenderer.invoke('filter-authoring:build-prompt', payload),
+    cancelBuildPrompt: (requestId: string): Promise<boolean> =>
+      ipcRenderer.invoke('filter-authoring:cancel-build-prompt', requestId),
     generateRules: (payload: {
       prompt: string
     }): Promise<{ fields: Record<string, unknown>; errors: string[]; reasoning: string }> =>
