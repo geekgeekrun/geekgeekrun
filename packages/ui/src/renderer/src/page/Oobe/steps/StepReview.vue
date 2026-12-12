@@ -1,64 +1,7 @@
 <template>
   <div class="oobe-review">
     <div class="oobe-review__grid">
-      <section v-if="!isAi" class="oobe-card">
-        <div class="oobe-review__card-title">筛选条件</div>
-        <div class="oobe-review__rows">
-          <div class="oobe-review__row">
-            <span class="oobe-review__label">工作地</span>
-            <span class="oobe-review__value">
-              <span v-if="state.cities.length" class="oobe-tag-list">
-                <el-tag v-for="city in state.cities" :key="city" effect="plain" size="small">{{
-                  city
-                }}</el-tag>
-              </span>
-              <span v-else class="oobe-review__muted">不限</span>
-            </span>
-          </div>
-          <div class="oobe-review__row">
-            <span class="oobe-review__label">工作经验</span>
-            <span class="oobe-review__value">
-              <span v-if="state.workExpList.length" class="oobe-tag-list">
-                <el-tag v-for="exp in state.workExpList" :key="exp" effect="plain" size="small">{{
-                  exp
-                }}</el-tag>
-              </span>
-              <span v-else class="oobe-review__muted">不限</span>
-            </span>
-          </div>
-          <div class="oobe-review__row">
-            <span class="oobe-review__label">薪资</span>
-            <span class="oobe-review__value">
-              <template v-if="salaryText.length">
-                <span v-for="line in salaryText" :key="line" class="oobe-review__line">{{
-                  line
-                }}</span>
-              </template>
-              <span v-else class="oobe-review__muted">不限</span>
-            </span>
-          </div>
-          <div class="oobe-review__row">
-            <span class="oobe-review__label">职位类型</span>
-            <span class="oobe-review__value">
-              <span v-if="state.jobTypeNames.length" class="oobe-tag-list">
-                <el-tag
-                  v-for="name in state.jobTypeNames"
-                  :key="name"
-                  effect="plain"
-                  size="small"
-                  >{{ name }}</el-tag
-                >
-              </span>
-              <span v-else-if="state.jobTypeRegExp" class="oobe-review__muted"
-                >已通过主面板配置</span
-              >
-              <span v-else class="oobe-review__muted">不限</span>
-            </span>
-          </div>
-        </div>
-      </section>
-
-      <section class="oobe-card" :class="{ 'oobe-review__wide': isAi }">
+      <section class="oobe-card oobe-review__wide">
         <div class="oobe-review__card-title">匹配方式</div>
         <div class="oobe-review__mode">
           <span class="oobe-review__mode-icon">
@@ -80,16 +23,83 @@
       </section>
 
       <section v-if="!isAi" class="oobe-card oobe-review__wide">
-        <div class="oobe-review__card-title">不合适处理</div>
-        <div class="oobe-review__not-suit">
-          <div v-for="row in notSuitRows" :key="row.key" class="oobe-review__not-suit-row">
-            <span class="oobe-review__label">{{ row.label }}</span>
-            <span class="oobe-review__value">
-              <template v-if="row.conditionSet">
-                <span>{{ strategyText(row.strategyField) }}</span>
-                <span v-if="scopeText(row)" class="oobe-review__muted"
-                  >（{{ scopeText(row) }}）</span
+        <div class="oobe-review__table" role="table" aria-label="筛选条件与不合适处理">
+          <div class="oobe-review__table-head" role="row">
+            <span role="columnheader">筛选条件</span>
+            <span role="columnheader">筛选值</span>
+            <span role="columnheader">不合适处理</span>
+          </div>
+          <div class="oobe-review__table-row" role="row">
+            <span class="oobe-review__table-label" role="cell">工作地</span>
+            <span class="oobe-review__table-value" role="cell">
+              <span v-if="state.cities.length" class="oobe-tag-list">
+                <el-tag v-for="city in state.cities" :key="city" effect="plain" size="small">{{
+                  city
+                }}</el-tag>
+              </span>
+              <span v-else class="oobe-review__muted">不限</span>
+            </span>
+            <span class="oobe-review__table-strategy" role="cell">
+              <template v-if="state.cities.length">{{
+                strategyText('expectCityNotMatchStrategy')
+              }}</template>
+              <span v-else class="oobe-review__muted">未设置该条件</span>
+            </span>
+          </div>
+          <div class="oobe-review__table-row" role="row">
+            <span class="oobe-review__table-label" role="cell">工作经验</span>
+            <span class="oobe-review__table-value" role="cell">
+              <span v-if="state.workExpList.length" class="oobe-tag-list">
+                <el-tag v-for="exp in state.workExpList" :key="exp" effect="plain" size="small">{{
+                  exp
+                }}</el-tag>
+              </span>
+              <span v-else class="oobe-review__muted">不限</span>
+            </span>
+            <span class="oobe-review__table-strategy" role="cell">
+              <template v-if="state.workExpList.length">{{
+                strategyText('expectWorkExpNotMatchStrategy')
+              }}</template>
+              <span v-else class="oobe-review__muted">未设置该条件</span>
+            </span>
+          </div>
+          <div class="oobe-review__table-row" role="row">
+            <span class="oobe-review__table-label" role="cell">薪资</span>
+            <span class="oobe-review__table-value" role="cell">
+              <template v-if="salaryText.length">
+                <span v-for="line in salaryText" :key="line" class="oobe-review__line">{{
+                  line
+                }}</span>
+              </template>
+              <span v-else class="oobe-review__muted">不限</span>
+            </span>
+            <span class="oobe-review__table-strategy" role="cell">
+              <template v-if="salaryText.length">{{
+                strategyText('expectSalaryNotMatchStrategy')
+              }}</template>
+              <span v-else class="oobe-review__muted">未设置该条件</span>
+            </span>
+          </div>
+          <div class="oobe-review__table-row" role="row">
+            <span class="oobe-review__table-label" role="cell">职位类型</span>
+            <span class="oobe-review__table-value" role="cell">
+              <span v-if="state.jobTypeNames.length" class="oobe-tag-list">
+                <el-tag
+                  v-for="name in state.jobTypeNames"
+                  :key="name"
+                  effect="plain"
+                  size="small"
+                  >{{ name }}</el-tag
                 >
+              </span>
+              <span v-else-if="state.jobTypeRegExp" class="oobe-review__muted"
+                >已通过主面板配置</span
+              >
+              <span v-else class="oobe-review__muted">不限</span>
+            </span>
+            <span class="oobe-review__table-strategy" role="cell">
+              <template v-if="state.jobTypeNames.length || state.jobTypeRegExp">
+                {{ strategyText('jobNotMatchStrategy') }}
               </template>
               <span v-else class="oobe-review__muted">未设置该条件</span>
             </span>
@@ -184,14 +194,11 @@ import {
 } from '@element-plus/icons-vue'
 import FilterExplanationDialog from '@renderer/features/filter-authoring/FilterExplanationDialog.vue'
 import { savePreviousFilterHistory } from '@renderer/features/filter-authoring/filter-assets'
-import { isMarkStrategy } from '@geekgeekrun/geek-auto-start-chat-with-boss/not-suit-strategy-options.mjs'
 import {
   buildOobeExplanationConfig,
   buildOobeFilterPayload,
   buildOobePromptForm,
   describeSalaryTypes,
-  getNotSuitRows,
-  getNotSuitScopeName,
   getNotSuitStrategyName,
   toIpcPlain
 } from '../model'
@@ -205,7 +212,6 @@ const saving = ref(false)
 
 const isAi = computed(() => state.matchType === 'ai')
 const salaryText = computed(() => describeSalaryTypes(state))
-const notSuitRows = computed(() => getNotSuitRows(state))
 const canAiReview = computed(() => state.llmIntent === 'yes' && state.llmConfigured)
 const explanationConfig = computed(() => toIpcPlain(buildOobeExplanationConfig(state)))
 
@@ -213,13 +219,6 @@ function strategyText(field: string): string {
   const value = state.notSuit[field]
   const name = getNotSuitStrategyName(value)
   return name || '仅本次运行跳过'
-}
-
-function scopeText(row: { strategyField: string; scopeField: string }): string {
-  if (!row.scopeField) return ''
-  const strategy = state.notSuit[row.strategyField]
-  if (!isMarkStrategy(Number(strategy))) return ''
-  return getNotSuitScopeName(state.notSuit[row.scopeField])
 }
 
 const PROMPT_POLISH_TIMEOUT_MS = 45_000

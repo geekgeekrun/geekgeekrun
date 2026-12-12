@@ -390,6 +390,15 @@ test.describe('OOBE 配置向导（非 BOSS 站内）', () => {
     await expect(oobe.getByText('杭州')).toBeVisible()
     await expect(oobe.getByText('1-3年')).toBeVisible()
     await expect(oobe.getByText('全职工作', { exact: false })).toBeVisible()
+    // 匹配方式占满整行；筛选值与不合适处理合并为同一张表
+    await expect(oobe.locator('.oobe-review__grid > .oobe-card').first()).toHaveClass(
+      /oobe-review__wide/
+    )
+    const reviewTable = oobe.locator('.oobe-review__table')
+    await expect(reviewTable).toBeVisible()
+    await expect(reviewTable.getByText('筛选值', { exact: true })).toBeVisible()
+    await expect(reviewTable.locator('.oobe-review__table-row')).toHaveCount(4)
+    await expect(reviewTable).toContainText('不合适处理')
     // 正则模式展示筛选条件、不合适处理与 AI 复核入口；未配置模型时按钮禁用
     await expect(oobe.locator('.oobe-review__ai')).toBeVisible()
     await expect(oobe.getByTestId('oobe-ai-review')).toBeDisabled()
@@ -895,6 +904,7 @@ test.describe('OOBE 配置向导（非 BOSS 站内）', () => {
     await expect(
       oobe.locator('.oobe-review__grid').getByText('不合适处理', { exact: true })
     ).toHaveCount(0)
+    await expect(oobe.locator('.oobe-review__table')).toHaveCount(0)
     await expect(oobe.locator('.oobe-review__ai')).toHaveCount(0)
     await expect(oobe.getByText('已配置')).toHaveCount(0)
     await expect(oobe.locator('.oobe-footer__left')).toContainText('保存后继续配置搜索条件')
