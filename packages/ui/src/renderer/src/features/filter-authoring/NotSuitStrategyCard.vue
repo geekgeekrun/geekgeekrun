@@ -74,7 +74,14 @@ type StrategyRow = {
   disabledReason: string
 }
 
-const props = defineProps<{ form: Record<string, any> }>()
+const props = withDefaults(
+  defineProps<{
+    form: Record<string, any>
+    /** 只展示指定的行（按给定顺序）；为空时展示全部，主配置页行为不变。 */
+    only?: string[]
+  }>(),
+  { only: () => [] }
+)
 
 const strategyOptions = NOT_SUIT_STRATEGY_OPTIONS
 const scopeOptions = NOT_SUIT_SCOPE_OPTIONS
@@ -93,7 +100,7 @@ const hasJobDetailCondition = computed(
     Boolean(props.form.expectJobDescRegExpStr?.trim?.())
 )
 
-const rows = computed<StrategyRow[]>(() => [
+const allRows = computed<StrategyRow[]>(() => [
   {
     key: 'blockCompany',
     label: '当前职位公司名命中屏蔽公司正则时：',
@@ -143,6 +150,13 @@ const rows = computed<StrategyRow[]>(() => [
     disabledReason: '活跃度选择“不筛选”以外的档位后可设置'
   }
 ])
+
+const rows = computed<StrategyRow[]>(() => {
+  if (!props.only?.length) return allRows.value
+  return props.only
+    .map((key) => allRows.value.find((row) => row.key === key))
+    .filter((row): row is StrategyRow => Boolean(row))
+})
 
 function scopeEnabled(row: StrategyRow) {
   return row.conditionSet && isMarkStrategy(props.form[row.strategyField])

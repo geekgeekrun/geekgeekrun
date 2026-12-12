@@ -74,6 +74,13 @@ const routes: Array<RouteRecordRaw> = [
     }
   },
   {
+    path: '/oobe',
+    component: () => import('@renderer/page/Oobe/index.vue'),
+    meta: {
+      title: '配置向导'
+    }
+  },
+  {
     path: '/main-layout',
     component: () => import('@renderer/page/MainLayout/index.vue'),
     redirect: '/main-layout/GeekAutoStartChatWithBoss',

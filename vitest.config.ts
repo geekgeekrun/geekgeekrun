@@ -132,6 +132,8 @@ export default defineConfig({
         // —— Electron 主入口 / 纯窗口与引导装配：无有效纯逻辑，交 E2E 覆盖 ——
         'packages/ui/src/main/index.ts',
         'packages/ui/src/main/features/first-launch-notice-window.ts', // 纯开窗+IPC 装配
+        'packages/ui/src/main/features/oobe/ipc.ts', // 纯 IPC 装配（浏览器/登录/网络测试），交 OOBE E2E
+        'packages/ui/src/main/features/oobe/window.ts', // 纯开窗 + 完成 Promise 装配，交 OOBE E2E
         'packages/ui/src/main/features/open-browser-download-window.ts', // 纯开窗+IPC 装配
         'packages/ui/src/main/features/login-with-cookie-assistant.ts', // 纯开窗+IPC 装配
         'packages/ui/src/main/window/**', // 现仅剩 1-2 行的 re-export 垫片，实现已移至 features/*/window.ts
@@ -155,6 +157,9 @@ export default defineConfig({
         'packages/ui/src/renderer/src/page/BrowserAutoFind/**',
         'packages/ui/src/renderer/src/page/BrowserDownloadProgress/**',
         'packages/ui/src/renderer/src/page/BootstrapSplash/**',
+        // —— 配置向导（OOBE）整窗引导视图：页面/步骤/共用样式是薄装配，纯逻辑在
+        //    model.ts（有单测），交互全链路交 e2e/oobe-onboarding.spec.ts ——
+        'packages/ui/src/renderer/src/page/Oobe/**/*.vue',
         // 其余 page 视图（LLM 配置/职位条件/简历/数据库视图 tab/首启/cookie 助手等）
         // 改由 @vue/test-utils 组件测覆盖（见各 *.test.ts）
         // —— 构建/配置/脚本，非运行时源码 ——

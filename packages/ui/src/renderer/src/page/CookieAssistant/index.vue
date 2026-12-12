@@ -161,6 +161,8 @@ const formRules = {
 }
 
 const hasUserMutateInput = ref(false)
+const autoSaveOnCookieCollected = ref(false)
+const autoSaving = ref(false)
 const collectedCookie = ref()
 const handleCookieCollected = (_, payload) => {
   loginCookieWaitingStatus.value = LOGIN_COOKIE_WAITING_STATUS.COOKIE_COLLECTED
@@ -170,6 +172,14 @@ const handleCookieCollected = (_, payload) => {
     gtagRenderer('cookie_collected_and_auto_filled')
   } else {
     gtagRenderer('cookie_collected_after_changed_input')
+  }
+  if (autoSaveOnCookieCollected.value && !autoSaving.value) {
+    autoSaving.value = true
+    // OOBE 的登录步骤要求「打开网站 → 登录 → 自动保存并继续」，不再让用户
+    // 在助手窗口里多点一次「确定」。校验失败时保持窗口，让用户看到错误。
+    void handleSubmit().catch(() => {
+      autoSaving.value = false
+    })
   }
 }
 const fillCollectedCookie = () => {
@@ -241,6 +251,20 @@ onMounted(async () => {
     formContent.value.collectedCookies = JSON.stringify(cookieFileContent, null, 2)
   } else {
     cookieInvalid.value = true
+  }
+})
+// OOBE 打开本窗口时会带上「自动启动登录页 / 采集到 Cookie 后自动保存」两个选项；
+// 常规入口不传，行为完全不变。监听器已先注册，自动启动不会漏掉最早的 Cookie 事件。
+onMounted(async () => {
+  try {
+    const options = await electron.ipcRenderer.invoke('cookie-assistant:get-options')
+    autoSaveOnCookieCollected.value = options?.autoSaveOnCookieCollected === true
+    if (options?.autoLaunch === true) {
+      gtagRenderer('oobe_auto_launch_login')
+      handleClickLaunchLogin()
+    }
+  } catch (err) {
+    console.log('cookie-assistant:get-options failed', err)
   }
 })
 onUnmounted(() => {

@@ -65,7 +65,8 @@
               GPT-5）；思考过程也会消耗模型额度
             </li>
             <li>
-              OpenAI o 系列 / GPT-5 可设置「深度思考强度」；DeepSeek-R1 自动思考，无需设置。服务商特有参数可写在
+              OpenAI o 系列 / GPT-5 可设置「深度思考强度」；DeepSeek-R1
+              自动思考，无需设置。服务商特有参数可写在
               <code>llm.json</code> 的 <code>_extra</code> 中（如 Qwen 的
               <code>enable_thinking</code>）。
             </li>
@@ -86,7 +87,6 @@
         >
           <div v-for="(conf, index) in formContent" :key="conf.id" class="flex gap12px">
             <div
-              v-if="formContent.length > 1"
               :style="{
                 display: 'flex',
                 flexDirection: 'column',
@@ -97,30 +97,43 @@
                 marginTop: '10px'
               }"
             >
-              <el-button
-                :disabled="index <= 0"
-                style="margin: 0"
-                circle
-                size="small"
-                :icon="ArrowUp"
-                @click="moveConfigUp(index)"
-              />
-              <el-button
-                :disabled="index >= formContent.length - 1"
-                style="margin: 0"
-                circle
-                size="small"
-                :icon="ArrowDown"
-                @click="moveConfigDown(index)"
-              />
-              <el-button
-                :disabled="1 >= formContent.length"
-                style="margin: 0"
-                circle
-                size="small"
-                :icon="Delete"
-                @click="removeConfig(index)"
-              />
+              <template v-if="formContent.length > 1">
+                <el-button
+                  :disabled="index <= 0"
+                  style="margin: 0"
+                  circle
+                  size="small"
+                  :icon="ArrowUp"
+                  @click="moveConfigUp(index)"
+                />
+                <el-button
+                  :disabled="index >= formContent.length - 1"
+                  style="margin: 0"
+                  circle
+                  size="small"
+                  :icon="ArrowDown"
+                  @click="moveConfigDown(index)"
+                />
+                <el-button
+                  style="margin: 0"
+                  circle
+                  size="small"
+                  :icon="Delete"
+                  @click="removeConfig(index)"
+                />
+              </template>
+              <el-tooltip content="测试当前配置" placement="right">
+                <el-button
+                  style="margin: 0"
+                  circle
+                  size="small"
+                  :icon="Connection"
+                  :loading="testingConfigId === conf.id"
+                  :disabled="Boolean(testingConfigId) && testingConfigId !== conf.id"
+                  aria-label="测试连接"
+                  @click="testConfig(index)"
+                />
+              </el-tooltip>
             </div>
             <div class="w-full">
               <el-form-item :prop="`${index}_providerCompleteApiUrl`">
@@ -155,6 +168,16 @@
                   font-size-12px
                 ></el-input>
               </el-form-item>
+              <div
+                v-if="testResults[conf.id]"
+                class="llm-config-test-result"
+                :class="testResults[conf.id].ok ? 'is-success' : 'is-error'"
+              >
+                <el-icon>
+                  <component :is="testResults[conf.id].ok ? CircleCheckFilled : WarningFilled" />
+                </el-icon>
+                <span>{{ testResults[conf.id].message }}</span>
+              </div>
               <el-form-item prop="model" label="要使用的模型（model参数）">
                 <el-input
                   v-model="conf.model"
@@ -240,11 +263,6 @@
                     />
                   </el-form-item>
                 </div>
-                <div class="flex">
-                  <!-- <el-form-item class="ml20px">
-                    <el-button type="text">测试设置</el-button>
-                  </el-form-item> -->
-                </div>
               </div>
               <div
                 v-if="index !== formContent.length - 1"
@@ -285,12 +303,23 @@ import {
   ElOption,
   ElMessage
 } from 'element-plus'
-import { ArrowUp, ArrowDown, Delete } from '@element-plus/icons-vue'
+import {
+  ArrowUp,
+  ArrowDown,
+  CircleCheckFilled,
+  Connection,
+  Delete,
+  WarningFilled
+} from '@element-plus/icons-vue'
 import { ref, onMounted, watch, nextTick, computed } from 'vue'
 import { gtagRenderer as baseGtagRenderer } from '@renderer/utils/gtag'
 import { SINGLE_ITEM_DEFAULT_SERVE_WEIGHT } from '../../../../common/constant'
 import { v4 as uuid } from 'uuid'
 import { sleep } from '@geekgeekrun/utils/sleep.mjs'
+import {
+  LLM_PRESET_LIST as llmPresetList,
+  LLM_PROVIDER_LIST as providerList
+} from '@renderer/features/llm-config/presets'
 interface LlmConfigItem {
   id: string
   providerCompleteApiUrl: string
@@ -328,6 +357,51 @@ function getNewConfigItem(): LlmConfigItem {
 }
 const formRef = ref<InstanceType<typeof ElForm>>()
 const formContent = ref<LlmConfigItem[]>([getNewConfigItem()])
+const testingConfigId = ref<string | null>(null)
+const testResults = ref<Record<string, { ok: boolean; message: string }>>({})
+
+function applyTestResult(id: string, result: { ok: boolean; message: string }): void {
+  testResults.value = { ...testResults.value, [id]: result }
+  if (result.ok) {
+    ElMessage.success({ message: result.message, grouping: true })
+  } else {
+    ElMessage.error({ message: result.message, grouping: true, duration: 8000 })
+  }
+}
+
+async function testConfig(index: number): Promise<void> {
+  const conf = formContent.value[index]
+  if (!conf || testingConfigId.value) return
+  const url = conf.providerCompleteApiUrl.trim()
+  if (!/^https?:\/\//i.test(url) || !conf.model.trim()) {
+    applyTestResult(conf.id, { ok: false, message: '请先填写合法的 Base URL 与模型名称' })
+    return
+  }
+  testingConfigId.value = conf.id
+  const next = { ...testResults.value }
+  delete next[conf.id]
+  testResults.value = next
+  gtagRenderer('test_connection_clicked', { config_index: index })
+  try {
+    const result = await electron.ipcRenderer.invoke(
+      'llm-config:test',
+      JSON.parse(JSON.stringify(conf))
+    )
+    applyTestResult(
+      conf.id,
+      result && typeof result === 'object'
+        ? { ok: result.ok === true, message: String(result.message ?? '') }
+        : { ok: false, message: '测试返回为空' }
+    )
+  } catch (err) {
+    applyTestResult(conf.id, {
+      ok: false,
+      message: err instanceof Error ? err.message : String(err)
+    })
+  } finally {
+    testingConfigId.value = null
+  }
+}
 
 const formContentForElForm = computed(() => {
   const valueMap = {}
@@ -385,7 +459,7 @@ const handleSubmit = async () => {
     formContent.value = [getNewConfigItem()]
     return
   } else if (formContent.value.length > 1) {
-    const firstEnabledModel = formContent.value.find(it => it.enabled)
+    const firstEnabledModel = formContent.value.find((it) => it.enabled)
     if (!firstEnabledModel) {
       gtagRenderer('no_enabled_model_find_in_model_list')
       ElMessage.warning({
@@ -418,114 +492,6 @@ onMounted(async () => {
     return conf
   })
 })
-
-const llmPresetList: {
-  name: string
-  config: Omit<LlmConfigItem, 'id'>
-}[] = [
-  {
-    name: '由 DeepSeek 提供的 DeepSeek-R1 模型（深度思考）',
-    config: {
-      model: 'deepseek-reasoner',
-      providerApiSecret: '',
-      providerCompleteApiUrl: 'https://api.deepseek.com/v1',
-      reasoningEffort: '',
-      explanationMaxTokens: 8192,
-      serveWeight: 100,
-      enabled: true
-    }
-  },
-  {
-    name: '由 DeepSeek 提供的 DeepSeek-V3 模型',
-    config: {
-      model: 'deepseek-chat',
-      providerApiSecret: '',
-      providerCompleteApiUrl: 'https://api.deepseek.com/v1',
-      explanationMaxTokens: 8192,
-      serveWeight: 100,
-      enabled: true
-    }
-  },
-  {
-    name: '由 火山引擎 提供的 DeepSeek-V3 模型',
-    config: {
-      model: 'deepseek-v3-250324',
-      providerApiSecret: '',
-      providerCompleteApiUrl: 'https://ark.cn-beijing.volces.com/api/v3',
-      explanationMaxTokens: 4096,
-      serveWeight: 100,
-      enabled: true
-    }
-  },
-  {
-    name: '由 阿里云百炼 提供的 DeepSeek-V3 模型',
-    config: {
-      model: 'deepseek-v3',
-      providerApiSecret: '',
-      providerCompleteApiUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-      explanationMaxTokens: 4096,
-      serveWeight: 100,
-      enabled: true
-    }
-  },
-  // TODO:
-  // {
-  //   name: '通过 Ollama 部署的 DeepSeek-R1（14B）模型',
-  //   config: {
-  //     model: 'deepseek-r1:14b',
-  //     providerApiSecret: 'ollama',
-  //     providerCompleteApiUrl: 'http://127.0.0.1:11434/v1',
-  //     explanationMaxTokens: 8192,
-  //     serveWeight: 10,
-  //     enabled: true
-  //   }
-  // },
-  {
-    name: '由 free.v36.cm 提供的 GPT-4o mini 模型',
-    config: {
-      model: 'gpt-4o-mini',
-      providerApiSecret: 'sk-P3kvkV6UZ9WMy6AH792480Fc5e1c4dAb8aE17b20FcAc4eC3',
-      providerCompleteApiUrl: 'https://free.v36.cm/v1',
-      explanationMaxTokens: 4096,
-      serveWeight: 20,
-      enabled: true
-    }
-  },
-  {
-    name: '通过 Ollama 部署的 Qwen2.5（7B）模型',
-    config: {
-      model: 'qwen2.5:7b',
-      providerApiSecret: 'ollama',
-      providerCompleteApiUrl: 'http://127.0.0.1:11434/v1',
-      explanationMaxTokens: 4096,
-      serveWeight: 10,
-      enabled: true
-    }
-  }
-]
-
-const providerList: Array<{ name: string; url: string }> = [
-  {
-    name: 'DeepSeek',
-    url: 'https://platform.deepseek.com/'
-  },
-  {
-    name: '火山引擎 - 火山方舟',
-    url: 'https://console.volcengine.com/ark'
-  },
-  {
-    name: '阿里云百炼',
-    url: 'https://bailian.console.aliyun.com/?tab=model#/api-key'
-  },
-  {
-    name: 'OpenAI (国内可能不可用)',
-    url: 'https://platform.openai.com/api-keys'
-  },
-  {
-    name: 'FREE-CHATGPT-API (免费)',
-    url: 'https://github.com/popjane/free_chatgpt_api'
-  }
-]
 
 function handlePresetClick(selected: (typeof llmPresetList)[number], index) {
   gtagRenderer('model_preset_clicked', {
@@ -611,6 +577,24 @@ const openExternalLink = (url) => {
   }
   footer {
     background-color: #f0f0f0;
+  }
+}
+
+.llm-config-test-result {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 4px 0 10px;
+  font-size: 12px;
+  line-height: 1.5;
+  word-break: break-word;
+
+  &.is-success {
+    color: #178f63;
+  }
+
+  &.is-error {
+    color: #d4564f;
   }
 }
 </style>

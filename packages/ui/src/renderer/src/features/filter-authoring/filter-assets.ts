@@ -119,6 +119,85 @@ export async function saveRegexHistory(form: Record<string, unknown>): Promise<v
   }
 }
 
+const CITY_EXP_COMPANY_FILTER_KEYS = ['expectCompanies', 'expectCityList', 'expectWorkExpList']
+const TEXT_FILTER_KEYS = [
+  'blockCompanyNameRegExpStr',
+  'expectJobNameRegExpStr',
+  'expectJobTypeRegExpStr',
+  'expectJobDescRegExpStr'
+]
+const SALARY_AMOUNT_FILTER_KEYS = [
+  'expectSalaryLow',
+  'expectSalaryHigh',
+  'expectSalaryMonthYuanLow',
+  'expectSalaryMonthYuanHigh',
+  'expectSalaryWeekYuanLow',
+  'expectSalaryWeekYuanHigh',
+  'expectSalaryDayYuanLow',
+  'expectSalaryDayYuanHigh',
+  'expectSalaryHourYuanLow',
+  'expectSalaryHourYuanHigh'
+]
+/** 月薪 K 与「本月活跃」是模板里的默认值，不算用户设置过的筛选条件。 */
+const DEFAULT_SALARY_TYPE = 1
+const DEFAULT_NOT_ACTIVE_RANGE = 7
+
+function hasNonEmptyArray(value: unknown): boolean {
+  return Array.isArray(value) && value.length > 0
+}
+
+function hasText(value: unknown): boolean {
+  return typeof value === 'string' && value.trim() !== ''
+}
+
+function hasFiniteNumber(value: unknown): boolean {
+  if (value === null || value === undefined || value === '') return false
+  return Number.isFinite(Number(value))
+}
+
+/**
+ * 判断一份 boss.json 里是否有真正设置过的筛选条件。
+ *
+ * 模板默认值（月薪类型 [1]、活跃度 7、各种不合适处理策略）不算条件；
+ * 只有城市/经验/公司、薪资、职位三正则、活跃度被改过时才算。用于在整体
+ * 覆盖配置前决定是否值得把旧配置写进筛选历史，避免每台新机器都多出一条
+ * 「全是默认值」的历史记录。
+ */
+export function hasFilterConditions(form: Record<string, unknown> | null | undefined): boolean {
+  if (!form || typeof form !== 'object') return false
+  if (CITY_EXP_COMPANY_FILTER_KEYS.some((key) => hasNonEmptyArray(form[key]))) return true
+  if (TEXT_FILTER_KEYS.some((key) => hasText(form[key]))) return true
+  if (SALARY_AMOUNT_FILTER_KEYS.some((key) => hasFiniteNumber(form[key]))) return true
+  if (
+    Array.isArray(form.expectSalaryTypeList) &&
+    form.expectSalaryTypeList.some((it) => Number(it) !== DEFAULT_SALARY_TYPE)
+  ) {
+    return true
+  }
+  const activeRange = Number(form.markAsNotActiveSelectedTimeRange)
+  if (Number.isFinite(activeRange) && activeRange > 0 && activeRange !== DEFAULT_NOT_ACTIVE_RANGE) {
+    return true
+  }
+  return false
+}
+
+/**
+ * 整体覆盖 boss.json 之前，把旧配置里的筛选条件与 Prompt 写进历史。
+ *
+ * 与主面板的 `recordFilterHistory` 不同，这里只快照**用户确实设置过**的正则
+ * 条件；旧配置若只是模板默认值（例如首次安装），不会制造空历史。写入失败
+ * 只打日志，不阻断向导保存。
+ */
+export async function savePreviousFilterHistory(
+  form: Record<string, unknown> | null | undefined
+): Promise<void> {
+  if (!form || typeof form !== 'object') return
+  await Promise.allSettled([
+    savePromptHistory(String(form.jobFilterLlmPrompt ?? '')),
+    hasFilterConditions(form) ? saveRegexHistory(form) : Promise.resolve()
+  ])
+}
+
 /** 手动 Prompt→正则对话框的草稿 key；只存本地，不属于配置/历史。 */
 export const FILTER_RULE_PROMPT_DRAFT_KEY = 'geekgeekrun.filter-rule-generator-prompt'
 

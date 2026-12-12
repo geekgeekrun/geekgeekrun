@@ -135,9 +135,10 @@ beforeEach(() => {
 })
 
 describe('llmConfig 的 IPC 注册', () => {
-  it('注册后 save / close 两个通道都在', () => {
+  it('注册后 save / test / close 三个通道都在', () => {
     registerLlmConfigIpc(fakeWindow(), {})
     expect(state.handlers.has('save-llm-config')).toBe(true)
+    expect(state.handlers.has('llm-config:test')).toBe(true)
     expect(listenerCount('close-llm-config')).toBe(1)
   })
 
@@ -152,6 +153,7 @@ describe('llmConfig 的 IPC 注册', () => {
     const off = registerLlmConfigIpc(fakeWindow(), {})
     off()
     expect(state.handlers.has('save-llm-config')).toBe(false)
+    expect(state.handlers.has('llm-config:test')).toBe(false)
     expect(listenerCount('close-llm-config')).toBe(0)
   })
 
@@ -182,6 +184,7 @@ describe('llmConfig 的 IPC 注册', () => {
     registerLlmConfigIpc(fakeWindow(), {})
     unregisterLlmConfigIpc()
     expect(state.handlers.has('save-llm-config')).toBe(false)
+    expect(state.handlers.has('llm-config:test')).toBe(false)
     expect(listenerCount('close-llm-config')).toBe(0)
   })
 })
@@ -229,6 +232,25 @@ describe('cookieAssistant 的 IPC 注册', () => {
     for (const ch of CHANNELS) {
       expect(listenerCount(ch), `${ch} 应已摘除`).toBe(0)
     }
+  })
+
+  it('get-options 返回 OOBE 需要的自动启动/自动保存开关', async () => {
+    registerCookieAssistantIpc(fakeWindow(), {
+      autoLaunch: true,
+      autoSaveOnCookieCollected: true
+    })
+    const handler = state.handlers.get('cookie-assistant:get-options') as () => {
+      autoLaunch: boolean
+      autoSaveOnCookieCollected: boolean
+    }
+    expect(handler()).toEqual({ autoLaunch: true, autoSaveOnCookieCollected: true })
+  })
+
+  it('unregister 会摘掉 get-options handler', () => {
+    const reg = registerCookieAssistantIpc(fakeWindow(), {})
+    expect(state.handlers.has('cookie-assistant:get-options')).toBe(true)
+    reg.unregister()
+    expect(state.handlers.has('cookie-assistant:get-options')).toBe(false)
   })
 
   it('cookie-saved 触发后 getSaved() 为真（standalone 据此决定退出码）', () => {

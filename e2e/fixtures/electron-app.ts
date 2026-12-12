@@ -151,16 +151,22 @@ function resolveLaunchTarget(): LaunchTarget {
 }
 
 /**
- * 创建隔离的临时运行时目录，并预置首启同意标志文件，避免应用因“首次启动必读”
- * 未批准而 app.exit(0)。标志路径见
- * packages/ui/src/main/features/first-launch-notice-window.ts：
- *   <GEEKGEEKRUN_HOME>/storage/ui-first-launch-notice-flag
+ * 创建隔离的临时运行时目录，并预置首启同意标志与 OOBE 完成标志，避免应用因
+ * “首次启动必读”未批准而 app.exit(0)，也避免大部分用例被首启配置向导挡住。
+ * 标志路径见：
+ *   packages/ui/src/main/features/first-launch-flag.ts
+ *   packages/ui/src/main/features/oobe/state.ts
+ *     <GEEKGEEKRUN_HOME>/storage/ui-first-launch-notice-flag
+ *     <GEEKGEEKRUN_HOME>/storage/ui-oobe-complete-flag
  */
 export function createIsolatedRuntimeDir(): string {
   const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ggr-e2e-runtime-'))
   const storageDir = path.join(runtimeDir, 'storage')
   fs.mkdirSync(storageDir, { recursive: true })
   fs.writeFileSync(path.join(storageDir, 'ui-first-launch-notice-flag'), 'e2e')
+  // 默认视为「已完成配置向导」的用户：绝大多数用例关心的是主面板/配置页，
+  // 不应被 OOBE 首启路由挡住；OOBE 专用用例会显式删除该标志。
+  fs.writeFileSync(path.join(storageDir, 'ui-oobe-complete-flag'), 'e2e')
   // 预建 config/：配置读取与升级迁移都假定它存在，缺失会在模块加载期 ENOENT。
   fs.mkdirSync(path.join(runtimeDir, 'config'), { recursive: true })
   return runtimeDir

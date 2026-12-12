@@ -14,6 +14,13 @@ interface DaemonEndpointInfo {
   version: string | null
 }
 
+interface OobeBrowserInfo {
+  executablePath: string
+  browser: string
+  engine?: string
+  compatibility?: string
+}
+
 declare global {
   interface Window {
     electron: ElectronAPI
@@ -60,6 +67,54 @@ declare global {
           initialNotSuitConfig?: Record<string, number>
           initialActiveRange?: number
         }) => Promise<Record<string, unknown> | null>
+      }
+      /** 首次配置向导（OOBE）的控制面：所有配置写入仍由主进程完成 */
+      oobe: {
+        getInitialState: () => Promise<{
+          cookieValid: boolean
+          lastBrowser: OobeBrowserInfo | null
+          llmConfigList: Record<string, unknown>[]
+          llmConfigured: boolean
+          agreementAccepted: boolean
+          oobeStarted: boolean
+          oobeCompleted: boolean
+        }>
+        detectBrowser: () => Promise<OobeBrowserInfo | null>
+        getLastBrowser: () => Promise<OobeBrowserInfo | null>
+        saveBrowser: (info: OobeBrowserInfo) => Promise<OobeBrowserInfo>
+        downloadBrowser: () => Promise<OobeBrowserInfo | null>
+        acceptAgreement: () => Promise<void>
+        startLogin: () => Promise<{ ok: boolean; cookieValid: boolean; message?: string }>
+        saveLlmConfig: (config: Record<string, unknown>) => Promise<{
+          llmConfigList: Record<string, unknown>[]
+          llmConfigured: boolean
+        }>
+        overwriteLlmConfig: (config: Record<string, unknown>) => Promise<{
+          llmConfigList: Record<string, unknown>[]
+          llmConfigured: boolean
+        }>
+        openLlmConfigWindow: () => Promise<{
+          saved: boolean
+          llmConfigList: Record<string, unknown>[]
+          llmConfigured: boolean
+        }>
+        testLlmConfig: (
+          config: Record<string, unknown>
+        ) => Promise<{ ok: boolean; message: string }>
+        /** 覆盖前读取旧 boss.json，用于把旧筛选条件写入历史记录。 */
+        getPreviousBossConfig: () => Promise<Record<string, unknown>>
+        saveCompleteConfig: (
+          payload: Record<string, unknown>
+        ) => Promise<Record<string, unknown>>
+        complete: () => Promise<void>
+        exitApp: () => Promise<void>
+        openWizard: () => Promise<{ completed: boolean }>
+        /** 点击父窗口遮罩时把焦点交还向导窗口。 */
+        focusWizard: () => Promise<boolean>
+        /** 订阅父窗口点击拦截状态；订阅时立刻回调当前值。 */
+        onParentInputBlocked: (listener: (blocked: boolean) => void) => () => void
+        finishWizard: () => void
+        closeWizard: () => void
       }
       /** 向导窗口页：取参数、回传结果 */
       promptWizard: {

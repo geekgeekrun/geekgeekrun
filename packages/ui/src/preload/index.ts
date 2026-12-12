@@ -2,6 +2,22 @@ import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import { STARTUP_IPC, type DaemonLaunchResult } from '../common/startup-contract'
 
+type OobeBrowserInfo = {
+  executablePath: string
+  browser: string
+  engine?: string
+  compatibility?: string
+}
+
+// 父窗口在向导打开期间需要拦截点击。状态在 preload 里缓存一份，
+// 这样即使主进程的广播比渲染层挂载更早，订阅者也能立刻拿到当前值。
+let oobeParentInputBlocked = false
+const oobeParentInputBlockedListeners = new Set<(blocked: boolean) => void>()
+ipcRenderer.on('oobe:parent-input-blocked', (_event, blocked) => {
+  oobeParentInputBlocked = blocked === true
+  for (const listener of oobeParentInputBlockedListeners) listener(oobeParentInputBlocked)
+})
+
 // Custom APIs for renderer
 const api = {
   /**
@@ -94,6 +110,82 @@ const api = {
       initialActiveRange?: number
     }): Promise<Record<string, unknown> | null> =>
       ipcRenderer.invoke('filter-authoring:open-wizard', payload)
+  },
+
+  /**
+   * 首次配置向导（OOBE）的控制面。
+   *
+   * 只暴露动作与结果，不把主进程的浏览器解析/登录子进程细节带进渲染层；
+   * 所有配置写入仍由主进程完成。
+   */
+  oobe: {
+    getInitialState: (): Promise<{
+      cookieValid: boolean
+      lastBrowser: OobeBrowserInfo | null
+      llmConfigList: Record<string, unknown>[]
+      llmConfigured: boolean
+      agreementAccepted: boolean
+      oobeStarted: boolean
+      oobeCompleted: boolean
+    }> => ipcRenderer.invoke('oobe:get-initial-state'),
+    detectBrowser: (): Promise<OobeBrowserInfo | null> => ipcRenderer.invoke('oobe:detect-browser'),
+    getLastBrowser: (): Promise<OobeBrowserInfo | null> =>
+      ipcRenderer.invoke('oobe:get-last-browser'),
+    saveBrowser: (info: OobeBrowserInfo): Promise<OobeBrowserInfo> =>
+      ipcRenderer.invoke('oobe:save-browser', info),
+    downloadBrowser: (): Promise<OobeBrowserInfo | null> =>
+      ipcRenderer.invoke('oobe:download-browser'),
+    acceptAgreement: (): Promise<void> => ipcRenderer.invoke('oobe:accept-agreement'),
+    startLogin: (): Promise<{
+      ok: boolean
+      cookieValid: boolean
+      message?: string
+    }> => ipcRenderer.invoke('oobe:start-login'),
+    saveLlmConfig: (
+      config: Record<string, unknown>
+    ): Promise<{
+      llmConfigList: Record<string, unknown>[]
+      llmConfigured: boolean
+    }> => ipcRenderer.invoke('oobe:save-llm-config', config),
+    /** 重置后保存：只保留当前表单这一份配置，覆盖整份 llm.json。 */
+    overwriteLlmConfig: (
+      config: Record<string, unknown>
+    ): Promise<{
+      llmConfigList: Record<string, unknown>[]
+      llmConfigured: boolean
+    }> => ipcRenderer.invoke('oobe:overwrite-llm-config', config),
+    /** 打开完整的大模型配置窗口；保存或取消关闭后返回。 */
+    openLlmConfigWindow: (): Promise<{
+      saved: boolean
+      llmConfigList: Record<string, unknown>[]
+      llmConfigured: boolean
+    }> => ipcRenderer.invoke('oobe:open-llm-config-window'),
+    testLlmConfig: (config: Record<string, unknown>): Promise<{ ok: boolean; message: string }> =>
+      ipcRenderer.invoke('oobe:test-llm-config', config),
+    /** 覆盖前读取旧 boss.json，用于把旧筛选条件写入历史记录。 */
+    getPreviousBossConfig: (): Promise<Record<string, unknown>> =>
+      ipcRenderer.invoke('oobe:get-previous-boss-config'),
+    /** 用向导结果整体覆盖 boss.json（未出现的字段回落模板默认值）。 */
+    saveCompleteConfig: (payload: Record<string, unknown>): Promise<Record<string, unknown>> =>
+      ipcRenderer.invoke('oobe:save-complete-config', payload),
+    complete: (): Promise<void> => ipcRenderer.invoke('oobe:complete'),
+    exitApp: (): Promise<void> => ipcRenderer.invoke('oobe:exit-app'),
+    /** 主面板重新打开配置向导（独立模态窗口），完成返回 true。 */
+    openWizard: (): Promise<{ completed: boolean }> => ipcRenderer.invoke('oobe:open-wizard'),
+    /** 父窗口点击遮罩时调用，把焦点交还向导窗口。 */
+    focusWizard: (): Promise<boolean> => ipcRenderer.invoke('oobe:focus-wizard'),
+    /** 订阅父窗口点击拦截状态；订阅时立刻回调当前值。 */
+    onParentInputBlocked: (listener: (blocked: boolean) => void): (() => void) => {
+      oobeParentInputBlockedListeners.add(listener)
+      listener(oobeParentInputBlocked)
+      return () => {
+        oobeParentInputBlockedListeners.delete(listener)
+      }
+    },
+    /** 向导窗口专用：通知主进程“配置已完成”，随后关闭窗口。 */
+    finishWizard: (): void => ipcRenderer.send('oobe:window-complete'),
+    /** 向导窗口专用：直接关闭窗口（不做完成标记）。 */
+    closeWizard: (): void => ipcRenderer.send('oobe:window-close')
   },
 
   /** 仅 `#/promptWizard` 页使用：取窗口参数、回传结果。 */

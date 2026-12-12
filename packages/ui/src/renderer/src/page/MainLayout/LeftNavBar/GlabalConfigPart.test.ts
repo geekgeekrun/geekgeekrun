@@ -6,6 +6,7 @@ import GlabalConfigPart from './GlabalConfigPart.vue'
 
 const invoke = vi.fn()
 const send = vi.fn()
+const openWizard = vi.fn()
 
 const outdatedScan = {
   bundledVersion: '1.0.0',
@@ -47,12 +48,15 @@ beforeEach(() => {
   setActivePinia(createPinia())
   invoke.mockReset()
   send.mockReset()
+  openWizard.mockReset()
+  openWizard.mockResolvedValue({ completed: true })
   vi.stubGlobal('electron', { ipcRenderer: { invoke, send } })
   vi.stubGlobal('api', {
     autostart: {
       get: vi.fn().mockResolvedValue({ enabled: false, available: false, unavailableReason: null }),
       set: vi.fn()
-    }
+    },
+    oobe: { openWizard }
   })
 })
 
@@ -82,5 +86,14 @@ describe('GlabalConfigPart', () => {
     await entry!.trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-testid="skill-dialog-stub"]').exists()).toBe(true)
+  })
+
+  it('点击「配置向导」打开独立向导窗口', async () => {
+    const wrapper = mountPart(false)
+    await flushPromises()
+    const entry = wrapper.findAll('a').find((a) => a.text().includes('配置向导'))
+    await entry!.trigger('click')
+    await flushPromises()
+    expect(openWizard).toHaveBeenCalledTimes(1)
   })
 })

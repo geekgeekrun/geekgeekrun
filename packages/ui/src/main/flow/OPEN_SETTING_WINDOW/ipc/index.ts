@@ -48,6 +48,9 @@ import {
 import { getLastUsedAndAvailableBrowser } from '../../DOWNLOAD_DEPENDENCIES/utils/browser-history'
 import { writeConfig } from '../../../features/config-store'
 import { buildBossConfigFromPayload } from '../../../features/boss-config-from-ui'
+import { registerOobeIpc } from '../../../features/oobe/ipc'
+import { markOobeStarted, shouldShowOobe } from '../../../features/oobe/state'
+import { openOobeWindow } from '../../../features/oobe/window'
 import {
   clearSimulationRunState,
   isMockPreviewSupported,
@@ -57,6 +60,8 @@ import {
 } from '../../../features/mock-preview'
 
 export default function initIpc() {
+  registerOobeIpc()
+
   ipcMain.handle('save-config-file-from-ui', async (ev, payload) => {
     payload = JSON.parse(payload)
 
@@ -456,6 +461,24 @@ export default function initIpc() {
   })
 
   ipcMain.handle('pre-enter-setting-ui', async () => {
+    // 新用户优先进入独立的配置向导窗口：协议、浏览器、登录、模型与筛选条件都在向导里完成。
+    // 中途退出过的用户（已写开始标志）继续回到向导，不会被下面的「老用户迁移」跳过。
+    if (shouldShowOobe()) {
+      markOobeStarted()
+      const result = await openOobeWindow({
+        parent: mainWindow ?? undefined,
+        modal: Boolean(mainWindow)
+      })
+      if (result.completed) return
+      // 首次启动时如果用户直接关闭向导且还没同意协议，保持旧行为的「不同意即退出」。
+      if (!isFirstLaunchNoticeApproveFlagExist()) {
+        app.exit(0)
+        return
+      }
+      // 已同意协议但中途关窗：继续走下面的浏览器可用性兜底，避免主面板无浏览器可用。
+    }
+    // 向导已完成或老用户：保留旧的首启协议兜底（协议标志可能被手动删除/由安装器写入），
+    // 再做浏览器可用性检查。
     if (!isFirstLaunchNoticeApproveFlagExist()) {
       try {
         await waitForUserApproveAgreement({

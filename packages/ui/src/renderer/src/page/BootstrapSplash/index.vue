@@ -101,6 +101,7 @@ function scheduleSlowHint(): void {
 async function enterMainLayout(): Promise<void> {
   try {
     try {
+      // 首次运行会在这里打开独立的配置向导窗口，并等到窗口关闭才返回。
       await electron.ipcRenderer.invoke('pre-enter-setting-ui')
     } catch (err) {
       // 首启协议/浏览器检查的失败由主进程决定是否退出；这里只记录

@@ -173,6 +173,40 @@ describe('LlmConfig 页面', () => {
     expect(blockUrl(bs[0])).toBe('https://b.example.com')
   })
 
+  it('每条配置的测试按钮调用 llm-config:test 并展示结果', async () => {
+    invoke.mockImplementation((channel: string) => {
+      if (channel === 'llm-config:test') {
+        return Promise.resolve({ ok: true, message: '连接成功：ok' })
+      }
+      return Promise.resolve({ config: {} })
+    })
+    const wrapper = mountPage()
+    await flushPromises()
+
+    const block = blocks(wrapper)[0]
+    const formItems = block.findAll('.el-form-item')
+    const urlItem = formItems.find((it) => it.text().includes('服务提供商 Base URL'))!
+    await urlItem.find('input').setValue('https://api.example.com/v1')
+    const modelItem = formItems.find((it) => it.text().includes('要使用的模型'))!
+    await modelItem.find('input').setValue('test-model')
+
+    const testBtn = block
+      .findAll('button')
+      .find((button) => button.attributes('aria-label') === '测试连接')
+    expect(testBtn).toBeTruthy()
+    await testBtn!.trigger('click')
+    await flushPromises()
+
+    expect(invoke).toHaveBeenCalledWith(
+      'llm-config:test',
+      expect.objectContaining({
+        providerCompleteApiUrl: 'https://api.example.com/v1',
+        model: 'test-model'
+      })
+    )
+    expect(wrapper.text()).toContain('连接成功：ok')
+  })
+
   it('上移按钮交换相邻条目顺序（moveConfigUp）', async () => {
     const wrapper = mountPage()
     await flushPromises()
@@ -255,7 +289,10 @@ describe('LlmConfig 页面', () => {
     await flushPromises()
 
     const providerDropdown = wrapper.findAllComponents(ElDropdown)[0]
-    providerDropdown.vm.$emit('command', { name: 'DeepSeek', url: 'https://platform.deepseek.com/' })
+    providerDropdown.vm.$emit('command', {
+      name: 'DeepSeek',
+      url: 'https://platform.deepseek.com/'
+    })
     await flushPromises()
 
     expect(send).toHaveBeenCalledWith('open-external-link', 'https://platform.deepseek.com/')
@@ -267,7 +304,10 @@ describe('LlmConfig 页面', () => {
     // 直接取用页面生成的表单规则里的 URL 校验器进行断言。
     const rules = wrapper.findComponent(ElForm).props('rules') as Record<
       string,
-      Array<{ required?: boolean; validator?: (r: unknown, v: unknown, cb: (m?: unknown) => void) => void }>
+      Array<{
+        required?: boolean
+        validator?: (r: unknown, v: unknown, cb: (m?: unknown) => void) => void
+      }>
     >
     const urlRules = rules['0_providerCompleteApiUrl']
     expect(urlRules.some((r) => r.required)).toBe(true)

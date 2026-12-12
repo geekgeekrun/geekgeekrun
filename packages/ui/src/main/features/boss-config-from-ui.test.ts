@@ -2,11 +2,25 @@ import { describe, it, expect, vi } from 'vitest'
 
 vi.mock('@geekgeekrun/geek-auto-start-chat-with-boss/runtime-file-utils.mjs', () => ({
   ensureConfigFileExist: vi.fn(),
-  readConfigFile: vi.fn(() => ({ configVersion: 1, expectCompanies: [] })),
+  // 主配置页保存会读旧配置并合并；OOBE 的整体覆盖若误走合并路径，这些旧值就会泄漏。
+  readConfigFile: vi.fn(() => ({
+    configVersion: 1,
+    expectCompanies: ['旧公司'],
+    expectCityList: ['旧城市'],
+    expectJobNameRegExpStr: '旧名称',
+    expectJobDescRegExpStr: '旧描述',
+    jobFilterLlmPrompt: '旧 Prompt',
+    jobNotActiveStrategy: 3,
+    markAsNotActiveSelectedTimeRange: 3,
+    jobSourceList: [{ type: 'search', enabled: true }]
+  })),
   readLegacyTargetCompanyListFile: vi.fn(() => [])
 }))
 
-import { buildBossConfigFromPayload } from './boss-config-from-ui'
+import {
+  buildBossConfigFromPayload,
+  buildCompleteBossConfigFromPayload
+} from './boss-config-from-ui'
 import { normalizeAllowedSalaryTypes } from '@geekgeekrun/geek-auto-start-chat-with-boss/salary-filter.mjs'
 
 describe('buildBossConfigFromPayload · 多计薪方式', () => {
@@ -48,6 +62,65 @@ describe('buildBossConfigFromPayload · 多计薪方式', () => {
   it('显式空白名单会被保存，交给运行前校验拦截', () => {
     const result = buildBossConfigFromPayload({ expectSalaryTypeList: [] })
     expect(result.expectSalaryTypeList).toEqual([])
+  })
+})
+
+describe('buildCompleteBossConfigFromPayload · OOBE 整体覆盖', () => {
+  it('不读取旧配置：向导没出现的字段全部回模板默认值', () => {
+    const result = buildCompleteBossConfigFromPayload({
+      expectCityList: ['杭州'],
+      expectWorkExpList: ['1-3年'],
+      expectSalaryTypeList: [1],
+      expectSalaryLow: 20,
+      expectSalaryHigh: null,
+      jobFilterMatchType: 'regex'
+    })
+
+    expect(result.expectCityList).toEqual(['杭州'])
+    expect(result.expectWorkExpList).toEqual(['1-3年'])
+    expect(result.expectSalaryTypeList).toEqual([1])
+    expect(result.expectSalaryLow).toBe(20)
+    expect(result.expectSalaryHigh).toBeNull()
+    // 主配置页读取旧配置时会保留的字段，这里必须回到模板默认。
+    expect(result.expectCompanies).toEqual([])
+    expect(result.expectCityList).toEqual(['杭州'])
+    expect(result.expectJobNameRegExpStr).toBe('')
+    expect(result.expectJobDescRegExpStr).toBe('')
+    expect(result.jobNotActiveStrategy).toBe(1)
+    expect(result.markAsNotActiveSelectedTimeRange).toBe(7)
+    expect(result.jobFilterLlmPrompt).toBe('')
+    expect(result.jobSourceList).toEqual([{ type: 'expect', enabled: true }])
+    expect(result.configVersion).toBe(1)
+  })
+
+  it('空字段按默认值落盘，而不是保留旧值', () => {
+    const result = buildCompleteBossConfigFromPayload({
+      expectSalaryTypeList: [],
+      jobFilterMatchType: 'regex',
+      jobFilterLlmPrompt: ''
+    })
+    expect(result.expectSalaryTypeList).toEqual([1])
+    expect(result.expectCityList).toEqual([])
+    expect(result.expectWorkExpList ?? []).toEqual([])
+    expect(result.jobFilterMatchType).toBe('regex')
+  })
+
+  it('选择 AI 匹配但没有 Prompt 时回落到字符串/正则', () => {
+    const result = buildCompleteBossConfigFromPayload({
+      jobFilterMatchType: 'ai',
+      jobFilterLlmPrompt: '   '
+    })
+    expect(result.jobFilterMatchType).toBe('regex')
+    expect(result.jobFilterLlmPrompt).toBe('')
+  })
+
+  it('AI 匹配与 Prompt 都齐全时原样保存', () => {
+    const result = buildCompleteBossConfigFromPayload({
+      jobFilterMatchType: 'ai',
+      jobFilterLlmPrompt: '只要前端岗位'
+    })
+    expect(result.jobFilterMatchType).toBe('ai')
+    expect(result.jobFilterLlmPrompt).toBe('只要前端岗位')
   })
 })
 
