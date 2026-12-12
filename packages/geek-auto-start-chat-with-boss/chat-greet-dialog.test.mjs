@@ -6,6 +6,9 @@ vi.mock('@geekgeekrun/utils/sleep.mjs', () => ({
 
 import {
   CHAT_GREET_DIALOG_CLOSE_SELECTOR,
+  CHAT_GREET_DIALOG_MOCK_CLOSE_SELECTOR,
+  CHAT_GREET_DIALOG_SELECTOR,
+  CHAT_GREET_DIALOG_STAY_SELECTOR,
   closeChatGreetDialog
 } from './chat-greet-dialog.mjs'
 
@@ -30,16 +33,37 @@ describe('closeChatGreetDialog', () => {
     )
   })
 
-  it('wait=true 时等待弹窗出现并点击关闭按钮', async () => {
+  it('wait=true 时等待弹窗出现，并优先点击线上「留在此页」', async () => {
+    const click = vi.fn().mockResolvedValue(undefined)
     const page = createPage()
+    page.$.mockImplementation(async (selector) =>
+      selector === CHAT_GREET_DIALOG_STAY_SELECTOR ? { click } : null
+    )
     const closed = await closeChatGreetDialog(page, { wait: true, timeout: 5000 })
 
     expect(closed).toBe(true)
-    expect(page.waitForSelector).toHaveBeenCalledWith(CHAT_GREET_DIALOG_CLOSE_SELECTOR, {
+    expect(page.waitForSelector).toHaveBeenCalledWith(CHAT_GREET_DIALOG_SELECTOR, {
       timeout: 5000
     })
-    expect(page.$).not.toHaveBeenCalled()
+    expect(page.$).toHaveBeenCalledTimes(1)
+    expect(page.$).toHaveBeenCalledWith(CHAT_GREET_DIALOG_STAY_SELECTOR)
+    expect(click).toHaveBeenCalledTimes(1)
     expect(page.waitForFunction).toHaveBeenCalled()
+  })
+
+  it('线上按钮缺失时回退到 mock 的 cancel-btn', async () => {
+    const click = vi.fn().mockResolvedValue(undefined)
+    const page = createPage()
+    page.$.mockImplementation(async (selector) =>
+      selector === CHAT_GREET_DIALOG_MOCK_CLOSE_SELECTOR ? { click } : null
+    )
+    const closed = await closeChatGreetDialog(page, { wait: true, timeout: 5000 })
+
+    expect(closed).toBe(true)
+    expect(page.$).toHaveBeenNthCalledWith(1, CHAT_GREET_DIALOG_STAY_SELECTOR)
+    expect(page.$).toHaveBeenNthCalledWith(2, expect.stringContaining('zp-start-chat-greet-close'))
+    expect(page.$).toHaveBeenNthCalledWith(3, CHAT_GREET_DIALOG_MOCK_CLOSE_SELECTOR)
+    expect(click).toHaveBeenCalledTimes(1)
   })
 
   it('wait=false 时只检查一次；没有按钮则不点击', async () => {
@@ -47,7 +71,7 @@ describe('closeChatGreetDialog', () => {
     const closed = await closeChatGreetDialog(page)
 
     expect(closed).toBe(false)
-    expect(page.$).toHaveBeenCalledWith(CHAT_GREET_DIALOG_CLOSE_SELECTOR)
+    expect(page.$).toHaveBeenCalledWith(CHAT_GREET_DIALOG_STAY_SELECTOR)
     expect(page.waitForSelector).not.toHaveBeenCalled()
     expect(page.waitForFunction).not.toHaveBeenCalled()
   })

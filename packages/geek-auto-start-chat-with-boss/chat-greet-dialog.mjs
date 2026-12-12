@@ -9,13 +9,20 @@ import { sleep } from '@geekgeekrun/utils/sleep.mjs'
 export const CHAT_GREET_DIALOG_SELECTOR =
   '.greet-boss-dialog, .zp-start-chat-greet-dialog'
 
-export const CHAT_GREET_DIALOG_CLOSE_SELECTOR = [
-  // mock 站点
-  '.greet-boss-dialog .greet-boss-footer .cancel-btn',
-  // BOSS 线上：右上角关闭
-  '.zp-start-chat-greet-dialog .zp-start-chat-greet-close',
-  // BOSS 线上：底部「留在此页」（排除主按钮「继续沟通」）
+// BOSS 线上：底部「留在此页」（排除主按钮「继续沟通」）
+export const CHAT_GREET_DIALOG_STAY_SELECTOR =
   '.zp-start-chat-greet-dialog .zp-start-chat-greet-footer .zp-start-chat-greet-btn:not(.zp-start-chat-greet-btn-primary)'
+// BOSS 线上：右上角关闭
+export const CHAT_GREET_DIALOG_LIVE_CLOSE_SELECTOR =
+  '.zp-start-chat-greet-dialog .zp-start-chat-greet-close'
+// mock 站点
+export const CHAT_GREET_DIALOG_MOCK_CLOSE_SELECTOR =
+  '.greet-boss-dialog .greet-boss-footer .cancel-btn'
+
+export const CHAT_GREET_DIALOG_CLOSE_SELECTOR = [
+  CHAT_GREET_DIALOG_STAY_SELECTOR,
+  CHAT_GREET_DIALOG_LIVE_CLOSE_SELECTOR,
+  CHAT_GREET_DIALOG_MOCK_CLOSE_SELECTOR
 ].join(', ')
 
 /**
@@ -26,11 +33,14 @@ export const CHAT_GREET_DIALOG_CLOSE_SELECTOR = [
  *   wait=true 时等待弹窗出现（用于开聊响应之后）；否则只检查一次（用于清理残留）。
  */
 export async function closeChatGreetDialog(page, { wait = false, timeout = 5000 } = {}) {
-  const closeButton = wait
-    ? await page
-        .waitForSelector(CHAT_GREET_DIALOG_CLOSE_SELECTOR, { timeout })
-        .catch(() => null)
-    : await page.$(CHAT_GREET_DIALOG_CLOSE_SELECTOR)
+  if (wait) {
+    await page.waitForSelector(CHAT_GREET_DIALOG_SELECTOR, { timeout }).catch(() => null)
+  }
+  // 显式按线上→mock 的顺序找按钮，确保 mock 同时带两套类名时也走线上路径
+  const closeButton =
+    (await page.$(CHAT_GREET_DIALOG_STAY_SELECTOR)) ??
+    (await page.$(CHAT_GREET_DIALOG_LIVE_CLOSE_SELECTOR)) ??
+    (await page.$(CHAT_GREET_DIALOG_MOCK_CLOSE_SELECTOR))
   if (!closeButton) return false
 
   await closeButton.click()
