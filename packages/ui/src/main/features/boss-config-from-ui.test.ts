@@ -91,6 +91,9 @@ describe('buildCompleteBossConfigFromPayload · OOBE 整体覆盖', () => {
     expect(result.jobFilterLlmPrompt).toBe('')
     expect(result.jobSourceList).toEqual([{ type: 'expect', enabled: true }])
     expect(result.configVersion).toBe(1)
+    // 组合推荐遍历方式不在向导中管理：新用户默认固定组合，静态条件为空
+    expect(result.combineRecommendJobFilterType).toBe(2)
+    expect(result.staticCombineRecommendJobFilterConditions).toEqual([])
   })
 
   it('空字段按默认值落盘，而不是保留旧值', () => {

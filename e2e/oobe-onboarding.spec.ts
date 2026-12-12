@@ -413,6 +413,9 @@ test.describe('OOBE 配置向导（非 BOSS 站内）', () => {
     expect(savedBoss.markAsNotActiveSelectedTimeRange).toBe(7)
     expect(savedBoss.jobSourceList).toEqual([{ type: 'expect', enabled: true }])
     expect(savedBoss.configVersion).toBe(1)
+    // 新用户默认使用固定组合条件遍历，静态条件列表为空
+    expect(savedBoss.combineRecommendJobFilterType).toBe(2)
+    expect(savedBoss.staticCombineRecommendJobFilterConditions).toEqual([])
 
     // 覆盖旧配置前，应把旧筛选条件与旧 Prompt 快照进筛选历史
     const daemon = await waitForDaemonReady(runtimeDir)

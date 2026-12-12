@@ -1322,7 +1322,7 @@ const formContent = ref({
   dingtalkRobotAccessToken: '',
   expectCompanies: '',
   anyCombineRecommendJobFilter: {},
-  combineRecommendJobFilterType: 1,
+  combineRecommendJobFilterType: CombineRecommendJobFilterType.STATIC_COMBINE,
   staticCombineRecommendJobFilterConditions: [],
   expectJobNameRegExpStr: '',
   expectJobTypeRegExpStr: '',
@@ -1564,8 +1564,11 @@ electron.ipcRenderer.invoke('fetch-config-file-content').then((res) => {
       deep: true
     }
   )
+  // 旧配置缺字段时仍按自由组合兜底，与运行时 index.mjs 的 ?? ANY_COMBINE 一致；
+  // 新用户的默认值来自模板（固定组合），不受这里的兜底影响。
   formContent.value.combineRecommendJobFilterType =
-    res.config['boss.json']?.combineRecommendJobFilterType ?? 1
+    res.config['boss.json']?.combineRecommendJobFilterType ??
+    CombineRecommendJobFilterType.ANY_COMBINE
   formContent.value.staticCombineRecommendJobFilterConditions = res.config['boss.json']
     ?.staticCombineRecommendJobFilterConditions?.length
     ? res.config['boss.json'].staticCombineRecommendJobFilterConditions
@@ -2396,14 +2399,16 @@ function formatJobSourceFormValueToConfig(formValue = []) {
   })
 }
 
+// 固定组合放在第一位，并作为新用户的默认遍历方式；数值含义不变，
+// 旧配置的 combineRecommendJobFilterType 仍按原值回显。
 const combineRecommendJobFilterTypeOptions = [
   {
-    name: '使用自由组合条件进行遍历',
-    value: 1
+    name: '使用固定组合条件进行遍历',
+    value: CombineRecommendJobFilterType.STATIC_COMBINE
   },
   {
-    name: '使用固定组合条件进行遍历',
-    value: 2
+    name: '使用自由组合条件进行遍历',
+    value: CombineRecommendJobFilterType.ANY_COMBINE
   }
 ]
 
