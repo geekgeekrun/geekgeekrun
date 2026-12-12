@@ -1014,5 +1014,6 @@
   `.zp-start-chat-greet-btn`，选择器一直等不到，弹窗便留在页面上。
 - **修复**：新增 `chat-greet-dialog.mjs`，同时兼容 mock 与线上两套类名；开聊成功后等待
   关闭按钮（最长 5s）并点击，残留弹窗在下一轮点击开聊前也会先清理。
-- **验证**：`chat-greet-dialog.test.mjs` 断言选择器覆盖线上/ mock 两套类名与点击/等待行为；
-  `mock-auto-chat.spec.ts` 的「默认配置向月薪 K 职位发起开聊」通过。
+- **验证**：`chat-greet-dialog.test.mjs` 断言选择器覆盖线上/ mock 两套类名、优先线上
+  按钮并回退 mock；mock 站点弹窗同时带线上类名，`mock-auto-chat.spec.ts` 的「默认配置向
+  月薪 K 职位发起开聊」走线上「留在此页」分支并通过。
