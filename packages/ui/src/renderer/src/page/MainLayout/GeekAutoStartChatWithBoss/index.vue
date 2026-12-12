@@ -1543,7 +1543,11 @@ onBeforeUnmount(() => {
   unwatchAnyCombineRecommendJobFilter.value?.()
 })
 const pendingCommonConfigMigration = ref(false)
-electron.ipcRenderer.invoke('fetch-config-file-content').then((res) => {
+let configFetchSeq = 0
+async function fetchConfigFileContent(): Promise<void> {
+  const seq = ++configFetchSeq
+  const res = await electron.ipcRenderer.invoke('fetch-config-file-content')
+  if (seq !== configFetchSeq) return
   console.log(res)
   pendingCommonConfigMigration.value = Object.hasOwn(
     res.config['boss.json'] ?? {},
@@ -1559,6 +1563,7 @@ electron.ipcRenderer.invoke('fetch-config-file-content').then((res) => {
     scaleList: [],
     industryList: []
   }
+  unwatchAnyCombineRecommendJobFilter.value?.()
   unwatchAnyCombineRecommendJobFilter.value = watch(
     () => formContent.value?.anyCombineRecommendJobFilter,
     debounce(() => {
@@ -1686,7 +1691,8 @@ electron.ipcRenderer.invoke('fetch-config-file-content').then((res) => {
     res.config['boss.json']?.jobFilterMatchType === 'ai' ? 'ai' : 'regex'
   formContent.value.jobFilterUseResume =
     res.config['boss.json']?.jobFilterUseResume === true
-})
+}
+void fetchConfigFileContent()
 
 const jobSourceFormItemSectionEl = ref()
 const jobDetailRegExpSectionEl = ref()
@@ -1846,7 +1852,13 @@ function handleWorkerExited(
   }
 }
 
+let unsubscribeOobeCompleted: (() => void) | null = null
 onMounted(async () => {
+  unsubscribeOobeCompleted = window.api.oobe.onCompleted(() => {
+    // 向导会整体覆盖 boss.json；主面板保持挂载（KeepAlive）时必须主动重读，
+    // 否则匹配方式、筛选条件等仍是打开向导前的旧值。
+    void fetchConfigFileContent()
+  })
   electron.ipcRenderer.on('worker-exited', handleWorkerExited)
   electron.ipcRenderer.on('resume-library:updated', fetchResumeSummary)
   void fetchResumeSummary()
@@ -1861,6 +1873,10 @@ onMounted(async () => {
   // 运行浮层的接管由 useRunningTaskAdoption 负责（也覆盖「页面挂载之后
   // 任务才被外部启动」的情况，这里不再单独做一次 onMounted 判定）。
   await taskManagerStore.getRunningTasks()
+})
+
+onBeforeUnmount(() => {
+  unsubscribeOobeCompleted?.()
 })
 
 // #region 简历匹配拦截对话框：10s 倒计时后自动继续（不使用简历）

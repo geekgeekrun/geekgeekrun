@@ -117,6 +117,8 @@ declare global {
         complete: () => Promise<void>
         exitApp: () => Promise<void>
         openWizard: () => Promise<{ completed: boolean }>
+        /** 主面板监听：向导完成并关闭后刷新配置。 */
+        onCompleted: (listener: () => void) => () => void
         finishWizard: () => void
         closeWizard: () => void
       }

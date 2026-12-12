@@ -9,6 +9,8 @@ let activePromise: Promise<OobeWindowResult> | null = null
 
 const COMPLETE_CHANNEL = 'oobe:window-complete'
 const CLOSE_CHANNEL = 'oobe:window-close'
+/** 向导完成并关闭后通知 parent 窗口刷新配置。 */
+const COMPLETED_CHANNEL = 'oobe:completed'
 
 /**
  * 配置向导窗口：独立 BrowserWindow，通常以主窗口为 parent。
@@ -81,6 +83,9 @@ export function openOobeWindow({
       ipcMain.off(COMPLETE_CHANNEL, onComplete)
       ipcMain.off(CLOSE_CHANNEL, onClose)
       unblockParent?.()
+      if (completed && parent && !parent.isDestroyed() && !parent.webContents.isDestroyed()) {
+        parent.webContents.send(COMPLETED_CHANNEL)
+      }
       activeWindow = null
       activePromise = null
       resolve({ completed })

@@ -697,6 +697,128 @@ test.describe('OOBE 配置向导（非 BOSS 站内）', () => {
     await expect(next).not.toHaveClass(/is-loading/)
   })
 
+  test('重新打开向导选择 AI 后，主窗口匹配方式同步', async () => {
+    runtimeDir = createIsolatedRuntimeDir()
+    const storageDir = path.join(runtimeDir, 'storage')
+    fs.writeFileSync(path.join(storageDir, 'ui-oobe-complete-flag'), 'e2e')
+    fs.writeFileSync(path.join(storageDir, 'ui-first-launch-notice-flag'), 'e2e')
+    fs.writeFileSync(
+      path.join(storageDir, 'boss-cookies.json'),
+      JSON.stringify(PROVIDED_BOSS_COOKIES)
+    )
+    seedLastUsedBrowserRecord(runtimeDir, chromePath!, 'Test Chromium')
+    const defaultBoss = JSON.parse(
+      fs.readFileSync(
+        path.resolve(
+          'packages/geek-auto-start-chat-with-boss/default-config-file/boss.json'
+        ),
+        'utf-8'
+      )
+    )
+    fs.writeFileSync(
+      path.join(runtimeDir, 'config', 'boss.json'),
+      JSON.stringify({ ...defaultBoss, jobFilterMatchType: 'regex' })
+    )
+    fs.writeFileSync(
+      path.join(runtimeDir, 'config', 'llm.json'),
+      JSON.stringify([MULTI_LLM_CONFIG[0]])
+    )
+
+    app = await launchApp(runtimeDir)
+    mainWindow = await app.firstWindow()
+    await mainWindow.waitForLoadState('domcontentloaded')
+    // 等主面板配置页挂载，并确认初始是正则匹配
+    await expect
+      .poll(
+        async () => {
+          await mainWindow.evaluate(() => {
+            if (!window.location.hash.includes('GeekAutoStartChatWithBoss')) {
+              window.location.hash = '#/main-layout/GeekAutoStartChatWithBoss'
+            }
+          })
+          return mainWindow.getByTestId('job-filter-mode-radio-regex').count()
+        },
+        { timeout: 30_000, intervals: [400] }
+      )
+      .toBeGreaterThan(0)
+    await expect(mainWindow.getByTestId('job-filter-mode-radio-regex')).toHaveClass(/is-checked/)
+
+    // 避免访问真实模型：向导生成 Prompt 直接返回本地内容
+    await app.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler('filter-authoring:build-prompt')
+      ipcMain.handle('filter-authoring:build-prompt', async () => ({
+        prompt: '请用中文回应。\n按 AI 条件筛选。',
+        warning: null
+      }))
+    })
+
+    const wizardPromise = app.waitForEvent('window')
+    await mainWindow.getByTestId('open-oobe-wizard').click()
+    const wizard = await wizardPromise
+    await wizard.waitForLoadState('domcontentloaded')
+    await expect(wizard.getByRole('heading', { name: '欢迎使用牛人快跑' })).toBeVisible({
+      timeout: 20_000
+    })
+    oobe = wizard
+
+    const next = wizard.getByTestId('oobe-next')
+    await next.click()
+    await expect(wizard.getByRole('heading', { name: '选择浏览器' })).toBeVisible()
+    await next.click()
+    await expect(wizard.getByRole('heading', { name: '登录 BOSS 直聘' })).toBeVisible()
+    await next.click()
+    await expect(
+      wizard.getByRole('heading', { name: '你期望在本程序中使用大模型吗？' })
+    ).toBeVisible()
+    await next.click()
+    await expect(wizard.getByRole('heading', { name: '配置大模型' })).toBeVisible()
+    await next.click()
+
+    await expect(wizard.getByRole('heading', { name: '我先了解一下你的求职期望' })).toBeVisible()
+    await next.click()
+    await expect(wizard.getByRole('heading', { name: '你想获得怎样的薪资？' })).toBeVisible()
+    await wizard.locator('.oobe-salary__row').first().locator('.el-checkbox').click()
+    await next.click()
+    await expect(
+      wizard.getByRole('heading', { name: '请选择一些契合你求职期望的职位类型' })
+    ).toBeVisible()
+    await next.click()
+    await expect(
+      wizard.getByRole('heading', { name: '以上条件不适合，你想如何处理？' })
+    ).toBeVisible()
+    await next.click()
+    await expect(wizard.getByRole('heading', { name: '你倾向于如何筛选职位？' })).toBeVisible()
+    await wizard.getByRole('button', { name: /使用大模型匹配/ }).click()
+    await next.click()
+
+    await expect(
+      wizard.getByRole('heading', { name: '好的，如下是你设置的筛选，检查一下看是否有问题' })
+    ).toBeVisible()
+    await expect(wizard.locator('.oobe-review__prompt textarea')).toHaveValue(/按 AI 条件筛选/)
+    await next.click()
+
+    await expect(
+      wizard.getByRole('heading', {
+        name: 'BOSS直聘是否总在给你推荐与你的求职期望无关的职位？'
+      })
+    ).toBeVisible()
+    await wizard.getByTestId('oobe-search-skip').click()
+    await expect(
+      wizard.getByRole('heading', { name: '你已完成配置向导，祝你成功！' })
+    ).toBeVisible()
+    await next.click()
+    await expect.poll(() => wizard.isClosed(), { timeout: 20_000 }).toBe(true)
+
+    // 关闭向导后主面板应重读 boss.json，切到 AI 匹配
+    await expect(mainWindow.getByTestId('job-filter-mode-radio-ai')).toHaveClass(/is-checked/, {
+      timeout: 15_000
+    })
+    const savedBoss = JSON.parse(
+      fs.readFileSync(path.join(runtimeDir, 'config', 'boss.json'), 'utf-8')
+    )
+    expect(savedBoss.jobFilterMatchType).toBe('ai')
+  })
+
   test('未登录时可以跳过登录步骤，稍后再登录', async () => {
     await launchOobeWindow({ agreementAccepted: true, withBossCookies: false })
     const next = oobe.getByTestId('oobe-next')

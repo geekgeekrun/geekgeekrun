@@ -195,6 +195,12 @@ const api = {
     exitApp: (): Promise<void> => ipcRenderer.invoke('oobe:exit-app'),
     /** 主面板重新打开配置向导（独立模态窗口），完成返回 true。 */
     openWizard: (): Promise<{ completed: boolean }> => ipcRenderer.invoke('oobe:open-wizard'),
+    /** 主面板监听：向导完成并关闭后刷新配置。 */
+    onCompleted: (listener: () => void): (() => void) => {
+      const handler = () => listener()
+      ipcRenderer.on('oobe:completed', handler)
+      return () => ipcRenderer.removeListener('oobe:completed', handler)
+    },
     /** 向导窗口专用：通知主进程“配置已完成”，随后关闭窗口。 */
     finishWizard: (): void => ipcRenderer.send('oobe:window-complete'),
     /** 向导窗口专用：直接关闭窗口（不做完成标记）。 */
