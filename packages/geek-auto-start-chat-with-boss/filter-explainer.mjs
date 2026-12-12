@@ -181,7 +181,7 @@ function buildSystemPrompt() {
     `- expectSalaryNotMatchStrategy：薪资（计薪方式或区间）不匹配时的处理策略；${notSuitStrategyText()}。`,
     `- expectWorkExpNotMatchStrategy：工作经验不匹配时的处理策略；${notSuitStrategyText()}。`,
     `- blockCompanyNameRegMatchStrategy：公司名命中屏蔽正则时的处理策略；${notSuitStrategyText()}。`,
-    `- strategyScopeOptionWhenMarkJobCityNotMatch / strategyScopeOptionWhenMarkSalaryNotMatch / strategyScopeOptionWhenMarkJobWorkExpNotMatch：城市/薪资/经验选择“标记”类策略（1 或 2）时的标记范围；${notSuitScopeText()}。策略为 3（仅本次运行跳过）时范围不生效。`,
+    `- strategyScopeOptionWhenMarkJobCityNotMatch / strategyScopeOptionWhenMarkSalaryNotMatch / strategyScopeOptionWhenMarkJobWorkExpNotMatch：城市/薪资/经验选择“标记”类策略（1 或 2）时的标记范围；${notSuitScopeText()}。策略为 3（仅本次运行跳过）时范围不生效。expectCompanies 为空时所有公司都视为匹配，此时范围 2 与实际「所有职位」等价。`,
     '不合适处理只会在对应条件已启用时生效：例如没有设置城市条件时，expectCityNotMatchStrategy 不会被触发；没有设置活跃度筛选时，jobNotActiveStrategy 不会被触发。',
     '',
     '【本程序的匹配过程】',
@@ -193,7 +193,7 @@ function buildSystemPrompt() {
     '6. 薪资：先看计薪方式是否在 expectSalaryTypeList 内，不在则不匹配；类型 1 按月薪 K 或年包比较（年包按“岗位月薪 × 发薪月数 ÷ 10”折算成万元/年），类型 2-5 分别用对应类型的区间比较；区间有交集即通过；类型未知在类型门槛生效时不匹配。',
     '7. 活跃度：滑块蓝色高亮区间内的所有档位（从「半年前活跃」到所选档位，含末端）都判为不活跃、不匹配；只有比所选档位更新的档位才匹配；无法解析活跃度按最不活跃处理，因此也不匹配。',
     '第 1-7 步决定职位是否匹配：任一步不通过，职位即不匹配；全部通过才匹配。',
-    `8. 不合适处理（不改变匹配结论，只决定不匹配职位怎么处理）：按对应策略执行 ${notSuitStrategyText()}；城市/薪资/经验选择 1 或 2 时，再按范围字段决定标记所有职位还是仅标记和「期望投递公司」匹配的职位。只有对应条件已启用时该策略才会触发。`,
+    `8. 不合适处理（不改变匹配结论，只决定不匹配职位怎么处理）：按对应策略执行 ${notSuitStrategyText()}；城市/薪资/经验选择 1 或 2 时，再按范围字段决定标记所有职位还是仅标记和「期望投递公司」匹配的职位。expectCompanies 为空时所有公司都视为匹配，范围 2 等同于所有职位。只有对应条件已启用时该策略才会触发。`,
     '',
     '【输出要求】',
     '用简体中文、纯文本输出，不要 Markdown 表格、不要 HTML、不要代码块。按以下章节组织：',
@@ -209,11 +209,20 @@ function buildSystemPrompt() {
 
 const FILTER_EXPLANATION_SYSTEM_PROMPT = buildSystemPrompt()
 
-export function buildFilterExplanationMessages(config = {}) {
+const SCOPE_SELECTION_HIDDEN_PROMPT = [
+  FILTER_EXPLANATION_SYSTEM_PROMPT,
+  '',
+  '【当前界面约束】',
+  '本配置来自配置向导：标记不合适针对的职位范围未向用户展示，固定使用默认值（仅和期望投递公司匹配的职位）。解释时只说明实际生效的范围，不要建议用户修改该范围，也不要把它描述成界面上的可选项。若 expectCompanies 为空，说明实际效果等同所有职位。'
+].join('\n')
+
+export function buildFilterExplanationMessages(config = {}, options = {}) {
   return [
     {
       role: 'system',
-      content: FILTER_EXPLANATION_SYSTEM_PROMPT
+      content: options.scopeSelectionHidden
+        ? SCOPE_SELECTION_HIDDEN_PROMPT
+        : FILTER_EXPLANATION_SYSTEM_PROMPT
     },
     {
       role: 'user',

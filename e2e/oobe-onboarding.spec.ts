@@ -373,6 +373,12 @@ test.describe('OOBE 配置向导（非 BOSS 站内）', () => {
       oobe.getByRole('heading', { name: '以上条件不适合，你想如何处理？' })
     ).toBeVisible()
     await expect(oobe.getByText('不合适职位处理方式')).toBeVisible()
+    // 向导不展示「标记不合适针对的职位范围」，范围使用默认值
+    await expect(oobe.getByText('标记不合适针对的职位范围：')).toHaveCount(0)
+    await expect(oobe.locator('.not-suit-strategy-item .el-select')).toHaveCount(4)
+    await oobe.screenshot({
+      path: path.join('test-results', 'oobe', '04b-not-suit.png')
+    })
     await next.click()
 
     // ---- 确认 ----
@@ -438,6 +444,15 @@ test.describe('OOBE 配置向导（非 BOSS 站内）', () => {
     expect(savedBoss.expectJobDescRegExpStr).toBe('')
     expect(savedBoss.jobFilterLlmPrompt).toBe('')
     expect(savedBoss.jobNotActiveStrategy).toBe(1)
+    expect(savedBoss.jobNotMatchStrategy).toBe(1)
+    expect(savedBoss.expectCityNotMatchStrategy).toBe(3)
+    expect(savedBoss.expectSalaryNotMatchStrategy).toBe(3)
+    expect(savedBoss.expectWorkExpNotMatchStrategy).toBe(3)
+    expect(savedBoss.blockCompanyNameRegMatchStrategy).toBe(3)
+    // 向导隐藏范围选择，三个范围字段都写入默认值 2（仅期望公司匹配的职位）
+    expect(savedBoss.strategyScopeOptionWhenMarkJobCityNotMatch).toBe(2)
+    expect(savedBoss.strategyScopeOptionWhenMarkSalaryNotMatch).toBe(2)
+    expect(savedBoss.strategyScopeOptionWhenMarkJobWorkExpNotMatch).toBe(2)
     expect(savedBoss.markAsNotActiveSelectedTimeRange).toBe(7)
     expect(savedBoss.jobSourceList).toEqual([{ type: 'expect', enabled: true }])
     expect(savedBoss.configVersion).toBe(1)
@@ -563,6 +578,10 @@ test.describe('OOBE 配置向导（非 BOSS 站内）', () => {
     const config = await app.evaluate(
       () => (globalThis as any).__oobeExplainPayload.config as Record<string, unknown>
     )
+    // 向导隐藏范围选择，复核需要知道范围不是界面可选项
+    expect(
+      await app.evaluate(() => (globalThis as any).__oobeExplainPayload?.scopeSelectionHidden)
+    ).toBe(true)
     // 向导没有活跃度步骤，但保存时会落 7；复核必须按同一语义解释。
     expect(config.markAsNotActiveSelectedTimeRange).toBe(7)
     expect(config.jobNotActiveStrategy).toBe(1)

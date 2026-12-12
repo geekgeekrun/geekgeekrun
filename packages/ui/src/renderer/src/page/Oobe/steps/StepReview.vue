@@ -162,7 +162,11 @@
       完成向导后会整体覆盖现有筛选与搜索条件；未在向导中出现的项（期望公司、活跃度等）会恢复默认值。
     </div>
 
-    <FilterExplanationDialog v-model="reviewVisible" :form="explanationConfig" />
+    <FilterExplanationDialog
+      v-model="reviewVisible"
+      :form="explanationConfig"
+      scope-selection-hidden
+    />
   </div>
 </template>
 

@@ -32,9 +32,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-function mountDialog(form: Record<string, unknown> = {}) {
+function mountDialog(form: Record<string, unknown> = {}, extraProps: Record<string, unknown> = {}) {
   return mount(FilterExplanationDialog, {
-    props: { modelValue: true, form },
+    props: { modelValue: true, form, ...extraProps },
     global: {
       plugins: [ElementPlus],
       stubs: {
@@ -109,6 +109,17 @@ describe('FilterExplanationDialog', () => {
     expect(reasoning.find('summary').text()).toBe('深度思考')
     expect(reasoning.find('.filter-explanation__reasoning-body').text()).toBe(
       '先看城市，再看薪资是否重叠。'
+    )
+  })
+
+  it('scopeSelectionHidden 时把界面约束一并传给主进程', async () => {
+    mountDialog({ expectCityList: ['北京'] }, { scopeSelectionHidden: true })
+    await flushPromises()
+    expect(explainFilters).toHaveBeenCalledWith(
+      expect.objectContaining({
+        scopeSelectionHidden: true,
+        config: expect.objectContaining({ expectCityList: ['北京'] })
+      })
     )
   })
 
@@ -240,11 +251,17 @@ describe('FilterExplanationDialog', () => {
     await flushPromises()
 
     await advanceTyping()
-    expect(wrapper.findAll('.filter-explanation__text .filter-explanation__fade-in')).toHaveLength(1)
+    expect(wrapper.findAll('.filter-explanation__text .filter-explanation__fade-in')).toHaveLength(
+      1
+    )
     await advanceTyping()
-    expect(wrapper.findAll('.filter-explanation__text .filter-explanation__fade-in')).toHaveLength(2)
+    expect(wrapper.findAll('.filter-explanation__text .filter-explanation__fade-in')).toHaveLength(
+      2
+    )
     await advanceTyping()
-    expect(wrapper.findAll('.filter-explanation__text .filter-explanation__fade-in')).toHaveLength(3)
+    expect(wrapper.findAll('.filter-explanation__text .filter-explanation__fade-in')).toHaveLength(
+      3
+    )
 
     request.resolve({ explanation: 'a'.repeat(120), reasoning: '' })
     await flushPromises()

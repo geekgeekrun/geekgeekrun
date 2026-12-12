@@ -41,7 +41,12 @@ type PromptBuildPayload = {
 
 type RuleGeneratePayload = { prompt?: string }
 
-type FilterExplainPayload = { config?: Record<string, unknown>; requestId?: string }
+type FilterExplainPayload = {
+  config?: Record<string, unknown>
+  requestId?: string
+  /** 向导隐藏了标记范围选择，提示词不应把它描述成可选项 */
+  scopeSelectionHidden?: boolean
+}
 
 async function getLlmConfig() {
   return pickUsableLlmConfig(await readConfig<unknown>('llm.json'))
@@ -139,7 +144,9 @@ export function registerFilterAuthoringIpc(): () => void {
     const maxTokens = Number.isFinite(configured) && configured > 0 ? configured : 4096
     const { content, reasoning, finishReason } = await completesStream(
       llmConfig,
-      buildFilterExplanationMessages(config),
+      buildFilterExplanationMessages(config, {
+        scopeSelectionHidden: payload.scopeSelectionHidden === true
+      }),
       { maxTokens, temperature: 0.3 },
       sendChunk
     )

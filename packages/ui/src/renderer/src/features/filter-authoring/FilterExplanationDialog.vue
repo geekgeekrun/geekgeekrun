@@ -71,7 +71,15 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { pickFilterExplanationConfig } from '@geekgeekrun/geek-auto-start-chat-with-boss/filter-explainer.mjs'
 import { toIpcPlain } from './filter-assets'
 
-const props = defineProps<{ modelValue: boolean; form: Record<string, any> }>()
+const props = withDefaults(
+  defineProps<{
+    modelValue: boolean
+    form: Record<string, any>
+    /** 向导隐藏了标记范围选择，提示词不应把它描述成可选项 */
+    scopeSelectionHidden?: boolean
+  }>(),
+  { scopeSelectionHidden: false }
+)
 const emit = defineEmits<{ 'update:modelValue': [value: boolean] }>()
 
 const STICK_TO_BOTTOM_THRESHOLD_PX = 40
@@ -290,7 +298,8 @@ async function requestExplanation(retryAfterConfig = true) {
   try {
     const result = await window.api.filterAuthoring.explainFilters({
       config: pickFilterExplanationConfig(toIpcPlain(props.form)),
-      requestId: currentRequestId
+      requestId: currentRequestId,
+      ...(props.scopeSelectionHidden ? { scopeSelectionHidden: true } : {})
     })
     const finalExplanation = reconcileFinalText(
       explanation.value,

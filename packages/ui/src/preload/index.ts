@@ -109,6 +109,7 @@ const api = {
     explainFilters: (payload: {
       config?: Record<string, unknown>
       requestId?: string
+      scopeSelectionHidden?: boolean
     }): Promise<{ explanation: string; reasoning: string }> =>
       ipcRenderer.invoke('filter-authoring:explain-filters', payload),
     onExplainFiltersChunk: (

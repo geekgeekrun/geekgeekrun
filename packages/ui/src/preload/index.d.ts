@@ -58,6 +58,7 @@ declare global {
         explainFilters: (payload: {
           config?: Record<string, unknown>
           requestId?: string
+          scopeSelectionHidden?: boolean
         }) => Promise<{ explanation: string; reasoning: string }>
         onExplainFiltersChunk: (
           listener: (chunk: {

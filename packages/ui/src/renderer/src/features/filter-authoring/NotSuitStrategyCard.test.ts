@@ -89,6 +89,27 @@ describe('NotSuitStrategyCard', () => {
     expect(citySelects[1].props('placeholder')).toBe('选择会“标记不合适”的策略后可设置')
   })
 
+  it('hideScope 时隐藏范围列，只保留策略下拉', () => {
+    const wrapper = mountCard(
+      {
+        expectCityList: ['北京'],
+        expectCityNotMatchStrategy: 1,
+        expectSalaryLow: 20,
+        expectWorkExpList: ['3-5年']
+      },
+      { hideScope: true, only: ['city', 'workExp', 'salary', 'jobDetail'] }
+    )
+    expect(wrapper.text()).not.toContain('标记不合适针对的职位范围：')
+    const selectGroups = wrapper
+      .findAll('.not-suit-strategy-item')
+      .map((row) => row.findAllComponents({ name: 'ElSelect' }))
+    expect(selectGroups).toHaveLength(4)
+    for (const selects of selectGroups) {
+      expect(selects).toHaveLength(1)
+    }
+    expect(wrapper.findAll('.not-suit-strategy-item--single')).toHaveLength(4)
+  })
+
   it('默认只勾选月薪 K 时，薪资行可用（类型门槛生效）', () => {
     const wrapper = mountCard({})
     const salarySelects = wrapper

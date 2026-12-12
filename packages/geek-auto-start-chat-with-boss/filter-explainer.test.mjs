@@ -177,9 +177,24 @@ describe('buildFilterExplanationMessages', () => {
     expect(content).toContain('标记范围')
     expect(content).toContain('所有职位')
     expect(content).toContain('仅期望公司匹配的职位')
+    expect(content).toContain('expectCompanies 为空时所有公司都视为匹配')
     expect(content).toContain('第 1-7 步决定职位是否匹配')
     expect(content).toContain('不改变匹配结论')
     expect(content).toContain('未启用，不触发')
+  })
+
+  it('scopeSelectionHidden 时提示词不把标记范围描述成可选项', () => {
+    const [system] = buildFilterExplanationMessages(
+      { expectCityList: ['北京'], expectCityNotMatchStrategy: 1 },
+      { scopeSelectionHidden: true }
+    )
+    expect(system.content).toContain('【当前界面约束】')
+    expect(system.content).toContain('固定使用默认值')
+    expect(system.content).toContain('不要建议用户修改该范围')
+    expect(system.content).toContain('不要把它描述成界面上的可选项')
+
+    const [normal] = buildFilterExplanationMessages({})
+    expect(normal.content).not.toContain('【当前界面约束】')
   })
 
   it('user 消息只包含当前筛选条件 JSON', () => {

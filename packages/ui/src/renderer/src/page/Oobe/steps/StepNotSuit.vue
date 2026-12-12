@@ -19,7 +19,7 @@
     </div>
 
     <el-form :model="state.notSuit" class="oobe-not-suit__form">
-      <NotSuitStrategyCard :form="state.notSuit" :only="onlyKeys" />
+      <NotSuitStrategyCard :form="state.notSuit" :only="onlyKeys" hide-scope />
     </el-form>
 
     <div class="oobe-not-suit__note">
@@ -34,6 +34,7 @@ import { useOobeStore } from '../store'
 import { watchEffect } from 'vue'
 import { ElIcon } from 'element-plus'
 import { InfoFilled } from '@element-plus/icons-vue'
+import { NOT_SUIT_CONFIG_DEFAULTS } from '@geekgeekrun/geek-auto-start-chat-with-boss/not-suit-strategy-options.mjs'
 import NotSuitStrategyCard from '@renderer/features/filter-authoring/NotSuitStrategyCard.vue'
 const store = useOobeStore()
 const state = store.state!
@@ -64,5 +65,12 @@ watchEffect(() => {
   form.expectJobDescRegExpStr = ''
   form.blockCompanyNameRegExpStr = ''
   form.markAsNotActiveSelectedTimeRange = 0
+  // 向导不暴露「标记不合适针对的职位范围」，固定使用默认范围。
+  form.strategyScopeOptionWhenMarkJobCityNotMatch =
+    NOT_SUIT_CONFIG_DEFAULTS.strategyScopeOptionWhenMarkJobCityNotMatch
+  form.strategyScopeOptionWhenMarkSalaryNotMatch =
+    NOT_SUIT_CONFIG_DEFAULTS.strategyScopeOptionWhenMarkSalaryNotMatch
+  form.strategyScopeOptionWhenMarkJobWorkExpNotMatch =
+    NOT_SUIT_CONFIG_DEFAULTS.strategyScopeOptionWhenMarkJobWorkExpNotMatch
 })
 </script>
