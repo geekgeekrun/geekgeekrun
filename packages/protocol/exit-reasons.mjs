@@ -85,6 +85,18 @@ export const EXIT_REASON = Object.freeze({
     restartable: false,
     message: '没有可用的大语言模型'
   }),
+  /**
+   * 任务进程起来了，但一直连不上守护进程（锁文件缺失、WebSocket 建连失败、
+   * ping 无响应……）。
+   *
+   * 判定为**不可重启**：同一次启动里重连只会是同一个结果；先让用户看见
+   * 「无法连接守护进程」，重启应用再来一次，而不是每 2 秒静默重试。
+   */
+  DAEMON_HANDSHAKE_FAILED: Object.freeze({
+    code: 'DAEMON_HANDSHAKE_FAILED',
+    restartable: false,
+    message: '任务无法连接守护进程，请重启应用后再试'
+  }),
 
   /**
    * 今日开聊额度用尽（BOSS 返回「今日沟通人数已达上限，请明天再试」）。

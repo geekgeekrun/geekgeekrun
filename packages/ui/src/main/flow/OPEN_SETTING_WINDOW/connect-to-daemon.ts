@@ -66,6 +66,18 @@ export async function connectToDaemon(): Promise<void> {
 
   sessionId = null
 
+  // 上一次失败/超时的 socket 可能还挂着 close/error 监听；先关掉再建新的，
+  // 并且所有回调都按 socket 身份过滤，避免旧连接的 close 把新连接清成 null。
+  if (ws) {
+    try {
+      ws.close()
+    } catch {
+      // 已关闭
+    }
+    ws = null
+    isConnected = false
+  }
+
   return new Promise<void>((resolve, reject) => {
     let settled = false
     const connectTimeout = setTimeout(() => {
@@ -75,9 +87,11 @@ export async function connectToDaemon(): Promise<void> {
       }
     }, 5_000)
 
-    ws = new WebSocket(url, {
+    const socket = new WebSocket(url, {
       headers: { Authorization: `Bearer ${token}` }
     })
+    ws = socket
+    const isCurrentSocket = () => ws === socket
 
     /**
      * 完成建连。
@@ -103,7 +117,8 @@ export async function connectToDaemon(): Promise<void> {
 
     let handshakeTimeout: ReturnType<typeof setTimeout> | undefined
 
-    ws.on('open', () => {
+    socket.on('open', () => {
+      if (!isCurrentSocket()) return
       handshakeTimeout = setTimeout(() => {
         console.warn('[connect-to-daemon] 未收到 session-established，按无归属继续')
         finishConnect()
@@ -111,7 +126,8 @@ export async function connectToDaemon(): Promise<void> {
       handshakeTimeout.unref?.()
     })
 
-    ws.on('message', (raw) => {
+    socket.on('message', (raw) => {
+      if (!isCurrentSocket()) return
       try {
         const message = JSON.parse(raw.toString())
         if (message?.type === 'session-established' && typeof message.sessionId === 'string') {
@@ -124,7 +140,8 @@ export async function connectToDaemon(): Promise<void> {
       }
     })
 
-    ws.on('error', (err) => {
+    socket.on('error', (err) => {
+      if (!isCurrentSocket()) return
       // EventEmitter 的 'error' 事件没有监听者时会**直接抛成未捕获异常**。启动阶段
       // mainWindow 还没创建、监听器不在，若此时锁文件指向已退出的实例（ECONNREFUSED），
       // 这里会把整个进程打崩，连 launchDaemon 的拉起兜底都执行不到。所以先判监听者。
@@ -139,7 +156,8 @@ export async function connectToDaemon(): Promise<void> {
       }
     })
 
-    ws.on('close', () => {
+    socket.on('close', () => {
+      if (!isCurrentSocket()) return
       const wasConnected = isConnected
       isConnected = false
       ws = null

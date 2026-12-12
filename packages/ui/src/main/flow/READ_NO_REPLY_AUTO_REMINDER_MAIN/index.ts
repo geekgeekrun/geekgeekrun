@@ -49,6 +49,10 @@ import { JobHireStatus } from '@geekgeekrun/sqlite-plugin/dist/enums'
 import dayjs from 'dayjs'
 import cheerio from 'cheerio'
 import { connectToDaemon, sendToDaemon } from '../OPEN_SETTING_WINDOW/connect-to-daemon'
+import {
+  DAEMON_HANDSHAKE_PING_TIMEOUT_MS,
+  waitForDaemonHandshake
+} from '../../features/daemon-handshake'
 // import { pushCurrentPageScreenshot, SCREENSHOT_INTERVAL_MS } from '../../utils/screenshot'
 import { checkShouldExit } from '../../utils/worker'
 import minimist from 'minimist'
@@ -744,27 +748,61 @@ const rerunInterval = (() => {
 
 const runRecordId = minimist(process.argv.slice(2))['run-record-id'] ?? null
 export async function runEntry() {
-  await connectToDaemon()
-  await sendToDaemon(
-    {
-      type: 'ping'
-    },
-    {
-      needCallback: true
-    }
-  )
-  sendToDaemon({
-    type: 'worker-to-gui-message',
-    workerId: process.env.GEEKGEEKRUND_WORKER_ID,
-    data: {
-      type: 'prerequisite-step-by-step-check',
-      step: {
-        id: 'worker-launch',
-        status: 'fulfilled'
+  try {
+    await waitForDaemonHandshake({
+      connect: connectToDaemon,
+      ping: () =>
+        sendToDaemon(
+          {
+            type: 'ping'
+          },
+          {
+            needCallback: true,
+            timeout: DAEMON_HANDSHAKE_PING_TIMEOUT_MS
+          }
+        )
+    })
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err)
+    console.error('[worker] 守护进程握手失败，任务终止', err)
+    sendToDaemon(
+      {
+        type: 'worker-to-gui-message',
+        workerId: process.env.GEEKGEEKRUND_WORKER_ID,
+        data: {
+          type: 'prerequisite-step-by-step-check',
+          step: {
+            id: 'worker-launch',
+            status: 'rejected'
+          },
+          runRecordId
+        }
       },
-      runRecordId
-    }
-  })
+      { timeout: DAEMON_HANDSHAKE_PING_TIMEOUT_MS }
+    )
+    await exitWithReason('DAEMON_HANDSHAKE_FAILED', {
+      message: '任务无法连接守护进程，请重启应用后再试',
+      detail: { error: message },
+      exit: (n) => process.exit(n)
+    })
+    return
+  }
+
+  sendToDaemon(
+    {
+      type: 'worker-to-gui-message',
+      workerId: process.env.GEEKGEEKRUND_WORKER_ID,
+      data: {
+        type: 'prerequisite-step-by-step-check',
+        step: {
+          id: 'worker-launch',
+          status: 'fulfilled'
+        },
+        runRecordId
+      }
+    },
+    { timeout: DAEMON_HANDSHAKE_PING_TIMEOUT_MS }
+  )
   let puppeteerExecutable = await resolveChromiumBrowser()
   if (!puppeteerExecutable) {
     try {

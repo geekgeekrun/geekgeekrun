@@ -9,7 +9,7 @@ import {
 const SYNTHESIZED = ['UNREPORTED_CRASH', 'USER_STOPPED', 'USER_REFUSED_CONTINUE', 'TASK_UNRESPONSIVE', 'RESTART_LIMIT_EXCEEDED']
 
 describe('注册表取值', () => {
-  it('注册表 = 任务产生的原因（11 项）+ 守护进程合成的原因（5 项）', () => {
+  it('注册表 = 任务产生的原因（12 项）+ 守护进程合成的原因（5 项）', () => {
     expect(Object.keys(EXIT_REASON).sort()).toEqual(
       [
         'NORMAL',
@@ -21,6 +21,7 @@ describe('注册表取值', () => {
         'BROWSER_LAUNCH_FAILED',
         'DEPENDENCY_DOWNLOAD_FAILED',
         'LLM_UNAVAILABLE',
+        'DAEMON_HANDSHAKE_FAILED',
         'DAILY_QUOTA_EXHAUSTED',
         'TERMINATED_EXTERNALLY',
         ...SYNTHESIZED
@@ -64,6 +65,7 @@ describe('isRestartable 判定', () => {
     // 下载失败由下载窗口的重试按钮负责，不让后台无限重来
     expect(isRestartable('DEPENDENCY_DOWNLOAD_FAILED')).toBe(false)
     expect(isRestartable('LLM_UNAVAILABLE')).toBe(false)
+    expect(isRestartable('DAEMON_HANDSHAKE_FAILED')).toBe(false)
   })
 
   it('可重启原因', () => {
@@ -133,6 +135,7 @@ describe('退出码非 0（含无退出码）即异常且可重启；不重启�
     'BROWSER_LAUNCH_FAILED',
     'DEPENDENCY_DOWNLOAD_FAILED',
     'LLM_UNAVAILABLE',
+    'DAEMON_HANDSHAKE_FAILED',
     'DAILY_QUOTA_EXHAUSTED',
     'USER_STOPPED',
     'USER_REFUSED_CONTINUE',

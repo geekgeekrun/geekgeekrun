@@ -32,6 +32,10 @@ import { registerIdleTracking } from '../../features/idle-hooks'
 import { resolveMainLoopTerminalReason } from '../../features/main-loop-error'
 import SageTimeGuiPlugin from '../../features/sage-time-gui-plugin'
 import { resolveChromiumBrowser } from '../DOWNLOAD_DEPENDENCIES/utils/puppeteer-executable'
+import {
+  DAEMON_HANDSHAKE_PING_TIMEOUT_MS,
+  waitForDaemonHandshake
+} from '../../features/daemon-handshake'
 const { default: SqlitePlugin } = SqlitePluginModule
 
 // 读取任何配置之前先完成 boss.json 版本迁移与共享配置退役合并。
@@ -366,27 +370,62 @@ const runAutoChat = async () => {
 }
 
 export const waitForProcessHandShakeAndRunAutoChat = async () => {
-  await connectToDaemon()
-  await sendToDaemon(
-    {
-      type: 'ping'
-    },
-    {
-      needCallback: true
-    }
-  )
-  sendToDaemon({
-    type: 'worker-to-gui-message',
-    workerId: process.env.GEEKGEEKRUND_WORKER_ID,
-    data: {
-      type: 'prerequisite-step-by-step-check',
-      step: {
-        id: 'worker-launch',
-        status: 'fulfilled'
+  try {
+    await waitForDaemonHandshake({
+      connect: connectToDaemon,
+      ping: () =>
+        sendToDaemon(
+          {
+            type: 'ping'
+          },
+          {
+            needCallback: true,
+            timeout: DAEMON_HANDSHAKE_PING_TIMEOUT_MS
+          }
+        )
+    })
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err)
+    console.error('[worker] 守护进程握手失败，任务终止', err)
+    // 先让界面把第一步标成失败，再上报终态退出原因；否则浮层会一直转圈。
+    sendToDaemon(
+      {
+        type: 'worker-to-gui-message',
+        workerId: process.env.GEEKGEEKRUND_WORKER_ID,
+        data: {
+          type: 'prerequisite-step-by-step-check',
+          step: {
+            id: 'worker-launch',
+            status: 'rejected'
+          },
+          runRecordId
+        }
       },
-      runRecordId
-    }
-  })
+      { timeout: DAEMON_HANDSHAKE_PING_TIMEOUT_MS }
+    )
+    await exitWithReason('DAEMON_HANDSHAKE_FAILED', {
+      message: '任务无法连接守护进程，请重启应用后再试',
+      detail: { error: message },
+      exit: (n) => process.exit(n)
+    })
+    return
+  }
+
+  sendToDaemon(
+    {
+      type: 'worker-to-gui-message',
+      workerId: process.env.GEEKGEEKRUND_WORKER_ID,
+      data: {
+        type: 'prerequisite-step-by-step-check',
+        step: {
+          id: 'worker-launch',
+          status: 'fulfilled'
+        },
+        runRecordId
+      }
+    },
+    { timeout: DAEMON_HANDSHAKE_PING_TIMEOUT_MS }
+  )
   runAutoChat()
 }
 
