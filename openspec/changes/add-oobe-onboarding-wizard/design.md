@@ -20,7 +20,7 @@
 
 **Goals:**
 
-- 用一条线性、可回退、可跳过大模型步骤的 11 步向导完成首次配置（10 步手稿 + 搜索条件步骤）。
+- 用一条线性、可回退、可跳过大模型步骤的 12 步向导完成首次配置（10 步手稿 + 独立匹配方式步骤 + 搜索条件步骤）。
 - 每一步都实际读写现有配置/存储，完成后主面板立即体现设置。
 - 首次启动自动进入向导；已有有效登录凭据的老用户不被强制重走；左侧导航可随时重启向导。
 - 所有步骤视觉一致（同一壳层、同一套间距/按钮/状态反馈），协议仍只有一份正文源。
@@ -53,20 +53,21 @@
 
 `#/oobe` 路由仍保留给该窗口使用；主窗口不会再主动路由到它。
 
-### D2 固定 11 步步骤模型 + 条件性第 6 步 + 第 7 步的 4 个子屏
+### D2 固定 12 步步骤模型 + 条件性第 6 步 + 第 7 步的 3 个子屏 + 独立匹配方式步骤
 
-步骤定义固定为 11 个（10 步手稿 + 新增的搜索条件步骤），用一个 `screens` 列表承载实际渲染顺序：
+步骤定义固定为 12 个（10 步手稿 + 独立匹配方式步骤 + 新增的搜索条件步骤），用一个 `screens` 列表承载实际渲染顺序：
 
 ```
 welcome → agreement → browser → login → llmIntent
         → [llmConfig（仅当选择使用大模型）]
-        → filters/city-exp → filters/salary → filters/jobType → filters/matchMode
-        → notSuit → review → search → done
+        → filters/city-exp → filters/salary → filters/jobType
+        → notSuit → matchMode → review → search → done
 ```
 
-- 左侧步骤轨永远显示 11 步；被跳过的大模型配置显示为「已跳过」，计数仍显示「第 7 步 / 共 11 步」，避免因跳步导致用户对进度产生歧义。「搜索条件」是独立阶段（phase = 搜索条件），与开始、准备、智能能力、求职期望、完成并列。
-- 第 7 步内部的 4 个子屏共享同一个主步骤高亮，标题下显示子进度（如「工作地与经验 · 1/4」）。
-- 「上一步/下一步」由屏幕索引驱动；子屏的下一步先推进子屏，最后一个子屏才进入第 8 步。
+- 左侧步骤轨永远显示 12 步；被跳过的大模型配置显示为「已跳过」，计数仍显示「第 N 步 / 共 12 步」，避免因跳步导致用户对进度产生歧义。「搜索条件」是独立阶段（phase = 搜索条件），与开始、准备、智能能力、求职期望、完成并列。
+- 第 7 步内部的 3 个子屏共享同一个主步骤高亮，标题下显示子进度（如「工作地与经验 · 1/3」）。
+- 匹配方式是第 9 步，独立于求职期望步骤，位于不合适处理之后、确认设置之前。
+- 「上一步/下一步」由屏幕索引驱动；子屏的下一步先推进子屏，最后一个子屏才进入第 8 步（不合适处理）。
 - 已完成步骤可点击回退；未来步骤不可点击跳转（必须按顺序完成校验）。
 
 ### D3 首启标志：开始标志 + 完成标志 + 老用户迁移
@@ -121,7 +122,7 @@ welcome → agreement → browser → login → llmIntent
 - 薪资：只采集**下限**，与手稿的「至少」一致，不提供上限输入；勾选即写入 `expectSalaryTypeList` 白名单，全职月薪复用 `expectSalaryLow + expectSalaryCalculateWay`，其余四种写入 `expectSalaryMonth|Week|Day|HourYuanLow`。所有类型的 High 字段显式写 `null`（包括已存在的上限），需要上限的用户在完成后到主面板调整。未勾选的类型范围同样写 `null`，避免残留旧值。手稿要求至少勾选一种，UI 在零勾选时阻止下一步。全职 + 月薪 K 且有正数下限时，输入框下方用 `formatMonthlySalaryYuan` 展示 `即 {K × 1000} 元`，数字带千分位并右对齐输入框；备注绝对定位、不参与行内垂直居中，输入框与月薪/年包按钮保持同一水平中心。「千元」单位仅在该行已勾选、输入框启用时加粗并使用主文字色。K 带小数时先按输入框 `precision=0` 四舍五入，保证与上方数字一致；切到年包或清空时隐藏备注，单位恢复普通样式。向导内全职工作的月薪 K 与年包上限都放宽到 10000，不改共享的 `SALARY_MAGNITUDE_LIMITS.month/annual`（主配置页仍为 300 / 200）。
 - 职位类型：只能经 `buildJobTypeRegExpFromNames` 从 `boss-position-types.json` 生成 `expectJobTypeRegExpStr`；UI 复用 `JobTypePickerDialog`（增加回传所选名称），OOBE 不手写正则或枚举。
 - 匹配方式：正则 / AI。AI 仅在本次向导已选择并成功保存大模型配置时可选；选择 AI 时在确认页用 `filter-authoring:build-prompt`（`mode: 'llm'`）生成 `jobFilterLlmPrompt`，复用 `filter-prompt-builder.mjs` 的条件渲染与润色消息。生成失败时保留本地草稿并明确提示，允许用户手工编辑。Prompt 表单快照由 `buildOobePromptForm` 生成：向导不采集活跃度，但它会按模板默认值落盘（活跃度 7、`jobNotActiveStrategy` 1），因此显式写入这两个值，让 Prompt 包含默认活跃度条件与「在 BOSS 上标记不合适」，避免 Prompt 与运行时不一致。
-- 进入求职期望时城市、经验、计薪方式/金额、职位类型、匹配方式与 AI Prompt 均为空白；不合适处理使用 `NOT_SUIT_CONFIG_DEFAULTS`，不读取旧 `boss.json` 的值。
+- 进入求职期望与匹配方式步骤时城市、经验、计薪方式/金额、职位类型、匹配方式与 AI Prompt 均为空白；不合适处理使用 `NOT_SUIT_CONFIG_DEFAULTS`，不读取旧 `boss.json` 的值。
 - 保存走新的 `oobe:save-complete-config` → `buildCompleteBossConfigFromPayload`：以 `default-config-file/boss.json` 为底重建完整配置，再覆盖向导字段。未在向导中出现的字段（`expectCompanies`、职位名称/描述正则、活跃度、摸鱼模式、职位来源、组合推荐筛选条件、上限薪资等）一律回到模板默认值，而不是保留旧配置；空字段同样回落默认。这与主配置页的「合并保存」刻意不同，满足「配置完毕后所有配置直接覆盖」的要求。
 - 整体覆盖前先通过 `oobe:get-previous-boss-config` 读取旧 `boss.json`，调用 `savePreviousFilterHistory` 将旧 Prompt 与旧正则条件写入 `filter_history`。`hasFilterConditions` 只把城市/经验/公司、职位三正则、屏蔽公司正则、薪资金额/非默认计薪方式、非默认活跃度视为「设置过」；模板默认值（月薪 `[1]`、活跃度 `7`、各种策略字段）不算，避免首次安装也产生一条空历史。写入复用主面板相同的 `savePromptHistory` / `saveRegexHistory`，失败只 `console.warn`，不阻断向导完成。
 - 组合推荐遍历方式（`combineRecommendJobFilterType`）不在向导中管理：模板默认改为 `STATIC_COMBINE`（2），新用户首次初始化与向导整体覆盖都得到固定组合，静态条件为空数组；空静态条件与自由组合空条件的运行时行为一致（只按基础条件遍历一次）。配置页下拉把「使用固定组合条件进行遍历」放第一项，枚举数值不变，旧配置按原值回显；字段缺失时配置页与运行时的兜底仍为 `ANY_COMBINE`，不改变旧配置行为。
@@ -144,7 +145,7 @@ welcome → agreement → browser → login → llmIntent
 
 - 向导窗口已经是独立窗口，主壳 MUST 直接铺满窗口内容区（`width/height: 100%`、无圆角/投影、无四周留白）；左侧深青绿步骤轨、右侧内容区、底栏固定。页面背景渐变与光斑只用于启动/加载态。
 - 通过容器级 CSS 变量把 Element Plus 的主色在本页覆盖为品牌青绿（`#0f9c8b` 一族），所有按钮/输入焦点/复选框自动一致。
-- 标题区固定为「eyebrow（第 N 步 / 共 11 步）+ 标题 + 一句话说明」；内容区可滚动，底栏永远可见。
+- 标题区固定为「eyebrow（第 N 步 / 共 12 步）+ 标题 + 一句话说明」；内容区可滚动，底栏永远可见。
 - 步骤切换用轻量淡入 + 位移过渡；不使用弹窗堆叠（城市选择/职位类型/AI 复核等复用现有合规弹窗）。
 - 遵循仓库硬规则：UnoCSS 工具类只写在 `class` 中；所有模态框禁止点遮罩/按 Esc 关闭；交互改动补 E2E。
 
@@ -169,7 +170,7 @@ welcome → agreement → browser → login → llmIntent
 
 ### D12 搜索条件步骤：确认页之后询问，点击选项直接执行
 
-在第 9 步确认设置与第 11 步完成之间插入第 10 步「搜索条件」：
+在第 10 步确认设置与第 12 步完成之间插入第 11 步「搜索条件」：
 
 - 步骤内部两个视图（`searchView`）：`question` 的标题为「BOSS直聘是否总在给你推荐与你的求职期望无关的职位？」，副标题为「你可以点击此处打开BOSS直聘职位推荐页面来手动确认」；「点击此处」经 `open-site-with-boss-cookie` 以 BOSS 登录凭据在用户配置的浏览器打开 `https://www.zhipin.com/web/geek/jobs`，避免用户还要在系统浏览器里重新登录。下方提供两个上下排列的动作按钮，点击即执行；底部保留一个**禁用的「下一步」占位按钮**（文案「请从上方选项进行选择」），动作不依赖它：
   1. 「是的，BOSS直聘推荐的职位和我的求职期望无关，我期望设置搜索条件来更准确地搜索职位」→ 直接切到表单视图（不保存）。
