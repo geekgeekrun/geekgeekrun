@@ -45,6 +45,7 @@ export type OobeStepKey =
   | 'llmConfig'
   | 'filters'
   | 'notSuit'
+  | 'matchMode'
   | 'review'
   | 'search'
   | 'done'
@@ -59,8 +60,8 @@ export type OobeScreenKey =
   | 'filters.cityExp'
   | 'filters.salary'
   | 'filters.jobType'
-  | 'filters.matchMode'
   | 'notSuit'
+  | 'matchMode'
   | 'review'
   | 'search'
   | 'done'
@@ -168,7 +169,7 @@ export type OobeScreen = {
   subtitle: string
 }
 
-/** 与手稿一致的 11 步（步骤轨固定展示，跳过的步骤也占位）。 */
+/** 固定 12 步（步骤轨固定展示，跳过的步骤也占位）。 */
 export const OOBE_STEPS: OobeStep[] = [
   { key: 'welcome', shortTitle: '欢迎使用', title: '欢迎使用牛人快跑', phase: '开始' },
   { key: 'agreement', shortTitle: '用户协议', title: '用户协议', phase: '开始' },
@@ -194,6 +195,7 @@ export const OOBE_STEPS: OobeStep[] = [
     title: '不合适处理',
     phase: '求职期望'
   },
+  { key: 'matchMode', shortTitle: '匹配方式', title: '匹配方式', phase: '求职期望' },
   { key: 'review', shortTitle: '确认设置', title: '确认设置', phase: '求职期望' },
   { key: 'search', shortTitle: '搜索条件', title: '设置搜索条件', phase: '搜索条件' },
   { key: 'done', shortTitle: '完成', title: '配置完成', phase: '完成' }
@@ -531,17 +533,17 @@ export function getScreens(state: OobeState): OobeScreen[] {
       subtitle: '职位类型来自 BOSS 官方分类。不选择表示不限职位类型。'
     },
     {
-      key: 'filters.matchMode',
-      stepKey: 'filters',
-      title: '你倾向于如何筛选职位？',
-      subtitle: '字符串/正则更快、更省；大模型更懂语义，但需要配置模型并消耗额度。'
-    },
-    {
       key: 'notSuit',
       stepKey: 'notSuit',
       title: '以上条件不适合，你想如何处理？',
       subtitle:
         '当职位不满足你设置的条件时，可以选择在 BOSS 上标记、在本地跳过，或只在本次运行中跳过。'
+    },
+    {
+      key: 'matchMode',
+      stepKey: 'matchMode',
+      title: '你倾向于如何筛选职位？',
+      subtitle: '字符串/正则更快、更省；大模型更懂语义，但需要配置模型并消耗额度。'
     },
     {
       key: 'review',
@@ -580,13 +582,11 @@ export function getStepIndex(stepKey: OobeStepKey): number {
 }
 
 export function getFilterSubIndex(screenKey: OobeScreenKey): number {
-  return ['filters.cityExp', 'filters.salary', 'filters.jobType', 'filters.matchMode'].indexOf(
-    screenKey
-  )
+  return ['filters.cityExp', 'filters.salary', 'filters.jobType'].indexOf(screenKey)
 }
 
 export function getFilterSubTitle(screenKey: OobeScreenKey): string {
-  const titles = ['工作地与经验', '薪资', '职位类型', '匹配方式']
+  const titles = ['工作地与经验', '薪资', '职位类型']
   const index = getFilterSubIndex(screenKey)
   return index >= 0 ? titles[index] : ''
 }

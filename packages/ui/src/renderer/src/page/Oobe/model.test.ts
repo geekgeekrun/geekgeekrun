@@ -5,6 +5,7 @@ import {
 } from '@geekgeekrun/sqlite-plugin/src/enums'
 import { buildPromptDraftFromRegexForm } from '@geekgeekrun/geek-auto-start-chat-with-boss/filter-prompt-builder.mjs'
 import {
+  OOBE_STEPS,
   buildOobeExplanationConfig,
   buildOobeFilterPayload,
   buildOobePromptForm,
@@ -12,6 +13,7 @@ import {
   countConfiguredLlmConfigs,
   createOobeState,
   formatMonthlySalaryYuan,
+  getFilterSubIndex,
   getNotSuitRows,
   getSalaryMax,
   getScreens,
@@ -126,6 +128,21 @@ describe('步骤与屏幕', () => {
     expect(getScreens(state).some((it) => it.key === 'llmConfig')).toBe(false)
     expect(getScreens(state).map((it) => it.key)).toContain('filters.cityExp')
     expect(getScreens(state).at(-1)?.key).toBe('done')
+  })
+
+  it('匹配方式是独立步骤，位于不合适处理之后、确认设置之前', () => {
+    const state = createOobeState(initial())
+    const screenKeys = getScreens(state).map((it) => it.key)
+    expect(screenKeys.indexOf('matchMode')).toBe(screenKeys.indexOf('notSuit') + 1)
+    expect(screenKeys.indexOf('review')).toBe(screenKeys.indexOf('matchMode') + 1)
+    expect(screenKeys).not.toContain('filters.matchMode')
+
+    const stepKeys = OOBE_STEPS.map((it) => it.key)
+    expect(stepKeys.indexOf('matchMode')).toBe(stepKeys.indexOf('notSuit') + 1)
+    expect(stepKeys.indexOf('review')).toBe(stepKeys.indexOf('matchMode') + 1)
+    // 求职期望只剩工作地+经验、薪资、职位类型三个子屏
+    expect(getFilterSubIndex('filters.jobType')).toBe(2)
+    expect(getFilterSubIndex('matchMode')).toBe(-1)
   })
 
   it('搜索条件步骤位于确认设置之后、完成之前', () => {

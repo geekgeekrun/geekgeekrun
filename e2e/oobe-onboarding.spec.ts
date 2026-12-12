@@ -364,10 +364,6 @@ test.describe('OOBE 配置向导（非 BOSS 站内）', () => {
     ).toBeVisible()
     await next.click()
 
-    // ---- 匹配方式：默认字符串/正则 ----
-    await expect(oobe.getByRole('heading', { name: '你倾向于如何筛选职位？' })).toBeVisible()
-    await next.click()
-
     // ---- 不合适处理 ----
     await expect(
       oobe.getByRole('heading', { name: '以上条件不适合，你想如何处理？' })
@@ -378,6 +374,20 @@ test.describe('OOBE 配置向导（非 BOSS 站内）', () => {
     await expect(oobe.locator('.not-suit-strategy-item .el-select')).toHaveCount(4)
     await oobe.screenshot({
       path: path.join('test-results', 'oobe', '04b-not-suit.png')
+    })
+    await next.click()
+
+    // ---- 匹配方式：独立步骤，默认字符串/正则 ----
+    await expect(oobe.getByRole('heading', { name: '你倾向于如何筛选职位？' })).toBeVisible()
+    await expect(oobe.locator('.oobe-rail__count')).toHaveText('第 9 步 / 共 12 步')
+    await expect(oobe.locator('.oobe-step-item.is-current .oobe-step-item__name')).toHaveText(
+      '匹配方式'
+    )
+    await expect(oobe.locator('.oobe-match-mode')).toBeVisible()
+    // 等上一步的淡出过渡结束，避免截图里同时出现不合适处理的内容
+    await oobe.waitForTimeout(350)
+    await oobe.screenshot({
+      path: path.join('test-results', 'oobe', '04c-match-mode.png')
     })
     await next.click()
 
@@ -551,11 +561,11 @@ test.describe('OOBE 配置向导（非 BOSS 站内）', () => {
       oobe.getByRole('heading', { name: '请选择一些契合你求职期望的职位类型' })
     ).toBeVisible()
     await next.click()
-    await expect(oobe.getByRole('heading', { name: '你倾向于如何筛选职位？' })).toBeVisible()
-    await next.click()
     await expect(
       oobe.getByRole('heading', { name: '以上条件不适合，你想如何处理？' })
     ).toBeVisible()
+    await next.click()
+    await expect(oobe.getByRole('heading', { name: '你倾向于如何筛选职位？' })).toBeVisible()
     await next.click()
     await expect(
       oobe.getByRole('heading', { name: '好的，如下是你设置的筛选，检查一下看是否有问题' })
@@ -660,12 +670,11 @@ test.describe('OOBE 配置向导（非 BOSS 站内）', () => {
       oobe.getByRole('heading', { name: '请选择一些契合你求职期望的职位类型' })
     ).toBeVisible()
     await next.click()
-    await expect(oobe.getByRole('heading', { name: '你倾向于如何筛选职位？' })).toBeVisible()
-    await next.click()
-
     await expect(
       oobe.getByRole('heading', { name: '以上条件不适合，你想如何处理？' })
     ).toBeVisible()
+    await next.click()
+    await expect(oobe.getByRole('heading', { name: '你倾向于如何筛选职位？' })).toBeVisible()
     await next.click()
 
     await expect(
@@ -862,7 +871,7 @@ test.describe('OOBE 配置向导（非 BOSS 站内）', () => {
     })
     await next.click()
 
-    // ---- 求职期望：不填条件，直接到匹配方式 ----
+    // ---- 求职期望：不填条件，先经过不合适处理，再选择匹配方式 ----
     await expect(oobe.getByRole('heading', { name: '我先了解一下你的求职期望' })).toBeVisible()
     await next.click()
     await expect(oobe.getByRole('heading', { name: '你想获得怎样的薪资？' })).toBeVisible()
@@ -876,15 +885,15 @@ test.describe('OOBE 配置向导（非 BOSS 站内）', () => {
     ).toBeVisible()
     await next.click()
 
+    await expect(
+      oobe.getByRole('heading', { name: '以上条件不适合，你想如何处理？' })
+    ).toBeVisible()
+    await next.click()
+
     await expect(oobe.getByRole('heading', { name: '你倾向于如何筛选职位？' })).toBeVisible()
     const aiChoice = oobe.getByRole('button', { name: /使用大模型匹配/ })
     await expect(aiChoice).toBeEnabled()
     await aiChoice.click()
-    await next.click()
-
-    await expect(
-      oobe.getByRole('heading', { name: '以上条件不适合，你想如何处理？' })
-    ).toBeVisible()
     await next.click()
 
     // ---- 确认：Prompt 已由（被替换的）构建器生成 ----

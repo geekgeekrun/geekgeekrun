@@ -202,7 +202,7 @@ const componentMap: Record<OobeScreenKey, Component> = {
   'filters.cityExp': FilterCityExp,
   'filters.salary': FilterSalary,
   'filters.jobType': FilterJobType,
-  'filters.matchMode': FilterMatchMode,
+  matchMode: FilterMatchMode,
   notSuit: StepNotSuit,
   review: StepReview,
   search: StepSearch,
