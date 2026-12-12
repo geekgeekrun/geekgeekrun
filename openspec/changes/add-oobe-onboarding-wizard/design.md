@@ -136,6 +136,7 @@ welcome → agreement → browser → login → llmIntent
 - 确认页按匹配方式分支：字符串/正则模式展示筛选条件（薪资按计薪方式逐项）、匹配方式、不合适处理与 AI 复核入口；AI 模式只展示匹配方式与 AI 筛选 Prompt，不再重复展示结构化筛选条件与不合适处理。
 - 匹配方式卡片只展示当前匹配方式与说明，不展示大模型是否已配置或 model 名称。AI 模式底栏提示保存后继续配置搜索条件，不再提示使用 AI 复核。
 - 「AI 复核」按钮仅在正则匹配且 `llm.json` 有可用配置时启用；点击后复用 `filter-authoring:explain-filters` 与 `FilterExplanationDialog` 的流式展示；复核不修改、不保存任何配置。
+- 传给复核的配置由 `buildOobeExplanationConfig` 生成：显式写入默认活跃度 `7`，并展开 `state.notSuit` 的全部策略字段。`filter-explainer.mjs` 的白名单、字段含义、匹配过程与输出章节同步加入「不合适处理」，保证解释覆盖保存后实际生效的语义，尤其不能把向导未采集的活跃度说成「不筛选」。
 - 「保存并继续」先用向导结果整体覆盖 `boss.json`（失败则停留并提示），成功后进入搜索条件步骤；完成标志由搜索条件步骤收尾写入，而不是在确认页提前写入。完成页的「完成」发送 `oobe:window-complete` 关闭 OOBE 窗口，主窗口随后进入 `/main-layout`。
 
 ### D9 视觉系统：统一壳层，不逐页重复布局
