@@ -1,4 +1,7 @@
-import { SalaryCalculateWay } from '@geekgeekrun/sqlite-plugin/src/enums'
+import {
+  CombineRecommendJobFilterType,
+  SalaryCalculateWay
+} from '@geekgeekrun/sqlite-plugin/src/enums'
 import {
   ALL_SALARY_TYPES,
   SALARY_MAGNITUDE_LIMITS
@@ -8,6 +11,11 @@ import {
   NOT_SUIT_STRATEGY_OPTIONS,
   normalizeNotSuitConfig
 } from '@geekgeekrun/geek-auto-start-chat-with-boss/not-suit-strategy-options.mjs'
+import {
+  formatJobSourceConfigToFormValue,
+  formatJobSourceFormValueToConfig,
+  type JobSourceFormItem
+} from '@renderer/features/JobSourceDragOrderer/job-source-model'
 
 export type OobeBrowserInfo = {
   executablePath: string
@@ -36,6 +44,7 @@ export type OobeStepKey =
   | 'filters'
   | 'notSuit'
   | 'review'
+  | 'search'
   | 'done'
 
 export type OobeScreenKey =
@@ -51,6 +60,7 @@ export type OobeScreenKey =
   | 'filters.matchMode'
   | 'notSuit'
   | 'review'
+  | 'search'
   | 'done'
 
 export type OobeLlmIntent = 'yes' | 'no' | null
@@ -70,6 +80,16 @@ export type OobeLlmConfigState = {
 }
 
 export type OobeSalaryRange = { low: number | null }
+
+/** 与主配置页 StaticCombineBossRecommendFilter 的行结构一致；city 是城市名。 */
+export type OobeStaticCombineCondition = {
+  city: string | null
+  salary: number | null
+  experience: number | null
+  degree: number | null
+  industry: number | null
+  scale: number | null
+}
 
 /**
  * NotSuitStrategyCard 读取的表单形状：既有策略字段（number），也有用于判断行是否可用的
@@ -119,6 +139,16 @@ export type OobeState = {
   llmPromptEdited: boolean
   /** 策略字段 + 供 NotSuitStrategyCard 判断行是否可用的条件字段（后者不写回配置）。 */
   notSuit: OobeNotSuitForm
+  /** 是否愿意设置搜索条件；null 表示尚未选择。 */
+  searchIntent: 'yes' | 'no' | null
+  /** 搜索条件步骤内部的两个视图：询问是否设置 / 编辑职位来源列表。 */
+  searchView: 'question' | 'form'
+  /** 职位来源列表（表单形态，含 label 与搜索关键词 children）。 */
+  jobSourceList: JobSourceFormItem[]
+  /** 固定组合筛选条件；进入列表页时按上一步选择的城市自动生成。 */
+  staticCombineRecommendJobFilterConditions: OobeStaticCombineCondition[]
+  /** 上次自动生成所用的城市，用于判断条件是否仍未被用户修改。 */
+  staticConditionsSourceCities: string[]
 }
 
 export type OobeStep = {
@@ -136,7 +166,7 @@ export type OobeScreen = {
   subtitle: string
 }
 
-/** 与手稿一致的 10 步（步骤轨固定展示，跳过的步骤也占位）。 */
+/** 与手稿一致的 11 步（步骤轨固定展示，跳过的步骤也占位）。 */
 export const OOBE_STEPS: OobeStep[] = [
   { key: 'welcome', shortTitle: '欢迎使用', title: '欢迎使用牛人快跑', phase: '开始' },
   { key: 'agreement', shortTitle: '用户协议', title: '用户协议', phase: '开始' },
@@ -163,6 +193,7 @@ export const OOBE_STEPS: OobeStep[] = [
     phase: '求职期望'
   },
   { key: 'review', shortTitle: '确认设置', title: '确认设置', phase: '求职期望' },
+  { key: 'search', shortTitle: '搜索条件', title: '设置搜索条件', phase: '搜索条件' },
   { key: 'done', shortTitle: '完成', title: '配置完成', phase: '完成' }
 ]
 
@@ -407,7 +438,12 @@ export function createOobeState(initial: OobeInitialState): OobeState {
     matchType: 'regex',
     llmPrompt: '',
     llmPromptEdited: false,
-    notSuit: normalizeNotSuitConfig()
+    notSuit: normalizeNotSuitConfig(),
+    searchIntent: null,
+    searchView: 'question',
+    jobSourceList: formatJobSourceConfigToFormValue([{ type: 'expect', enabled: true }]),
+    staticCombineRecommendJobFilterConditions: [],
+    staticConditionsSourceCities: []
   }
 }
 
@@ -510,6 +546,18 @@ export function getScreens(state: OobeState): OobeScreen[] {
       stepKey: 'review',
       title: '好的，如下是你设置的筛选，检查一下看是否有问题',
       subtitle: '确认无误后保存配置。保存成功后，你就可以开始自动开聊了。'
+    },
+    {
+      key: 'search',
+      stepKey: 'search',
+      title:
+        state.searchView === 'form'
+          ? '你想投递BOSS直聘上哪些列表里的职位？'
+          : 'BOSS直聘是否总在给你推荐与你的求职期望无关的职位？',
+      subtitle:
+        state.searchView === 'form'
+          ? '拖放条目前方的手柄调整查找顺序；点击开关启用或禁用对应列表。「通过搜索找到的职位」需要先添加关键词。'
+          : '你可以点击此处打开BOSS直聘职位推荐页面来手动确认'
     },
     {
       key: 'done',
@@ -697,6 +745,14 @@ export function buildOobeFilterPayload(state: OobeState): Record<string, unknown
   if (state.matchType === 'ai' && state.llmPrompt.trim()) {
     payload.jobFilterLlmPrompt = state.llmPrompt.trim()
   }
+  // 只有用户明确选择「设置搜索条件」才写职位来源列表；
+  // 回答「否」时不携带该字段，整体覆盖会回落模板默认值（只投递期望职位）。
+  if (state.searchIntent === 'yes') {
+    payload.jobSourceList = formatJobSourceFormValueToConfig(state.jobSourceList)
+    payload.combineRecommendJobFilterType = CombineRecommendJobFilterType.STATIC_COMBINE
+    payload.staticCombineRecommendJobFilterConditions =
+      state.staticCombineRecommendJobFilterConditions.map((it) => ({ ...it }))
+  }
 
   for (const def of OOBE_SALARY_TYPE_DEFS) {
     const selected = state.salaryTypeList.includes(def.type)
@@ -806,6 +862,51 @@ export function setLlmIntent(state: OobeState, intent: OobeLlmIntent): void {
   if (intent !== 'yes') {
     state.matchType = 'regex'
   }
+}
+
+export function setSearchIntent(state: OobeState, intent: 'yes' | 'no'): void {
+  state.searchIntent = intent
+}
+
+function createStaticCondition(city: string): OobeStaticCombineCondition {
+  return {
+    city,
+    salary: null,
+    experience: null,
+    degree: null,
+    industry: null,
+    scale: null
+  }
+}
+
+function staticConditionsSignature(conditions: OobeStaticCombineCondition[]): string {
+  return JSON.stringify(
+    conditions.map((it) => ({
+      city: it.city ?? null,
+      salary: it.salary ?? null,
+      experience: it.experience ?? null,
+      degree: it.degree ?? null,
+      industry: it.industry ?? null,
+      scale: it.scale ?? null
+    }))
+  )
+}
+
+/**
+ * 进入职位来源列表页时，按用户上一步选择的城市生成固定组合条件（每城一条，仅城市有值）。
+ *
+ * 只在当前条件仍是上次自动生成的结果时重新生成；用户手动改过（加薪资/学历等）就保留，
+ * 避免返回上一步再进来时覆盖编辑。
+ */
+export function syncStaticConditionsFromCities(state: OobeState): void {
+  const previousAuto = state.staticConditionsSourceCities.map(createStaticCondition)
+  const untouched =
+    state.staticCombineRecommendJobFilterConditions.length === 0 ||
+    staticConditionsSignature(state.staticCombineRecommendJobFilterConditions) ===
+      staticConditionsSignature(previousAuto)
+  if (!untouched) return
+  state.staticConditionsSourceCities = [...state.cities]
+  state.staticCombineRecommendJobFilterConditions = state.cities.map(createStaticCondition)
 }
 
 export function setMatchType(state: OobeState, matchType: OobeMatchType): void {

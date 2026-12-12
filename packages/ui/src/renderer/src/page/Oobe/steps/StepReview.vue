@@ -318,9 +318,9 @@ async function beforeNext(): Promise<boolean> {
       console.warn('[oobe] 保存旧筛选条件到历史记录失败', err)
     }
     // 整体覆盖：主进程以模板默认值为底，只写向导里出现的字段。
+    // 完成标志不在这里写——后面还有「搜索条件」步骤，由该步骤收尾时写入。
     await window.api.oobe.saveCompleteConfig(payload)
-    await window.api.oobe.complete()
-    ElMessage.success({ message: '配置已保存，祝你求职顺利！', grouping: true })
+    ElMessage.success({ message: '配置已保存', grouping: true })
     return true
   } catch (err) {
     ElMessage.error({

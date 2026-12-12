@@ -79,7 +79,16 @@
             </template>
           </div>
           <h1 class="oobe-header__title">{{ currentScreen.title }}</h1>
-          <p class="oobe-header__subtitle">{{ currentScreen.subtitle }}</p>
+          <p v-if="isSearchQuestionScreen" class="oobe-header__subtitle">
+            你可以<a
+              href="#"
+              class="oobe-header__subtitle-link"
+              data-testid="oobe-open-boss-site"
+              @click.prevent="openBossSite"
+              >点击此处</a
+            >打开BOSS直聘职位推荐页面来手动确认
+          </p>
+          <p v-else class="oobe-header__subtitle">{{ currentScreen.subtitle }}</p>
         </header>
 
         <section ref="bodyEl" class="oobe-body">
@@ -177,6 +186,7 @@ import FilterJobType from './steps/FilterJobType.vue'
 import FilterMatchMode from './steps/FilterMatchMode.vue'
 import StepNotSuit from './steps/StepNotSuit.vue'
 import StepReview from './steps/StepReview.vue'
+import StepSearch from './steps/StepSearch.vue'
 import StepDone from './steps/StepDone.vue'
 import { useOobeStore } from './store'
 
@@ -195,6 +205,7 @@ const componentMap: Record<OobeScreenKey, Component> = {
   'filters.matchMode': FilterMatchMode,
   notSuit: StepNotSuit,
   review: StepReview,
+  search: StepSearch,
   done: StepDone
 }
 
@@ -237,6 +248,11 @@ const isLlmChoiceScreen = computed(
   () => currentScreenKey.value === 'llmConfig' && state.value?.llmConfigView === 'choice'
 )
 
+/** 搜索条件询问页：两个选项点击即执行；底部只保留禁用的「下一步」占位。 */
+const isSearchQuestionScreen = computed(
+  () => currentScreenKey.value === 'search' && state.value?.searchView === 'question'
+)
+
 const railProgressPercent = computed(() => ((stepNumber.value - 1) / OOBE_STEPS.length) * 100)
 const panelProgressPercent = computed(() => (stepNumber.value / OOBE_STEPS.length) * 100)
 
@@ -251,6 +267,9 @@ const canGoNext = computed(() => {
       return state.value.llmConfigView === 'form' && isLlmFormValid(state.value.llmConfig)
     case 'filters.salary':
       return hasAnySalaryType(state.value)
+    case 'search':
+      // 询问页的「下一步」只是占位，动作由上方选项按钮直接执行。
+      return !isSearchQuestionScreen.value
     default:
       return true
   }
@@ -269,7 +288,9 @@ const nextLabel = computed(() => {
     case 'llmConfig':
       return '保存并继续'
     case 'review':
-      return '保存并完成'
+      return '保存并继续'
+    case 'search':
+      return isSearchQuestionScreen.value ? '请从上方选项进行选择' : '保存并完成'
     case 'done':
       return '完成'
     default:
@@ -299,6 +320,11 @@ const footerHint = computed(() => {
       return state.value.llmIntent === 'yes' && state.value.llmConfigured
         ? '保存前可以先用 AI 复核筛选条件'
         : '请确认筛选条件无误后保存'
+    case 'search':
+      if (state.value.searchView === 'form') {
+        return '之后可以在主面板的「你想投递BOSS直聘上哪些列表里的职位？」中随时调整。'
+      }
+      return ''
     case 'done':
       return '配置已保存'
     default:
@@ -438,10 +464,29 @@ function prev(): void {
     state.value.llmConfigView = 'choice'
     return
   }
+  // 搜索条件步骤内部：表单后退先回到询问视图（保留「是」的选择）。
+  if (currentScreenKey.value === 'search' && state.value.searchView === 'form') {
+    state.value.searchView = 'question'
+    return
+  }
   const list = getScreens(state.value)
   const index = findScreenIndex(list, currentScreenKey.value)
   if (index > 0) {
     currentScreenKey.value = list[index - 1].key
+  }
+}
+
+/** 使用用户配置的浏览器（带 BOSS 登录凭据）打开职位推荐页。 */
+async function openBossSite(): Promise<void> {
+  try {
+    await window.electron.ipcRenderer.invoke('open-site-with-boss-cookie', {
+      url: 'https://www.zhipin.com/web/geek/jobs'
+    })
+  } catch (err) {
+    ElMessage.error({
+      message: `打开 BOSS 直聘失败：${err instanceof Error ? err.message : String(err)}`,
+      grouping: true
+    })
   }
 }
 

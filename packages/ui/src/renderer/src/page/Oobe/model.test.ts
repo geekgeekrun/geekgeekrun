@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { SalaryCalculateWay } from '@geekgeekrun/sqlite-plugin/src/enums'
+import {
+  CombineRecommendJobFilterType,
+  SalaryCalculateWay
+} from '@geekgeekrun/sqlite-plugin/src/enums'
 import {
   buildOobeFilterPayload,
   changeSalaryCalculateWay,
@@ -13,6 +16,8 @@ import {
   normalizeInitialLlmConfig,
   setLlmIntent,
   setMatchType,
+  setSearchIntent,
+  syncStaticConditionsFromCities,
   type OobeInitialState
 } from './model'
 
@@ -53,6 +58,11 @@ describe('createOobeState', () => {
     expect(state.llmIntent).toBeNull()
     expect(state.notSuit.expectCityNotMatchStrategy).toBe(3)
     expect(state.notSuit.jobNotMatchStrategy).toBe(1)
+    expect(state.searchIntent).toBeNull()
+    expect(state.searchView).toBe('question')
+    expect(state.jobSourceList.map((it) => it.type)).toEqual(['expect', 'recommend', 'search'])
+    expect(state.jobSourceList.find((it) => it.type === 'expect')?.enabled).toBe(true)
+    expect(state.jobSourceList.find((it) => it.type === 'search')?.enabled).toBe(false)
   })
 
   it('空模板不计入大模型数量；只有一个配置时直接回填表单', () => {
@@ -113,6 +123,17 @@ describe('步骤与屏幕', () => {
     expect(getScreens(state).some((it) => it.key === 'llmConfig')).toBe(false)
     expect(getScreens(state).map((it) => it.key)).toContain('filters.cityExp')
     expect(getScreens(state).at(-1)?.key).toBe('done')
+  })
+
+  it('搜索条件步骤位于确认设置之后、完成之前', () => {
+    const state = createOobeState(initial())
+    const list = getScreens(state)
+    const reviewIndex = list.findIndex((it) => it.key === 'review')
+    const searchIndex = list.findIndex((it) => it.key === 'search')
+    const doneIndex = list.findIndex((it) => it.key === 'done')
+    expect(searchIndex).toBe(reviewIndex + 1)
+    expect(doneIndex).toBe(searchIndex + 1)
+    expect(list.at(-1)?.key).toBe('done')
   })
 
   it('打开向导时已同意协议则不再生成协议屏，且会话内同意不会让屏幕消失', () => {
@@ -226,6 +247,95 @@ describe('保存载荷', () => {
     state.llmPrompt = '只要前端'
     expect(buildOobeFilterPayload(state).jobFilterLlmPrompt).toBe('只要前端')
     expect(buildOobeFilterPayload(state).jobFilterMatchType).toBe('ai')
+  })
+
+  it('进入列表页时按已选城市生成固定组合条件，每城一条且仅城市有值', () => {
+    const state = createOobeState(initial())
+    state.cities = ['杭州', '北京']
+    syncStaticConditionsFromCities(state)
+    expect(state.staticCombineRecommendJobFilterConditions).toEqual([
+      {
+        city: '杭州',
+        salary: null,
+        experience: null,
+        degree: null,
+        industry: null,
+        scale: null
+      },
+      {
+        city: '北京',
+        salary: null,
+        experience: null,
+        degree: null,
+        industry: null,
+        scale: null
+      }
+    ])
+
+    // 未编辑时，返回并改了城市再进入会按新城市重新生成
+    state.cities = ['上海']
+    syncStaticConditionsFromCities(state)
+    expect(state.staticCombineRecommendJobFilterConditions).toHaveLength(1)
+    expect(state.staticCombineRecommendJobFilterConditions[0].city).toBe('上海')
+
+    // 用户手动编辑后不再覆盖
+    state.staticCombineRecommendJobFilterConditions[0].salary = 5
+    state.cities = ['深圳']
+    syncStaticConditionsFromCities(state)
+    expect(state.staticCombineRecommendJobFilterConditions).toHaveLength(1)
+    expect(state.staticCombineRecommendJobFilterConditions[0]).toMatchObject({
+      city: '上海',
+      salary: 5
+    })
+  })
+
+  it('选择设置搜索条件时写入固定组合遍历方式与静态条件', () => {
+    const state = createOobeState(initial())
+    state.cities = ['杭州']
+    syncStaticConditionsFromCities(state)
+    setSearchIntent(state, 'yes')
+    const payload = buildOobeFilterPayload(state)
+    expect(payload.combineRecommendJobFilterType).toBe(CombineRecommendJobFilterType.STATIC_COMBINE)
+    expect(payload.staticCombineRecommendJobFilterConditions).toEqual([
+      {
+        city: '杭州',
+        salary: null,
+        experience: null,
+        degree: null,
+        industry: null,
+        scale: null
+      }
+    ])
+  })
+
+  it('只有选择设置搜索条件时才写入职位来源列表', () => {
+    const state = createOobeState(initial())
+    // 未回答 / 回答「否」：不携带 jobSourceList / 固定组合字段，整体覆盖回落模板默认值
+    expect(Object.hasOwn(buildOobeFilterPayload(state), 'jobSourceList')).toBe(false)
+    expect(Object.hasOwn(buildOobeFilterPayload(state), 'combineRecommendJobFilterType')).toBe(
+      false
+    )
+    expect(
+      Object.hasOwn(buildOobeFilterPayload(state), 'staticCombineRecommendJobFilterConditions')
+    ).toBe(false)
+    setSearchIntent(state, 'no')
+    expect(Object.hasOwn(buildOobeFilterPayload(state), 'jobSourceList')).toBe(false)
+    expect(Object.hasOwn(buildOobeFilterPayload(state), 'combineRecommendJobFilterType')).toBe(
+      false
+    )
+
+    // 回答「是」：写入表单转配置后的职位来源列表（去掉 label，保留关键词）
+    setSearchIntent(state, 'yes')
+    const search = state.jobSourceList.find((it) => it.type === 'search')!
+    search.enabled = true
+    search.children = [{ type: 'search-kw', enabled: true, keyword: '前端' }]
+    const payload = buildOobeFilterPayload(state)
+    const jobSourceList = payload.jobSourceList as Array<Record<string, unknown>>
+    expect(jobSourceList.map((it) => it.type)).toEqual(['expect', 'recommend', 'search'])
+    expect(jobSourceList[0].label).toBeUndefined()
+    expect(jobSourceList[2].children).toEqual([
+      { type: 'search-kw', enabled: true, keyword: '前端' }
+    ])
   })
 })
 

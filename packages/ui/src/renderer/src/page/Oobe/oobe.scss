@@ -16,6 +16,9 @@
   --el-color-primary-light-8: #d7f1ed;
   --el-color-primary-light-9: #edf9f7;
   --el-color-primary-dark-2: var(--oobe-primary-strong);
+  /* 复用主配置页组件的部分样式依赖 el-card 的局部变量（如职位来源拖拽手柄的渐变）；
+     向导用自定义卡片，这里补上同一语义的变量，避免 var() 失效导致背景变成 none。 */
+  --el-card-border-color: var(--oobe-line);
 
   position: absolute;
   inset: 0;
@@ -392,6 +395,16 @@
     color: var(--oobe-muted);
     font-size: 13px;
     line-height: 1.7;
+  }
+
+  .oobe-header__subtitle-link {
+    color: var(--oobe-primary);
+    text-decoration: none;
+    cursor: pointer;
+
+    &:hover {
+      text-decoration: underline;
+    }
   }
 
   .oobe-body {
@@ -1633,6 +1646,141 @@
     }
   }
 
+  /* ---- search ---- */
+  .oobe-search__choices {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 12px;
+  }
+
+  .oobe-search__choice-button {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    padding: 14px 18px;
+    border: 1px solid var(--oobe-line);
+    border-radius: 13px;
+    background: #fff;
+    color: var(--oobe-ink);
+    font-family: inherit;
+    font-size: 13px;
+    line-height: 1.6;
+    text-align: left;
+    cursor: pointer;
+    transition:
+      border-color 0.16s ease,
+      background 0.16s ease;
+
+    &:hover:not(:disabled) {
+      border-color: #a5dbd1;
+      background: #f6fcfa;
+    }
+
+    &:disabled {
+      cursor: default;
+      opacity: 0.7;
+    }
+  }
+
+  .oobe-search__choice-index {
+    width: 21px;
+    height: 21px;
+    flex: 0 0 21px;
+    display: grid;
+    place-items: center;
+    border-radius: 7px;
+    color: var(--oobe-primary-strong);
+    background: var(--oobe-primary-soft);
+    font-size: 11px;
+    font-weight: 700;
+  }
+
+  .oobe-search__choice-text {
+    flex: 1;
+  }
+
+  .oobe-search__choice-arrow {
+    flex: 0 0 auto;
+    color: var(--oobe-primary);
+  }
+
+  .oobe-search__form {
+    padding: 18px 20px;
+  }
+
+  .oobe-search__form-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    color: var(--oobe-ink);
+    font-size: 14px;
+    font-weight: 700;
+  }
+
+  .oobe-search__form-hint {
+    margin-top: 4px;
+    color: var(--oobe-muted);
+    font-size: 12px;
+    line-height: 1.6;
+  }
+
+  .oobe-search__form :deep(.list-group-item) {
+    max-width: 640px;
+  }
+
+  .oobe-search__form-note {
+    margin-top: 10px;
+    color: #8a9c98;
+    font-size: 11px;
+    line-height: 1.6;
+  }
+
+  .oobe-search__static {
+    margin-top: 12px;
+    padding: 18px 20px;
+  }
+
+  .oobe-search__static-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    color: var(--oobe-ink);
+    font-size: 14px;
+    font-weight: 700;
+  }
+
+  .oobe-search__help.el-button {
+    margin: 0;
+    padding: 0;
+    height: auto;
+    font-size: 12px;
+    font-weight: 400;
+  }
+
+  .oobe-search__help .el-icon {
+    margin-right: 2px;
+  }
+
+  .oobe-search__static-filter {
+    margin-top: 8px;
+  }
+
+  .oobe-search__static-mode {
+    margin-top: 6px;
+    color: var(--oobe-muted);
+    font-size: 12px;
+  }
+
+  .oobe-search__static-count {
+    margin-top: 8px;
+    color: var(--oobe-muted);
+    font-size: 12px;
+  }
+
   /* ---- review ---- */
   .oobe-review__grid {
     display: grid;
@@ -1901,5 +2049,32 @@
     .oobe-step-fade-leave-active {
       transition: none;
     }
+  }
+}
+
+/* 帮助提示的 popper 被 teleport 到 body，样式不能写在 .oobe 内。 */
+.oobe-help-popper {
+  max-width: 600px;
+
+  .oobe-help-image {
+    display: block;
+    height: 320px;
+    max-width: 100%;
+  }
+
+  .oobe-help-image--static {
+    height: 270px;
+  }
+
+  .oobe-help-list {
+    width: 540px;
+    max-width: calc(100vw - 60px);
+    margin: 0;
+    padding-left: 2em;
+    line-height: 1.5;
+  }
+
+  .oobe-help-warning {
+    color: #c98321;
   }
 }
