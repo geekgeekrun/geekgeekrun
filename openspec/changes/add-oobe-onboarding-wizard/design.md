@@ -129,7 +129,7 @@ welcome → agreement → browser → login → llmIntent
 
 ### D7 不合适处理：复用唯一选项源，只展示四行
 
-复用 `NotSuitStrategyCard`，为其增加可选的 `only` 属性（默认全部六行，主配置页行为不变）。向导只展示：城市、工作经验、薪资、职位名称/类型/描述（手稿中的「职位类型」）。每行同样有「处理方式 + 标记范围」，条件未设置时沿用组件的禁用与解释文案。默认值来组件的 `NOT_SUIT_CONFIG_DEFAULTS`。
+复用 `NotSuitStrategyCard`，为其增加可选的 `only` 与 `hideScope` 属性（默认全部六行、显示范围列，主配置页行为不变）。向导只展示：城市、工作经验、薪资、职位名称/类型/描述（手稿中的「职位类型」）。向导传 `hideScope`，隐藏「标记不合适针对的职位范围」列，范围字段固定写入 `NOT_SUIT_CONFIG_DEFAULTS` 的默认值 `2`；主配置页仍可选择范围。条件未设置时沿用组件的禁用与解释文案。
 
 ### D8 确认页与 AI 复核
 
@@ -137,6 +137,7 @@ welcome → agreement → browser → login → llmIntent
 - 匹配方式卡片只展示当前匹配方式与说明，不展示大模型是否已配置或 model 名称。AI 模式底栏提示保存后继续配置搜索条件，不再提示使用 AI 复核。
 - 「AI 复核」按钮仅在正则匹配且 `llm.json` 有可用配置时启用；点击后复用 `filter-authoring:explain-filters` 与 `FilterExplanationDialog` 的流式展示；复核不修改、不保存任何配置。
 - 传给复核的配置由 `buildOobeExplanationConfig` 生成：显式写入默认活跃度 `7`，并展开 `state.notSuit` 的全部策略字段。`filter-explainer.mjs` 的白名单、字段含义、匹配过程与输出章节同步加入「不合适处理」，保证解释覆盖保存后实际生效的语义，尤其不能把向导未采集的活跃度说成「不筛选」。
+- 复核请求额外携带 `scopeSelectionHidden: true`，提示词据此说明标记范围未在向导中展示、固定为默认值，禁止建议用户修改范围；同时说明 `expectCompanies` 为空时默认范围等同所有职位。
 - 「保存并继续」先用向导结果整体覆盖 `boss.json`（失败则停留并提示），成功后进入搜索条件步骤；完成标志由搜索条件步骤收尾写入，而不是在确认页提前写入。完成页的「完成」发送 `oobe:window-complete` 关闭 OOBE 窗口，主窗口随后进入 `/main-layout`。
 
 ### D9 视觉系统：统一壳层，不逐页重复布局
