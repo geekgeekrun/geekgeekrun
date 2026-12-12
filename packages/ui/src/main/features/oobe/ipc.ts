@@ -19,7 +19,7 @@ import {
   isFirstLaunchNoticeApproveFlagExist
 } from '../first-launch-flag'
 import { hasValidBossCookie, isOobeComplete, isOobeStarted, markOobeComplete } from './state'
-import { focusActiveOobeWindow, openOobeWindow } from './window'
+import { openOobeWindow } from './window'
 
 export const OOBE_CHANNELS = {
   getInitialState: 'oobe:get-initial-state',
@@ -37,8 +37,7 @@ export const OOBE_CHANNELS = {
   saveCompleteConfig: 'oobe:save-complete-config',
   complete: 'oobe:complete',
   exitApp: 'oobe:exit-app',
-  openWizard: 'oobe:open-wizard',
-  focusWizard: 'oobe:focus-wizard'
+  openWizard: 'oobe:open-wizard'
 } as const
 
 const LLM_MAX_TOKENS_MIN = 256
@@ -361,9 +360,6 @@ export function registerOobeIpc(): void {
     const parent = BrowserWindow.fromWebContents(event.sender) || undefined
     return await openOobeWindow({ parent, modal: Boolean(parent) })
   })
-
-  /** 父窗口点击遮罩时把焦点交还向导窗口。 */
-  ipcMain.handle(OOBE_CHANNELS.focusWizard, () => focusActiveOobeWindow())
 
   ipcMain.handle(OOBE_CHANNELS.complete, () => {
     markOobeComplete({ acceptedAgreement: isFirstLaunchNoticeApproveFlagExist() })

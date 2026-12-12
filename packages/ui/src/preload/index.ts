@@ -9,17 +9,36 @@ type OobeBrowserInfo = {
   compatibility?: string
 }
 
-// 父窗口在向导打开期间需要拦截点击。状态在 preload 里缓存一份，
-// 这样即使主进程的广播比渲染层挂载更早，订阅者也能立刻拿到当前值。
-let oobeParentInputBlocked = false
-const oobeParentInputBlockedListeners = new Set<(blocked: boolean) => void>()
-ipcRenderer.on('oobe:parent-input-blocked', (_event, blocked) => {
-  oobeParentInputBlocked = blocked === true
-  for (const listener of oobeParentInputBlockedListeners) listener(oobeParentInputBlocked)
+// 模态子窗口（配置向导/简历维护）打开期间，父窗口需要拦截点击。
+// 状态在 preload 里缓存一份，这样即使主进程的广播比渲染层挂载更早，订阅者也能立刻拿到当前值。
+let modalChildParentInputBlocked = false
+const modalChildParentInputBlockedListeners = new Set<(blocked: boolean) => void>()
+ipcRenderer.on('modal-child:parent-input-blocked', (_event, blocked) => {
+  modalChildParentInputBlocked = blocked === true
+  for (const listener of modalChildParentInputBlockedListeners) {
+    listener(modalChildParentInputBlocked)
+  }
 })
 
 // Custom APIs for renderer
 const api = {
+  /**
+   * 模态子窗口的父窗口遮罩。
+   *
+   * 配置向导、简历维护在 macOS 上用非 modal 子窗口保留原生标题栏；父窗口
+   * 渲染层铺一层透明遮罩拦截点击，并在这里把焦点交还当前子窗口。
+   */
+  modalChild: {
+    focus: (): Promise<boolean> => ipcRenderer.invoke('modal-child:focus'),
+    onParentInputBlocked: (listener: (blocked: boolean) => void): (() => void) => {
+      modalChildParentInputBlockedListeners.add(listener)
+      listener(modalChildParentInputBlocked)
+      return () => {
+        modalChildParentInputBlockedListeners.delete(listener)
+      }
+    }
+  },
+
   /**
    * 开机自启的读写。
    *
@@ -172,16 +191,6 @@ const api = {
     exitApp: (): Promise<void> => ipcRenderer.invoke('oobe:exit-app'),
     /** 主面板重新打开配置向导（独立模态窗口），完成返回 true。 */
     openWizard: (): Promise<{ completed: boolean }> => ipcRenderer.invoke('oobe:open-wizard'),
-    /** 父窗口点击遮罩时调用，把焦点交还向导窗口。 */
-    focusWizard: (): Promise<boolean> => ipcRenderer.invoke('oobe:focus-wizard'),
-    /** 订阅父窗口点击拦截状态；订阅时立刻回调当前值。 */
-    onParentInputBlocked: (listener: (blocked: boolean) => void): (() => void) => {
-      oobeParentInputBlockedListeners.add(listener)
-      listener(oobeParentInputBlocked)
-      return () => {
-        oobeParentInputBlockedListeners.delete(listener)
-      }
-    },
     /** 向导窗口专用：通知主进程“配置已完成”，随后关闭窗口。 */
     finishWizard: (): void => ipcRenderer.send('oobe:window-complete'),
     /** 向导窗口专用：直接关闭窗口（不做完成标记）。 */

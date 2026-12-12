@@ -85,6 +85,41 @@ test.describe('简历维护（非 BOSS）', () => {
     return JSON.parse(fs.readFileSync(path.join(runtimeDir, 'config', 'resumes.json'), 'utf-8'))
   }
 
+  test('窗口保留原生标题栏（macOS 非 modal 子窗口）', async () => {
+    await openResumeEditor(app, main)
+    const windowState = await app.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows().find((it) =>
+        it.webContents.getURL().includes('resumeEditor')
+      )
+      return {
+        title: win?.getTitle() ?? '',
+        modal: win?.isModal() ?? null,
+        hasParent: Boolean(win?.getParentWindow()),
+        parentFocusable: win?.getParentWindow()?.isFocusable() ?? null
+      }
+    })
+    expect(windowState.title).toContain('简历维护')
+    expect(windowState.hasParent).toBe(true)
+    if (process.platform === 'darwin') {
+      // macOS 的 modal 子窗口是无标题栏的 sheet；简历窗口必须是非 modal 子窗口，
+      // 再用父窗口遮罩模拟模态。
+      expect(windowState.modal).toBe(false)
+      expect(windowState.parentFocusable).toBe(false)
+      await expect(main.getByTestId('modal-parent-blocker')).toBeVisible()
+      await main.getByTestId('modal-parent-blocker').click()
+      await expect
+        .poll(() =>
+          app.evaluate(({ BrowserWindow }) => {
+            const focused = BrowserWindow.getFocusedWindow()
+            return focused?.webContents.getURL().includes('resumeEditor') ?? false
+          })
+        )
+        .toBe(true)
+    } else {
+      expect(windowState.modal).toBe(true)
+    }
+  })
+
   test('从全局设置打开 → 填写 → 保存写入新条目结构 → 重开回显', async () => {
     const editor = await openResumeEditor(app, main)
     await expect(editor.locator('.resume-empty')).toBeVisible()
@@ -395,6 +430,7 @@ test.describe('简历维护（非 BOSS）', () => {
     const closed = editor.waitForEvent('close', { timeout: 15_000 })
     await dialog.getByRole('button', { name: '放弃未保存的内容' }).click()
     await closed
+    await expect(main.getByTestId('modal-parent-blocker')).toHaveCount(0)
 
     // 重开：草稿被丢弃，仍是上次保存的内容
     const editor2 = await openResumeEditor(app, main)

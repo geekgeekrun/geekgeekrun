@@ -8,11 +8,11 @@
       不触发父页面按钮。用遮罩而不是 setIgnoreMouseEvents，避免点击穿透到后方窗口。
     -->
     <div
-      v-if="oobeParentInputBlocked"
+      v-if="modalParentInputBlocked"
       class="oobe-parent-blocker"
-      data-testid="oobe-parent-blocker"
+      data-testid="modal-parent-blocker"
       aria-hidden="true"
-      @pointerdown.prevent.stop="focusOobeWindow"
+      @pointerdown.prevent.stop="focusModalChildWindow"
       @mousedown.prevent.stop
       @mouseup.prevent.stop
       @click.prevent.stop
@@ -31,18 +31,18 @@ import zhCn from 'element-plus/dist/locale/zh-cn.mjs'
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { gtagRenderer } from './utils/gtag'
 
-const oobeParentInputBlocked = ref(false)
+const modalParentInputBlocked = ref(false)
 let stopListeningParentInputBlocked: (() => void) | null = null
 
-function focusOobeWindow(): void {
-  void window.api.oobe.focusWizard()
+function focusModalChildWindow(): void {
+  void window.api.modalChild.focus()
 }
 
 gtagRenderer('app_component_before_create')
 onMounted(() => {
   gtagRenderer('app_component_mounted')
-  stopListeningParentInputBlocked = window.api.oobe.onParentInputBlocked((blocked) => {
-    oobeParentInputBlocked.value = blocked
+  stopListeningParentInputBlocked = window.api.modalChild.onParentInputBlocked((blocked) => {
+    modalParentInputBlocked.value = blocked
   })
 })
 onBeforeUnmount(() => {

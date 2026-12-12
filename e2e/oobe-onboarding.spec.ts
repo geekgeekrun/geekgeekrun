@@ -138,7 +138,7 @@ async function launchOobeWindow(options: OobeSetupOptions = {}): Promise<void> {
     expect(windowState.parentEnabled).toBe(true)
     expect(windowState.parentFocusable).toBe(false)
     // 父窗口用透明遮罩挡住交互，点击应回到向导而不是穿透到后方窗口。
-    await expect(mainWindow.getByTestId('oobe-parent-blocker')).toBeVisible({
+    await expect(mainWindow.getByTestId('modal-parent-blocker')).toBeVisible({
       timeout: 15_000
     })
   } else {
@@ -212,7 +212,7 @@ test.describe('OOBE 配置向导（非 BOSS 站内）', () => {
     })
 
     // 点击父窗口内容区：点击被遮罩接住，焦点回到向导，而不是穿透到后方窗口
-    await mainWindow.getByTestId('oobe-parent-blocker').click()
+    await mainWindow.getByTestId('modal-parent-blocker').click()
     await expect
       .poll(() =>
         app.evaluate(({ BrowserWindow }) => {
@@ -477,7 +477,7 @@ test.describe('OOBE 配置向导（非 BOSS 站内）', () => {
     await next.click()
     await expect.poll(() => oobe.isClosed(), { timeout: 20_000 }).toBe(true)
     await mainWindow.waitForURL(/#\/main-layout/, { timeout: 30_000 })
-    await expect(mainWindow.getByTestId('oobe-parent-blocker')).toHaveCount(0)
+    await expect(mainWindow.getByTestId('modal-parent-blocker')).toHaveCount(0)
 
     // ---- 左侧导航可重新打开向导（新的独立窗口） ----
     await expect(mainWindow.getByTestId('open-oobe-wizard')).toBeVisible({ timeout: 20_000 })
@@ -488,9 +488,9 @@ test.describe('OOBE 配置向导（非 BOSS 站内）', () => {
     await expect(reopened.getByRole('heading', { name: '欢迎使用牛人快跑' })).toBeVisible({
       timeout: 20_000
     })
-    await expect(mainWindow.getByTestId('oobe-parent-blocker')).toBeVisible({ timeout: 15_000 })
+    await expect(mainWindow.getByTestId('modal-parent-blocker')).toBeVisible({ timeout: 15_000 })
     await closeOobeWindow(reopened)
-    await expect(mainWindow.getByTestId('oobe-parent-blocker')).toHaveCount(0)
+    await expect(mainWindow.getByTestId('modal-parent-blocker')).toHaveCount(0)
   })
 
   test('未登录时可以跳过登录步骤，稍后再登录', async () => {

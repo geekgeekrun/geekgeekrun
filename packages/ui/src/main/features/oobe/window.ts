@@ -1,5 +1,6 @@
 import { BrowserWindow, ipcMain } from 'electron'
 import path from 'path'
+import { blockParentForModalChild } from '../modal-child/block-parent'
 
 export type OobeWindowResult = { completed: boolean }
 
@@ -8,15 +9,6 @@ let activePromise: Promise<OobeWindowResult> | null = null
 
 const COMPLETE_CHANNEL = 'oobe:window-complete'
 const CLOSE_CHANNEL = 'oobe:window-close'
-const PARENT_INPUT_BLOCKED_CHANNEL = 'oobe:parent-input-blocked'
-
-/** 聚焦当前向导窗口；没有打开时返回 false。 */
-export function focusActiveOobeWindow(): boolean {
-  if (!activeWindow || activeWindow.isDestroyed()) return false
-  activeWindow.show()
-  activeWindow.focus()
-  return true
-}
 
 /**
  * 配置向导窗口：独立 BrowserWindow，通常以主窗口为 parent。
@@ -47,7 +39,6 @@ export function openOobeWindow({
   }
 
   const nativeModal = Boolean(parent) && modal && process.platform !== 'darwin'
-  const parentWasFocusable = parent ? parent.isFocusable() : false
 
   const win = new BrowserWindow({
     width: 1280,
@@ -66,30 +57,9 @@ export function openOobeWindow({
     }
   })
 
-  // macOS 非 modal 子窗口不会自动锁住父窗口。父窗口保持接收鼠标事件，
-  // 但不进入可聚焦状态；渲染层会铺一层透明遮罩，把点击转成「聚焦向导」。
-  // 不要用 setEnabled(false)（会附加 alpha=0.5 的 sheet），也不要用
-  // setIgnoreMouseEvents(true)（点击会穿透到父窗口后方的窗口）。
-  let parentInputBlocked = Boolean(parent) && !nativeModal
-  const sendParentInputBlocked = (blocked: boolean) => {
-    if (!parent || parent.isDestroyed() || parent.webContents.isDestroyed()) return
-    parent.webContents.send(PARENT_INPUT_BLOCKED_CHANNEL, blocked)
-  }
-  if (parent && !nativeModal) {
-    parent.setFocusable(false)
-    if (parent.webContents.isLoading()) {
-      parent.webContents.once('did-finish-load', () => sendParentInputBlocked(parentInputBlocked))
-    } else {
-      sendParentInputBlocked(true)
-    }
-  }
-
-  const onParentFocus = () => {
-    if (!win.isDestroyed()) win.focus()
-  }
-  if (parent && !nativeModal) {
-    parent.on('focus', onParentFocus)
-  }
+  // macOS 非 modal 子窗口不会自动锁住父窗口；用通用遮罩模块模拟模态，
+  // 关闭时由 unblockParent 恢复父窗口并移除遮罩。
+  const unblockParent = parent && !nativeModal ? blockParentForModalChild(parent, win) : null
 
   activeWindow = win
   let completed = false
@@ -110,12 +80,7 @@ export function openOobeWindow({
     win.once('closed', () => {
       ipcMain.off(COMPLETE_CHANNEL, onComplete)
       ipcMain.off(CLOSE_CHANNEL, onClose)
-      if (parent && !parent.isDestroyed()) {
-        parent.off('focus', onParentFocus)
-        if (parentWasFocusable) parent.setFocusable(true)
-        parentInputBlocked = false
-        sendParentInputBlocked(false)
-      }
+      unblockParent?.()
       activeWindow = null
       activePromise = null
       resolve({ completed })

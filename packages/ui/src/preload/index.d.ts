@@ -27,6 +27,11 @@ declare global {
     api: {
       /** 查询守护进程 endpoint + token；null 表示守护进程未启动 */
       getDaemonEndpoint: () => Promise<DaemonEndpointInfo | null>
+      /** 模态子窗口的父窗口遮罩：订阅拦截状态、点击后聚焦子窗口 */
+      modalChild: {
+        focus: () => Promise<boolean>
+        onParentInputBlocked: (listener: (blocked: boolean) => void) => () => void
+      }
       /** 启动状态：等待就绪 / 重试 / 强制重启 / 退出（失败返回结果对象，不 reject） */
       startup: {
         wait: () => Promise<DaemonLaunchResult>
@@ -109,10 +114,6 @@ declare global {
         complete: () => Promise<void>
         exitApp: () => Promise<void>
         openWizard: () => Promise<{ completed: boolean }>
-        /** 点击父窗口遮罩时把焦点交还向导窗口。 */
-        focusWizard: () => Promise<boolean>
-        /** 订阅父窗口点击拦截状态；订阅时立刻回调当前值。 */
-        onParentInputBlocked: (listener: (blocked: boolean) => void) => () => void
         finishWizard: () => void
         closeWizard: () => void
       }
