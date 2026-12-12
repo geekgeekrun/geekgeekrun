@@ -260,7 +260,21 @@
 - 职位类型 MUST 只能通过 BOSS 官方职位类型枚举选择，并生成 `expectJobTypeRegExpStr`；MUST NOT 手写或接受枚举外的类型。
 - 匹配方式 MUST 在「字符串/正则匹配」与「使用大模型匹配」之间选择；选择 AI 时 MUST 由现有 Prompt 构建逻辑生成 `jobFilterLlmPrompt`，并写入 `jobFilterMatchType = 'ai'`；选择正则时写入 `'regex'`。
 - AI 模式下，Prompt 生成失败 MUST 展示可理解的警告并保留可编辑的本地草稿；用户 MUST 能在确认页修改 Prompt 后保存。
+- Prompt 润色进行中时，确认页 MUST 禁用「保存并继续」并展示 loading 状态；Prompt 输入框 MUST 禁用，MUST NOT 接受输入。
+- 用户点击「上一步」或以其它方式离开确认页时 MUST 取消仍在进行的润色请求并重置 loading；取消结果 MUST NOT 回落成本地草稿，也 MUST NOT 覆盖已离开页面的状态。
 - 向导不采集活跃度上限与活跃度不匹配策略，保存时按模板/默认值落盘（活跃度上限 `7`、`jobNotActiveStrategy` 默认 `1`）。生成 AI Prompt 的表单快照 MUST 显式写入这两个默认值，Prompt MUST 体现「BOSS 最近活跃时间属于…视为不活跃」以及「BOSS 活跃度不符合时：在 BOSS 上标记不合适」，MUST NOT 以「不筛选活跃度」生成。
+
+#### Scenario: Prompt 生成期间禁止继续
+
+- **WHEN** 用户以 AI 模式进入确认页，Prompt 正在生成
+- **THEN** 「保存并继续」按钮显示 loading 且不可点击，Prompt 输入框不可输入
+- **AND** 生成完成后按钮与输入框恢复可用
+
+#### Scenario: 返回上一步取消 Prompt 生成
+
+- **WHEN** Prompt 仍在生成时用户点击「上一步」
+- **THEN** 向导回到匹配方式步骤，润色请求被取消，loading 状态清除
+- **AND** 取消不会回落成本地草稿，也不会在返回后覆盖 Prompt
 
 #### Scenario: 旧筛选配置不参与向导
 

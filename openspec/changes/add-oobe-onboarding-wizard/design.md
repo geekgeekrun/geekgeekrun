@@ -139,6 +139,7 @@ welcome → agreement → browser → login → llmIntent
 - 「AI 复核」按钮仅在正则匹配且 `llm.json` 有可用配置时启用；点击后复用 `filter-authoring:explain-filters` 与 `FilterExplanationDialog` 的流式展示；复核不修改、不保存任何配置。
 - 传给复核的配置由 `buildOobeExplanationConfig` 生成：显式写入默认活跃度 `7`，并展开 `state.notSuit` 的全部策略字段。`filter-explainer.mjs` 的白名单、字段含义、匹配过程与输出章节同步加入「不合适处理」，保证解释覆盖保存后实际生效的语义，尤其不能把向导未采集的活跃度说成「不筛选」。
 - 复核请求额外携带 `scopeSelectionHidden: true`，提示词据此说明标记范围未在向导中展示、固定为默认值，禁止建议用户修改范围；同时说明 `expectCompanies` 为空时默认范围等同所有职位。
+- AI 模式生成 Prompt 期间，确认页通过 `busy-change` 让底栏「保存并继续」进入 loading 且不可点击，Prompt 输入框禁用；润色请求带 `requestId`，返回上一步或离开页面时调用 `filter-authoring:cancel-build-prompt` 中止并向 OpenAI SDK 透传 `AbortSignal`，不再回落本地草稿或覆盖已离开的页面。
 - 「保存并继续」先用向导结果整体覆盖 `boss.json`（失败则停留并提示），成功后进入搜索条件步骤；完成标志由搜索条件步骤收尾写入，而不是在确认页提前写入。完成页的「完成」发送 `oobe:window-complete` 关闭 OOBE 窗口，主窗口随后进入 `/main-layout`。
 
 ### D9 视觉系统：统一壳层，不逐页重复布局
