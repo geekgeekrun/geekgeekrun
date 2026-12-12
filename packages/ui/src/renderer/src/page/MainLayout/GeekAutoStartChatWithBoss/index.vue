@@ -1281,6 +1281,10 @@ import {
 import type { FilterAsset, FilterAssetKind, FilterLibraryScope } from '@geekgeekrun/client-sdk'
 import conditions from '@geekgeekrun/geek-auto-start-chat-with-boss/internal-config/job-filter-conditions-20241002.json'
 import JobSourceDragOrderer from '../../../features/JobSourceDragOrderer/index.vue'
+import {
+  formatJobSourceConfigToFormValue,
+  formatJobSourceFormValueToConfig
+} from '@renderer/features/JobSourceDragOrderer/job-source-model'
 import expectJobFilterTemplateList from './expectJobFilterTemplateList'
 import RunningOverlay from '@renderer/features/RunningOverlay/index.vue'
 import { RUNNING_STATUS_ENUM } from '../../../../../common/enums/auto-start-chat'
@@ -2352,52 +2356,9 @@ function handleHowToFillDetailFilterClick() {
   )
 }
 
-function formatJobSourceConfigToFormValue(config = []) {
-  const typeToNameKey = {
-    recommend: '推荐列表中的职位',
-    expect: '根据设置的求职期望推荐的职位',
-    search: '通过搜索找到的职位'
-  }
-  const isInitEmpty = !config?.length
-  config = config.filter((it) => Object.hasOwn(typeToNameKey, it.type))
-
-  const addedSet = new Set()
-  const tempArr = []
-  config.forEach((it) => {
-    if (!Object.hasOwn(typeToNameKey, it.type)) {
-      return
-    }
-    tempArr.push(it)
-    addedSet.add(it.type)
-  })
-  config = tempArr
-  Object.keys(typeToNameKey).forEach((k) => {
-    if (addedSet.has(k)) {
-      return
-    }
-    // handle init value
-    tempArr.push({
-      type: k,
-      enabled: isInitEmpty && k === 'expect'
-    })
-    addedSet.add(k)
-  })
-
-  return config.map((outerItem) => {
-    return {
-      ...outerItem,
-      label: typeToNameKey[outerItem.type]
-    }
-  })
-}
-
-function formatJobSourceFormValueToConfig(formValue = []) {
-  return formValue.map((it) => {
-    it = { ...it }
-    delete it.label
-    return it
-  })
-}
+// 职位来源列表的表单 ↔ 配置转换已抽到
+// @renderer/features/JobSourceDragOrderer/job-source-model，配置向导的搜索条件步骤
+// 复用同一套转换，保持类型与标签映射只有一份。
 
 // 固定组合放在第一位，并作为新用户的默认遍历方式；数值含义不变，
 // 旧配置的 combineRecommendJobFilterType 仍按原值回显。
