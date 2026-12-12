@@ -59,6 +59,7 @@ import {
   resolveJobSalaryType
 } from './salary-filter.mjs'
 import { isBossNotActive } from './boss-activeness.mjs'
+import { closeChatGreetDialog } from './chat-greet-dialog.mjs'
 import { evaluateJobForRegexFilters } from './filter-evaluator.mjs'
 import { buildFilterConditionSnapshot } from './filter-condition-snapshot.mjs'
 import {
@@ -2003,11 +2004,7 @@ async function toRecommendPage (hooks) {
             throw new Error('CANNOT_FIND_START_CHAT_BUTTON')
           }
           // 兜底：上一轮的招呼弹窗若还开着，会挡住开聊按钮
-          const leftoverChatDialogButton = await page.$('.greet-boss-dialog .greet-boss-footer .cancel-btn')
-          if (leftoverChatDialogButton) {
-            await leftoverChatDialogButton.click()
-            await sleep(500)
-          }
+          await closeChatGreetDialog(page)
           /**
            * 必须在点击之前创建 waitForResponse：mock 站点的响应是 120ms 级，
            * 点击后再挂监听会错过响应，最终以 30s 超时收场。
@@ -2079,13 +2076,11 @@ async function toRecommendPage (hooks) {
             }
             // 弹窗在响应之后由页面渲染，等它出现再关；只查一次 page.$ 会漏掉。
             // 跳去聊天页再 goBack 的路径上通常没有这个弹窗，就不必等满超时。
-            const closeDialogButtonProxy = hasGoToChatPage
-              ? await page.$('.greet-boss-dialog .greet-boss-footer .cancel-btn')
-              : await page
-                  .waitForSelector('.greet-boss-dialog .greet-boss-footer .cancel-btn', { timeout: 2000 })
-                  .catch(() => null)
-            if (closeDialogButtonProxy) {
-              await closeDialogButtonProxy.click()
+            await closeChatGreetDialog(page, {
+              wait: !hasGoToChatPage,
+              timeout: 5000
+            })
+            if (!hasGoToChatPage) {
               await sleepWithRandomDelay(2000)
             }
           }
