@@ -49,6 +49,7 @@
 - 配置向导是「必须先完成或关闭才能继续」的一次性任务，独立模态窗口能阻止用户在配置中途操作主面板，语义比路由更准确。
 - 主窗口的启动页保持原样，等 OOBE 窗口关闭后才 `router.replace('/main-layout')`；不需要在向导期间卸载主布局或隐藏主窗口。
 - 窗口生命周期用 Promise 表示：渲染层完成时发送 `oobe:window-complete` → resolve `{ completed: true }`；用户直接关窗 → resolve `{ completed: false }`。`pre-enter-setting-ui` 与左侧导航都复用同一个 Promise。
+- 向导以 `completed = true` 关闭时，主进程向 parent webContents 发送 `oobe:completed`；主面板（含 `KeepAlive` 缓存场景）收到后重读 `fetch-config-file-content`，立即同步匹配方式与筛选条件。
 - 已有窗口时重复调用只聚焦，不会同时开出两个向导。
 
 `#/oobe` 路由仍保留给该窗口使用；主窗口不会再主动路由到它。
