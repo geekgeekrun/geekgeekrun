@@ -62,6 +62,8 @@ type OobeSetupOptions = {
   bossConfig?: Record<string, unknown>
   /** 预置 llm.json，用于验证多模型时的选择/重置/配置窗口路径。 */
   llmConfigList?: Record<string, unknown>[]
+  /** 是否预置 BOSS Cookie；false 时验证未登录仍可跳过登录步骤。 */
+  withBossCookies?: boolean
 }
 
 let runtimeDir: string
@@ -80,10 +82,14 @@ async function launchOobeWindow(options: OobeSetupOptions = {}): Promise<void> {
     fs.rmSync(path.join(storageDir, 'ui-first-launch-notice-flag'), { force: true })
   }
   fs.writeFileSync(path.join(storageDir, 'ui-oobe-started-flag'), 'e2e')
-  fs.writeFileSync(
-    path.join(storageDir, 'boss-cookies.json'),
-    JSON.stringify(PROVIDED_BOSS_COOKIES)
-  )
+  if (options.withBossCookies === false) {
+    fs.rmSync(path.join(storageDir, 'boss-cookies.json'), { force: true })
+  } else {
+    fs.writeFileSync(
+      path.join(storageDir, 'boss-cookies.json'),
+      JSON.stringify(PROVIDED_BOSS_COOKIES)
+    )
+  }
   seedLastUsedBrowserRecord(runtimeDir, chromePath!, 'Test Chromium')
   if (options.bossConfig) {
     fs.writeFileSync(
@@ -485,6 +491,32 @@ test.describe('OOBE 配置向导（非 BOSS 站内）', () => {
     await expect(mainWindow.getByTestId('oobe-parent-blocker')).toBeVisible({ timeout: 15_000 })
     await closeOobeWindow(reopened)
     await expect(mainWindow.getByTestId('oobe-parent-blocker')).toHaveCount(0)
+  })
+
+  test('未登录时可以跳过登录步骤，稍后再登录', async () => {
+    await launchOobeWindow({ agreementAccepted: true, withBossCookies: false })
+    const next = oobe.getByTestId('oobe-next')
+
+    await next.click()
+    await expect(oobe.getByRole('heading', { name: '选择浏览器' })).toBeVisible()
+    await next.click()
+    await expect(oobe.getByRole('heading', { name: '登录 BOSS 直聘' })).toBeVisible()
+
+    // 未登录不再阻止前进：底栏没有强制登录提示，按钮直接允许跳过
+    await expect(oobe.getByText('完成登录后才能继续')).toHaveCount(0)
+    await expect(next).toBeEnabled()
+    await expect(next).toHaveText('跳过，稍后登录')
+    // 等登录卡片完成进入动画再截图，避免截到上一步的过渡帧
+    await expect(oobe.getByRole('button', { name: '打开 BOSS 直聘网站' })).toBeVisible()
+    await oobe.waitForTimeout(350)
+    await oobe.screenshot({
+      path: path.join('test-results', 'oobe', '02c-login-skip.png')
+    })
+    await next.click()
+
+    await expect(
+      oobe.getByRole('heading', { name: '你期望在本程序中使用大模型吗？' })
+    ).toBeVisible()
   })
 
   test('搜索条件：选择设置后添加关键词并整体保存', async () => {

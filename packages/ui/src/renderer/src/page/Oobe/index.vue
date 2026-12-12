@@ -259,8 +259,6 @@ const panelProgressPercent = computed(() => (stepNumber.value / OOBE_STEPS.lengt
 const canGoNext = computed(() => {
   if (!state.value || busy.value) return false
   switch (currentScreenKey.value) {
-    case 'login':
-      return state.value.cookieValid
     case 'llmIntent':
       return state.value.llmIntent !== null
     case 'llmConfig':
@@ -285,6 +283,8 @@ const nextLabel = computed(() => {
       if (state.value?.browser.info) return '使用这个浏览器并进入下一步'
       return state.value?.browser.skipped ? '下一步' : '跳过，稍后配置'
     }
+    case 'login':
+      return state.value?.cookieValid ? '下一步' : '跳过，稍后登录'
     case 'llmConfig':
       return '保存并继续'
     case 'review':
@@ -307,7 +307,7 @@ const footerHint = computed(() => {
         ? '已跳过浏览器配置'
         : '未检测到浏览器时可以跳过，稍后再配置'
     case 'login':
-      return state.value.cookieValid ? '登录凭据已保存' : '完成登录后才能继续'
+      return state.value.cookieValid ? '登录凭据已保存' : ''
     case 'filters.salary':
       return '至少选择一种；只设置最低薪资，上限请到主面板调整'
     case 'llmConfig':
