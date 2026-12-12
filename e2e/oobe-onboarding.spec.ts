@@ -496,6 +496,83 @@ test.describe('OOBE 配置向导（非 BOSS 站内）', () => {
     await expect(mainWindow.getByTestId('modal-parent-blocker')).toHaveCount(0)
   })
 
+  test('AI 复核携带隐含活跃度与全部不合适策略', async () => {
+    // 预置一份可用模型：正则模式的确认页会启用 AI 复核入口。
+    await launchOobeWindow({
+      agreementAccepted: true,
+      llmConfigList: [MULTI_LLM_CONFIG[0]]
+    })
+
+    const next = oobe.getByTestId('oobe-next')
+    await next.click()
+    await expect(oobe.getByRole('heading', { name: '选择浏览器' })).toBeVisible()
+    await next.click()
+    await expect(oobe.getByRole('heading', { name: '登录 BOSS 直聘' })).toBeVisible()
+    await next.click()
+
+    // 已有一份配置，llmIntent 初始为 yes；走一遍配置表单但保留正则匹配。
+    await expect(
+      oobe.getByRole('heading', { name: '你期望在本程序中使用大模型吗？' })
+    ).toBeVisible()
+    await next.click()
+    await expect(oobe.getByRole('heading', { name: '配置大模型' })).toBeVisible()
+    await next.click()
+
+    await expect(oobe.getByRole('heading', { name: '我先了解一下你的求职期望' })).toBeVisible()
+    await next.click()
+    await expect(oobe.getByRole('heading', { name: '你想获得怎样的薪资？' })).toBeVisible()
+    await oobe.locator('.oobe-salary__row').first().locator('.el-checkbox').click()
+    await next.click()
+    await expect(
+      oobe.getByRole('heading', { name: '请选择一些契合你求职期望的职位类型' })
+    ).toBeVisible()
+    await next.click()
+    await expect(oobe.getByRole('heading', { name: '你倾向于如何筛选职位？' })).toBeVisible()
+    await next.click()
+    await expect(
+      oobe.getByRole('heading', { name: '以上条件不适合，你想如何处理？' })
+    ).toBeVisible()
+    await next.click()
+    await expect(
+      oobe.getByRole('heading', { name: '好的，如下是你设置的筛选，检查一下看是否有问题' })
+    ).toBeVisible()
+
+    await app.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler('filter-authoring:explain-filters')
+      ipcMain.handle('filter-authoring:explain-filters', async (event, payload) => {
+        ;(globalThis as any).__oobeExplainPayload = payload
+        event.sender.send('filter-authoring:explain-filters-chunk', {
+          requestId: payload?.requestId ?? '',
+          type: 'content',
+          delta: '这是一段 AI 复核结果。'
+        })
+        return { explanation: '这是一段 AI 复核结果。', reasoning: '' }
+      })
+    })
+
+    const reviewButton = oobe.getByTestId('oobe-ai-review')
+    await expect(reviewButton).toBeEnabled()
+    await reviewButton.click()
+    const dialog = oobe.getByRole('dialog', { name: '筛选条件解读' })
+    await expect(dialog).toBeVisible()
+    await expect(dialog.getByText(/解读范围：.*处理策略/)).toBeVisible()
+
+    await expect
+      .poll(() => app.evaluate(() => (globalThis as any).__oobeExplainPayload?.config ?? null))
+      .not.toBeNull()
+    const config = await app.evaluate(
+      () => (globalThis as any).__oobeExplainPayload.config as Record<string, unknown>
+    )
+    // 向导没有活跃度步骤，但保存时会落 7；复核必须按同一语义解释。
+    expect(config.markAsNotActiveSelectedTimeRange).toBe(7)
+    expect(config.jobNotActiveStrategy).toBe(1)
+    expect(config.jobNotMatchStrategy).toBe(1)
+    expect(config.expectSalaryNotMatchStrategy).toBe(3)
+    expect(config.strategyScopeOptionWhenMarkSalaryNotMatch).toBe(2)
+    expect(config.expectCityNotMatchStrategy).toBe(3)
+    expect(config.blockCompanyNameRegMatchStrategy).toBe(3)
+  })
+
   test('未登录时可以跳过登录步骤，稍后再登录', async () => {
     await launchOobeWindow({ agreementAccepted: true, withBossCookies: false })
     const next = oobe.getByTestId('oobe-next')

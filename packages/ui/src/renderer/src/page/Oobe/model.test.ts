@@ -5,6 +5,7 @@ import {
 } from '@geekgeekrun/sqlite-plugin/src/enums'
 import { buildPromptDraftFromRegexForm } from '@geekgeekrun/geek-auto-start-chat-with-boss/filter-prompt-builder.mjs'
 import {
+  buildOobeExplanationConfig,
   buildOobeFilterPayload,
   buildOobePromptForm,
   changeSalaryCalculateWay,
@@ -218,8 +219,8 @@ describe('薪资', () => {
   })
 })
 
-describe('AI Prompt 表单', () => {
-  it('包含向导隐含的活跃度默认值与默认标记策略', () => {
+describe('AI Prompt 与 AI 复核', () => {
+  it('Prompt 包含向导隐含的活跃度默认值与默认标记策略', () => {
     const state = createOobeState(initial())
     state.cities = ['杭州']
     const form = buildOobePromptForm(state)
@@ -229,6 +230,27 @@ describe('AI Prompt 表单', () => {
     const prompt = buildPromptDraftFromRegexForm(form)
     expect(prompt).toContain('BOSS 最近活跃时间属于')
     expect(prompt).toContain('BOSS 活跃度不符合时：在 BOSS 上标记不合适')
+  })
+
+  it('AI 复核包含向导隐含的活跃度与全部不合适策略', () => {
+    const state = createOobeState(initial())
+    state.cities = ['杭州']
+    state.notSuit.expectCityNotMatchStrategy = 1
+    state.notSuit.strategyScopeOptionWhenMarkJobCityNotMatch = 1
+    state.notSuit.jobNotActiveStrategy = 2
+    // StepNotSuit 会往同一对象挂条件字段；不能把这里的 0 带到复核配置里
+    state.notSuit.markAsNotActiveSelectedTimeRange = 0
+    state.notSuit.expectJobNameRegExpStr = ''
+
+    const config = buildOobeExplanationConfig(state)
+    expect(config.markAsNotActiveSelectedTimeRange).toBe(7)
+    expect(config.expectCityList).toEqual(['杭州'])
+    expect(config.expectCityNotMatchStrategy).toBe(1)
+    expect(config.strategyScopeOptionWhenMarkJobCityNotMatch).toBe(1)
+    expect(config.jobNotActiveStrategy).toBe(2)
+    expect(config.jobNotMatchStrategy).toBe(1)
+    expect(config.expectSalaryNotMatchStrategy).toBe(3)
+    expect(config.blockCompanyNameRegMatchStrategy).toBe(3)
   })
 })
 

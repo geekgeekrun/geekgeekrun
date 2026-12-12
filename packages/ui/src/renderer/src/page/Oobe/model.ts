@@ -768,7 +768,7 @@ export function buildOobeFilterPayload(state: OobeState): Record<string, unknown
   return payload
 }
 
-/** 向导保存时按模板默认值落盘的活跃度上限；Prompt 必须与运行时一致。 */
+/** 向导保存时按模板默认值落盘的活跃度上限；Prompt 与 AI 复核必须与运行时一致。 */
 const OOBE_PROMPT_ACTIVE_RANGE = Number(defaultBossConfigJson.markAsNotActiveSelectedTimeRange) || 7
 
 /**
@@ -790,7 +790,13 @@ export function buildOobePromptForm(state: OobeState): Record<string, unknown> {
   }
 }
 
-/** 传给 AI 复核的结构化条件；不含 Prompt 与个人凭据。 */
+/**
+ * 传给 AI 复核的结构化条件；不含 Prompt 与个人凭据。
+ *
+ * 复核必须覆盖保存后实际生效的全部条件：向导没有活跃度步骤，但落盘时会用模板
+ * 默认的活跃度 7；不合适策略也全部来自 `state.notSuit`。漏掉这些字段会让 AI 解读
+ * 出「不筛选活跃度」之类与运行时不一致的结论。
+ */
 export function buildOobeExplanationConfig(state: OobeState): Record<string, unknown> {
   const payload = buildOobeFilterPayload(state)
   return {
@@ -814,7 +820,10 @@ export function buildOobeExplanationConfig(state: OobeState): Record<string, unk
     expectJobNameRegExpStr: '',
     expectJobTypeRegExpStr: payload.expectJobTypeRegExpStr,
     expectJobDescRegExpStr: '',
-    markAsNotActiveSelectedTimeRange: 0
+    markAsNotActiveSelectedTimeRange: OOBE_PROMPT_ACTIVE_RANGE,
+    // 只取 9 个策略字段；`state.notSuit` 还会被 NotSuitStrategyCard 挂上条件字段
+    // （包括 markAsNotActiveSelectedTimeRange = 0），直接展开会把上面的默认活跃度覆盖掉。
+    ...normalizeNotSuitConfig(state.notSuit)
   }
 }
 
