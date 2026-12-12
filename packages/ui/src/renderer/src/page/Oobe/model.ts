@@ -280,11 +280,12 @@ export function getSalaryUnit(type: number, calculateWay: SalaryCalculateWay): s
   return calculateWay === SalaryCalculateWay.ANNUAL_PACKAGE ? '万元' : '千元'
 }
 
-export function getSalaryMax(type: number, calculateWay: SalaryCalculateWay): number {
+/** 向导里全职工作（月薪 K / 年包 W）的输入上限；主配置页仍使用共享的 300 / 200。 */
+const OOBE_FULL_TIME_SALARY_MAX = 10000
+
+export function getSalaryMax(type: number, _calculateWay: SalaryCalculateWay): number {
   if (Number(type) === 1) {
-    return calculateWay === SalaryCalculateWay.ANNUAL_PACKAGE
-      ? SALARY_MAGNITUDE_LIMITS.annual
-      : SALARY_MAGNITUDE_LIMITS.month
+    return OOBE_FULL_TIME_SALARY_MAX
   }
   const limits: Record<number, number> = {
     2: SALARY_MAGNITUDE_LIMITS.monthYuan,
@@ -628,6 +629,21 @@ export function formatSalaryValue(
   if (value === null || value === undefined) return ''
   const unit = getSalaryUnit(type, calculateWay)
   return `${value}${unit}`
+}
+
+/**
+ * 月薪 K 输入框下方的换算提示：K × 1000 元，带千分位。
+ *
+ * 输入框的 `precision` 是 0，K 值来自年包换算时可能带小数（如 166.67 显示为
+ * 167），这里按输入框展示的整数 K 换算，避免备注与上方数字对不上。
+ * 没有填值（或四舍五入后为 0）时返回空字符串，调用方据此隐藏提示。
+ */
+export function formatMonthlySalaryYuan(value: number | null | undefined): string {
+  const number = toNumberOrNull(value)
+  if (number === null) return ''
+  const k = Math.round(number)
+  if (k <= 0) return ''
+  return new Intl.NumberFormat('zh-CN').format(k * 1000)
 }
 
 export function formatSalaryRange(

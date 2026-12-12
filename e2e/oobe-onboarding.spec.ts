@@ -290,11 +290,63 @@ test.describe('OOBE 配置向导（非 BOSS 站内）', () => {
     // ---- 薪资：从空白开始，先勾选全职并填一个下限 ----
     await expect(oobe.getByRole('heading', { name: '你想获得怎样的薪资？' })).toBeVisible()
     const fullTimeSalaryRow = oobe.locator('.oobe-salary__row').first()
+    const salaryUnit = fullTimeSalaryRow.getByTestId('oobe-salary-unit')
+    // 未勾选时输入框禁用，「千元」保持普通样式
+    await expect(salaryUnit).not.toHaveClass(/oobe-salary__unit--strong/)
     await fullTimeSalaryRow.locator('.el-checkbox').click()
     await expect(fullTimeSalaryRow).toHaveClass(/is-selected/)
+    await expect(salaryUnit).toHaveClass(/oobe-salary__unit--strong/)
     const salaryInput = fullTimeSalaryRow.locator('.oobe-salary__input input')
     await salaryInput.fill('20')
     await salaryInput.blur()
+    // 月薪 K 下方提示换算成元，带千分位；切到年包时不显示
+    await expect(oobe.getByTestId('oobe-salary-monthly-yuan')).toHaveText('即 20,000 元')
+    // 「千元」单位加粗、黑色，换算备注与输入框右边缘对齐
+    await expect(salaryUnit).toHaveText('千元')
+    await expect(salaryUnit).toHaveCSS('font-weight', '700')
+    await expect(salaryUnit).toHaveCSS('color', 'rgb(23, 63, 58)')
+    const salaryInputBox = await fullTimeSalaryRow.locator('.oobe-salary__input').boundingBox()
+    const salaryNoteBox = await oobe.getByTestId('oobe-salary-monthly-yuan').boundingBox()
+    const salaryWayBox = await fullTimeSalaryRow.locator('.oobe-salary__way').boundingBox()
+    expect(salaryInputBox).not.toBeNull()
+    expect(salaryNoteBox).not.toBeNull()
+    expect(salaryWayBox).not.toBeNull()
+    const noteRight = salaryNoteBox!.x + salaryNoteBox!.width
+    const inputRight = salaryInputBox!.x + salaryInputBox!.width
+    expect(Math.abs(noteRight - inputRight)).toBeLessThanOrEqual(1)
+    // 输入框与前面的月薪/年包单选按钮垂直居中对齐
+    const inputCenterY = salaryInputBox!.y + salaryInputBox!.height / 2
+    const wayCenterY = salaryWayBox!.y + salaryWayBox!.height / 2
+    expect(Math.abs(inputCenterY - wayCenterY)).toBeLessThanOrEqual(1)
+
+    await fullTimeSalaryRow.getByText('年包 W', { exact: true }).click()
+    await expect(oobe.getByTestId('oobe-salary-monthly-yuan')).toHaveCount(0)
+    await expect(salaryUnit).toHaveText('万元')
+    await expect(salaryUnit).not.toHaveClass(/oobe-salary__unit--strong/)
+    await fullTimeSalaryRow.getByText('月薪 K', { exact: true }).click()
+    await expect(oobe.getByTestId('oobe-salary-monthly-yuan')).toHaveText('即 20,000 元')
+    await expect(salaryUnit).toHaveClass(/oobe-salary__unit--strong/)
+    // 年包上限同样为 10000，超过时由控件钳制
+    await fullTimeSalaryRow.getByText('年包 W', { exact: true }).click()
+    await salaryInput.fill('10001')
+    await salaryInput.blur()
+    await expect(salaryInput).toHaveValue('10000')
+    // 年包 200 万切回月薪得到 166.67，输入框显示 167，备注必须按 167 换算
+    await salaryInput.fill('200')
+    await salaryInput.blur()
+    await fullTimeSalaryRow.getByText('月薪 K', { exact: true }).click()
+    await expect(salaryInput).toHaveValue('167')
+    await expect(oobe.getByTestId('oobe-salary-monthly-yuan')).toHaveText('即 167,000 元')
+    // 月薪 K 的上限放宽到 10000，超过时由控件钳制
+    await salaryInput.fill('10001')
+    await salaryInput.blur()
+    await expect(salaryInput).toHaveValue('10000')
+    await expect(oobe.getByTestId('oobe-salary-monthly-yuan')).toHaveText('即 10,000,000 元')
+    await salaryInput.fill('20')
+    await salaryInput.blur()
+    await expect(oobe.getByTestId('oobe-salary-monthly-yuan')).toHaveText('即 20,000 元')
+    // 计薪方式列表下方不再展示汇总文案
+    await expect(oobe.locator('.oobe-salary__summary')).toHaveCount(0)
     await oobe.screenshot({
       path: path.join('test-results', 'oobe', '04-filters-salary.png')
     })

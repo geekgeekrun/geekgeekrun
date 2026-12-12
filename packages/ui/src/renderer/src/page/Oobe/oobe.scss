@@ -1400,6 +1400,11 @@
       border-color: #a5dbd1;
       background: #f6fcfa;
     }
+
+    /* 换算备注绝对定位在输入框下方，额外留出底部空间，输入框与单选按钮保持同一水平中心。 */
+    &.is-with-converted {
+      padding-bottom: 28px;
+    }
   }
 
   .oobe-salary__check.el-checkbox {
@@ -1444,15 +1449,32 @@
     gap: 8px;
   }
 
-  .oobe-salary__input {
+  .oobe-salary__input-wrap {
+    position: relative;
+    display: flex;
+    flex-direction: column;
     width: 220px;
   }
 
-  .oobe-salary__summary {
-    margin-top: 10px;
-    color: #6b827d;
-    font-size: 12px;
-    line-height: 1.6;
+  .oobe-salary__input {
+    width: 100%;
+  }
+
+  .oobe-salary__unit--strong {
+    color: var(--oobe-ink);
+    font-weight: 700;
+  }
+
+  .oobe-salary__converted {
+    position: absolute;
+    top: 100%;
+    right: 0;
+    margin-top: 2px;
+    color: #8a9c98;
+    font-size: 11px;
+    line-height: 1.4;
+    text-align: right;
+    white-space: nowrap;
   }
 
   /* ---- job type ---- */

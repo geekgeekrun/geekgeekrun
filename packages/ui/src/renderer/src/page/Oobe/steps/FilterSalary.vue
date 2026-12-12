@@ -12,7 +12,10 @@
         v-for="option in salaryDefs"
         :key="option.type"
         class="oobe-salary__row"
-        :class="{ 'is-selected': isSelected(option.type) }"
+        :class="{
+          'is-selected': isSelected(option.type),
+          'is-with-converted': option.type === 1 && Boolean(monthlyYuanNote)
+        }"
       >
         <el-checkbox
           :model-value="isSelected(option.type)"
@@ -36,22 +39,38 @@
           </el-radio-group>
 
           <div class="oobe-salary__inputs">
-            <el-input-number
-              :key="`salary-${option.type}-${isSelected(option.type)}`"
-              v-model="state.salaryRanges[option.type].low"
-              :min="0"
-              :max="salaryMax(option.type)"
-              :step="option.step"
-              :precision="0"
-              :disabled="!isSelected(option.type)"
-              controls-position="right"
-              placeholder="不限"
-              class="oobe-salary__input"
-              @change="normalizeRange(option.type)"
-            >
-              <template #prefix>至少</template>
-              <template #suffix>{{ salaryUnit(option.type) }}</template>
-            </el-input-number>
+            <div class="oobe-salary__input-wrap">
+              <el-input-number
+                :key="`salary-${option.type}-${isSelected(option.type)}`"
+                v-model="state.salaryRanges[option.type].low"
+                :min="0"
+                :max="salaryMax(option.type)"
+                :step="option.step"
+                :precision="0"
+                :disabled="!isSelected(option.type)"
+                controls-position="right"
+                placeholder="不限"
+                class="oobe-salary__input"
+                @change="normalizeRange(option.type)"
+              >
+                <template #prefix>至少</template>
+                <template #suffix>
+                  <span
+                    class="oobe-salary__unit"
+                    :class="{ 'oobe-salary__unit--strong': isStrongSalaryUnit(option.type) }"
+                    data-testid="oobe-salary-unit"
+                    >{{ salaryUnit(option.type) }}</span
+                  >
+                </template>
+              </el-input-number>
+              <div
+                v-if="option.type === 1 && monthlyYuanNote"
+                class="oobe-salary__converted"
+                data-testid="oobe-salary-monthly-yuan"
+              >
+                即 {{ monthlyYuanNote }} 元
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -60,7 +79,6 @@
     <div v-if="!state.salaryTypeList.length" class="oobe-inline-error">
       请至少选择一种计薪方式，否则无法进入下一步。
     </div>
-    <div v-else class="oobe-salary__summary">将投递：{{ summaryText }}</div>
   </div>
 </template>
 
@@ -71,7 +89,7 @@ import { SalaryCalculateWay } from '@geekgeekrun/sqlite-plugin/src/enums'
 import {
   OOBE_SALARY_TYPE_DEFS,
   changeSalaryCalculateWay,
-  formatSalaryRange,
+  formatMonthlySalaryYuan,
   getSalaryMax,
   getSalaryUnit,
   isSalaryTypeSelected,
@@ -83,19 +101,10 @@ const state = store.state!
 
 const salaryDefs = OOBE_SALARY_TYPE_DEFS
 
-const summaryText = computed(() => {
-  return state.salaryTypeList
-    .map((type) => {
-      const def = salaryDefs.find((it) => it.type === type)
-      if (!def) return ''
-      return `${def.label} ${formatSalaryRange(
-        state.salaryRanges[type],
-        type,
-        state.salaryCalculateWay
-      )}`
-    })
-    .filter(Boolean)
-    .join('；')
+const monthlyYuanNote = computed(() => {
+  if (state.salaryCalculateWay !== SalaryCalculateWay.MONTH_SALARY) return ''
+  if (!isSalaryTypeSelected(state, 1)) return ''
+  return formatMonthlySalaryYuan(state.salaryRanges[1]?.low ?? null)
 })
 
 function isSelected(type: number): boolean {
@@ -108,6 +117,18 @@ function salaryMax(type: number): number {
 
 function salaryUnit(type: number): string {
   return getSalaryUnit(type, state.salaryCalculateWay)
+}
+
+/**
+ * 全职工作的「千元」是月薪换算的关键单位，单独加粗并改为主文字色。
+ * 仅在该行已勾选、输入框可用时生效，禁用态仍保持普通单位样式。
+ */
+function isStrongSalaryUnit(type: number): boolean {
+  return (
+    type === 1 &&
+    state.salaryCalculateWay === SalaryCalculateWay.MONTH_SALARY &&
+    isSalaryTypeSelected(state, type)
+  )
 }
 
 function normalizeRange(type: number): void {

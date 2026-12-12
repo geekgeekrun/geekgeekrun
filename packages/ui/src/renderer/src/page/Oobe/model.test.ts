@@ -5,7 +5,9 @@ import {
   changeSalaryCalculateWay,
   countConfiguredLlmConfigs,
   createOobeState,
+  formatMonthlySalaryYuan,
   getNotSuitRows,
+  getSalaryMax,
   getScreens,
   isLlmFormValid,
   normalizeInitialLlmConfig,
@@ -173,6 +175,23 @@ describe('薪资', () => {
     expect(payload.expectSalaryHigh).toBeNull()
     expect(payload.expectSalaryMonthYuanLow).toBe(5000)
     expect(payload.expectSalaryMonthYuanHigh).toBeNull()
+  })
+
+  it('向导内全职工作的月薪 K 与年包上限均为 10000', () => {
+    expect(getSalaryMax(1, SalaryCalculateWay.MONTH_SALARY)).toBe(10000)
+    expect(getSalaryMax(1, SalaryCalculateWay.ANNUAL_PACKAGE)).toBe(10000)
+  })
+
+  it('月薪 K 按输入框展示的整数换算成元并使用千分位', () => {
+    expect(formatMonthlySalaryYuan(20)).toBe('20,000')
+    // 年包换算可能产生小数，输入框 precision=0 显示 167，备注也按 167 计算
+    expect(formatMonthlySalaryYuan(166.67)).toBe('167,000')
+    expect(formatMonthlySalaryYuan(1.5)).toBe('2,000')
+    expect(formatMonthlySalaryYuan(1234)).toBe('1,234,000')
+    expect(formatMonthlySalaryYuan(0.4)).toBe('')
+    expect(formatMonthlySalaryYuan(0)).toBe('')
+    expect(formatMonthlySalaryYuan(null)).toBe('')
+    expect(formatMonthlySalaryYuan(undefined)).toBe('')
   })
 })
 
