@@ -3,8 +3,10 @@ import {
   CombineRecommendJobFilterType,
   SalaryCalculateWay
 } from '@geekgeekrun/sqlite-plugin/src/enums'
+import { buildPromptDraftFromRegexForm } from '@geekgeekrun/geek-auto-start-chat-with-boss/filter-prompt-builder.mjs'
 import {
   buildOobeFilterPayload,
+  buildOobePromptForm,
   changeSalaryCalculateWay,
   countConfiguredLlmConfigs,
   createOobeState,
@@ -213,6 +215,20 @@ describe('薪资', () => {
     expect(formatMonthlySalaryYuan(0)).toBe('')
     expect(formatMonthlySalaryYuan(null)).toBe('')
     expect(formatMonthlySalaryYuan(undefined)).toBe('')
+  })
+})
+
+describe('AI Prompt 表单', () => {
+  it('包含向导隐含的活跃度默认值与默认标记策略', () => {
+    const state = createOobeState(initial())
+    state.cities = ['杭州']
+    const form = buildOobePromptForm(state)
+    expect(form.markAsNotActiveSelectedTimeRange).toBe(7)
+    expect(form.jobNotActiveStrategy).toBe(1)
+
+    const prompt = buildPromptDraftFromRegexForm(form)
+    expect(prompt).toContain('BOSS 最近活跃时间属于')
+    expect(prompt).toContain('BOSS 活跃度不符合时：在 BOSS 上标记不合适')
   })
 })
 

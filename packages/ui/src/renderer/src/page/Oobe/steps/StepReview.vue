@@ -195,6 +195,7 @@ import { isMarkStrategy } from '@geekgeekrun/geek-auto-start-chat-with-boss/not-
 import {
   buildOobeExplanationConfig,
   buildOobeFilterPayload,
+  buildOobePromptForm,
   describeSalaryTypes,
   getNotSuitRows,
   getNotSuitScopeName,
@@ -228,18 +229,6 @@ function scopeText(row: { strategyField: string; scopeField: string }): string {
   return getNotSuitScopeName(state.notSuit[row.scopeField])
 }
 
-function buildPromptForm(): Record<string, unknown> {
-  return {
-    ...buildOobeFilterPayload(state),
-    expectCompanies: '',
-    blockCompanyNameRegExpStr: '',
-    expectJobNameRegExpStr: '',
-    expectJobDescRegExpStr: '',
-    jobDetailRegExpMatchLogic: 1,
-    markAsNotActiveSelectedTimeRange: 0
-  }
-}
-
 const PROMPT_POLISH_TIMEOUT_MS = 45_000
 
 function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> {
@@ -264,7 +253,7 @@ async function generatePrompt({ force = false } = {}): Promise<void> {
   generating.value = true
   promptWarning.value = ''
   try {
-    const form = toIpcPlain(buildPromptForm())
+    const form = toIpcPlain(buildOobePromptForm(state))
     let result: { prompt: string; warning: string | null }
     try {
       result = await withTimeout(

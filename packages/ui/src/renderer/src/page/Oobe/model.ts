@@ -7,10 +7,12 @@ import {
   SALARY_MAGNITUDE_LIMITS
 } from '@geekgeekrun/geek-auto-start-chat-with-boss/salary-filter.mjs'
 import {
+  NOT_SUIT_CONFIG_DEFAULTS,
   NOT_SUIT_SCOPE_OPTIONS,
   NOT_SUIT_STRATEGY_OPTIONS,
   normalizeNotSuitConfig
 } from '@geekgeekrun/geek-auto-start-chat-with-boss/not-suit-strategy-options.mjs'
+import defaultBossConfigJson from '@geekgeekrun/geek-auto-start-chat-with-boss/default-config-file/boss.json'
 import {
   formatJobSourceConfigToFormValue,
   formatJobSourceFormValueToConfig,
@@ -764,6 +766,28 @@ export function buildOobeFilterPayload(state: OobeState): Record<string, unknown
     payload[def.highKey] = null
   }
   return payload
+}
+
+/** 向导保存时按模板默认值落盘的活跃度上限；Prompt 必须与运行时一致。 */
+const OOBE_PROMPT_ACTIVE_RANGE = Number(defaultBossConfigJson.markAsNotActiveSelectedTimeRange) || 7
+
+/**
+ * 生成 AI Prompt 用的表单快照。
+ *
+ * 向导没有活跃度步骤，保存时会按模板默认值落盘（活跃度 7、活动度不匹配时在 BOSS
+ * 上标记不合适 = 1）。这里显式写入这两个默认值，避免 Prompt 漏掉运行时会生效的条件。
+ */
+export function buildOobePromptForm(state: OobeState): Record<string, unknown> {
+  return {
+    ...buildOobeFilterPayload(state),
+    expectCompanies: '',
+    blockCompanyNameRegExpStr: '',
+    expectJobNameRegExpStr: '',
+    expectJobDescRegExpStr: '',
+    jobDetailRegExpMatchLogic: 1,
+    markAsNotActiveSelectedTimeRange: OOBE_PROMPT_ACTIVE_RANGE,
+    jobNotActiveStrategy: NOT_SUIT_CONFIG_DEFAULTS.jobNotActiveStrategy
+  }
 }
 
 /** 传给 AI 复核的结构化条件；不含 Prompt 与个人凭据。 */
