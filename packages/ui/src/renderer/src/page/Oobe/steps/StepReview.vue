@@ -1,7 +1,7 @@
 <template>
   <div class="oobe-review">
     <div class="oobe-review__grid">
-      <section class="oobe-card">
+      <section v-if="!isAi" class="oobe-card">
         <div class="oobe-review__card-title">筛选条件</div>
         <div class="oobe-review__rows">
           <div class="oobe-review__row">
@@ -58,8 +58,8 @@
         </div>
       </section>
 
-      <section class="oobe-card">
-        <div class="oobe-review__card-title">匹配方式与大模型</div>
+      <section class="oobe-card" :class="{ 'oobe-review__wide': isAi }">
+        <div class="oobe-review__card-title">匹配方式</div>
         <div class="oobe-review__mode">
           <span class="oobe-review__mode-icon">
             <el-icon><component :is="state.matchType === 'ai' ? MagicStick : Search" /></el-icon>
@@ -77,20 +77,9 @@
             </div>
           </div>
         </div>
-        <div class="oobe-review__divider"></div>
-        <div class="oobe-review__row">
-          <span class="oobe-review__label">大模型</span>
-          <span class="oobe-review__value">
-            <template v-if="state.llmIntent === 'yes' && state.llmConfigured">
-              <el-tag type="success" effect="plain" size="small">已配置</el-tag>
-              <span class="oobe-review__muted">{{ state.llmConfig.model }}</span>
-            </template>
-            <span v-else class="oobe-review__muted">暂不使用</span>
-          </span>
-        </div>
       </section>
 
-      <section class="oobe-card oobe-review__wide">
+      <section v-if="!isAi" class="oobe-card oobe-review__wide">
         <div class="oobe-review__card-title">不合适处理</div>
         <div class="oobe-review__not-suit">
           <div v-for="row in notSuitRows" :key="row.key" class="oobe-review__not-suit-row">
@@ -145,7 +134,7 @@
       </section>
     </div>
 
-    <div class="oobe-review__ai">
+    <div v-if="!isAi" class="oobe-review__ai">
       <div class="oobe-review__ai-copy">
         <b>AI 复核</b>
         <span v-if="canAiReview"

@@ -317,6 +317,7 @@ const footerHint = computed(() => {
       if (state.value.llmResetChosen) return '保存后只会保留这一份大模型配置'
       return '保存后可在后续步骤使用大模型'
     case 'review':
+      if (state.value.matchType === 'ai') return '保存后继续配置搜索条件'
       return state.value.llmIntent === 'yes' && state.value.llmConfigured
         ? '保存前可以先用 AI 复核筛选条件'
         : '请确认筛选条件无误后保存'

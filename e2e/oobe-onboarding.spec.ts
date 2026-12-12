@@ -384,6 +384,9 @@ test.describe('OOBE 配置向导（非 BOSS 站内）', () => {
     await expect(oobe.getByText('杭州')).toBeVisible()
     await expect(oobe.getByText('1-3年')).toBeVisible()
     await expect(oobe.getByText('全职工作', { exact: false })).toBeVisible()
+    // 正则模式展示筛选条件、不合适处理与 AI 复核入口；未配置模型时按钮禁用
+    await expect(oobe.locator('.oobe-review__ai')).toBeVisible()
+    await expect(oobe.getByTestId('oobe-ai-review')).toBeDisabled()
     await oobe.screenshot({
       path: path.join('test-results', 'oobe', '05-review.png')
     })
@@ -787,20 +790,21 @@ test.describe('OOBE 配置向导（非 BOSS 站内）', () => {
     ).toBeVisible()
     const promptTextarea = oobe.locator('.oobe-review__prompt textarea')
     await expect(promptTextarea).toHaveValue(/测试 Prompt|只要前端岗位/)
-    await expect(oobe.getByText('已配置')).toBeVisible()
-
-    // ---- AI 复核：打开解读弹窗，确认结果可见且可关闭 ----
-    await oobe.getByTestId('oobe-ai-review').click()
-    await expect(oobe.getByText('筛选条件解读')).toBeVisible()
-    await expect(oobe.getByText('这是一段 AI 复核结果。')).toBeVisible({
-      timeout: 10_000
-    })
-    await oobe.waitForTimeout(500)
+    // AI 模式只展示匹配方式与 Prompt；筛选条件、不合适处理、AI 复核都不展示，
+    // 也不再展示大模型是否已配置。
+    await expect(oobe.locator('.oobe-review__card-title')).toHaveText([
+      '匹配方式',
+      'AI 筛选 Prompt'
+    ])
+    await expect(
+      oobe.locator('.oobe-review__grid').getByText('不合适处理', { exact: true })
+    ).toHaveCount(0)
+    await expect(oobe.locator('.oobe-review__ai')).toHaveCount(0)
+    await expect(oobe.getByText('已配置')).toHaveCount(0)
+    await expect(oobe.locator('.oobe-footer__left')).toContainText('保存后继续配置搜索条件')
     await oobe.screenshot({
       path: path.join('test-results', 'oobe', '08-review-ai.png')
     })
-    await oobe.getByRole('button', { name: '关闭', exact: true }).click()
-    await expect(oobe.getByText('筛选条件解读')).toBeHidden()
     await next.click()
 
     // ---- 搜索条件：点击第二个选项直接完成向导 ----
