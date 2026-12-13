@@ -49,7 +49,7 @@ import { getLastUsedAndAvailableBrowser } from '../../DOWNLOAD_DEPENDENCIES/util
 import { writeConfig } from '../../../features/config-store'
 import { buildBossConfigFromPayload } from '../../../features/boss-config-from-ui'
 import { registerOobeIpc } from '../../../features/oobe/ipc'
-import { markOobeStarted, shouldShowOobe } from '../../../features/oobe/state'
+import { shouldShowOobe } from '../../../features/oobe/state'
 import { openOobeWindow } from '../../../features/oobe/window'
 import {
   clearSimulationRunState,
@@ -462,9 +462,9 @@ export default function initIpc() {
 
   ipcMain.handle('pre-enter-setting-ui', async () => {
     // 新用户优先进入独立的配置向导窗口：协议、浏览器、登录、模型与筛选条件都在向导里完成。
-    // 中途退出过的用户（已写开始标志）继续回到向导，不会被下面的「老用户迁移」跳过。
+    // 不记录「向导进行中」状态：中途退出后下次启动按「是否完成 / 是否有有效 Cookie」重新判断，
+    // 不会续跑到原步骤。
     if (shouldShowOobe()) {
-      markOobeStarted()
       const result = await openOobeWindow({
         parent: mainWindow ?? undefined,
         modal: Boolean(mainWindow)

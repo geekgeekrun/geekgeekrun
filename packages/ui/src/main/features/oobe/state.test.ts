@@ -1,15 +1,12 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { getRuntimeFolderPath } from '@geekgeekrun/utils/runtime-dir.mjs'
 import {
   hasValidBossCookie,
   isOobeComplete,
-  isOobeStarted,
   markOobeComplete,
-  markOobeStarted,
   oobeCompleteFlagPath,
-  oobeStartedFlagPath,
   shouldShowOobe
 } from './state'
 import {
@@ -34,18 +31,18 @@ const VALID_COOKIE = [
 
 function resetStorage() {
   fs.mkdirSync(storageDir, { recursive: true })
-  for (const file of [
-    oobeStartedFlagPath,
-    oobeCompleteFlagPath,
-    firstLaunchNoticeApproveFlagPath
-  ]) {
+  for (const file of [oobeCompleteFlagPath, firstLaunchNoticeApproveFlagPath]) {
     fs.rmSync(file, { force: true })
   }
   fs.rmSync(cookiePath, { force: true })
+  delete process.env.GEEKGEEKRUN_FORCE_OOBE
 }
 
 describe('OOBE 首次启动标志', () => {
   beforeEach(resetStorage)
+  afterEach(() => {
+    delete process.env.GEEKGEEKRUN_FORCE_OOBE
+  })
 
   it('全新用户（无标志、无 Cookie）需要展示向导', () => {
     expect(shouldShowOobe()).toBe(true)
@@ -57,10 +54,10 @@ describe('OOBE 首次启动标志', () => {
     expect(shouldShowOobe()).toBe(false)
   })
 
-  it('开始标志优先于老用户迁移：中途退出且已有 Cookie 仍要展示', () => {
+  it('测试强制开关可以绕过完成标志与 Cookie，仅用于 E2E', () => {
+    markOobeComplete({ acceptedAgreement: false })
     fs.writeFileSync(cookiePath, JSON.stringify(VALID_COOKIE))
-    markOobeStarted()
-    expect(isOobeStarted()).toBe(true)
+    process.env.GEEKGEEKRUN_FORCE_OOBE = '1'
     expect(shouldShowOobe()).toBe(true)
   })
 

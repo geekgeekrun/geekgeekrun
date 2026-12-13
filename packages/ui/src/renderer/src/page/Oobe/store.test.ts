@@ -8,7 +8,6 @@ const INITIAL = {
   llmConfigList: [],
   llmConfigured: false,
   agreementAccepted: false,
-  oobeStarted: false,
   oobeCompleted: false
 }
 

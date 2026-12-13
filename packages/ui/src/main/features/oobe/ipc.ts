@@ -18,7 +18,7 @@ import {
   createFirstLaunchNoticeApproveFlag,
   isFirstLaunchNoticeApproveFlagExist
 } from '../first-launch-flag'
-import { hasValidBossCookie, isOobeComplete, isOobeStarted, markOobeComplete } from './state'
+import { hasValidBossCookie, isOobeComplete, markOobeComplete } from './state'
 import { openOobeWindow } from './window'
 
 export const OOBE_CHANNELS = {
@@ -225,7 +225,6 @@ export function registerOobeIpc(): void {
       llmConfigList,
       llmConfigured: pickUsableLlmConfig(llmConfigList) !== null,
       agreementAccepted: isFirstLaunchNoticeApproveFlagExist(),
-      oobeStarted: isOobeStarted(),
       oobeCompleted: isOobeComplete()
     }
   })

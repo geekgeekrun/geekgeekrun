@@ -148,7 +148,6 @@ const api = {
       llmConfigList: Record<string, unknown>[]
       llmConfigured: boolean
       agreementAccepted: boolean
-      oobeStarted: boolean
       oobeCompleted: boolean
     }> => ipcRenderer.invoke('oobe:get-initial-state'),
     detectBrowser: (): Promise<OobeBrowserInfo | null> => ipcRenderer.invoke('oobe:detect-browser'),

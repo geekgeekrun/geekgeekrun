@@ -84,7 +84,6 @@ declare global {
           llmConfigList: Record<string, unknown>[]
           llmConfigured: boolean
           agreementAccepted: boolean
-          oobeStarted: boolean
           oobeCompleted: boolean
         }>
         detectBrowser: () => Promise<OobeBrowserInfo | null>

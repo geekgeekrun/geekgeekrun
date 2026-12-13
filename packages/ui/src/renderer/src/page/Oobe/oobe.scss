@@ -1989,7 +1989,8 @@
 
   .oobe-done__cards {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
     gap: 12px;
     width: 100%;
     max-width: 660px;
@@ -1999,6 +2000,11 @@
 
   .oobe-done__card {
     padding: 14px 16px;
+  }
+
+  /* 通用 `.oobe-card + .oobe-card` 会把第二张卡向下推 12px，在并排网格里要清掉 */
+  .oobe-done__cards > .oobe-card + .oobe-card {
+    margin-top: 0;
   }
 
   .oobe-done__card-title {

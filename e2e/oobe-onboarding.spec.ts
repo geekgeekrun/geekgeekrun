@@ -25,7 +25,8 @@ import {
  *
  * 浏览器与 Cookie 都用种子数据：浏览器记录指向 Playwright 自带 Chromium（不需真实检测/登录），
  * Cookie 满足 checkCookieListFormat（登录步骤直接显示已登录）。要验证协议勾选，必须删除
- * 首启协议标志；要验证首启向导，必须删除 fixture 默认写入的 OOBE 完成标志并写开始标志。
+ * 首启协议标志；要验证首启向导，必须删除 fixture 默认写入的 OOBE 完成标志，并用
+ * `GEEKGEEKRUN_FORCE_OOBE=1` 绕过「有 Cookie 即老用户」的迁移。
  */
 const chromePath = resolveTestChromiumPath()
 
@@ -74,14 +75,13 @@ let oobe: Page
 async function launchOobeWindow(options: OobeSetupOptions = {}): Promise<void> {
   runtimeDir = createIsolatedRuntimeDir()
   const storageDir = path.join(runtimeDir, 'storage')
-  // 首启向导：删掉完成标志，按需保留/删除协议标志；写开始标志避免被「有 Cookie 即老用户」迁移跳过。
+  // 首启向导：删掉完成标志，按需保留/删除协议标志；用强制开关避免被「有 Cookie 即老用户」迁移跳过。
   fs.rmSync(path.join(storageDir, 'ui-oobe-complete-flag'), { force: true })
   if (options.agreementAccepted) {
     fs.writeFileSync(path.join(storageDir, 'ui-first-launch-notice-flag'), 'e2e')
   } else {
     fs.rmSync(path.join(storageDir, 'ui-first-launch-notice-flag'), { force: true })
   }
-  fs.writeFileSync(path.join(storageDir, 'ui-oobe-started-flag'), 'e2e')
   if (options.withBossCookies === false) {
     fs.rmSync(path.join(storageDir, 'boss-cookies.json'), { force: true })
   } else {
@@ -104,7 +104,7 @@ async function launchOobeWindow(options: OobeSetupOptions = {}): Promise<void> {
     )
   }
 
-  app = await launchApp(runtimeDir)
+  app = await launchApp(runtimeDir, { GEEKGEEKRUN_FORCE_OOBE: '1' })
   mainWindow = await app.firstWindow()
   await mainWindow.waitForLoadState('domcontentloaded')
   oobe = await findWindow(app, async (window) => window.url().includes('#/oobe'), {
@@ -210,6 +210,8 @@ test.describe('OOBE 配置向导（非 BOSS 站内）', () => {
         jobSourceList: [{ type: 'search', enabled: true }]
       }
     })
+    // 欢迎页不再承诺“下次启动回到这里继续”
+    await expect(oobe.getByText('中途退出', { exact: false })).toHaveCount(0)
 
     // 点击父窗口内容区：点击被遮罩接住，焦点回到向导，而不是穿透到后方窗口
     await mainWindow.getByTestId('modal-parent-blocker').click()
@@ -438,6 +440,18 @@ test.describe('OOBE 配置向导（非 BOSS 站内）', () => {
 
     // ---- 完成：保存配置 + 完成标志 ----
     await expect(oobe.getByRole('heading', { name: '你已完成配置向导，祝你成功！' })).toBeVisible()
+    await oobe.waitForTimeout(350)
+    const doneCards = oobe.locator('.oobe-done__card')
+    await expect(doneCards).toHaveCount(2)
+    const [leftDoneCard, rightDoneCard] = await Promise.all([
+      doneCards.nth(0).boundingBox(),
+      doneCards.nth(1).boundingBox()
+    ])
+    expect(leftDoneCard).not.toBeNull()
+    expect(rightDoneCard).not.toBeNull()
+    expect(Math.abs(leftDoneCard!.y - rightDoneCard!.y)).toBeLessThanOrEqual(1)
+    expect(Math.abs(leftDoneCard!.height - rightDoneCard!.height)).toBeLessThanOrEqual(1)
+    expect(Math.abs(leftDoneCard!.width - rightDoneCard!.width)).toBeLessThanOrEqual(1)
     await expect(oobe.locator('.oobe-done__title')).toBeVisible()
     await oobe.waitForTimeout(350)
     await expect

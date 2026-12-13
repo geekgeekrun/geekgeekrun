@@ -32,7 +32,6 @@ export type OobeInitialState = {
   llmConfigList: Record<string, unknown>[]
   llmConfigured: boolean
   agreementAccepted: boolean
-  oobeStarted: boolean
   oobeCompleted: boolean
 }
 
@@ -110,7 +109,6 @@ export type OobeState = {
    */
   skipAgreement: boolean
   oobeCompleted: boolean
-  oobeStarted: boolean
   cookieValid: boolean
   browser: {
     info: OobeBrowserInfo | null
@@ -409,7 +407,6 @@ export function createOobeState(initial: OobeInitialState): OobeState {
     agreementAccepted: initial.agreementAccepted === true,
     skipAgreement: initial.agreementAccepted === true,
     oobeCompleted: initial.oobeCompleted === true,
-    oobeStarted: initial.oobeStarted === true,
     cookieValid: initial.cookieValid === true,
     browser: {
       info: initial.lastBrowser ?? null,

@@ -31,7 +31,7 @@
 
     <div class="oobe-welcome__note">
       <el-icon><InfoFilled /></el-icon>
-      整个向导大约需要 3-5 分钟。中途退出也没关系，下次启动会回到这里继续。
+      整个向导大约需要 3-5 分钟。
     </div>
   </div>
 </template>

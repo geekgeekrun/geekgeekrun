@@ -33,7 +33,6 @@ function initial(overrides: Partial<OobeInitialState> = {}): OobeInitialState {
     llmConfigList: [],
     llmConfigured: false,
     agreementAccepted: false,
-    oobeStarted: false,
     oobeCompleted: false,
     ...overrides
   }
