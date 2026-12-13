@@ -112,6 +112,12 @@ if ($null -eq $buildInfo.buildVersion -or -not $buildInfo.buildHash) {
     throw "build-info.json is missing buildVersion/buildHash: $buildInfoPath"
 }
 $productConfig = Get-Content -LiteralPath $configPath -Raw -Encoding utf8 | ConvertFrom-Json
+# The temp config lives in %TEMP%; relative paths in nsis-product.json (the icon) must be resolved
+# against the checked-in config's folder before the NSIS build sees them.
+if (($productConfig.PSObject.Properties.Name -contains 'icon') -and $productConfig.icon -and
+    -not [IO.Path]::IsPathRooted([string] $productConfig.icon)) {
+    $productConfig.icon = (Resolve-Path -LiteralPath (Join-Path (Split-Path -Parent $configPath) $productConfig.icon)).Path
+}
 $productConfig | Add-Member -NotePropertyName buildVersion -NotePropertyValue $buildInfo.buildVersion -Force
 $productConfig | Add-Member -NotePropertyName buildHash -NotePropertyValue $buildInfo.buildHash -Force
 $runtimeConfig = Join-Path ([IO.Path]::GetTempPath()) ("geekgeekrun-nsis-" + [guid]::NewGuid().ToString('N') + '.json')
