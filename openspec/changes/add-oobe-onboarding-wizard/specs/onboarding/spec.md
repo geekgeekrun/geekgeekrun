@@ -12,16 +12,16 @@
 向导的展示门槛 MUST 由主进程统一判定，渲染层 MUST NOT 自行猜测：
 
 - 已完成标志 `<runtime>/storage/ui-oobe-complete-flag` 存在时，自动入口 MUST NOT 展示向导；
-- 开始标志 `<runtime>/storage/ui-oobe-started-flag` 存在时，即使存在有效登录凭据，自动入口 MUST 继续展示向导；
-- 两者都不存在但存在格式有效的 BOSS 登录 Cookie 时，MUST 视为已有使用经历的老用户：写入完成标志并以「已完成」返回，自动入口 MUST NOT 展示向导；
-- 其余情况 MUST 展示向导，并在展示时写入开始标志。
+- 没有完成标志但存在格式有效的 BOSS 登录 Cookie 时，MUST 视为已有使用经历的老用户：写入完成标志并以「已完成」返回，自动入口 MUST NOT 展示向导；
+- 其余情况 MUST 展示向导。
+- 向导 MUST NOT 记录「开始/进行中」状态，也 MUST NOT 在下次启动时恢复到上次步骤；中途退出后是否展示只按完成标志与有效 Cookie 重新判断。
 
 首次启动的渲染层启动页 MUST 只负责等待 `pre-enter-setting-ui` 返回并进入 `#/main-layout`；判定为展示向导时，MUST NOT 再弹出旧的首启协议窗口或浏览器助手模态窗，也 MUST NOT 让主窗口自行路由到 `#/oobe`。
 
 #### Scenario: 全新用户首次启动进入向导
 
-- **WHEN** 应用首次启动，既没有完成标志/开始标志，也没有有效 BOSS Cookie
-- **THEN** 主进程写入开始标志，打开独立的模态向导窗口并展示欢迎步骤；主窗口在向导关闭后进入主面板
+- **WHEN** 应用首次启动，没有完成标志，也没有有效 BOSS Cookie
+- **THEN** 主进程打开独立的模态向导窗口并展示欢迎步骤；主窗口在向导关闭后进入主面板
 
 #### Scenario: 点击父窗口焦点回到向导
 
@@ -34,10 +34,11 @@
 - **WHEN** 应用启动时没有向导完成标志，但存在格式有效的 BOSS Cookie
 - **THEN** 主进程写入完成标志，不打开向导窗口，启动页进入 `#/main-layout`
 
-#### Scenario: 中途退出后继续向导
+#### Scenario: 中途退出不续跑到原步骤
 
-- **WHEN** 用户上次进入向导（开始标志已写入）但未完成，本次启动时即使已有有效 Cookie
-- **THEN** 启动时仍打开向导窗口
+- **WHEN** 用户中途关闭向导，下次启动
+- **THEN** 向导 MUST NOT 恢复到上次步骤；是否展示只按完成标志与有效 BOSS Cookie 判断
+- **AND** 如果此时已有有效 BOSS Cookie，按老用户迁移跳过向导
 
 #### Scenario: 从左侧导航重启向导
 

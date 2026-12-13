@@ -10,7 +10,6 @@
 - 首次启动门槛从「协议弹窗 + 浏览器弹窗」改为优先打开向导窗口：
   - 新用户（无完成标志、无有效 BOSS 登录凭据）打开向导窗口，主窗口等其关闭后才进入主面板；
   - 已有有效登录凭据的老用户自动写完成标志并直接进入主面板，不被强制重走向导；
-  - 向导中途退出的用户下次启动仍回到向导（开始标志优先于老用户迁移）。
 - 用户协议仍只使用 `@geekgeekrun/landing-page` 的唯一正文源：向导内以 iframe 加载 `page.html#/term-of-use`，通过既有 `postMessage` 契约校验勾选；同意后写入首启协议标志，不同意则退出应用。已同意过协议（安装器或上次向导写入）时整步跳过，不重复展示。
 - 浏览器步骤复用现有浏览器解析与下载能力，支持「自动检测 / 换一个浏览器 / 手动查找 / 直接下载 / 跳过」；不展示 Chrome/Edge 品牌图标；「重新检测」优先复用已保存且仍有效的浏览器记录，不会把当前可用浏览器判成未找到。登录步骤复用 Cookie 助手并新增自动拉起登录页、登录成功自动保存的可选模式；未登录时允许「跳过，稍后登录」继续配置，不再强制阻塞。
 - 大模型步骤复用现有 `llm.json` 字段（Base URL、model、深度思考强度、解读最大输出 token、API Secret），保存前可「测试」；不使用大模型时跳过第 6 步。已配置 0/1 份时直接回填内联表单，点「保存并继续」立即写盘；多份配置时先让用户选择「使用配置大模型窗口」或「重置所有配置后重填」，也可跳过保留现有配置；配置窗口点「确定」后进入下一步，点「取消」或直接关窗停留在选择页，重置保存会整体覆盖 `llm.json`。
@@ -41,6 +40,6 @@
 - 主进程：新增 `features/oobe/state.ts`（标志与老用户迁移）、`features/oobe/window.ts`（独立模态窗口与完成 Promise）、`features/oobe/ipc.ts`（初始化状态、浏览器、登录、LLM、整体覆盖保存、完成/退出/重新打开）；`flow/OPEN_SETTING_WINDOW/ipc/index.ts` 的 `pre-enter-setting-ui` 打开并等待向导窗口；Cookie 助手窗口选项新增 `autoLaunch` / `autoSaveOnCookieCollected`。
 - 预加载：`window.api.oobe` 新增 `saveCompleteConfig` / `openWizard` / `finishWizard` / `closeWizard`；类型声明同步。
 - 渲染层：新增 `page/Oobe/**`（壳层、11 个步骤、筛选子步骤、组件与样式）、`#/oobe` 路由（仅供向导窗口）、左侧导航入口；`BootstrapSplash` 移除 `/oobe` 路由分支；从 `LlmConfig` 提取可复用的模型预设常量；职位来源列表的表单↔配置转换从主配置页抽到 `JobSourceDragOrderer/job-source-model` 供两处共用。
-- 配置/存储：读取 `llm.json` / `storage/boss-cookies.json` / `last-used-browser-record`；筛选条件不从 `boss.json` 预填，完成时整体覆盖 `boss.json`；`default-config-file/boss.json` 的 `combineRecommendJobFilterType` 默认改为 2。新增 `storage/ui-oobe-started-flag`、`storage/ui-oobe-complete-flag`。
+- 配置/存储：读取 `llm.json` / `storage/boss-cookies.json` / `last-used-browser-record`；筛选条件不从 `boss.json` 预填，完成时整体覆盖 `boss.json`；`default-config-file/boss.json` 的 `combineRecommendJobFilterType` 默认改为 2。新增 `storage/ui-oobe-complete-flag`；不记录「进行中」状态，中途退出不续跑。
 - 测试：新增 OOBE 纯逻辑单测（屏幕跳过、默认值、完整覆盖构造）与 E2E（独立窗口、协议校验与跳过、步骤跳转、整体覆盖保存、重新检测浏览器）；更新 `BootstrapSplash` 单测、E2E fixture（默认预置完成标志）与 Cookie 助手 IPC 测试。
 - 不改变 worker、守护进程 HTTP/WS 契约、自动开聊运行时判定与现有配置字段语义。
