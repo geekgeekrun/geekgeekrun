@@ -55,4 +55,5 @@
   - typecheck 棘轮 92/93 通过；相关单测全绿。全量 `pnpm test:unit` 261 文件 / 2793 条全绿——顺手修掉 2 条 skill-installer 既有失败（重新运行 `sync:skill-bundled` 同步 CRLF 漂移的 bundled 内容；Cherry Studio 单测按平台传 `platform` 并补 macOS 用例）。`pnpm test:coverage` 通过（测试范围内行覆盖 85.26%，≥80% 门槛）。OOBE 纯逻辑（model/store/state）已有单测，整窗页面按仓库约定排除覆盖率并交 E2E。
 - [x] 5.4 如需打包验证：`pnpm --filter geekgeekrun-ui build`（或 `build:unpack`）并跑目标 E2E 用例。
 - [x] 5.5 视觉留档：在相同窗口尺寸下截图各步骤（保存到 `test-results/`，不提交）。
+- [x] 5.7 Windows 专项标注（不具备合并条件）：向导窗口在 Windows/Linux 的原生 `modal: true` 分支、父窗口遮罩链路与整体运行未在 Windows 实跑（开发机为 macOS），按仓库纪律标注「不具备合并条件」；归档后由用户在 Windows 机器上验证（`build:win` 打包 + 向导 E2E 的 modal 断言与遮罩链路）。
 - [x] 5.6 补充老用户升级与跳过入口验证：`state.test.ts` 断言有有效 Cookie 但无完成标志时仍展示且不静默写标志；E2E 不再用 `GEEKGEEKRUN_FORCE_OOBE` 绕过判定，新增「老用户升级后展示一次、跳过按钮位于主按钮左侧、确认后写完成标志且配置不变」「新用户跳过向导后补弹一次协议窗口、同意后进入主面板」「欢迎页系统关闭按钮弹确认框、取消保留向导、确认后关闭」用例。
