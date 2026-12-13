@@ -13,8 +13,9 @@
   This script only builds. It does not commit, tag or push, and it does not sign the installer.
 
 .EXAMPLE
-  ./scripts/build-nsis-installer.ps1 -BumpVersion
-  ./scripts/build-nsis-installer.ps1 -SkipBuild          # reuse an existing dist\win-unpacked
+  ./scripts/build-nsis-installer.ps1 -BumpVersion -DemoRepo D:\src\nsis-modern-ui-demo
+  ./scripts/build-nsis-installer.ps1 -SkipBuild -DemoRepo D:\src\nsis-modern-ui-demo
+  # -SkipBuild reuses an existing dist\win-unpacked.
 #>
 [CmdletBinding()]
 param(
@@ -24,11 +25,15 @@ param(
     [switch] $SkipBuild,
     # Version to stamp into the installer instead of the one in package.json.
     [string] $Version,
-    # Where nsis-modern-ui-demo is checked out.
+    # Where nsis-modern-ui-demo is checked out. Falls back to $env:NSIS_DEMO_REPO.
     [string] $DemoRepo = $env:NSIS_DEMO_REPO
 )
 
 $ErrorActionPreference = 'Stop'
+
+if (-not $DemoRepo) {
+    throw 'nsis-modern-ui-demo path is required: pass -DemoRepo <path> or set NSIS_DEMO_REPO'
+}
 
 $uiRoot = Split-Path -Parent $PSScriptRoot
 $configPath = Join-Path $PSScriptRoot 'nsis-product.json'
