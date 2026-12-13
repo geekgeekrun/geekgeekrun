@@ -36,4 +36,4 @@
 - **打包**：构建脚本先生成 mock 站点静态产物；`electron-builder.yml` 通过 `extraResources` 随包分发静态资源与预览服务；预览服务以纯 JS 打包产物运行，不依赖 better-sqlite3；`sqlite3` CLI 只在拿不到 daemon 快照时作可选兜底。
 - **数据 / 运行时**：新增缓存表（迁移兼容现有 `database.sqlite`）；缓存上限 10000 条、TTL 30 天，按 `last_used_at` 淘汰；不新增业务记录。
 - **测试**：缓存 key/命中/失效/LRU 单测；daemon 缓存与快照端点测试；mock 预览多选、批量验证、缓存、Prompt 失效、任务取消的契约测试；开发 Vite 与正式本地服务的响应一致性测试；正式包 E2E（两个按钮可见、AI 验证可用、模拟运行复用缓存）。
-- **规范冲突（已处理）**：`add-prompt-and-filter-tooling` 曾把「职位匹配测试窗口」写进提案与任务，而实现已在 `28cdf6d8` 删除、delta 里也没有对应 requirement；2026-11-22 已清理该变更的提案/任务描述，本变更以 mock 预览为唯一验证界面。
+- **规范冲突（已处理）**：`add-prompt-and-filter-tooling` 曾把「职位匹配测试窗口」写进提案与任务，而实现已在 `261e4087` 删除、delta 里也没有对应 requirement；2026-11-22 已清理该变更的提案/任务描述，本变更以 mock 预览为唯一验证界面。

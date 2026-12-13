@@ -297,7 +297,7 @@ MODIFIED 会整块替换 requirement，主 spec 里新增的 scenario 会让还�
 就放着。P8 的 tasks 已把这条列为第 0 步。
 
 **这条规律还有一个反面**，2026-09-27 才发现：归档**本身**也可能没做对。
-`9c3da17`（归档 P5）把 delta **原样追加**到三份主 spec 末尾，而不是就地替换同名
+`53ddde0`（归档 P5）把 delta **原样追加**到三份主 spec 末尾，而不是就地替换同名
 requirement。openspec 只解析 `## Requirements` 段内的内容，delta 头会**截断**解析——
 那三条 MODIFIED **从归档那天起就是不可见的**，validate / list / archive 一律看不到，
 后续变更基于主 spec 重取 delta 会拿到被替换掉的旧版本。已修复。

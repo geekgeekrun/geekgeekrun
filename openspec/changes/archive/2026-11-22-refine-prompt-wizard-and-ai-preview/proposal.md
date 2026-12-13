@@ -14,7 +14,7 @@
   非 AI 模式不再展示任何 AI 判定。`add-ai-filter-verification` 的 delta 仍写「列表上方」。
 - 生成规则预览表的薪资行缺少工作类型前缀，且会展示未勾选计薪方式的空行。
 
-`aea9276e` 已把 AI 评估的缓存开关、写回与两种形态取数顺序回写进 `add-ai-filter-verification`，
+`c8d388fa` 已把 AI 评估的缓存开关、写回与两种形态取数顺序回写进 `add-ai-filter-verification`，
 本变更不重复那部分，只补齐上述仍缺失的展示与向导行为。
 
 ## What Changes
@@ -41,7 +41,7 @@
 - `filter-authoring`: 细化 Prompt 生成向导（窗口形态、步骤顺序、工作经验多选、实习联动的计薪方式、
   活跃度初值）、AI 评估的入口与卡片/详情展示结构、生成规则预览表的薪资行展示。
 - `desktop-app`: 无需新增要求——开发态与正式包统一取守护进程快照、首个请求等待快照就绪的契约已由
-  `aea9276e` 写入 `add-ai-filter-verification` 的 desktop-app delta。
+  `c8d388fa` 写入 `add-ai-filter-verification` 的 desktop-app delta。
 
 ## Impact
 

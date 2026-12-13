@@ -12,7 +12,7 @@
 - AI 评估入口、卡片与详情都在 mock 预览页：`PageJobsMain.vue`（卡片、浮窗、确认弹窗）与
   `JobDetail.vue`（详情 AI 区块）；服务端 `ai-filter-verification.mjs` 在任务状态里提供
   `useCache` 与 `pendingJobIds`。
-- `add-ai-filter-verification` 的缓存开关与数据源要求已由 `aea9276e` 回写；本变更不重复。
+- `add-ai-filter-verification` 的缓存开关与数据源要求已由 `c8d388fa` 回写；本变更不重复。
 
 ## Goals / Non-Goals
 
@@ -100,7 +100,7 @@ BOSS 的计薪方式分类。
 1. 本文档合入后，先把 `add-prompt-and-filter-tooling` 的 `Prompt 生成向导` 要求按本变更改正
    （步骤顺序、多选、「不筛选」语义、实习联动、活跃度初值），再归档该变更。
 2. 同理，把 `add-ai-filter-verification` 的入口位置（列表上方 → 左下角浮窗）与卡片/详情展示
-   改正后再归档；其缓存开关与取数顺序部分已由 `aea9276e` 完成，不要重复改。
+   改正后再归档；其缓存开关与取数顺序部分已由 `c8d388fa` 完成，不要重复改。
 3. 两份旧变更归档后，归档本变更，使其 ADDED 要求落入主 spec；若中途发现冲突，先 rebase 本变更
    的 delta。
 4. 回滚：本变更不改变运行时数据与接口，回滚代码提交即可；要求文本可单独回滚。

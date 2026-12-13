@@ -76,7 +76,7 @@
   > 当天 `chat_startup_log` / `mark_as_not_suit_log` 均 0 新增。
   > 注意：确认框的「缓存命中」数字不可作为判据（预检不查详情缓存，见 KI-43），
   > 以 `ai-eval-done.counts` 为准。
-- [x] 8.8 合并 11-22 增量提交后重跑全量单测、coverage、打包 E2E。`bfadcaef` 时全量单测因 better-sqlite3 ABI 被运行中的 Electron 占用未执行；`fix-ai-salary-interval-semantics` 3.5 仍未勾。
+- [x] 8.8 合并 11-22 增量提交后重跑全量单测、coverage、打包 E2E。`74d0ff44` 时全量单测因 better-sqlite3 ABI 被运行中的 Electron 占用未执行；`fix-ai-salary-interval-semantics` 3.5 仍未勾。
   > 2026-11-22 完成：退出 Electron 后 `pnpm test:unit` 196 文件、2157 passed / 11 skipped；
   > `pnpm test:coverage` 行覆盖率 85.32%（门槛 80%）。`build:unpack` 后定向跑
   > `正式包中预览入口可见，AI 模式可多选并打开评估确认` 1 passed（按 CLAUDE.md 不跑
@@ -85,9 +85,9 @@
 
 ## 9. 2026-11-22 增量回写
 
-- [x] 9.1 缓存开关：新增「使用缓存结果」（默认勾选）；取消勾选时 `skipCacheRead` 跳过读取、全部重新请求，新结果仍回写覆盖缓存；任务状态补 `useCache` 与 `pendingJobIds`。验证：`llm-job-filter-cache` / `ai-filter-verification` 单测通过（`dec3241f`）
-- [x] 9.2 评估文案与状态：待AI评估、AI正在评估、AI评估结果来自缓存、待详情评估、详情评估中；未使用缓存时旧结果不直接展示。验证：`verify:ai-verification-ui` 与正式包 E2E 通过（`dec3241f` / `495fa7f0`）
-- [x] 9.3 取数顺序统一：daemon 快照 → sqlite3 CLI → 随包 JSON；开发态等首个快照，正式服务监听前取一次并定期刷新。验证：`preview:check`、`smoke`、`verify:parity` 通过（`495fa7f0`）
-- [x] 9.4 缓存 key 加入 `LLM_FILTER_PROMPT_VERSION`：只改 system 判定口径时旧结果不再命中。验证：`llm-job-filter-cache` / `ai-filter-verification-cache` 单测通过（`bfadcaef`）
+- [x] 9.1 缓存开关：新增「使用缓存结果」（默认勾选）；取消勾选时 `skipCacheRead` 跳过读取、全部重新请求，新结果仍回写覆盖缓存；任务状态补 `useCache` 与 `pendingJobIds`。验证：`llm-job-filter-cache` / `ai-filter-verification` 单测通过（`48afceee`）
+- [x] 9.2 评估文案与状态：待AI评估、AI正在评估、AI评估结果来自缓存、待详情评估、详情评估中；未使用缓存时旧结果不直接展示。验证：`verify:ai-verification-ui` 与正式包 E2E 通过（`48afceee` / `b909c106`）
+- [x] 9.3 取数顺序统一：daemon 快照 → sqlite3 CLI → 随包 JSON；开发态等首个快照，正式服务监听前取一次并定期刷新。验证：`preview:check`、`smoke`、`verify:parity` 通过（`b909c106`）
+- [x] 9.4 缓存 key 加入 `LLM_FILTER_PROMPT_VERSION`：只改 system 判定口径时旧结果不再命中。验证：`llm-job-filter-cache` / `ai-filter-verification-cache` 单测通过（`74d0ff44`）
 - [x] 9.5 信息不足（unknown）也写入验证缓存；业务侧 `ai_match_record` 仍不落 unknown。验证：缓存包装层单测覆盖
 - [x] 9.6 将上述决策回写 proposal/design/specs/tasks，并保留代码/接口/表名中的 `verification` 标识。验证：`openspec validate --strict` 通过

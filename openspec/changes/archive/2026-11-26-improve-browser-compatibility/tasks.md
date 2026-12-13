@@ -1,6 +1,6 @@
 ## 0. 前置协调
 
-- [x] 0.1 `migrate-auto-chat-to-playwright` 归档后，重取 `openspec/specs/browser-automation/spec.md` 并 rebase 本变更的 MODIFIED requirement，scenario 名字逐字保留。验证：`openspec validate improve-browser-compatibility --strict` 通过且无遗漏 scenario。（已完成：分支 rebase 到 feature/ui 16645929；归档后 strict 校验通过，delta 已重取。）
+- [x] 0.1 `migrate-auto-chat-to-playwright` 归档后，重取 `openspec/specs/browser-automation/spec.md` 并 rebase 本变更的 MODIFIED requirement，scenario 名字逐字保留。验证：`openspec validate improve-browser-compatibility --strict` 通过且无遗漏 scenario。（已完成：分支 rebase 到 feature/ui ac4aa291；归档后 strict 校验通过，delta 已重取。）
 
 ## 1. 浏览器登记表与版本探测
 

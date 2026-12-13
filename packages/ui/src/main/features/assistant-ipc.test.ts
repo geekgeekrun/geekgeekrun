@@ -4,7 +4,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
  * 六个助手的 IPC 注册模块。
  *
  * 这些文件此前**零覆盖**——而它们不是纯装配：注册是幂等的（同一 mode 被重复拉起时
- * 不能叠加 handler）、unregister 要能真的摘干净、保存后要关窗。`d7b701e` 就专门修过
+ * 不能叠加 handler）、unregister 要能真的摘干净、保存后要关窗。`4347e9e` 就专门修过
  * 一次这里的 ordering + 幂等问题，属于典型的「改对过一次、没有测试守着」。
  *
  * 用假的 ipcMain 记账：真实 Electron 起不来，但这里要验的是**注册/摘除的账对不对**，

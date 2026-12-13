@@ -61,7 +61,7 @@
 
 ### D5 本变更为补记记录
 
-代码、单测、E2E 与主 spec 已随 `8312c37f` 落地。本变更补记提案与决策，并在归档时把 delta
+代码、单测、E2E 与主 spec 已随 `0a9d2b74` 落地。本变更补记提案与决策，并在归档时把 delta
 并入主 spec，使归档记录能解释为何反转 `reset-expect-companies-to-empty` 的 D1。
 
 ## Risks / Trade-offs

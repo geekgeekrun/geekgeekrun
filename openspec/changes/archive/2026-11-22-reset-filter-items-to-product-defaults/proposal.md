@@ -9,7 +9,7 @@ D4），随后 `reset-expect-companies-to-empty` 又单独为「期望投递公�
 `default-config-file/boss.json` 为准。这属于产品意图的变更，而不是实现偏离既有 spec，因此
 用本变更记录反转上一条归档变更 D1 的理由，避免归档记录之间留下互相矛盾的说法。
 
-代码与主 spec 已随 `8312c37f` 落地；本变更用于补记提案、决策与任务清单。
+代码与主 spec 已随 `0a9d2b74` 落地；本变更用于补记提案、决策与任务清单。
 
 ## What Changes
 

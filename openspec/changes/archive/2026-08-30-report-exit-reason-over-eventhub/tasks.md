@@ -42,7 +42,7 @@
 
 - [x] 5.1 `pnpm test:unit` 全绿（95 文件 / 861 用例）
 - [x] 5.2 E2E **46/46 通过**，跑完 0 残留；四条「停止后不自动重启」用例行为与本变更前一致
-- [x] 5.3 手工验证：制造一次登录失效，确认 UI 上呈现的是**带上下文的说明**而不是一个数字。**通过**（2026-08-30，`verify-results/2026-08-30_14-51-36-p3-login-invalid/`）：破坏 cookies 触发真实登录失效，daemon 日志 `退出原因: LOGIN_STATUS_INVALID（reported），可重启=false`；UI 弹窗红色原文「登录状态无效，请重新登录 BOSS 直聘」（与注册表 message 逐字一致）；未自动重启。**前置修复**：RunningOverlay 此前只消费数字 code、丢弃 reason——UI 永远显示「程序异常退出」而无说明；已补 reason 呈现（提交 d4a0f18），另修复验收脚本的 cookies 还原未进 try/finally 的安全隐患
+- [x] 5.3 手工验证：制造一次登录失效，确认 UI 上呈现的是**带上下文的说明**而不是一个数字。**通过**（2026-08-30，`verify-results/2026-08-30_14-51-36-p3-login-invalid/`）：破坏 cookies 触发真实登录失效，daemon 日志 `退出原因: LOGIN_STATUS_INVALID（reported），可重启=false`；UI 弹窗红色原文「登录状态无效，请重新登录 BOSS 直聘」（与注册表 message 逐字一致）；未自动重启。**前置修复**：RunningOverlay 此前只消费数字 code、丢弃 reason——UI 永远显示「程序异常退出」而无说明；已补 reason 呈现（提交 5a08045），另修复验收脚本的 cookies 还原未进 try/finally 的安全隐患
 - [x] 5.4 CLI 判定冒烟：9 个退出码「有意退出/重启」的结论逐条与迁移前一致
 
 ## 6. 收尾

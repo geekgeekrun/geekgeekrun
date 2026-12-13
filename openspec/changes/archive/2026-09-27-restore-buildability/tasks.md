@@ -12,9 +12,9 @@
 
 ## 3. 恢复 boss-operation.ts
 
-- [x] 3.1 从 `141ac2d^` 取回文件体（289 行、7 个导出）
+- [x] 3.1 从 `767dceb^` 取回文件体（289 行、7 个导出）
 - [x] 3.2 只施加该提交声称的那一处改动（`Page` 的 import 换到 playwright）
-- [x] 3.3 **与 `141ac2d^` diff，确认差异只有第 1 行**
+- [x] 3.3 **与 `767dceb^` diff，确认差异只有第 1 行**
 - [x] 3.4 核对函数体用到的 Playwright API 均存在
       （`Page.$` / `Page.click` / `ElementHandle.click` / `ElementHandle.type`）
 

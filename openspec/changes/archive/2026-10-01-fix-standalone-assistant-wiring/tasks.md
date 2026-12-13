@@ -1,8 +1,8 @@
 > **回溯立项（2026-10-01）**：实现已先行落地，本文件按实际改动逐条回填，
-> 不是先写后做。三个实现提交：`3b9c185`（KI-17）、`d8bf33e`（KI-18）、
-> `ac56399`（KI-19 + KI-20）。
+> 不是先写后做。三个实现提交：`cce851b`（KI-17）、`fa75637`（KI-18）、
+> `1492fc8`（KI-19 + KI-20）。
 
-## 1. KI-17 · 派生界面进程的入口参数（`3b9c185`）
+## 1. KI-17 · 派生界面进程的入口参数（`cce851b`）
 
 - [x] 1.1 核实 `GEEKGEEKRUN_APP_PATH` **从无写入方**
       —— `git log -S` 全历史确认；并在用户当时运行着的守护进程上实测
@@ -17,11 +17,11 @@
 - [x] 1.7 UI 侧 3 例（`launchDaemon` 确实写了那个变量）——**这是此前缺的那根线**；
       已验证去掉修复后其中 2 例转红
 
-## 2. KI-18 · `ipcMain.off(channel)` 少传 listener 必抛（`d8bf33e`）
+## 2. KI-18 · `ipcMain.off(channel)` 少传 listener 必抛（`fa75637`）
 
 - [x] 2.1 核实 `off(channel)` 抛 `ERR_INVALID_ARG_TYPE`（Node EventEmitter 语义）
 - [x] 2.2 核实四处调用点：cookieAssistant ×3、browserAssistant ×1，
-      均由 P5 的 `a666a16` 引入
+      均由 P5 的 `d5f0fdb` 引入
 - [x] 2.3 改为「只清自己上一次的注册」（模块级 lastRegistration，见 design D2）
 - [x] 2.4 **不**改成 `removeAllListeners(channel)`——会误伤
       `login-with-cookie-assistant.ts` 在 `cookie-saved` 上的一次性监听
@@ -30,7 +30,7 @@
 - [x] 2.7 已验证退回旧写法时 5 例转红，报的正是 `ERR_INVALID_ARG_TYPE`
 - [x] 2.8 类型棘轮基线 121 → **117**（这四条 TS2554 是真修掉的，不是被豁免）
 
-## 3. KI-19 · 独立进程没注册公共 IPC（`ac56399`）
+## 3. KI-19 · 独立进程没注册公共 IPC（`1492fc8`）
 
 - [x] 3.1 核实 `initPublicIpc()` 仅在 `OPEN_SETTING_WINDOW` 里调用
 - [x] 3.2 逐页核实受影响面：cookieAssistant 2 个通道、browserAssistant 5 个、
@@ -43,14 +43,14 @@
 - [x] 3.7 `standalone-bootstrap.test.ts` 14 例，核心是三个助手各自依赖的通道
       是否真的注册上；已验证去掉 `initPublicIpc()` 调用后 3 例转红
 
-## 4. KI-20 · 独立模式保存后不关窗（`ac56399`）
+## 4. KI-20 · 独立模式保存后不关窗（`1492fc8`）
 
 - [x] 4.1 核实关窗在非独立路径由调用方的一次性监听负责，独立路径无人负责
 - [x] 4.2 cookieAssistant / browserAssistant 的 saved 监听在独立模式下自行关窗
 - [x] 4.3 `browserAssistant/window.ts` 把 `standalone` 传进 ipc 注册
 - [x] 4.4 两条路径各一例（独立模式关窗 / 非独立模式不关窗），共 4 例
 
-## 5. 失败可见性（`ac56399`，design D5）
+## 5. 失败可见性（`1492fc8`，design D5）
 
 - [x] 5.1 `handleSubmit` 补 catch + `ElMessage.error`
 - [x] 5.2 失败时**不**广播 `cookie-saved`

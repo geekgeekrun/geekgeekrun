@@ -7,7 +7,7 @@
 - 主流程的 AI 判定集中在 `llm-job-filter.mjs`：`classifyJobListWithLlm`（列表粗筛，一次多职位）与 `classifyJobDetailWithLlm`（详情单职位），并带重试与规范化。
 - 「用当前配置模拟运行」由 UI 主进程以 `GEEKGEEKRUN_DRY_RUN=1` 启动 worker；`sqlite-plugin/daemon-client` 在 dry-run 下把 AI 匹配记录等写入全部丢弃，判定只在进程内存里。
 - 打包版没有 mock 站点：`isMockPreviewSupported()` 直接排除 `app.isPackaged`，`electron-builder.yml` 也没有 `extraResources`；mock 的职位数据用本机 `sqlite3` CLI 读取，客户机器上通常没有。
-- 旧的 `FilterMatchTestDialog` 因维护第二套判定与失真的预置职位已在 `28cdf6d8` 下线；本次不得再引入分叉实现。
+- 旧的 `FilterMatchTestDialog` 因维护第二套判定与失真的预置职位已在 `261e4087` 下线；本次不得再引入分叉实现。
 
 ## Goals / Non-Goals
 

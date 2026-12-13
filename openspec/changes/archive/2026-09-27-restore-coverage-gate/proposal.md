@@ -1,6 +1,6 @@
 ## Why
 
-> **回溯立项**：实现已先行落地（`ebf787f test: 恢复覆盖率门槛`），此处补齐规范工件。
+> **回溯立项**：实现已先行落地（`c9dd182 test: 恢复覆盖率门槛`），此处补齐规范工件。
 
 `pnpm test:coverage` 长期为红（行覆盖 73.23%，门槛 80%），因此也一直进不了 CI。
 但修绿的过程里发现：**大部分缺口不是「没写测试」，而是两处机制性问题让覆盖率数字
@@ -15,7 +15,7 @@
 
 **二、排除规则没跟着代码搬。**
 `main/window/**` 一直在 `coverage.exclude` 里（纯 BrowserWindow 装配，交 E2E）。
-`a666a16` 把六个助手拆成 `features/<name>/{window,ipc,standalone}.ts` 之后，
+`d5f0fdb` 把六个助手拆成 `features/<name>/{window,ipc,standalone}.ts` 之后，
 实现搬走了、排除规则没跟着搬，于是 6 个 `window.ts` 以 0% 进入分母；
 原路径现在只剩 1-2 行的 re-export 垫片。
 

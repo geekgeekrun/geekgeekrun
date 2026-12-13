@@ -38,7 +38,7 @@
 
 ### 6. 职位匹配测试窗口（已下线，不属本变更）
 
-> 2026-11-07：该入口与 `FilterMatchTestDialog` 已在 `28cdf6d8` 删除；AI 验证改由
+> 2026-11-07：该入口与 `FilterMatchTestDialog` 已在 `261e4087` 删除；AI 验证改由
 > `add-ai-filter-verification` 的 mock 预览承接。本变更不再包含该能力，tasks 第 7 节只作历史留存。
 
 ## Capabilities

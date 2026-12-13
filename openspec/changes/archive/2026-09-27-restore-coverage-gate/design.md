@@ -26,7 +26,7 @@
 判据是「有没有独立于 Electron 的可测逻辑」，而不是「好不好测」。
 `window.ts` 是纯 BrowserWindow 装配（建窗、loadURL、show/focus）——与既有被排除的
 `main/window/**` 是同一类，实际上就是同一批代码换了路径。
-`ipc.ts` 有幂等注册与摘除逻辑（`d7b701e` 修过一次真实缺陷），
+`ipc.ts` 有幂等注册与摘除逻辑（`4347e9e` 修过一次真实缺陷），
 `standalone.ts` 有取参与类型收窄逻辑，两者都补了测试。
 
 ### D3：renderer store 的 try/catch 是产品修复，不是测试适配

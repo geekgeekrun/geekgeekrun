@@ -2,7 +2,7 @@
 /**
  * 静态模块解析校验 —— 拦「删了文件、漏了消费方」这一类。
  *
- * 由来：`1439ff0` 删除 `utils/puppeteer/` 时判断「零消费方」，漏掉了
+ * 由来：`6143f1d` 删除 `utils/puppeteer/` 时判断「零消费方」，漏掉了
  * `packages/geek-auto-start-chat-with-boss/index.mjs` 这个仍在用 Puppeteer 的消费方。
  * 结果是 UI 构建直接断（rollup 解析不到），而当时构建已被另一处语法错误挡住，
  * 于是这个问题在仓库里躺了很久没人发现。人工 grep 判断「没人用了」不可靠，

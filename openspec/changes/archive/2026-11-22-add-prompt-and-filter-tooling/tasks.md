@@ -64,7 +64,7 @@
 
 ## 7. 职位匹配测试窗口（已下线）
 
-> 2026-11-07：`FilterMatchTestDialog` 与对应 IPC 已在 `28cdf6d8` 删除（避免第二套判定与失真预置数据）；
+> 2026-11-07：`FilterMatchTestDialog` 与对应 IPC 已在 `261e4087` 删除（避免第二套判定与失真预置数据）；
 > 本节任务不再实施，AI 验证由 `add-ai-filter-verification` 的 mock 预览承接。
 
 原计划的 7.1–7.6（测试职位来源、主进程评估服务、AI 测试受控路径、测试窗口 UI、只读校验、

@@ -3,7 +3,7 @@
 > 本文档的结论**全部来自当前工作树的源码与实测**，不采信 `docs/` 与 `openspec/` 里的
 > 完成度自述。凡与既有文档冲突处，以本文为准，并在条目里注明冲突点。
 >
-> - 核实基线：`9e9eb85`（分支 `feature/standalone-assistant-modes`，工作树 clean）
+> - 核实基线：`12738a7`（分支 `feature/standalone-assistant-modes`，工作树 clean）
 > - 核实环境：macOS（darwin 25.3.0）、Node **v24.13.0**（注意：`volta.node` 钉的是 v20.16.0）
 > - 核实手段：`pnpm test:unit` / `pnpm test:coverage` 实跑；`openspec list`；
 >   起真实 daemon（`packages/daemon/dist/index.js`）逐个 HTTP 端点探测；全仓 grep 消费方
@@ -25,7 +25,7 @@
 
 ### 评审方法：状态审查，**不是**区间 diff 审查
 
-本文**没有**逐文件过 `c4ebdb0..c6edbfc`（重构区间）的 diff。用的是「读当前形态 +
+本文**没有**逐文件过 `c4ebdb0..50c2910`（重构区间）的 diff。用的是「读当前形态 +
 系统性符号扫描 + 实跑实探」，因此：
 
 | | |
@@ -75,7 +75,7 @@
 | `daemon/src/runtime/**` | 锁文件、空转自杀、runtime 探测、`process-identity.ts`（0% 覆盖） |
 | `daemon/src/utils/parser.ts` | 5.55% 覆盖，未读 |
 | `daemon/src/auth/authorize.ts` | 只看了覆盖数字（98%），未读实现 —— **安全边界，建议下一轮优先** |
-| RestartPolicy 熔断状态机（`1680652`） | 未读 |
+| RestartPolicy 熔断状态机（`350ae51`） | 未读 |
 | `packages/{protocol,client-sdk,utils,sqlite-plugin,laodeng,dingtalk-plugin}` | 未读 |
 | `packages/ui/src/main/features/*/**` 的实现 | 只知其 0% 覆盖，未读内容（F9 是覆盖率结论，不是逻辑结论） |
 | `packages/ui/src/renderer/**` | 未读 |
@@ -120,7 +120,7 @@ schedules-engine       3/19 tasks
 autostart-on-login     1/9  tasks
 ```
 
-这三项由 `c6edbfc` 一次性立项，勾掉的都是「读现状 / 写 delta」这类计划性任务，
+这三项由 `50c2910` 一次性立项，勾掉的都是「读现状 / 写 delta」这类计划性任务，
 **没有任何运行时代码落地**（已 grep 确认：daemon 无 config / schedules / logs 控制器）。
 
 **现在**：三项均已实现、补齐 delta、归档（见 §八 之 三）。顺带发现并修掉了一个
@@ -348,7 +348,7 @@ HTTP + WebSocket 单一底座**，且 `pm` / `run-core-*` 两个旧脚手架包�
 - **现状**：全部 0% 行覆盖；`vitest.config.ts` 的 `coverage.exclude` **没有**排除它们
   （只排除了 `main/window/**` 与三个 `features/*.ts` 单文件），所以它们是压垮 80% 门槛的主力。
 - **判断**：`window.ts` 是纯 BrowserWindow 装配，交 E2E 合理；但 `ipc.ts`（handler 注册、
-  幂等防御 —— `d7b701e` 专门修过一次 ordering + idempotent 问题）和 `standalone.ts`
+  幂等防御 —— `4347e9e` 专门修过一次 ordering + idempotent 问题）和 `standalone.ts`
   （模式路由、退出清理）**有可测纯逻辑**，0% 说不过去。
 - **修复方向**：要么给 `ipc.ts` / `standalone.ts` 补组件级/单元测试，
   要么把 `window.ts` 显式加入 `coverage.exclude` 并**逐项注明理由**（项目既有约定），
@@ -432,7 +432,7 @@ KI-2（block-set 键身份不一致，🟠 去重可能失效）、KI-3、KI-4�
       真正补的测试见 C3。
 - [x] **C3** 补 `features/*/ipc.ts`、`standalone.ts` 测试；
       `features/*/window.ts` 进 `coverage.exclude` 并写明理由——它本就在
-      `main/window/**` 的排除范围内，`a666a16` 拆分时**排除规则没跟着搬**。（F9）
+      `main/window/**` 的排除范围内，`d5f0fdb` 拆分时**排除规则没跟着搬**。（F9）
 - [x] **C4** 清掉 `vitest.config.ts` 里 `pm` / `run-core-*` 的残留。（F7）
 - [x] **C5** `pnpm test:coverage` 绿：**Lines 80.6%，门槛 80% 未下调**，
       并已接进 CI（替换原 `test:unit` 步骤）。
@@ -587,7 +587,7 @@ daemon 暴露 GET 端点」——那些端点后来确实落地了，但这段�
 开发态走 `ELECTRON_RENDERER_URL`，**只在打包产物上暴露**。
 E2E 那 9 个失败全部源于此。
 
-> **时间线值得记下来**：`c2db60a`（打断构建）→ `02bb75a`（新增这批 standalone E2E
+> **时间线值得记下来**：`1825e16`（打断构建）→ `6c7e038`（新增这批 standalone E2E
 > 用例）。也就是说**这些用例是在构建已经坏掉之后写的，从未跑绿过**——
 > 它们「存在」了近一个月，却从未验证过任何东西。
 
@@ -596,7 +596,7 @@ E2E 那 9 个失败全部源于此。
 
 ---
 
-## 五 · diff-scoped 评审（`c4ebdb0..c6edbfc`）
+## 五 · diff-scoped 评审（`c4ebdb0..50c2910`）
 
 > 与 §三 的区别：§三 问「现在什么是坏的」，本节问「**这轮重构改坏了什么**」。
 > 方法是逐文件比对区间 diff，并对声称「纯搬运」的改动做等价性核对。
@@ -608,7 +608,7 @@ E2E 那 9 个失败全部源于此。
 
 - **位置**：`packages/geek-auto-start-chat-with-boss/index.mjs:12`
   `import { setDomainLocalStorage } from '@geekgeekrun/utils/puppeteer/local-storage.mjs'`
-- **引入提交**：`1439ff0 chore: delete utils/puppeteer/ — 零消费方` ——「零消费方」的判断只覆盖了
+- **引入提交**：`6143f1d chore: delete utils/puppeteer/ — 零消费方` ——「零消费方」的判断只覆盖了
   已迁到 Playwright 的 `packages/ui/`，漏掉了这个仍在用 Puppeteer 的独立包。
 - **实测证据**：
 
@@ -767,7 +767,7 @@ E2E 那 9 个失败全部源于此。
 
 - **位置**：`packages/ui/src/main/flow/READ_NO_REPLY_AUTO_REMINDER_MAIN/index.ts:313` 与 `:376`
   两处 —— 内层 `try {` 从未闭合。
-- **引入提交**：`c2db60a refactor(worker): migrate all worker flows from Electron to pure Node + --mode routing`。
+- **引入提交**：`1825e16 refactor(worker): migrate all worker flows from Electron to pure Node + --mode routing`。
   该提交把
 
   ```ts
@@ -815,7 +815,7 @@ E2E 那 9 个失败全部源于此。
   2. `pnpm --filter geekgeekrun-ui build` 失败 ⇒ **UI 打不出包**；
   3. `build:unpack` 同样失败 ⇒ **`pnpm test:e2e` 不是「没跑」，而是「跑不了」**。
      §二 里那条门槛必须从「未跑」改判为「不可运行」。
-  4. 自 `c2db60a` 之后，`standalone-assistant-modes`、`pluggable-runner-runtime`、
+  4. 自 `1825e16` 之后，`standalone-assistant-modes`、`pluggable-runner-runtime`、
      `mcp-server-and-skill`、`retire-legacy-jsonl-protocol`、`migrate-read-no-reply-reminder`、
      `pause-and-confirm-on-restart-loop`、`sqlite-plugin-via-daemon-endpoints`、
      `retire-run-core-and-legacy-layer` 陆续归档，其间**所有「全部完成 / 全绿」的判断都只依据
@@ -833,7 +833,7 @@ E2E 那 9 个失败全部源于此。
 构建断掉期间积累的问题不止一个，`build` 绿之前没人知道底下还埋着什么。
 
 - **位置**：`packages/ui/src/main/flow/READ_NO_REPLY_AUTO_REMINDER_MAIN/boss-operation.ts`
-- **引入提交**：`141ac2d refactor: READ_NO_REPLY_AUTO_REMINDER_MAIN Puppeteer → Playwright`
+- **引入提交**：`767dceb refactor: READ_NO_REPLY_AUTO_REMINDER_MAIN Puppeteer → Playwright`
 - **提交信息里写的**：
 
   > boss-operation.ts:
@@ -848,11 +848,11 @@ E2E 那 9 个失败全部源于此。
   | `sendMessage` / `getGptContent` / `sendLookForwardReplyEmotion` | `READ_NO_REPLY_AUTO_REMINDER_MAIN/index.ts`（发消息、取 LLM 回复、发「盼回复」表情——已读不回提醒的**全部**核心动作） |
   | `getValidTemplate` / `writeDefaultAutoRemindPrompt` / `defaultPromptMap` | `OPEN_SETTING_WINDOW/ipc/index.ts`（提醒话术模板的读写 IPC） |
   | `requestNewMessageContent` | `features/readNoReplyReminderLlmMock/ipc.ts`（LLM 测试助手） |
-- **为什么没被发现**：`c2db60a`（D10）已经让构建断了，`141ac2d` 之后再没有任何一次
+- **为什么没被发现**：`1825e16`（D10）已经让构建断了，`767dceb` 之后再没有任何一次
   成功构建能报出「`sendMessage` is not exported」。两个缺陷互相掩护。
-- **修复**（G 组已做）：从 `141ac2d^` 取回文件体，只施加该提交**声称**要做的那一处改动
+- **修复**（G 组已做）：从 `767dceb^` 取回文件体，只施加该提交**声称**要做的那一处改动
   （`import { Page } from 'puppeteer'` → `import type { Page } from 'playwright'`）。
-  已核对：恢复后的文件与 `141ac2d^` 的差异**只有第 1 行**。
+  已核对：恢复后的文件与 `767dceb^` 的差异**只有第 1 行**。
   函数体内用到的 `page.$()` / `page.click()` / `ElementHandle.click()` / `ElementHandle.type()`
   在 Playwright 里都存在（已从 `playwright-core/types/types.d.ts` 逐个核对），
   所以原提交的判断本身是对的 —— 错的只是那次编辑。
@@ -973,7 +973,7 @@ diff 审查顺带核出的状态偏差 —— 这份清单是「按需转成变�
 ```
 
 **只有 D1 一处失败**。这说明待办 G1（把这条冒烟固化成测试）成本极低而收益确定
-——它本可以在 `1439ff0` 当天就拦住 D1。
+——它本可以在 `6143f1d` 当天就拦住 D1。
 
 #### 批次三的「已核对，确认无问题」清单
 
@@ -1099,8 +1099,8 @@ node -e "const s=require('fs').readFileSync('node_modules/playwright-core/types/
 
 ```bash
 # 变更面统计（§〇 的数字来源）
-git diff --shortstat c4ebdb0..c6edbfc
-git diff --name-status c4ebdb0..c6edbfc -- 'packages/**' | grep -vE '\.(test|spec)\.' | grep -vE '/(dist|node_modules)/'
+git diff --shortstat c4ebdb0..50c2910
+git diff --name-status c4ebdb0..50c2910 -- 'packages/**' | grep -vE '\.(test|spec)\.' | grep -vE '/(dist|node_modules)/'
 ```
 
 ### G/H 完成后的验证命令
@@ -1150,7 +1150,7 @@ grep -rn "renderer/index.html" packages/ui/src/main/features/*/window.ts package
 §四 的十组待办清完之后，「这次重构还剩什么」按三条线收尾。三条都做完了，本节记录
 **做了什么、以及做的过程中发现了什么原先不知道的事**——后者才是这一节的价值。
 
-### 八.1 台账回填：10 个归档变更的 tasks 逐条核实（`9485c2a`）
+### 八.1 台账回填：10 个归档变更的 tasks 逐条核实（`cd8ffdc`）
 
 **问题**：归档时勾没勾、勾得对不对，此前没人验过。而 CLAUDE.md 明说
 「实施进度的唯一事实来源是 tasks.md 的勾选框」——台账不准，`openspec list` 的
@@ -1173,7 +1173,7 @@ X/Y 就是假的，后续判断「哪些还没做」也就无从谈起。
 （CLAUDE.md 建议挂 pre-commit 的那条）此刻仍有 **7 个归档变更不过**——
 它们就是「任务没做完就归档」的存量。这条校验没挂上，所以没人被拦住。
 
-### 八.2 P6 运行时可插拔：把「不兼容」挡在选择时（`ced6be0`）
+### 八.2 P6 运行时可插拔：把「不兼容」挡在选择时（`d7068c6`）
 
 CR2 的 C1 已判定 P6「名义存在、实测完全跑不起来」。收尾时的处置不是硬修——
 非 electron 运行时跑 worker 会 `ERR_REQUIRE_ESM`，那是依赖链的问题，不是几行能解的。
@@ -1183,7 +1183,7 @@ CR2 的 C1 已判定 P6「名义存在、实测完全跑不起来」。收尾时
 
 这条与 §八.4 的开机自启是同一个判断：**宁可说「不行，因为 X」，也不要假装行。**
 
-### 八.3 蓝图剩余三项功能（`2632154` / `6682bab` / `919f6cb` / `373c985`）
+### 八.3 蓝图剩余三项功能（`59e12ab` / `175c5e5` / `0dde7cd` / `683145e`）
 
 | 变更 | 落点 | 刻意做小的地方 |
 |---|---|---|
@@ -1203,9 +1203,9 @@ CR2 的 C1 已判定 P6「名义存在、实测完全跑不起来」。收尾时
    而后者被一个归档变更的 tasks 引用过。后移新条目，并把 find-chrome-bin
    那条补进表格（它此前只有正文、没进索引表）。
 
-### 八.4 顺带修掉的规范缺陷：三份主 spec 的 delta 从未生效（`e7f6896`）
+### 八.4 顺带修掉的规范缺陷：三份主 spec 的 delta 从未生效（`231ff2d`）
 
-归档前扫主 spec 时发现的，**不在任何清单里**：`9c3da17`（归档
+归档前扫主 spec 时发现的，**不在任何清单里**：`53ddde0`（归档
 `standalone-assistant-modes`）把 delta **原样追加**到了三份主 spec 末尾，
 而不是就地替换同名 requirement。
 

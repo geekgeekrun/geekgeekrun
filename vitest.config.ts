@@ -138,7 +138,7 @@ export default defineConfig({
         'packages/ui/src/main/features/login-with-cookie-assistant.ts', // 纯开窗+IPC 装配
         'packages/ui/src/main/window/**', // 现仅剩 1-2 行的 re-export 垫片，实现已移至 features/*/window.ts
         // —— 助手窗口工厂：纯 BrowserWindow 装配（建窗、loadURL、show/focus），交 E2E ——
-        //    这些文件原本就在上面那条 `main/window/**` 的排除范围内，a666a16 把它们
+        //    这些文件原本就在上面那条 `main/window/**` 的排除范围内，d5f0fdb 把它们
         //    拆到 features/<name>/window.ts 之后，**排除规则没跟着搬**，于是 6 个文件
         //    以 0% 覆盖进入分母。这里是把排除跟到新路径，不是为了凑数字放宽标准：
         //    同目录下有真实逻辑的 ipc.ts / standalone.ts **不在**排除之列。

@@ -24,4 +24,4 @@
 
 ## Impact
 
-- 纯规范补充；代码在 `LAUNCH_BOSS_SITE` 里已经按此实现（提交 `dd4bacc` 起）。
+- 纯规范补充；代码在 `LAUNCH_BOSS_SITE` 里已经按此实现（提交 `822f023` 起）。

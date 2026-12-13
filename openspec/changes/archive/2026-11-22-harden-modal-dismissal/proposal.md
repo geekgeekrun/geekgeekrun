@@ -4,14 +4,14 @@ Element Plus 的 `el-dialog` / `el-drawer` 默认允许点击遮罩与按 Esc �
 的 `closeOnClickModal` / `closeOnPressEscape` 同样默认为 true。用户常在向导、Prompt 预览、
 城市选择、简历提醒等框内填写或确认内容，误点遮罩或顺手按 Esc 会静默关闭并丢掉已填数据。
 
-实现已随 `106e7cad`（遮罩）与 `35f54d7f`（Esc）落地，规范已随
+实现已随 `b5fe151b`（遮罩）与 `3d57cec2`（Esc）落地，规范已随
 `2026-11-22-add-modal-close-guard` 归档进 `desktop-app` 的「渲染层模态框的关闭守卫」。
 本变更不再新增同义 requirement，只做两件收尾：
 
 1. 在原 requirement 上补「新增模态框被静态扫描拦住」这条约束（原 requirement 只说要静态扫描，
    没写漏写属性时测试必须失败）；
 2. 补回 E2E 回归。原来的遮罩/Esc 用例开在 Prompt 向导的 `el-dialog` 上，向导改成独立
-   Electron 窗口后该用例随 `6274986c` 删除，替代用例一直没补，目前只剩静态扫描在守。
+   Electron 窗口后该用例随 `d15b2cc5` 删除，替代用例一直没补，目前只剩静态扫描在守。
 
 另外把配置页「期望职位信息」的文案差异（主 spec 与代码不一致）收敛掉。
 

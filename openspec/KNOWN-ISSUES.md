@@ -347,7 +347,7 @@
 ### KI-17 · 开发模式下派生助手窗口得到空壳 Electron 🟠 · ✅ FIXED
 
 - **位置**：`packages/daemon/src/ui/ui-requests.service.ts` 的 `getElectronEntryArgs()`
-  （P5 的 `38ce6f4` 引入）
+  （P5 的 `b8ebe12` 引入）
 - **现象**：`pnpm dev` 下跑自动开聊，走到「登录状态检查」、cookie 失效需要拉登录助手时，
   弹出来的是 **Electron 自带的欢迎页**（「To run a local app, execute the following…」），
   而不是 cookie 助手。
@@ -372,7 +372,7 @@
 ### KI-18 · 助手窗口的 IPC 全部注册失败（`ipcMain.off` 少传 listener） 🔴 · ✅ FIXED
 
 - **位置**：`packages/ui/src/main/features/cookieAssistant/ipc.ts:45-47`、
-  `packages/ui/src/main/features/browserAssistant/ipc.ts:38`（P5 的 `a666a16` 引入）
+  `packages/ui/src/main/features/browserAssistant/ipc.ts:38`（P5 的 `d5f0fdb` 引入）
 - **现象**：BOSS 登录助手窗口能正常显示，但点「点击此处」启动浏览器**毫无反应**。
 - **根因**：那四处写的是 `ipcMain.off(channel)`，**不传 listener**。
   `ipcMain.off` 继承自 EventEmitter，第二个参数必填，少传会抛
@@ -764,7 +764,7 @@
 - **问题**：该处理器对 `boss.json` 逐字段 `hasOwn` 白名单写入，**没有** `jobFilterMatchType`
   与 `jobFilterLlmPrompt`。界面上选「AI匹配」、填 Prompt、点保存都显示成功，
   但落盘的文件里没有这两个字段；重开页面回到「字符串/正则匹配」、Prompt 为空，
-  运行时读到的也是默认 `regex`。自 `5f7d171` / `00b3f3a` 引入 AI 筛选起即如此。
+  运行时读到的也是默认 `regex`。自 `f4a3f02` / `7a16b5e` 引入 AI 筛选起即如此。
 - **为什么没被发现**：回显链路（读 `boss.json`）有测试，而写链路只测了别的字段；
   渲染层单测不经过这个主进程处理器。
 - **发现方式**：给选项卡标题加 radio 指示时，补的 E2E 断言「保存后 `boss.json` 里是 `ai`」，读到 `undefined`。
