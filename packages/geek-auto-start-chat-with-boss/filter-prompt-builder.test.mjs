@@ -312,7 +312,7 @@ describe('filter-prompt-builder', () => {
   })
 
   describe('正则改写成意图描述', () => {
-    it('枚举职位类型写成方向与类型列表', () => {
+    it('枚举职位类型只写所选名称，不概括成上级方向', () => {
       const prompt = buildPromptDraftFromRegexForm({
         expectCityList: ['杭州'],
         expectJobTypeRegExpStr: buildJobTypeRegExpFromNames([
@@ -322,9 +322,22 @@ describe('filter-prompt-builder', () => {
           '猎头顾问'
         ])
       })
-      expect(prompt).toContain('职位方向：人力资源')
-      expect(prompt).toContain('职位类型包括「HRBP、人力资源、猎头顾问、招聘」')
+      expect(prompt).not.toContain('职位方向：')
+      expect(prompt).toContain('以下条件需全部匹配：职位类型包括「HRBP、人力资源、猎头顾问、招聘」')
       expect(prompt).not.toContain('^(?:')
+    })
+
+    it('同组叶子不概括成一级方向：前端类不能把 Android 卷进来', () => {
+      const prompt = buildPromptDraftFromRegexForm({
+        expectJobTypeRegExpStr: buildJobTypeRegExpFromNames([
+          'JavaScript',
+          '前端开发工程师'
+        ])
+      })
+      // 「前端/移动开发」是一级方向，写进 Prompt 会让模型把同组 Android 也当成目标
+      expect(prompt).not.toContain('职位方向：')
+      expect(prompt).not.toContain('前端/移动开发')
+      expect(prompt).toContain('职位类型包括「JavaScript、前端开发工程师」')
     })
 
     it('名称交替写成包含关系', () => {
