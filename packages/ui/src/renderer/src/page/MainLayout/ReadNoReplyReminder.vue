@@ -204,11 +204,21 @@
           >
             <div ml-30px>
               <el-form-item class="mb4px">
-                <div class="font-size-12px color-#666">
-                  简历维护入口已移至左侧「全局设置 → 简历维护」；当前使用简历：{{
-                    resumeSummary.count ? resumeSummary.aliases.join('、') : '未启用'
-                  }}。<br />
-                  简历内容将提交给大语言模型，用于生成已读不回提醒消息；联系方式与个人信息不会提交，期望薪资也不会提交。
+                <div>
+                  <div class="flex flex-items-center mb6px">
+                    <el-button size="small" type="primary" @click="handleClickEditResume">
+                      编辑简历
+                    </el-button>
+                    <span class="font-size-12px color-#666 ml10px">
+                      当前使用简历：{{
+                        resumeSummary.count ? resumeSummary.aliases.join('、') : '未启用'
+                      }}
+                    </span>
+                  </div>
+                  <div class="font-size-12px color-#666">
+                    简历内容将提交给大语言模型，用于生成已读不回提醒消息；联系方式与个人信息不会提交，期望薪资也不会提交。<br />
+                    多份简历可在左侧「全局设置 → 简历维护」中启用、切换、导入与重命名。
+                  </div>
                 </div>
               </el-form-item>
               <el-form-item prop="recentMessageQuantityForLlm">
@@ -741,6 +751,17 @@ const rechatLimitDateString = computed(() => {
     +currentStamp.value - formContent.value.autoReminder.rechatLimitDay * 24 * 60 * 60 * 1000
   ).format('YYYY-MM-DD HH:mm:ss')
 })
+
+const handleClickEditResume = async () => {
+  gtagRenderer('edit_resume_clicked')
+  try {
+    await electron.ipcRenderer.invoke('resume-edit')
+  } catch (err) {
+    console.log(err)
+  }
+  // 窗口关闭后重取摘要：`resume-library:updated` 广播可能早于最后一次保存
+  await fetchResumeContent()
+}
 
 const handleClickEditPrompt = async ({ type }) => {
   gtagRenderer('edit_prompt_clicked', { type })
