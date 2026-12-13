@@ -76,18 +76,6 @@ if (-not (Test-Path -LiteralPath $productExe)) {
     throw "geekgeekrun.exe not found in $unpacked (run without -SkipBuild)"
 }
 
-# The finish page offers a readme link, which the installer only follows if the file exists.
-Step 'Writing readme.txt into the payload'
-$readme = @(
-    "GeekGeekRun $appVersion",
-    '',
-    '项目主页 / Project homepage: https://github.com/geekgeekrun',
-    '',
-    '卸载时可以选择保留配置与缓存。',
-    'Uninstalling keeps your settings unless you clear the "keep configuration" option.'
-)
-[IO.File]::WriteAllLines((Join-Path $unpacked 'readme.txt'), $readme, (New-Object System.Text.UTF8Encoding($true)))
-
 # The agreement page is built once in this repo and injected into the installer skin; the NSIS checkout
 # must not keep a second copy of the terms (specs/008-product-agreement-page in nsis-modern-ui-demo).
 $landingPageDir = (Resolve-Path -LiteralPath (Join-Path $uiRoot '..\landing-page')).Path
