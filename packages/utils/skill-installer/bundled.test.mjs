@@ -10,10 +10,11 @@ describe('随包分发的 Skill 内容', () => {
   it('与仓库 skills/ 下的源文件逐字一致（改完要跑同步脚本）', () => {
     expect(BUNDLED_SKILLS.map((skill) => skill.name).sort()).toEqual(['geekgeekrun'])
     for (const skill of BUNDLED_SKILLS) {
-      const source = fs.readFileSync(
-        path.join(repoRoot, 'skills', skill.name, 'SKILL.md'),
-        'utf8'
-      )
+      // 仓库里源文件存 LF；Windows 检出（core.autocrlf=true）会变成 CRLF，
+      // 而内嵌内容始终是 LF。比较前归一，避免把平台换行当成内容差异。
+      const source = fs
+        .readFileSync(path.join(repoRoot, 'skills', skill.name, 'SKILL.md'), 'utf8')
+        .replace(/\r\n/g, '\n')
       expect(skill.content).toBe(source)
     }
   })
