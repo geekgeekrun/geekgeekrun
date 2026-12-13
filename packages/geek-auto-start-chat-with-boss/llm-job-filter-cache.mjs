@@ -22,14 +22,21 @@ import {
  * 很多页，`pickUnanalyzedJobs` 可能一次给出几百条。把几百条塞进一次模型
  * 请求会让输出被 max_tokens 截断（推理模型的思考也占预算），表现为
  * 「缺少 match/mismatch/unknown 数组」或「没有可解析的 JSON」。
+ *
+ * 常量与归一化逻辑在无 Node 依赖的 `job-filter-batch-size.mjs`，这里
+ * 重新导出以兼容既有 import 路径。
  */
-export const DEFAULT_LLM_LIST_BATCH_SIZE = 15
+export {
+  DEFAULT_LLM_LIST_BATCH_SIZE,
+  normalizeJobFilterListBatchSize
+} from './job-filter-batch-size.mjs'
+import {
+  DEFAULT_LLM_LIST_BATCH_SIZE,
+  normalizeJobFilterListBatchSize
+} from './job-filter-batch-size.mjs'
 
 export function splitIntoBatches(items, batchSize = DEFAULT_LLM_LIST_BATCH_SIZE) {
-  const size =
-    Number.isInteger(batchSize) && batchSize > 0
-      ? batchSize
-      : DEFAULT_LLM_LIST_BATCH_SIZE
+  const size = normalizeJobFilterListBatchSize(batchSize)
   const batches = []
   for (let index = 0; index < items.length; index += size) {
     batches.push(items.slice(index, index + size))

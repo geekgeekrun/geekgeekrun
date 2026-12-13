@@ -94,6 +94,8 @@ describe('buildCompleteBossConfigFromPayload · OOBE 整体覆盖', () => {
     // 组合推荐遍历方式不在向导中管理：新用户默认固定组合，静态条件为空
     expect(result.combineRecommendJobFilterType).toBe(2)
     expect(result.staticCombineRecommendJobFilterConditions).toEqual([])
+    // 列表分析批次不在向导中管理：随模板默认 15
+    expect(result.jobFilterListBatchSize).toBe(15)
   })
 
   it('空字段按默认值落盘，而不是保留旧值', () => {
@@ -106,6 +108,15 @@ describe('buildCompleteBossConfigFromPayload · OOBE 整体覆盖', () => {
     expect(result.expectCityList).toEqual([])
     expect(result.expectWorkExpList ?? []).toEqual([])
     expect(result.jobFilterMatchType).toBe('regex')
+  })
+
+  it('每次分析职位数：无效值回落 15，合法值原样落盘', () => {
+    const valid = buildBossConfigFromPayload({ jobFilterListBatchSize: 10 }, {})
+    expect(valid.jobFilterListBatchSize).toBe(10)
+    for (const bad of [0, -2, 3.5, 'abc', null, undefined]) {
+      const result = buildBossConfigFromPayload({ jobFilterListBatchSize: bad }, {})
+      expect(result.jobFilterListBatchSize).toBe(15)
+    }
   })
 
   it('选择 AI 匹配但没有 Prompt 时回落到字符串/正则', () => {

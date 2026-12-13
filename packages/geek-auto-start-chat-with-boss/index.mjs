@@ -76,10 +76,10 @@ import {
 } from './ai-filter-verification-cache.mjs'
 import { formatResumesForLlm } from './resume-markdown.mjs'
 import {
-  DEFAULT_LLM_LIST_BATCH_SIZE,
   classifyJobDetailWithCache,
   classifyJobListWithCache
 } from './llm-job-filter-cache.mjs'
+import { normalizeJobFilterListBatchSize } from './job-filter-batch-size.mjs'
 import { createNextJobListPageWaiter } from './job-list-page-waiter.mjs'
 import {
   JOB_CURRENT_ITEM_FIELDS,
@@ -405,6 +405,13 @@ const jobFilterLlmPrompt = typeof bossConfigForLlm.jobFilterLlmPrompt === 'strin
   : ''
 const isLlmJobFilterEnabled =
   jobFilterMatchType === 'ai' && jobFilterLlmPrompt.length > 0
+/**
+ * 列表阶段每次发给模型的职位数。配置页「每次分析职位数」可调；
+ * 缺失/无效（非正整数、0）时回落默认 15（`normalizeJobFilterListBatchSize`）。
+ */
+const jobFilterListBatchSize = normalizeJobFilterListBatchSize(
+  bossConfigForLlm.jobFilterListBatchSize
+)
 
 /**
  * 勾选「使用简历进行匹配」时，携带所有「已启用」简历（enabled 缺省为 true）。
@@ -614,9 +621,9 @@ async function classifyLlmListJobs(jobs, hooks) {
   if (!llmJobFilterConfig) {
     throw new LlmJobFilterError('没有可用的大语言模型配置，无法执行 AI 职位筛选')
   }
-  const listBatchCount = Math.ceil(pendingJobs.length / DEFAULT_LLM_LIST_BATCH_SIZE)
+  const listBatchCount = Math.ceil(pendingJobs.length / jobFilterListBatchSize)
   console.log(
-    `[llm-job-filter] 列表判定：${pendingJobs.length} 个未分析职位（列表共 ${jobs.length} 个），分 ${listBatchCount} 批`
+    `[llm-job-filter] 列表判定：${pendingJobs.length} 个未分析职位（列表共 ${jobs.length} 个），按每次 ${jobFilterListBatchSize} 个分 ${listBatchCount} 批`
   )
   await waitForSageTimeOrJustContinue({ tag: 'beforeLlmListFilter', hooks })
   const pendingJobIds = pendingJobs.map((job) => job.encryptJobId)
@@ -628,6 +635,7 @@ async function classifyLlmListJobs(jobs, hooks) {
       prompt: jobFilterLlmPrompt,
       resumeMarkdown: jobFilterResumeMarkdown,
       jobs: pendingJobs,
+      batchSize: jobFilterListBatchSize,
       cacheClient: aiFilterVerificationCacheClient,
       cacheEnabled: isAiFilterVerificationCacheOn,
       onResponse: (response) =>

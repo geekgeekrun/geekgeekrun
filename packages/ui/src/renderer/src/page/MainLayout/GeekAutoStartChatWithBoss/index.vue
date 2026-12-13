@@ -1113,6 +1113,24 @@
                     "
                   />
                 </el-form-item>
+                <el-form-item class="llm-list-batch-form-item mt10px">
+                  <div class="flex items-center gap8px">
+                    <el-input-number
+                      v-model="formContent.jobFilterListBatchSize"
+                      :step="1"
+                      :precision="0"
+                      controls-position="right"
+                      size="small"
+                      class="w120px"
+                      data-testid="job-filter-list-batch-size"
+                      @change="handleJobFilterListBatchSizeChange"
+                    />
+                    <div class="font-size-12px color-#6b827d">
+                      每次分析职位数：列表筛选时一次发给大模型的职位数量；留空或无效时按 15
+                      处理
+                    </div>
+                  </div>
+                </el-form-item>
                 <el-form-item class="resume-match-form-item mt10px">
                   <div>
                     <el-checkbox v-model="formContent.jobFilterUseResume"
@@ -1252,6 +1270,7 @@ import {
   formatStaticCombineFilters
 } from '@geekgeekrun/geek-auto-start-chat-with-boss/combineCalculator.mjs'
 import { gtagRenderer as baseGtagRenderer } from '@renderer/utils/gtag'
+import { normalizeJobFilterListBatchSize } from '@geekgeekrun/geek-auto-start-chat-with-boss/job-filter-batch-size.mjs'
 import { classifyLaunchError, alreadyRunningMessage } from '@renderer/utils/launch-feedback'
 import {
   CombineRecommendJobFilterType,
@@ -1376,7 +1395,8 @@ const formContent = ref({
   blockCompanyNameRegMatchStrategy: MarkAsNotSuitOp.NO_OP,
   jobFilterLlmPrompt: '',
   jobFilterMatchType: 'regex',
-  jobFilterUseResume: false
+  jobFilterUseResume: false,
+  jobFilterListBatchSize: 15
 })
 
 const salarySectionEl = ref()
@@ -1691,6 +1711,10 @@ async function fetchConfigFileContent(): Promise<void> {
     res.config['boss.json']?.jobFilterMatchType === 'ai' ? 'ai' : 'regex'
   formContent.value.jobFilterUseResume =
     res.config['boss.json']?.jobFilterUseResume === true
+  // 无效值（非正整数、0、缺字段）回落默认 15
+  formContent.value.jobFilterListBatchSize = normalizeJobFilterListBatchSize(
+    res.config['boss.json']?.jobFilterListBatchSize
+  )
 }
 void fetchConfigFileContent()
 
@@ -2388,6 +2412,11 @@ const combineRecommendJobFilterTypeOptions = [
     value: CombineRecommendJobFilterType.ANY_COMBINE
   }
 ]
+
+/** 「每次分析职位数」输入无效（0、负数、清空）时回落到默认 15。 */
+function handleJobFilterListBatchSizeChange(value: number | undefined) {
+  formContent.value.jobFilterListBatchSize = normalizeJobFilterListBatchSize(value)
+}
 
 const needToCheckRuntimeDependenciesHandler = () => {
   router.replace('/')

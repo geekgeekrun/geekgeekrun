@@ -27,7 +27,9 @@ export const LLM_PRESET_LIST: LlmPreset[] = [
       providerApiSecret: '',
       providerCompleteApiUrl: 'https://api.deepseek.com/v1',
       reasoningEffort: '',
-      explanationMaxTokens: 8192,
+      // 推理模型的思考也计入 max_tokens，8192 会让列表判定输出中途截断；
+      // 直接给足上限（与「解读最大输出 token」的最大值一致）。
+      explanationMaxTokens: 32768,
       serveWeight: 100,
       enabled: true
     }

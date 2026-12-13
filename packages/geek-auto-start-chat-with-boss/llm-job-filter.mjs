@@ -417,6 +417,13 @@ export async function requestLlmJsonWithRetry({
         maxTokens: pickJobFilterMaxTokens(llmConfig),
         temperature: 0.1
       })
+      // 输出达到 max_tokens 上限被硬截断（推理模型的思考也占这个预算）。
+      // 同参重试大概率继续截断，但按既有重试策略先重试，最终错误带排查指引。
+      if (completion?.choices?.[0]?.finish_reason === 'length') {
+        throw new Error(
+          '模型输出被截断（达到最大 token 上限）：请在配置页调大「解读最大输出 token」，或减少「每次分析职位数」'
+        )
+      }
       const content = completion?.choices?.[0]?.message?.content
       const payload = parseLlmJson(content)
       // 能解析成 JSON 不代表结构正确；结构不对要重试，不能交给规范化静默降级。
@@ -441,16 +448,19 @@ export async function requestLlmJsonWithRetry({
 }
 
 /**
- * 模型偶尔会返回详情阶段的单个对象（如 `{"index":0,"score":88,...}`）。
- * 它能通过 JSON 解析，但没有 match/mismatch/unknown 任何一个分类数组；
- * 若直接规范化，整批职位都会静默变成 unknown 并被永久跳过。
+ * 模型偶尔会返回详情阶段的单个对象（如 `{"index":0,"score":88,...}`），
+ * 或输出在 `{"match":[...` 中途被 max_tokens 截断、解析器只抠出第一条完整
+ * 记录。它们都能通过 JSON 解析，但没有 match/mismatch/unknown 任何一个
+ * 分类数组；若直接规范化，整批职位都会静默变成 unknown 并被永久跳过。
  */
 function assertListPayloadShape(payload) {
   const hasDecisionBucket = ['match', 'mismatch', 'unknown'].some((key) =>
     Array.isArray(payload?.[key])
   )
   if (!hasDecisionBucket) {
-    throw new Error('列表判定结果缺少 match/mismatch/unknown 数组')
+    throw new Error(
+      '列表判定结果缺少 match/mismatch/unknown 数组（模型输出可能被截断）：请在配置页减少「每次分析职位数」或调大「解读最大输出 token」'
+    )
   }
 }
 

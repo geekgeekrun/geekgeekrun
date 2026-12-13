@@ -15,6 +15,7 @@
   "jobFilterLlmPrompt": "",
   "jobFilterMatchType": "regex",
   "jobFilterUseResume": false,
+  "jobFilterListBatchSize": 15,
   "expectJobRegExpStr": "",
   "expectJobNameRegExpStr": "",
   "expectJobTypeRegExpStr": "",

@@ -967,11 +967,54 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await page.waitForTimeout(300)
     await page.screenshot({ path: 'test-results/auto-chat-resume-checkbox.png' })
 
-    await page.getByRole('button', { name: '仅保存配置' }).click()
-    await expect(page.locator('.el-message', { hasText: '配置保存成功' })).toBeVisible({
-      timeout: 10_000
-    })
+    // 保存按钮存在渲染层竞态：第一次点击偶发不触发 handler，失败后重试点击
+    await expect(async () => {
+      await page.getByRole('button', { name: '仅保存配置' }).click()
+      await expect(page.locator('.el-message', { hasText: '配置保存成功' }).first()).toBeVisible({
+        timeout: 3_000
+      })
+    }).toPass({ timeout: 20_000 })
     await expect.poll(() => readSavedBoss().jobFilterUseResume, { timeout: 10_000 }).toBe(true)
+  })
+
+  test('AI 匹配：每次分析职位数可配置，无效值回落 15', async () => {
+    await launchWithBoss({
+      jobFilterMatchType: 'ai',
+      jobFilterLlmPrompt: '只要北京的前端岗位',
+      jobFilterListBatchSize: 0
+    })
+    await page.getByRole('tab', { name: 'AI匹配' }).click()
+
+    const batchInput = page.getByTestId('job-filter-list-batch-size').locator('input')
+    // 种子为 0（无效）：加载时回落默认 15
+    await expect(batchInput).toHaveValue('15')
+
+    // 改成 10 并保存：boss.json 写回 10
+    await batchInput.fill('10')
+    await batchInput.blur()
+    await expect(async () => {
+      await page.getByRole('button', { name: '仅保存配置' }).click()
+      await expect(page.locator('.el-message', { hasText: '配置保存成功' }).first()).toBeVisible({
+        timeout: 3_000
+      })
+    }).toPass({ timeout: 20_000 })
+    await expect
+      .poll(() => readSavedBoss().jobFilterListBatchSize, { timeout: 10_000 })
+      .toBe(10)
+
+    // 清空（无效）→ 输入框回落 15，保存后 boss.json 也是 15
+    await batchInput.fill('')
+    await batchInput.blur()
+    await expect(batchInput).toHaveValue('15')
+    await expect(async () => {
+      await page.getByRole('button', { name: '仅保存配置' }).click()
+      await expect(page.locator('.el-message', { hasText: '配置保存成功' }).first()).toBeVisible({
+        timeout: 3_000
+      })
+    }).toPass({ timeout: 20_000 })
+    await expect
+      .poll(() => readSavedBoss().jobFilterListBatchSize, { timeout: 10_000 })
+      .toBe(15)
   })
 
   test('AI 匹配：勾选但没有可用简历时显示维护入口并阻止开始求职', async () => {

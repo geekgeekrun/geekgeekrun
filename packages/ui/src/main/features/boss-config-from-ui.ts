@@ -12,6 +12,7 @@ import {
   finalizeBossConfigVersion,
   needsTargetCompanyListMigration
 } from '@geekgeekrun/geek-auto-start-chat-with-boss/boss-config-migration.mjs'
+import { normalizeJobFilterListBatchSize } from '@geekgeekrun/geek-auto-start-chat-with-boss/job-filter-batch-size.mjs'
 
 /**
  * 把配置页提交的表单合并成一份完整 boss.json。
@@ -129,6 +130,12 @@ export function buildBossConfigFromPayload(
   if (hasOwn(payload, 'jobFilterLlmPrompt')) {
     bossConfig.jobFilterLlmPrompt =
       typeof payload.jobFilterLlmPrompt === 'string' ? payload.jobFilterLlmPrompt.trim() : ''
+  }
+  if (hasOwn(payload, 'jobFilterListBatchSize')) {
+    // 无效值（非正整数、0）一律回落默认 15，落盘保持干净值
+    bossConfig.jobFilterListBatchSize = normalizeJobFilterListBatchSize(
+      payload.jobFilterListBatchSize
+    )
   }
   if (hasOwn(payload, 'jobSourceList')) {
     bossConfig.jobSourceList = payload.jobSourceList
