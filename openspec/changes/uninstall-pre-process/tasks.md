@@ -32,7 +32,11 @@
 - [x] 4.1 `openspec validate uninstall-pre-process --strict` 通过。
 - [x] 4.2 `pnpm --filter geekgeekrun-ui build` 通过（electron-vite，10.95s），确认入口与动态/静态导入可打包。
 - [x] 4.3 在 tasks.md 记录实际做法、未验证项与后续入口。
-      —— **未验证项**：没有对真实安装后的 `geekgeekrun.exe --uninstall` 执行进程停止联调（安装器侧的
-      specs/008 尚未合入本分支的 `geekgeekrun` 流程）。下次联调时：打包产品 → 启动 UI + 守护进程 →
-      运行 `geekgeekrun.exe --uninstall` → 断言 UI/守护进程/同名子进程在 5 秒后消失，安装器继续删除。
-      归档前建议补这一条人工验收。
+      —— **2026-12-13 完成真实安装包联调**：用 `build:unpack` 产物 + 安装器 worktree 的 specs/008
+      （测试产品标识 `GeekGeekRun Integration`、`dataDirs: []`、无 legacy）打出 121.81 MB 安装包；
+      静默安装后启动产品，得到 5 个 `geekgeekrun` 进程与 daemon lock；静默卸载后 **6.54 秒** 内全部
+      同名进程消失（5 秒优雅等待 + `/F` 强制），卸载器共 7.86 秒完成，exe、开始菜单/桌面快捷方式与
+      卸载项均被删除。联调用 `GEEKGEEKRUN_HOME` + `--user-data-dir` 指向临时目录，未触碰真实
+      `~/.geekgeekrun`。`Un.exe` 的退出码经 `Get-Process` 读不到（null），以文件/快捷方式/注册表
+      断言为准。产品正式打包脚本的 `nsis-product.json` 已带 `preUninstallArgs`/build-info；
+      安装器 specs/008 合入产品使用的 `geekgeekrun` 分支后即可用正式打包脚本复跑归档。
