@@ -135,6 +135,50 @@ test.describe('P5 独立助手模式', () => {
       await expect(win.getByRole('button', { name: '知道了' })).toBeVisible({ timeout: 5_000 })
       await expect(win.getByRole('button', { name: '再看看' })).toBeVisible({ timeout: 5_000 })
 
+      // 断言：内容铺满整个窗口，没有灰底、外边距、圆角或投影；按钮贴住窗口底部
+      const layout = await win.evaluate(() => {
+        const outer = document.querySelector('.messagebox')
+        const inner = document.querySelector('.messagebox__inner')
+        const buttons = document.querySelector('.messagebox__buttons')
+        if (
+          !(outer instanceof HTMLElement) ||
+          !(inner instanceof HTMLElement) ||
+          !(buttons instanceof HTMLElement)
+        ) {
+          return null
+        }
+        const outerStyle = getComputedStyle(outer)
+        const innerStyle = getComputedStyle(inner)
+        const innerRect = inner.getBoundingClientRect()
+        const buttonsRect = buttons.getBoundingClientRect()
+        return {
+          outerBackground: outerStyle.backgroundColor,
+          innerBackground: innerStyle.backgroundColor,
+          x: innerRect.x,
+          y: innerRect.y,
+          width: innerRect.width,
+          height: innerRect.height,
+          viewportWidth: window.innerWidth,
+          viewportHeight: window.innerHeight,
+          buttonsBottomGap: window.innerHeight - buttonsRect.bottom,
+          borderRadius: innerStyle.borderRadius,
+          boxShadow: innerStyle.boxShadow
+        }
+      })
+      expect(layout).not.toBeNull()
+      expect(layout!.outerBackground).toBe('rgb(255, 255, 255)')
+      expect(layout!.innerBackground).toBe('rgb(255, 255, 255)')
+      expect(layout!.x).toBe(0)
+      expect(layout!.y).toBe(0)
+      expect(layout!.width).toBe(layout!.viewportWidth)
+      expect(Math.abs(layout!.height - layout!.viewportHeight)).toBeLessThanOrEqual(1)
+      expect(layout!.borderRadius).toBe('0px')
+      expect(layout!.boxShadow).toBe('none')
+      // 底部 padding 16px：按钮行底边到窗口底边应落在这个区间
+      expect(layout!.buttonsBottomGap).toBeGreaterThanOrEqual(10)
+      expect(layout!.buttonsBottomGap).toBeLessThanOrEqual(20)
+      await win.screenshot({ path: path.join('test-results', 'messagebox-standalone.png') })
+
       // 断言：只有一个窗口
       expect(app!.windows().length).toBe(1)
 
@@ -181,14 +225,8 @@ test.describe('P5 daemon 集成：POST /api/ui-requests spawn 独立 UI', () => 
    *     UI 进程」于是必然超时；
    *   - 用例用 `taskkill /PID /T /F` 杀 UI 进程，这是 Windows 命令。
    *
-   * 此前这里写的是**无条件** `test.skip`，并注明「TRAE Sandbox 阻止子进程访问
-   * app.asar 导致 ECONNRESET」。2026-09-27 在 macOS 上实测：症状是
-   * `findUiProcessByMode` 轮询超时与 POST `fetch failed`，与那条注释描述的
-   * ECONNRESET 对不上——该解释已不成立，别照它排查。
-   *
-   * 更要紧的是：无条件 skip 意味着**即使在 Windows 上跑也不会执行**。
-   * 改成按平台条件跳过后，它们在 Windows 上会真正运行——这正是「Windows 专项」
-   * 这一项待验证的内容。
+   * 这里必须按平台条件 skip，不能无条件 skip：否则即使在 Windows 上也不会执行。
+   * Windows 上会真正运行这些用例，这正是「Windows 专项」待验证的内容。
    */
   test.skip(
     process.platform !== 'win32',
@@ -297,8 +335,7 @@ test.describe('P5 daemon 集成：POST /api/ui-requests spawn 独立 UI', () => 
 
 test.describe('P5 daemon 集成（不限平台）', () => {
   // 这一条与上面那组不同：它不碰 findUiProcessByMode，也不用 taskkill，
-  // 只断言 daemon 对非法 mode 的拒绝行为，因此**在所有平台上都该跑**。
-  // 此前它被连坐在 Windows 专项那组里一起无条件 skip 掉了。
+  // 只断言 daemon 对非法 mode 的拒绝行为，因此在所有平台上都该跑。
   test('6.4b daemon 拒绝非法 mode（HTTP 400）', async () => {
     const runtimeDir = createIsolatedRuntimeDir()
     let app: any

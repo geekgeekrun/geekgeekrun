@@ -13,6 +13,9 @@ import MessageBox from './index.vue'
 const send = vi.fn()
 const getMessageBoxParams = vi.fn()
 
+/** 只取关闭相关的 IPC 调用，避免其它发送干扰倒计时断言。 */
+const closeCalls = () => send.mock.calls.filter(([channel]) => channel === 'messagebox:close')
+
 function mountPage(params: Record<string, unknown>) {
   getMessageBoxParams.mockResolvedValue(params)
   return mount(MessageBox)
@@ -43,18 +46,17 @@ describe('messageBox 倒计时', () => {
 
     expect(wrapper.text()).toContain('是的，继续运行（3s）')
     expect(wrapper.text()).toContain('中止执行')
-    expect(send).not.toHaveBeenCalled()
+    expect(closeCalls()).toHaveLength(0)
 
     vi.advanceTimersByTime(3000)
     await flushPromises()
 
-    expect(send).toHaveBeenCalledTimes(1)
-    expect(send).toHaveBeenCalledWith('messagebox:close', 0)
+    expect(closeCalls()).toEqual([['messagebox:close', 0]])
   })
 
-  it('图标与正文在同一行，按钮独立成行（结构回归）', async () => {
-    // 曾经的 bug：`.messagebox__inner` 是横向 flex，图标/正文/按钮被当成三列，
-    // 正文被挤成窄条、按钮被拉伸成满高方块，还撑出滚动条。锁住结构，别再退回去。
+  it('图标与正文在同一行，按钮独立成行（结构约束）', async () => {
+    // 图标/正文/按钮不能挤在同一行：正文会被挤成窄条，按钮会被拉伸成满高方块。
+    // 锁住结构，防止布局退化成横向三列。
     const wrapper = mountPage({
       type: 'warning',
       message: '浏览器进程在 135 秒内重启了 6 次',
@@ -86,7 +88,7 @@ describe('messageBox 倒计时', () => {
 
     vi.advanceTimersByTime(60_000)
     await flushPromises()
-    expect(send).not.toHaveBeenCalled()
+    expect(closeCalls()).toHaveLength(0)
   })
 
   it('用户提前点第二个按钮 → 中止（退出码 1），并撤销倒计时', async () => {
@@ -99,12 +101,12 @@ describe('messageBox 倒计时', () => {
     await flushPromises()
 
     await wrapper.findAll('button')[1].trigger('click')
-    expect(send).toHaveBeenCalledWith('messagebox:close', 1)
+    expect(closeCalls()).toEqual([['messagebox:close', 1]])
 
     // 计时器已被撤销：再走过原定的倒计时，不应再发一次「继续」
     send.mockClear()
     vi.advanceTimersByTime(10_000)
     await flushPromises()
-    expect(send).not.toHaveBeenCalled()
+    expect(closeCalls()).toHaveLength(0)
   })
 })

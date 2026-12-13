@@ -117,31 +117,26 @@ function buttonLabel(label: string, index: number): string {
 .messagebox {
   width: 100%;
   height: 100%;
-  display: flex;
+  display: block;
   overflow: auto;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB',
     'Microsoft YaHei', sans-serif;
-  background: #f5f5f5;
+  background: #fff;
 }
 
 /*
- * 骨架必须是**纵向**的：图标 + 正文一行，按钮单独一行。
+ * 页面本身就是对话框：内容铺满整窗，不额外套灰底卡片。
  *
- * 原先这里是 `display: flex`（横向）而三个子元素是图标 / 正文 / 按钮——它们被当成
- * 三列排在一行里，正文被挤成窄窄一条，按钮则被 align-items 拉伸成满高的大方块，
- * 还撑出横竖两条滚动条。短消息时只是看着怪，长文案 + 两个按钮时整窗都不可读。
- *
- * 用 `margin: auto` 而不是 `justify-content: center` 居中：内容比窗口高时，
- * 前者仍能滚动到顶部，后者会把溢出部分裁掉。
+ * 骨架必须是**纵向**的：图标 + 正文一行，按钮单独一行，并贴住窗口底部。
+ * 内容不足时留白落在正文与按钮之间；内容超高时由外层滚动，不裁切。
  */
 .messagebox__inner {
-  margin: auto;
-  width: 420px;
+  margin: 0;
+  width: 100%;
+  min-height: 100%;
   box-sizing: border-box;
   padding: 24px 20px 16px;
   background: #fff;
-  border-radius: 6px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15);
   display: flex;
   flex-direction: column;
 }
@@ -227,7 +222,7 @@ function buttonLabel(label: string, index: number): string {
   justify-content: flex-end;
   gap: 8px;
   padding-top: 12px;
-  margin-top: 12px;
+  margin-top: auto;
   border-top: 1px solid #eee;
 }
 
