@@ -222,7 +222,7 @@ describe('ReadNoReplyReminder', () => {
     expect(wrapper!.text()).toContain('当前不期望投递公司正则：外包公司')
   })
 
-  it('rechatContentSource=GEMINI 时展示默认简历摘要与维护入口提示', async () => {
+  it('rechatContentSource=GEMINI 时展示默认简历摘要与编辑简历按钮', async () => {
     configFileContent = makeConfig({
       expectJobTypeRegExpStr: '前端',
       autoReminder: { rechatContentSource: 2 }
@@ -232,9 +232,22 @@ describe('ReadNoReplyReminder', () => {
     const text = wrapper!.text()
     expect(text).toContain('当前简历中填写的期望职位：高级前端')
     expect(text).toContain('当前使用简历：默认简历')
-    expect(text).toContain('简历维护入口已移至左侧「全局设置 → 简历维护」')
-    // 页面不再提供独立的编辑简历按钮
-    expect(findBtn('编辑简历')).toBeFalsy()
+    expect(text).toContain(
+      '多份简历可在左侧「全局设置 → 简历维护」中启用、切换、导入与重命名'
+    )
+    expect(findBtn('编辑简历')).toBeTruthy()
+  })
+
+  it('点击“编辑简历”按钮打开简历维护窗口并刷新简历摘要', async () => {
+    configFileContent = makeConfig({ autoReminder: { rechatContentSource: 2 } })
+    await mountPage()
+    invoke.mockClear()
+    await findBtn('编辑简历')!.trigger('click')
+    await flushPromises()
+    const channels = invoke.mock.calls.map((c) => c[0])
+    expect(channels).toContain('resume-edit')
+    // 窗口关闭后重取摘要
+    expect(channels.filter((c) => c === 'resume-library:enabled-summary')).toHaveLength(1)
   })
 
   it('openContentSource=CONSTANT 时渲染固定文案输入框', async () => {

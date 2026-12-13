@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 import type { ElectronApplication, Page } from '@playwright/test'
 import fs from 'node:fs'
 import path from 'node:path'
-import { createIsolatedRuntimeDir, launchApp, closeApp } from './fixtures/electron-app'
+import { createIsolatedRuntimeDir, launchApp, closeApp, findWindow } from './fixtures/electron-app'
 
 /**
  * 已读不回提醒器配置页 E2E —— 纯本地，不触发 BOSS 站内交互。
@@ -128,15 +128,34 @@ test.describe('已读不回提醒器配置页（非 BOSS）', () => {
     await expect(throttleInput).toHaveValue(/15/)
   })
 
-  test('跟进话术切换到“大语言模型”后出现相关配置区', async () => {
+  test('跟进话术切换到“大语言模型”后出现相关配置区与编辑简历按钮', async () => {
     await launch({ rechatContentSource: 1 })
     // 切到大语言模型生成
     await page.locator('label.el-radio', { hasText: LLM_OPTION }).first().click()
-    // 简历维护入口已移到全局设置：页面只保留提示与简历1摘要，不再有独立编辑按钮
+    await expect(page.getByRole('button', { name: '编辑简历' })).toBeVisible({
+      timeout: 10_000
+    })
     await expect(
-      page.getByText('简历维护入口已移至左侧「全局设置 → 简历维护」')
-    ).toBeVisible({ timeout: 10_000 })
-    await expect(page.getByRole('button', { name: /编辑简历/ })).toHaveCount(0)
+      page.getByText('多份简历可在左侧「全局设置 → 简历维护」中启用、切换、导入与重命名')
+    ).toBeVisible()
+  })
+
+  test('点“编辑简历”打开简历维护窗口', async () => {
+    await launch({ rechatContentSource: 2 })
+    await expect(page.getByRole('button', { name: '编辑简历' })).toBeVisible()
+    await page.screenshot({ path: 'test-results/reminder-resume-edit-entry.png' })
+    await page.getByRole('button', { name: '编辑简历' }).click()
+    const editor = await findWindow(app, async (w) => w.url().includes('resumeEditor'), {
+      message: '等待简历维护窗口出现'
+    })
+    await expect(editor.locator('.resume-editor-page')).toBeVisible({ timeout: 10_000 })
+    // 关闭编辑器窗口，主页面应保持可用（编辑简历的 invoke 在窗口关闭后才 resolve）
+    await app.evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows()
+        .find((w) => w.webContents.getURL().includes('resumeEditor'))
+        ?.close()
+    })
+    await expect(page.getByRole('button', { name: '开始提醒' })).toBeVisible()
   })
 
   test('点“开始提醒”：简历无效时弹出引导编辑简历对话框（校验发生在启动浏览器前）', async () => {
