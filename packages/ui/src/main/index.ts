@@ -12,6 +12,7 @@ import { app } from 'electron'
 import { prepareStandaloneProcess } from './features/standalone-bootstrap'
 import { startWorkerHeartbeat } from './utils/worker-heartbeat'
 import { installUnexpectedQuitGuard } from './utils/unexpected-quit-guard'
+import { isUninstallRequested, runUninstallPreProcess } from './features/uninstall-pre-process'
 
 const isUiDev = process.env.NODE_ENV === 'development'
 const enableLogToFile = process.env.GEEKGEEKRUN_ENABLE_LOG_TO_FILE === String(1)
@@ -48,6 +49,11 @@ startWorkerHeartbeat()
 installUnexpectedQuitGuard(app)
 
 ;(async () => {
+  // 安装器预卸载：必须在任何窗口、单实例锁、守护进程与 --mode 分发之前处理。
+  if (isUninstallRequested(process.argv, isUiDev)) {
+    await runUninstallPreProcess()
+    return
+  }
   switch (runMode) {
     // #region internal use
     case 'geekAutoStartWithBossMain': {

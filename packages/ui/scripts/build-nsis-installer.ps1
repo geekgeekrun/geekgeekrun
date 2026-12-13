@@ -104,13 +104,29 @@ if (-not (Test-Path -LiteralPath $agreementPage)) {
 
 $outName = "geekgeekrun-ui_${appVersion}_x64_setup.exe"
 Step "Packaging $outName"
+# The uninstaller footer needs the build number and commit from build-info.json; merge them into a
+# temporary product config so the checked-in nsis-product.json stays free of per-build values.
+$buildInfoPath = Join-Path $uiRoot 'src\common\build-info.json'
+$buildInfo = Get-Content -LiteralPath $buildInfoPath -Raw -Encoding utf8 | ConvertFrom-Json
+if ($null -eq $buildInfo.buildVersion -or -not $buildInfo.buildHash) {
+    throw "build-info.json is missing buildVersion/buildHash: $buildInfoPath"
+}
+$productConfig = Get-Content -LiteralPath $configPath -Raw -Encoding utf8 | ConvertFrom-Json
+$productConfig | Add-Member -NotePropertyName buildVersion -NotePropertyValue $buildInfo.buildVersion -Force
+$productConfig | Add-Member -NotePropertyName buildHash -NotePropertyValue $buildInfo.buildHash -Force
+$runtimeConfig = Join-Path ([IO.Path]::GetTempPath()) ("geekgeekrun-nsis-" + [guid]::NewGuid().ToString('N') + '.json')
+$productConfig | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $runtimeConfig -Encoding utf8
+
 # CMake looks up CMakePresets.json in the current directory, so the demo build must run from its own
 # checkout rather than from this package.
 Push-Location $DemoRepo
 try {
-    & $demoBuild -Payload $unpacked -ProductConfig $configPath -ProductVersion $appVersion -OutName $outName -NoBaseline -SkipTests -AgreementPage $agreementPage
+    & $demoBuild -Payload $unpacked -ProductConfig $runtimeConfig -ProductVersion $appVersion -OutName $outName -NoBaseline -SkipTests -AgreementPage $agreementPage
     if ($LASTEXITCODE) { throw 'Installer build failed' }
-} finally { Pop-Location }
+} finally {
+    Remove-Item -LiteralPath $runtimeConfig -Force -ErrorAction SilentlyContinue
+    Pop-Location
+}
 
 $artifact = Join-Path $DemoRepo "dist\$outName"
 if (-not (Test-Path -LiteralPath $artifact)) { throw "Installer not found: $artifact" }
