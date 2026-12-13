@@ -48,7 +48,7 @@ describe('OOBE 首次启动标志', () => {
     expect(shouldShowOobe()).toBe(true)
   })
 
-  it('完成标志存在时不再自动展示', () => {
+  it('完成标志存在时不会自动展示', () => {
     markOobeComplete({ acceptedAgreement: false })
     expect(isOobeComplete()).toBe(true)
     expect(shouldShowOobe()).toBe(false)
@@ -61,11 +61,17 @@ describe('OOBE 首次启动标志', () => {
     expect(shouldShowOobe()).toBe(true)
   })
 
-  it('有有效 Cookie 的老用户自动写完成标志并跳过', () => {
+  it('有有效 Cookie 的老用户升级后仍展示一次，不静默写完成标志', () => {
     fs.writeFileSync(cookiePath, JSON.stringify(VALID_COOKIE))
     expect(hasValidBossCookie()).toBe(true)
+    expect(shouldShowOobe()).toBe(true)
+    expect(isOobeComplete()).toBe(false)
+  })
+
+  it('老用户完成或跳过后不会自动展示', () => {
+    fs.writeFileSync(cookiePath, JSON.stringify(VALID_COOKIE))
+    markOobeComplete({ acceptedAgreement: true })
     expect(shouldShowOobe()).toBe(false)
-    expect(isOobeComplete()).toBe(true)
   })
 
   it('Cookie 格式无效时不视为老用户', () => {

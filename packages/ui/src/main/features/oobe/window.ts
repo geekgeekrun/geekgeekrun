@@ -9,6 +9,10 @@ let activePromise: Promise<OobeWindowResult> | null = null
 
 const COMPLETE_CHANNEL = 'oobe:window-complete'
 const CLOSE_CHANNEL = 'oobe:window-close'
+/** 渲染层把「欢迎页需要关闭确认」的开关同步给主进程。 */
+const SET_CLOSE_GUARD_CHANNEL = 'oobe:set-close-guard'
+/** 用户点系统关闭按钮时，主进程请渲染层弹确认框。 */
+const CLOSE_REQUESTED_CHANNEL = 'oobe:close-requested'
 /** 向导完成并关闭后通知 parent 窗口刷新配置。 */
 const COMPLETED_CHANNEL = 'oobe:completed'
 
@@ -65,23 +69,41 @@ export function openOobeWindow({
 
   activeWindow = win
   let completed = false
+  /** 欢迎页需要确认；离开欢迎页后由渲染层关闭该开关。 */
+  let closeGuard = false
+  /** 向导完成、跳过或渲染层主动关闭时放行，不触发确认。 */
+  let allowClose = false
 
   const onComplete = (event: Electron.IpcMainEvent) => {
     if (event.sender !== win.webContents) return
     completed = true
+    allowClose = true
     win.close()
   }
   ipcMain.on(COMPLETE_CHANNEL, onComplete)
   const onClose = (event: Electron.IpcMainEvent) => {
     if (event.sender !== win.webContents) return
+    allowClose = true
     win.close()
   }
   ipcMain.on(CLOSE_CHANNEL, onClose)
+  const onSetCloseGuard = (event: Electron.IpcMainEvent, active: unknown) => {
+    if (event.sender !== win.webContents) return
+    closeGuard = active === true
+  }
+  ipcMain.on(SET_CLOSE_GUARD_CHANNEL, onSetCloseGuard)
+
+  win.on('close', (event) => {
+    if (allowClose || !closeGuard) return
+    event.preventDefault()
+    win.webContents.send(CLOSE_REQUESTED_CHANNEL)
+  })
 
   activePromise = new Promise<OobeWindowResult>((resolve) => {
     win.once('closed', () => {
       ipcMain.off(COMPLETE_CHANNEL, onComplete)
       ipcMain.off(CLOSE_CHANNEL, onClose)
+      ipcMain.off(SET_CLOSE_GUARD_CHANNEL, onSetCloseGuard)
       unblockParent?.()
       if (completed && parent && !parent.isDestroyed() && !parent.webContents.isDestroyed()) {
         parent.webContents.send(COMPLETED_CHANNEL)

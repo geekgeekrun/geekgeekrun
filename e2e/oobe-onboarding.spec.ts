@@ -25,8 +25,8 @@ import {
  *
  * 浏览器与 Cookie 都用种子数据：浏览器记录指向 Playwright 自带 Chromium（不需真实检测/登录），
  * Cookie 满足 checkCookieListFormat（登录步骤直接显示已登录）。要验证协议勾选，必须删除
- * 首启协议标志；要验证首启向导，必须删除 fixture 默认写入的 OOBE 完成标志，并用
- * `GEEKGEEKRUN_FORCE_OOBE=1` 绕过「有 Cookie 即老用户」的迁移。
+ * 首启协议标志；要验证首启向导，只需删除 fixture 默认写入的 OOBE 完成标志——老用户
+ * 升级后也会被引导一次，没有「有 Cookie 即静默跳过」的迁移。
  */
 const chromePath = resolveTestChromiumPath()
 
@@ -75,7 +75,8 @@ let oobe: Page
 async function launchOobeWindow(options: OobeSetupOptions = {}): Promise<void> {
   runtimeDir = createIsolatedRuntimeDir()
   const storageDir = path.join(runtimeDir, 'storage')
-  // 首启向导：删掉完成标志，按需保留/删除协议标志；用强制开关避免被「有 Cookie 即老用户」迁移跳过。
+  // 首启向导：删掉完成标志，按需保留/删除协议标志。老用户升级后同样会展示，
+  // 不需要强制开关。
   fs.rmSync(path.join(storageDir, 'ui-oobe-complete-flag'), { force: true })
   if (options.agreementAccepted) {
     fs.writeFileSync(path.join(storageDir, 'ui-first-launch-notice-flag'), 'e2e')
@@ -104,7 +105,7 @@ async function launchOobeWindow(options: OobeSetupOptions = {}): Promise<void> {
     )
   }
 
-  app = await launchApp(runtimeDir, { GEEKGEEKRUN_FORCE_OOBE: '1' })
+  app = await launchApp(runtimeDir)
   mainWindow = await app.firstWindow()
   await mainWindow.waitForLoadState('domcontentloaded')
   oobe = await findWindow(app, async (window) => window.url().includes('#/oobe'), {
@@ -150,13 +151,40 @@ async function launchOobeWindow(options: OobeSetupOptions = {}): Promise<void> {
   })
 }
 
-/** 通过主进程关闭向导窗口；用户直接关窗（不点完成）时 completed=false。 */
+/**
+ * 通过主进程关闭向导窗口；用户直接关窗（不点完成）时 completed=false。
+ * 仅用于非欢迎页；欢迎页会弹出关闭确认，改用 closeOobeWindowWithConfirm。
+ */
 async function closeOobeWindow(target: Page): Promise<void> {
   await app.evaluate(({ BrowserWindow }) => {
     for (const win of BrowserWindow.getAllWindows()) {
       if (win.webContents.getURL().includes('#/oobe')) win.close()
     }
   })
+  await expect.poll(() => target.isClosed(), { timeout: 10_000 }).toBe(true)
+}
+
+/** 欢迎页关闭确认框：校验文案与 primary 确认按钮后点击确认。 */
+async function confirmOobeClose(page: Page): Promise<void> {
+  const dialog = page.locator('.el-message-box')
+  await expect(dialog).toBeVisible()
+  await expect(dialog).toContainText('你确认要关闭此向导吗？')
+  await expect(dialog).toContainText(
+    '关闭此向导将会到主界面，之后你可以通过主界面左侧导航“配置向导”重新打开本向导。'
+  )
+  const confirm = dialog.getByRole('button', { name: '确认', exact: true })
+  await expect(confirm).toHaveClass(/el-button--primary/)
+  await confirm.click()
+}
+
+/** 欢迎页走系统关闭按钮：先触发确认框，再点确认并等待窗口关闭。 */
+async function closeOobeWindowWithConfirm(target: Page): Promise<void> {
+  await app.evaluate(({ BrowserWindow }) => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (win.webContents.getURL().includes('#/oobe')) win.close()
+    }
+  })
+  await confirmOobeClose(target)
   await expect.poll(() => target.isClosed(), { timeout: 10_000 }).toBe(true)
 }
 
@@ -210,8 +238,10 @@ test.describe('OOBE 配置向导（非 BOSS 站内）', () => {
         jobSourceList: [{ type: 'search', enabled: true }]
       }
     })
-    // 欢迎页不再承诺“下次启动回到这里继续”
+    // 欢迎页不出现“中途退出 / 下次启动继续”文案
     await expect(oobe.getByText('中途退出', { exact: false })).toHaveCount(0)
+    // 新用户在欢迎页也能跳过；未同意协议时关闭向导后会补一次协议窗口
+    await expect(oobe.getByTestId('oobe-skip-onboarding')).toBeVisible()
 
     // 点击父窗口内容区：点击被遮罩接住，焦点回到向导，而不是穿透到后方窗口
     await mainWindow.getByTestId('modal-parent-blocker').click()
@@ -353,7 +383,7 @@ test.describe('OOBE 配置向导（非 BOSS 站内）', () => {
     await salaryInput.fill('20')
     await salaryInput.blur()
     await expect(oobe.getByTestId('oobe-salary-monthly-yuan')).toHaveText('即 20,000 元')
-    // 计薪方式列表下方不再展示汇总文案
+    // 计薪方式列表下方不展示汇总文案
     await expect(oobe.locator('.oobe-salary__summary')).toHaveCount(0)
     await oobe.screenshot({
       path: path.join('test-results', 'oobe', '04-filters-salary.png')
@@ -540,7 +570,7 @@ test.describe('OOBE 配置向导（非 BOSS 站内）', () => {
       timeout: 20_000
     })
     await expect(mainWindow.getByTestId('modal-parent-blocker')).toBeVisible({ timeout: 15_000 })
-    await closeOobeWindow(reopened)
+    await closeOobeWindowWithConfirm(reopened)
     await expect(mainWindow.getByTestId('modal-parent-blocker')).toHaveCount(0)
   })
 
@@ -835,6 +865,7 @@ test.describe('OOBE 配置向导（非 BOSS 站内）', () => {
 
   test('未登录时可以跳过登录步骤，稍后再登录', async () => {
     await launchOobeWindow({ agreementAccepted: true, withBossCookies: false })
+    await expect(oobe.getByTestId('oobe-skip-onboarding')).toBeVisible()
     const next = oobe.getByTestId('oobe-next')
 
     await next.click()
@@ -842,7 +873,7 @@ test.describe('OOBE 配置向导（非 BOSS 站内）', () => {
     await next.click()
     await expect(oobe.getByRole('heading', { name: '登录 BOSS 直聘' })).toBeVisible()
 
-    // 未登录不再阻止前进：底栏没有强制登录提示，按钮直接允许跳过
+    // 未登录时仍可前进：底栏没有强制登录提示，按钮直接允许跳过
     await expect(oobe.getByText('完成登录后才能继续')).toHaveCount(0)
     await expect(next).toBeEnabled()
     await expect(next).toHaveText('跳过，稍后登录')
@@ -1126,8 +1157,8 @@ test.describe('OOBE 配置向导（非 BOSS 站内）', () => {
     ).toBeVisible()
     const promptTextarea = oobe.locator('.oobe-review__prompt textarea')
     await expect(promptTextarea).toHaveValue(/测试 Prompt|只要前端岗位/)
-    // AI 模式只展示匹配方式与 Prompt；筛选条件、不合适处理、AI 复核都不展示，
-    // 也不再展示大模型是否已配置。
+    // AI 模式只展示匹配方式与 Prompt；筛选条件、不合适处理、AI 复核与大模型
+    // 配置状态都不展示。
     await expect(oobe.locator('.oobe-review__card-title')).toHaveText([
       '匹配方式',
       'AI 筛选 Prompt'
@@ -1346,6 +1377,106 @@ test.describe('OOBE 配置向导（非 BOSS 站内）', () => {
 
     await closeOobeWindow(oobe)
     await mainWindow.waitForURL(/#\/main-layout/, { timeout: 30_000 })
+  })
+
+  test('欢迎页点系统关闭按钮先确认，取消后保留向导', async () => {
+    await launchOobeWindow({ agreementAccepted: true })
+    const requestSystemClose = async () => {
+      await app.evaluate(({ BrowserWindow }) => {
+        for (const win of BrowserWindow.getAllWindows()) {
+          if (win.webContents.getURL().includes('#/oobe')) win.close()
+        }
+      })
+    }
+
+    const dialog = oobe.locator('.el-message-box')
+    await requestSystemClose()
+    await expect(dialog).toBeVisible()
+    await expect(dialog).toContainText('你确认要关闭此向导吗？')
+    await expect(dialog).toContainText(
+      '关闭此向导将会到主界面，之后你可以通过主界面左侧导航“配置向导”重新打开本向导。'
+    )
+    await expect(dialog.getByRole('button', { name: '确认', exact: true })).toHaveClass(
+      /el-button--primary/
+    )
+    // 等 MessageBox 淡入结束再截图，避免截到半透明的过渡帧
+    await oobe.waitForTimeout(400)
+    await oobe.screenshot({
+      path: path.join('test-results', 'oobe', '13-close-confirm.png')
+    })
+    await dialog.getByRole('button', { name: '取消', exact: true }).click()
+    await expect(dialog).not.toBeVisible()
+    expect(oobe.isClosed()).toBe(false)
+
+    await requestSystemClose()
+    await confirmOobeClose(oobe)
+    await expect.poll(() => oobe.isClosed(), { timeout: 10_000 }).toBe(true)
+    await mainWindow.waitForURL(/#\/main-layout/, { timeout: 30_000 })
+    await expect
+      .poll(() => fs.existsSync(path.join(runtimeDir, 'storage', 'ui-oobe-complete-flag')))
+      .toBe(true)
+  })
+
+  test('新用户跳过向导后仍需同意协议', async () => {
+    await launchOobeWindow({ withBossCookies: false })
+    await expect(oobe.getByTestId('oobe-skip-onboarding')).toBeVisible()
+
+    await oobe.getByTestId('oobe-skip-onboarding').click()
+    await confirmOobeClose(oobe)
+    await expect.poll(() => oobe.isClosed(), { timeout: 10_000 }).toBe(true)
+    await expect
+      .poll(() => fs.existsSync(path.join(runtimeDir, 'storage', 'ui-oobe-complete-flag')))
+      .toBe(true)
+
+    // 协议没有在向导中同意过：向导关闭后补弹首启协议窗口。
+    const notice = await findWindow(
+      app,
+      async (window) =>
+        (await window.getByRole('button', { name: /决定继续使用本程序/ }).count()) > 0,
+      { message: '等待跳过向导后的首启协议窗口' }
+    )
+    await acceptAllAgreementTerms(notice)
+    const noticeClosed = notice.waitForEvent('close', { timeout: 15_000 })
+    await notice.getByRole('button', { name: /决定继续使用本程序/ }).click()
+    await noticeClosed
+
+    await mainWindow.waitForURL(/#\/main-layout/, { timeout: 30_000 })
+    await expect
+      .poll(() => fs.existsSync(path.join(runtimeDir, 'storage', 'ui-first-launch-notice-flag')))
+      .toBe(true)
+  })
+
+  test('老用户升级后仍展示一次向导，可暂不配置直接进入主面板', async () => {
+    await launchOobeWindow({
+      agreementAccepted: true,
+      bossConfig: { configVersion: 1, expectCityList: ['北京'] }
+    })
+
+    // 老用户有有效 Cookie 与协议标志：向导仍展示，跳过入口对所有用户可见。
+    const bossConfigPath = path.join(runtimeDir, 'config', 'boss.json')
+    const bossConfigBeforeSkip = fs.readFileSync(bossConfigPath, 'utf-8')
+    const skip = oobe.getByTestId('oobe-skip-onboarding')
+    await expect(skip).toBeVisible()
+    await expect(skip).toHaveText('暂不配置，直接进入主界面')
+    await expect(skip).toBeEnabled()
+
+    // 跳过按钮位于主按钮左侧
+    const next = oobe.getByTestId('oobe-next')
+    const skipBox = await skip.boundingBox()
+    const nextBox = await next.boundingBox()
+    expect(skipBox).not.toBeNull()
+    expect(nextBox).not.toBeNull()
+    expect(skipBox!.x + skipBox!.width).toBeLessThanOrEqual(nextBox!.x)
+
+    await skip.click()
+    await confirmOobeClose(oobe)
+    await mainWindow.waitForURL(/#\/main-layout/, { timeout: 30_000 })
+
+    // 跳过会写完成标志，下次启动不会自动展示；没有经过任何步骤，配置文件保持原样。
+    await expect
+      .poll(() => fs.existsSync(path.join(runtimeDir, 'storage', 'ui-oobe-complete-flag')))
+      .toBe(true)
+    expect(fs.readFileSync(bossConfigPath, 'utf-8')).toBe(bossConfigBeforeSkip)
   })
 
   test('已同意协议时跳过协议步骤，关闭向导后进入主面板', async () => {

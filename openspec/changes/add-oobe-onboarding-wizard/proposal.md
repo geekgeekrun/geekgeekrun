@@ -9,7 +9,7 @@
 - 新增 `#/oobe` 配置向导页，以**带标题栏的独立 BrowserWindow**（主窗口为 parent；Windows/Linux 原生 modal，macOS 非 modal 子窗口 + 父窗口不可聚焦与点击遮罩）呈现，内容区铺满窗口、不留四周空白；点击父窗口时焦点回到向导，不会穿透到后方窗口。按 12 步组织：欢迎 → 用户协议 → 选择浏览器 → 登录 BOSS 直聘 → 大模型使用意愿 →（条件性）配置大模型 → 求职期望（工作地/经验、薪资、职位类型）→ 不合适处理 → 匹配方式 → 确认配置（含 AI 复核）→ 搜索条件（可选配置）→ 完成。
 - 首次启动门槛从「协议弹窗 + 浏览器弹窗」改为优先打开向导窗口：
   - 新用户（无完成标志、无有效 BOSS 登录凭据）打开向导窗口，主窗口等其关闭后才进入主面板；
-  - 已有有效登录凭据的老用户自动写完成标志并直接进入主面板，不被强制重走向导；
+  - 从旧版本升级、尚无完成标志的老用户也展示一次向导，不再因「已有有效登录凭据」而静默跳过；所有用户在欢迎页都能点「暂不配置，直接进入主界面」，点击该按钮或系统关闭按钮都会先弹出「你确认要关闭此向导吗？」确认框；确认后只写完成标志、不改任何配置；老用户（协议已同意）直接进入主面板，新用户（尚未同意协议）在向导关闭后补弹一次首启协议窗口；
 - 用户协议仍只使用 `@geekgeekrun/landing-page` 的唯一正文源：向导内以 iframe 加载 `page.html#/term-of-use`，通过既有 `postMessage` 契约校验勾选；同意后写入首启协议标志，不同意则退出应用。已同意过协议（安装器或上次向导写入）时整步跳过，不重复展示。
 - 浏览器步骤复用现有浏览器解析与下载能力，支持「自动检测 / 换一个浏览器 / 手动查找 / 直接下载 / 跳过」；不展示 Chrome/Edge 品牌图标；「重新检测」优先复用已保存且仍有效的浏览器记录，不会把当前可用浏览器判成未找到。登录步骤复用 Cookie 助手并新增自动拉起登录页、登录成功自动保存的可选模式；未登录时允许「跳过，稍后登录」继续配置，不再强制阻塞。
 - 大模型步骤复用现有 `llm.json` 字段（Base URL、model、深度思考强度、解读最大输出 token、API Secret），保存前可「测试」；不使用大模型时跳过第 6 步。已配置 0/1 份时直接回填内联表单，点「保存并继续」立即写盘；多份配置时先让用户选择「使用配置大模型窗口」或「重置所有配置后重填」，也可跳过保留现有配置；配置窗口点「确定」后进入下一步，点「取消」或直接关窗停留在选择页，重置保存会整体覆盖 `llm.json`。
@@ -31,15 +31,15 @@
 
 ### Modified Capabilities
 
-- `desktop-app`: 首次启动协议门槛由「协议弹窗 + 浏览器弹窗」改为优先打开独立的 OOBE 模态窗口；首启标志与新的 OOBE 开始/完成标志共同决定启动行为，老用户迁移逻辑；引导页内嵌协议 iframe 并沿用同一消息契约；`BootstrapSplash` 在 `pre-enter-setting-ui` 返回后统一进入 `/main-layout`。
+- `desktop-app`: 首次启动协议门槛由「协议弹窗 + 浏览器弹窗」改为优先打开独立的 OOBE 模态窗口；是否展示只看 OOBE 完成标志，老用户升级后也展示一次并可跳过，不再静默迁移；引导页内嵌协议 iframe 并沿用同一消息契约；`BootstrapSplash` 在 `pre-enter-setting-ui` 返回后统一进入 `/main-layout`。
 - `configuration`: 配置页「筛选条件遍历方式」下拉把「使用固定组合条件进行遍历」放在第一项，模板 `combineRecommendJobFilterType` 默认改为固定组合（2）；枚举数值含义不变，旧配置回显与字段缺失兜底行为不变。
 - `llm-integration`: 大模型配置窗口每个模型条目新增「测试连接」按钮，与向导共用连接测试实现；测试不写盘、不关窗。
 
 ## Impact
 
-- 主进程：新增 `features/oobe/state.ts`（标志与老用户迁移）、`features/oobe/window.ts`（独立模态窗口与完成 Promise）、`features/oobe/ipc.ts`（初始化状态、浏览器、登录、LLM、整体覆盖保存、完成/退出/重新打开）；`flow/OPEN_SETTING_WINDOW/ipc/index.ts` 的 `pre-enter-setting-ui` 打开并等待向导窗口；Cookie 助手窗口选项新增 `autoLaunch` / `autoSaveOnCookieCollected`。
+- 主进程：新增 `features/oobe/state.ts`（完成标志与首启判定，老用户升级同样展示一次）、`features/oobe/window.ts`（独立模态窗口与完成 Promise）、`features/oobe/ipc.ts`（初始化状态、浏览器、登录、LLM、整体覆盖保存、完成/退出/重新打开）；`flow/OPEN_SETTING_WINDOW/ipc/index.ts` 的 `pre-enter-setting-ui` 打开并等待向导窗口；Cookie 助手窗口选项新增 `autoLaunch` / `autoSaveOnCookieCollected`。
 - 预加载：`window.api.oobe` 新增 `saveCompleteConfig` / `openWizard` / `finishWizard` / `closeWizard`；类型声明同步。
 - 渲染层：新增 `page/Oobe/**`（壳层、11 个步骤、筛选子步骤、组件与样式）、`#/oobe` 路由（仅供向导窗口）、左侧导航入口；`BootstrapSplash` 移除 `/oobe` 路由分支；从 `LlmConfig` 提取可复用的模型预设常量；职位来源列表的表单↔配置转换从主配置页抽到 `JobSourceDragOrderer/job-source-model` 供两处共用。
-- 配置/存储：读取 `llm.json` / `storage/boss-cookies.json` / `last-used-browser-record`；筛选条件不从 `boss.json` 预填，完成时整体覆盖 `boss.json`；`default-config-file/boss.json` 的 `combineRecommendJobFilterType` 默认改为 2。新增 `storage/ui-oobe-complete-flag`；不记录「进行中」状态，中途退出不续跑。
+- 配置/存储：读取 `llm.json` / `storage/boss-cookies.json` / `last-used-browser-record`；筛选条件不从 `boss.json` 预填，完成时整体覆盖 `boss.json`；`default-config-file/boss.json` 的 `combineRecommendJobFilterType` 默认改为 2。新增 `storage/ui-oobe-complete-flag`；完成或欢迎页「暂不配置」都会写该标志，跳过不修改任何配置。不记录「进行中」状态，中途退出不续跑。
 - 测试：新增 OOBE 纯逻辑单测（屏幕跳过、默认值、完整覆盖构造）与 E2E（独立窗口、协议校验与跳过、步骤跳转、整体覆盖保存、重新检测浏览器）；更新 `BootstrapSplash` 单测、E2E fixture（默认预置完成标志）与 Cookie 助手 IPC 测试。
 - 不改变 worker、守护进程 HTTP/WS 契约、自动开聊运行时判定与现有配置字段语义。

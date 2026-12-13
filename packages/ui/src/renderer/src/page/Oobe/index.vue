@@ -129,6 +129,16 @@
               上一步
             </el-button>
             <el-button
+              v-if="showSkipOnboarding"
+              class="oobe-btn oobe-btn--soft"
+              :disabled="busy || skipping"
+              :loading="skipping"
+              data-testid="oobe-skip-onboarding"
+              @click="requestCloseWizard"
+            >
+              暂不配置，直接进入主界面
+            </el-button>
+            <el-button
               v-if="isLlmChoiceScreen"
               class="oobe-btn oobe-btn--soft"
               :disabled="busy"
@@ -140,7 +150,7 @@
             <el-button
               v-if="!isLlmChoiceScreen"
               class="oobe-btn oobe-btn--primary"
-              :disabled="!canGoNext"
+              :disabled="!canGoNext || skipping"
               :loading="busy || stepBusy"
               data-testid="oobe-next"
               @click="next"
@@ -156,8 +166,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch, type Component } from 'vue'
-import { ElIcon, ElMessage } from 'element-plus'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue'
+import { ElIcon, ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowLeft, ArrowRight, Check, InfoFilled, Loading } from '@element-plus/icons-vue'
 import iconUrl from '@renderer/../../../resources/icon.png'
 import {
@@ -214,6 +224,10 @@ const state = computed(() => store.state)
 const loadError = ref('')
 const currentScreenKey = ref<OobeScreenKey>('welcome')
 const busy = ref(false)
+/** 从欢迎页跳过向导；期间锁住「开始配置」，避免重复提交。 */
+const skipping = ref(false)
+/** 关闭确认框正在展示，避免系统关闭事件重复弹框。 */
+const closeConfirming = ref(false)
 /** 当前步骤内部的异步忙碌（如确认页生成 AI Prompt）；期间禁用下一步 */
 const stepBusy = ref(false)
 const bodyEl = ref<HTMLElement | null>(null)
@@ -248,6 +262,12 @@ const currentComponent = computed(() => componentMap[currentScreenKey.value])
 const showPrev = computed(
   () => currentScreenKey.value !== 'welcome' && currentScreenKey.value !== 'agreement'
 )
+
+/**
+ * 欢迎页对所有用户提供跳过入口。老用户跳过直接进入主面板；新用户还没同意
+ * 协议时，主进程在向导关闭后会补一次首启协议窗口。
+ */
+const showSkipOnboarding = computed(() => currentScreenKey.value === 'welcome')
 
 /** 多模型选择页：提供「跳过」，且不展示无意义的禁用「下一步」。 */
 const isLlmChoiceScreen = computed(
@@ -395,6 +415,53 @@ function finishWizard(): void {
   window.api.oobe.finishWizard()
 }
 
+/**
+ * 跳过向导：只写完成标志，不改动任何配置，然后正常关闭窗口。
+ * 老用户（协议已同意）由 `pre-enter-setting-ui` 直接放行；新用户仍会
+ * 收到一次首启协议窗口。不发送 `oobe:completed`，避免误提示「配置已更新」。
+ */
+async function skipOnboarding(): Promise<void> {
+  if (busy.value || skipping.value) return
+  skipping.value = true
+  try {
+    await window.api.oobe.complete()
+    closeWizard()
+  } catch (err) {
+    skipping.value = false
+    ElMessage.error({
+      message: `暂时无法跳过向导：${err instanceof Error ? err.message : String(err)}`,
+      grouping: true
+    })
+  }
+}
+
+/**
+ * 欢迎页关闭向导前统一确认：点「暂不配置」与系统关闭按钮走同一个确认框。
+ * 确认后写完成标志并关闭窗口；取消则留在欢迎页。
+ */
+async function requestCloseWizard(): Promise<void> {
+  if (busy.value || skipping.value || closeConfirming.value) return
+  closeConfirming.value = true
+  try {
+    await ElMessageBox.confirm(
+      '关闭此向导将会到主界面，之后你可以通过主界面左侧导航“配置向导”重新打开本向导。',
+      '你确认要关闭此向导吗？',
+      {
+        confirmButtonText: '确认',
+        cancelButtonText: '取消',
+        showClose: false,
+        closeOnClickModal: false,
+        closeOnPressEscape: false
+      }
+    )
+  } catch {
+    closeConfirming.value = false
+    return
+  }
+  closeConfirming.value = false
+  await skipOnboarding()
+}
+
 function closeWizard(): void {
   window.api.oobe.closeWizard()
 }
@@ -526,6 +593,20 @@ watch(
 // 从左侧导航再次进入时，Pinia 里可能还留着上一次的草稿；在首次渲染前清掉。
 store.reset()
 currentScreenKey.value = 'welcome'
+
+// 系统关闭按钮在欢迎页要确认；离开欢迎页后由主进程直接放行。
+watch(
+  currentScreenKey,
+  (key) => {
+    window.api.oobe.setCloseGuard(key === 'welcome')
+  },
+  { immediate: true }
+)
+
+const unsubscribeCloseRequested = window.api.oobe.onCloseRequested(() => {
+  void requestCloseWizard()
+})
+onBeforeUnmount(unsubscribeCloseRequested)
 
 onMounted(() => {
   void loadInitial()

@@ -120,6 +120,8 @@ declare global {
         onCompleted: (listener: () => void) => () => void
         finishWizard: () => void
         closeWizard: () => void
+        setCloseGuard: (active: boolean) => void
+        onCloseRequested: (listener: () => void) => () => void
       }
       /** 向导窗口页：取参数、回传结果 */
       promptWizard: {

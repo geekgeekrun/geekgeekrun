@@ -13,9 +13,9 @@ import {
 /**
  * OOBE（首次配置向导）的完成标志。
  *
- * 向导不再记录「开始/进行中」状态：中途关窗后下次启动不会续跑到原步骤，
- * 也不会因为中途登录过 BOSS 就被特殊保留。是否自动展示只看「是否完成」
- * 与「是否已有有效 BOSS 登录凭据」。
+ * 向导只记录完成标志，不记录「开始/进行中」状态：中途关窗后下次启动从
+ * 欢迎页重新开始，不会续跑到原步骤。是否自动展示只看完成标志——包括从旧
+ * 版本升级、还没有完成标志的老用户；用户可在欢迎页选择「暂不配置，直接进入主界面」。
  *
  * 路径与 first-launch-notice-window 同源（同一个运行时目录），测试经
  * GEEKGEEKRUN_HOME 隔离。
@@ -37,7 +37,7 @@ export function isOobeComplete(): boolean {
  * 向导完成时调用。
  *
  * `acceptedAgreement` 只在用户确实在向导里同意过协议（或协议标志本来就在）时为 true；
- * 「老用户迁移」路径传 false，绝不能因为迁移而替用户写协议同意标志。
+ * 完成与跳过都按当前协议标志传入，绝不能替没同意过的用户写协议同意标志。
  */
 export function markOobeComplete({ acceptedAgreement = false } = {}): void {
   if (acceptedAgreement && !isFirstLaunchNoticeApproveFlagExist()) {
@@ -67,19 +67,14 @@ export function hasValidBossCookie(): boolean {
 /**
  * 自动入口是否应展示配置向导。
  *
- * 判定顺序（从强到弱）：
- *  1. 已完成 → 不展示；
- *  2. 有有效 Cookie → 老用户，静默写完成标志并跳过；
- *  3. 其余 → 展示。
+ * 只按完成标志判定：没有完成标志（包括从旧版本升级的老用户）就展示一次，
+ * 有完成标志就不自动展示。有效 Cookie 不是静默跳过的依据——老用户升级后
+ * 同样会看到一次向导；用户可在欢迎页点「暂不配置，直接进入主界面」跳过
+ * （该动作会写完成标志），之后不会反复被打断。
  *
  * `GEEKGEEKRUN_FORCE_OOBE=1` 只供 E2E / 本地调试强制打开向导；生产入口不设置。
  */
 export function shouldShowOobe(): boolean {
   if (process.env.GEEKGEEKRUN_FORCE_OOBE === '1') return true
-  if (isOobeComplete()) return false
-  if (hasValidBossCookie()) {
-    markOobeComplete({ acceptedAgreement: false })
-    return false
-  }
-  return true
+  return !isOobeComplete()
 }
