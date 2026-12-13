@@ -129,6 +129,19 @@ describe('runCommon —— 新任务编排', () => {
     expect(ensureDaemonReady).toHaveBeenCalledTimes(1)
   })
 
+  it('创建运行记录无响应时超时报错，不把界面永远挂在启动子进程', async () => {
+    vi.useFakeTimers()
+    try {
+      createRunRecord.mockReturnValue(new Promise(() => {}))
+      const promise = runCommon({ mode: 'auto-chat' })
+      const assertion = expect(promise).rejects.toThrow('创建运行记录超时')
+      await vi.advanceTimersByTimeAsync(10_000)
+      await assertion
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('beforeStart 在 start-worker 之前执行', async () => {
     process.env.NODE_ENV = 'production'
     const order: string[] = []

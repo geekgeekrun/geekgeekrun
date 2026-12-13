@@ -364,6 +364,44 @@ describe('请求与重试', () => {
     expect(request).toHaveBeenCalledTimes(3)
   })
 
+  it('输出被 max_tokens 截断（finish_reason=length）时报错并给出排查指引', async () => {
+    const request = vi.fn().mockResolvedValue({
+      choices: [{ message: { content: '{"match":[{"index":0' }, finish_reason: 'length' }]
+    })
+    await expect(
+      requestLlmJsonWithRetry({
+        llmConfig: validConfig,
+        messages: [],
+        request,
+        logger: { error: () => {} },
+        retryDelayMs: 0
+      })
+    ).rejects.toMatchObject({
+      name: 'LlmJobFilterError',
+      message: expect.stringContaining('模型输出被截断（达到最大 token 上限）')
+    })
+    expect(request).toHaveBeenCalledTimes(3)
+  })
+
+  it('返回合法 JSON 但缺少分类数组时报错，并提示减少每次分析职位数', async () => {
+    // 截断后解析器只抠出第一条完整记录对象（详情阶段形状）
+    const request = vi.fn().mockResolvedValue(
+      completionOf({ index: 0, score: 88, explain: 'x', reason: 'y' })
+    )
+    const message = String(
+      await classifyJobListWithLlm({
+        llmConfig: validConfig,
+        prompt: 'p',
+        jobs: [{ brandName: 'A' }],
+        request,
+        logger: { error: () => {} },
+        retryDelayMs: 0
+      }).catch((err) => err.message)
+    )
+    expect(message).toContain('缺少 match/mismatch/unknown 数组')
+    expect(message).toContain('每次分析职位数')
+  })
+
   it('分类函数返回规范化结果，使用注入的 request', async () => {
     const listRequest = vi.fn().mockResolvedValue(
       completionOf({

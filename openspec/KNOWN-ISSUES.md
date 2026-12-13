@@ -65,6 +65,8 @@
 | KI-46 | 🟠 中高 | AI 筛选只看职位类型/名称匹配：描述实际指向另一职业方向（游戏客户端标成前端）仍被开聊 | FIXED（2026-11-22） | `fix-ai-filter-experience-and-direction` |
 | KI-47 | 🟠 中高 | AI 模式下 mock 预览页仍用 `boss.json` 的结构化条件给城市/薪资/经验等字段上色：Prompt 含杭州但 `expectCityList` 不含时被误标红，与「AI 通过」矛盾 | FIXED（2026-11-22） | `fix-ai-preview-field-highlight` |
 | KI-48 | 🟡 低 | MCP 读不到任务结束后的退出原因：`worker-exited` 只经 WS 广播且随即从 daemon 内存删除，`get_task_status` 在任务退出后返回 404 | FIXED（2026-11-22） | `harden-mcp-boundary-and-exit-visibility` |
+| KI-49 | 🟠 中高 | BOSS 线上「已向BOSS发送消息」弹窗类名与 mock 不同，开聊后弹窗不关闭，下一轮点击被遮罩拦住 | FIXED（2026-12-13） | 见正文 |
+| KI-50 | 🟠 中高 | 运行浮层可无限停在「启动子进程」：worker 与守护进程握手单次失败不重试，启动链路的 HTTP 请求也无超时 | FIXED（2026-12-13） | 见正文 |
 
 > KI-6 ~ KI-8 由 `add-testing-infrastructure` 变更编写单测时发现，当时**用测试锁定现状**（断言当前行为，未改产品源码）。KI-5 亦在该变更中被单测复现确认。
 > 2026-09-27 修复这几条时，那些「锁定现状」的断言已一并改为断言修复后的行为——否则它们会把缺陷永久钉住。
@@ -1002,3 +1004,35 @@
 - **验证**：`session.test.ts` 覆盖缓存 TTL/上限/覆盖与 WS 事件；`tools-exit-cache.test.ts`
   覆盖 404 回退、运行中优先、无缓存报错、start 清理；`entrypoint.e2e.test.ts` 用 150ms
   短命任务真实验证「退出后能读到 `NORMAL`」；定向测试 48 例通过。
+
+### KI-49 · BOSS 线上开聊成功弹窗不关闭 🟠 · ✅ FIXED（2026-12-13）
+
+- **位置**：`packages/geek-auto-start-chat-with-boss/index.mjs` 的开聊成功处理。
+- **现象**：点击「立即沟通」后 BOSS 弹出「已向BOSS发送消息」遮罩，自动化流程停在这里；
+  手动点右上角关闭或「留在此页」后才继续。
+- **根因**：代码只等待 `.greet-boss-dialog .greet-boss-footer .cancel-btn`（mock 站点类名），
+  线上 BOSS 实际是 `.zp-start-chat-greet-dialog` + `.zp-start-chat-greet-close` /
+  `.zp-start-chat-greet-btn`，选择器一直等不到，弹窗便留在页面上。
+- **修复**：新增 `chat-greet-dialog.mjs`，同时兼容 mock 与线上两套类名；开聊成功后等待
+  关闭按钮（最长 5s）并点击，残留弹窗在下一轮点击开聊前也会先清理。
+- **验证**：`chat-greet-dialog.test.mjs` 断言选择器覆盖线上/ mock 两套类名、优先线上
+  按钮并回退 mock；mock 站点弹窗同时带线上类名，`mock-auto-chat.spec.ts` 的「默认配置向
+  月薪 K 职位发起开聊」走线上「留在此页」分支并通过。
+
+### KI-50 · 运行浮层无限停在「启动子进程」 🟠 · ✅ FIXED（2026-12-13）
+
+- **位置**：`packages/ui/src/main/flow/GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN/index.ts`、
+  `READ_NO_REPLY_AUTO_REMINDER_MAIN/index.ts`、`features/run-common.ts`。
+- **现象**：点击开始后运行浮层第一步「启动子进程」一直转圈；后续步骤全部灰色，
+  「结束任务」只能手动收尾。日志里可能只有主窗口启动/守护进程刚拉起，没有 worker 输出。
+- **根因**：worker 起来后只做一次 `connectToDaemon()` + `ping`，失败即静默挂住
+  （Electron 进程不会因为未处理拒绝自动退出）；同时主进程 `get-status`、
+  `createRunRecord`、`start-worker` 的 HTTP 调用没有超时，守护进程不响应时界面也永远等。
+- **修复**：新增 `features/daemon-handshake.ts`，worker 等待守护进程握手时按指数退避重试
+  （30s 上限，ping 单次 5s），失败则把 `worker-launch` 标成 rejected 并以
+  `DAEMON_HANDSHAKE_FAILED` 终态退出（不可重启）；`runCommon` 的启动链路加 10s/30s 超时，
+  失败会抛回渲染层、隐藏浮层并提示，不再无限挂起。`connectToDaemon` 重连时关闭旧 socket
+  并按连接身份过滤回调，避免旧连接的 close 清掉新连接；worker 上报步骤也带 5s 超时。
+- **验证**：`daemon-handshake.test.ts` 覆盖一次成功、重试成功、超时三种路径；
+  `run-common.test.ts` 覆盖创建运行记录超时；协议退出原因单测更新；
+  mock 开聊 E2E 通过。

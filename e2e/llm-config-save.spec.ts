@@ -93,9 +93,7 @@ test.describe('LLM 配置窗口·保存/校验（非 BOSS）', () => {
     const win2 = await openLlmConfig(app, main)
     await expect(fieldByText(win2, '服务提供商 Base URL')).toHaveValue('https://api.example.com/v1')
     await expect(fieldByText(win2, '要使用的模型（model参数）')).toHaveValue('o3-mini')
-    await expect(
-      win2.locator('.el-form-item', { hasText: '深度思考强度' })
-    ).toContainText('高')
+    await expect(win2.locator('.el-form-item', { hasText: '深度思考强度' })).toContainText('高')
     await expect(
       win2.locator('.el-form-item', { hasText: '解读最大输出 token' }).locator('input')
     ).toHaveValue('4096')
@@ -103,11 +101,43 @@ test.describe('LLM 配置窗口·保存/校验（非 BOSS）', () => {
 
   test('DeepSeek 官网预设把解读预算设为 8192', async () => {
     const win = await openLlmConfig(app, main)
-    await win.getByRole('button', { name: /配置模板/ }).first().click()
+    await win
+      .getByRole('button', { name: /配置模板/ })
+      .first()
+      .click()
     await win.locator('.el-dropdown-menu__item', { hasText: 'DeepSeek-R1' }).click()
     await expect(
       win.locator('.el-form-item', { hasText: '解读最大输出 token' }).locator('input')
     ).toHaveValue('8192')
+  })
+
+  test('每条配置的测试按钮调用测试通道并展示结果（不联网）', async () => {
+    const win = await openLlmConfig(app, main)
+    // 窗口打开时 registerLlmConfigIpc 已注册真实测试通道；这里替换成不联网的桩。
+    await app.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler('llm-config:test')
+      ipcMain.handle('llm-config:test', async (_event, config) => ({
+        ok: true,
+        message: `连接成功：${config.model}`
+      }))
+    })
+
+    await fieldByText(win, '服务提供商 Base URL').fill('https://api.example.com/v1')
+    await fieldByText(win, '要使用的模型（model参数）').fill('o3-mini')
+
+    const testButton = win.getByRole('button', { name: '测试连接' }).first()
+    await expect(testButton).toBeVisible()
+    await testButton.click()
+    await expect(win.locator('.llm-config-test-result')).toContainText('连接成功：o3-mini', {
+      timeout: 10_000
+    })
+    await expect(win.locator('.el-message', { hasText: '连接成功：o3-mini' })).toBeVisible()
+    await win.waitForTimeout(600)
+
+    fs.mkdirSync(path.join('test-results', 'llm-config'), { recursive: true })
+    await win.screenshot({
+      path: path.join('test-results', 'llm-config', 'test-button.png')
+    })
   })
 
   test('Base URL 非法 → 校验拦截、不关闭窗口', async () => {

@@ -2,6 +2,13 @@
   <div class="group-item">
     <div class="group-title">全局设置</div>
     <div flex flex-col class="link-list">
+      <a
+        href="javascript:void(0)"
+        data-testid="open-oobe-wizard"
+        @click="handleClickOnboardingWizard"
+      >
+        配置向导<TopRight w-1em h-1em mr10px />
+      </a>
       <a href="javascript:void(0)" @click="handleClickBrowserSetting">
         编辑浏览器偏好<TopRight w-1em h-1em mr10px />
       </a>
@@ -86,6 +93,21 @@ import SkillInstallerDialog from '@renderer/features/SkillInstaller/index.vue'
 const skillInstallerStore = useSkillInstallerStore()
 const skillInstallerVisible = ref(false)
 void skillInstallerStore.scan()
+
+async function handleClickOnboardingWizard() {
+  gtagRenderer('oobe_restart_clicked')
+  try {
+    const result = await window.api.oobe.openWizard()
+    if (result?.completed) {
+      ElMessage.success({ message: '配置已更新', grouping: true })
+    }
+  } catch (err) {
+    ElMessage.error({
+      message: `打开配置向导失败：${err instanceof Error ? err.message : String(err)}`,
+      grouping: true
+    })
+  }
+}
 
 function handleClickSkillInstaller() {
   gtagRenderer('open_skill_installer_clicked')

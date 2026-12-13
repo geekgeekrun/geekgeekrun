@@ -1,7 +1,7 @@
 {
   "configVersion": 1,
   "expectCompanies": [],
-  "combineRecommendJobFilterType": 1,
+  "combineRecommendJobFilterType": 2,
   "anyCombineRecommendJobFilter": {
     "cityList": [],
     "salaryList": [],
@@ -15,6 +15,7 @@
   "jobFilterLlmPrompt": "",
   "jobFilterMatchType": "regex",
   "jobFilterUseResume": false,
+  "jobFilterListBatchSize": 15,
   "expectJobRegExpStr": "",
   "expectJobNameRegExpStr": "",
   "expectJobTypeRegExpStr": "",

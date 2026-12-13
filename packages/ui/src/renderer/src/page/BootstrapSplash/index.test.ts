@@ -43,6 +43,15 @@ describe('启动状态页', () => {
     expect(replace).toHaveBeenCalledWith('/main-layout')
   })
 
+  it('配置向导是独立窗口，pre-enter 返回后主窗口仍进入主界面', async () => {
+    invoke.mockResolvedValue(undefined)
+    mountSplash()
+    await flushPromises()
+
+    expect(replace).toHaveBeenCalledWith('/main-layout')
+    expect(replace).not.toHaveBeenCalledWith('/oobe')
+  })
+
   it('失败时展示原因与重试/退出，不展示强制重启', async () => {
     wait.mockResolvedValue({ ok: false, reason: 'timeout', message: '等待守护进程就绪超时' })
 

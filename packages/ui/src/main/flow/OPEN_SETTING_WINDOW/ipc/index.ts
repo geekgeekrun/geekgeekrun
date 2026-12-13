@@ -48,6 +48,9 @@ import {
 import { getLastUsedAndAvailableBrowser } from '../../DOWNLOAD_DEPENDENCIES/utils/browser-history'
 import { writeConfig } from '../../../features/config-store'
 import { buildBossConfigFromPayload } from '../../../features/boss-config-from-ui'
+import { registerOobeIpc } from '../../../features/oobe/ipc'
+import { isOobeComplete, shouldShowOobe } from '../../../features/oobe/state'
+import { openOobeWindow } from '../../../features/oobe/window'
 import {
   clearSimulationRunState,
   isMockPreviewSupported,
@@ -57,6 +60,8 @@ import {
 } from '../../../features/mock-preview'
 
 export default function initIpc() {
+  registerOobeIpc()
+
   ipcMain.handle('save-config-file-from-ui', async (ev, payload) => {
     payload = JSON.parse(payload)
 
@@ -77,15 +82,14 @@ export default function initIpc() {
 
   ipcMain.handle('run-geek-auto-start-chat-with-boss', async (ev) => {
     const mode = 'geekAutoStartWithBossMain'
-    // `isAlreadyRunning` 必须一路带到渲染层。此前它在这里被丢掉：
-    // 已有同名任务在跑时 runCommon **什么也不启动**就返回，而界面照旧弹出
-    // 「正在运行中」的遮罩、步骤停在第一步——用户看到的是「点了没反应」。
+    // `isAlreadyRunning` 必须一路带到渲染层：已有同名任务在跑时 runCommon
+    // **什么也不启动**就返回，界面若不知道就会弹出「正在运行中」的遮罩、
+    // 步骤停在第一步，表现为「点了没反应」。
     const { runRecordId, isAlreadyRunning } = await runCommon({ mode })
     // 真正启动了真实开聊：这次运行与模拟运行无关，清掉可能残留的模拟运行状态。
     // 已有同名任务在跑时不能清——那个任务可能正是模拟运行。
     if (!isAlreadyRunning) clearSimulationRunState()
-    // worker-exited 不再在这里逐次注册转发（每点一次运行就多一个永不移除的
-    // daemonEE 监听）：由 mainWindow 的全局转发统一送达渲染层，界面启动与
+    // worker-exited 由 mainWindow 的全局转发统一送达渲染层，界面启动与
     // Agent 启动的任务走同一条路。
     return { runRecordId, isAlreadyRunning: !!isAlreadyRunning }
   })
@@ -102,17 +106,17 @@ export default function initIpc() {
 
   ipcMain.handle('simulate-geek-auto-start-chat-with-boss', async (_ev, payload) => {
     const { runRecordId, isAlreadyRunning } = await startMockSimulation(JSON.parse(payload))
-    // 模拟运行与真实开聊共用同一个 workerId，只有主进程知道这次是哪一种。
-    // 这个判定已统一挪到 mainWindow 的全局 worker-exited 转发里（见
-    // `isSimulationWorkerRunning()`），这里不再单独注册转发。
+    // 模拟运行与真实开聊共用同一个 workerId，只有主进程知道这次是哪一种；
+    // 判定统一放在 mainWindow 的全局 worker-exited 转发里（见
+    // `isSimulationWorkerRunning()`）。
     return { runRecordId, isAlreadyRunning: !!isAlreadyRunning }
   })
 
   ipcMain.handle('run-read-no-reply-auto-reminder', async () => {
     const mode = 'readNoReplyAutoReminderMain'
-    // `isAlreadyRunning` 必须一路带到渲染层。此前它在这里被丢掉：
-    // 已有同名任务在跑时 runCommon **什么也不启动**就返回，而界面照旧弹出
-    // 「正在运行中」的遮罩、步骤停在第一步——用户看到的是「点了没反应」。
+    // `isAlreadyRunning` 必须一路带到渲染层：已有同名任务在跑时 runCommon
+    // **什么也不启动**就返回，界面若不知道就会弹出「正在运行中」的遮罩、
+    // 步骤停在第一步，表现为「点了没反应」。
     const { runRecordId, isAlreadyRunning } = await runCommon({ mode })
     return { runRecordId, isAlreadyRunning: !!isAlreadyRunning }
   })
@@ -280,9 +284,9 @@ export default function initIpc() {
         })
         return
       }
-      // 子进程（launchBossSite）已迁到 Playwright，它自己经 getLastUsedAndAvailableBrowser()
-      // 取 executablePath —— Playwright 不读 PUPPETEER_EXECUTABLE_PATH，故不再注入该环境变量。
-      // 上面的解析仍需保留：它负责在记录缺失时拉起浏览器助手并落盘，子进程据此读到路径。
+      // 子进程（launchBossSite）使用 Playwright，自己经 getLastUsedAndAvailableBrowser()
+      // 取 executablePath；Playwright 不读 PUPPETEER_EXECUTABLE_PATH，因此不注入该环境变量。
+      // 上面的解析负责在记录缺失时拉起浏览器助手并落盘，子进程据此读到路径。
       const subProcessEnv = {
         ...process.env
       }
@@ -456,6 +460,30 @@ export default function initIpc() {
   })
 
   ipcMain.handle('pre-enter-setting-ui', async () => {
+    // 新用户与从旧版本升级的老用户都优先进入独立的配置向导窗口：协议、浏览器、
+    // 登录、模型与筛选条件都在向导里完成；老用户可在欢迎页点「暂不配置」直接进入。
+    // 不记录「向导进行中」状态：中途退出后下次启动按完成标志重新判断，不会续跑到原步骤。
+    if (shouldShowOobe()) {
+      const result = await openOobeWindow({
+        parent: mainWindow ?? undefined,
+        modal: Boolean(mainWindow)
+      })
+      if (result.completed) return
+      const oobeSkipped = isOobeComplete()
+      const agreementAccepted = isFirstLaunchNoticeApproveFlagExist()
+      // 点「暂不配置」且协议已同意：直接进入主面板。
+      if (oobeSkipped && agreementAccepted) return
+      // 直接关窗且未同意协议：退出应用。
+      if (!oobeSkipped && !agreementAccepted) {
+        app.exit(0)
+        return
+      }
+      // 其余情况交给下面：
+      // - 跳过但未同意协议 → waitForUserApproveAgreement 补弹协议窗口；
+      // - 已同意协议但中途关窗 → 浏览器可用性兜底。
+    }
+    // 向导已完成、已跳过，或本次无需向导：先做首启协议兜底（协议标志可能
+    // 被手动删除/由安装器写入），再做浏览器可用性检查。
     if (!isFirstLaunchNoticeApproveFlagExist()) {
       try {
         await waitForUserApproveAgreement({

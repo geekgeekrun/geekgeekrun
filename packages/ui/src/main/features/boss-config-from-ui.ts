@@ -1,4 +1,6 @@
 import { hasOwn } from '@vue/shared'
+import defaultBossConfigJson from '@geekgeekrun/geek-auto-start-chat-with-boss/default-config-file/boss.json'
+import { NOT_SUIT_CONFIG_DEFAULTS } from '@geekgeekrun/geek-auto-start-chat-with-boss/not-suit-strategy-options.mjs'
 import {
   ensureConfigFileExist,
   readConfigFile,
@@ -10,16 +12,22 @@ import {
   finalizeBossConfigVersion,
   needsTargetCompanyListMigration
 } from '@geekgeekrun/geek-auto-start-chat-with-boss/boss-config-migration.mjs'
+import { normalizeJobFilterListBatchSize } from '@geekgeekrun/geek-auto-start-chat-with-boss/job-filter-batch-size.mjs'
 
 /**
  * 把配置页提交的表单合并成一份完整 boss.json。
  *
  * 保存配置、mock 筛选预览、模拟运行都走这里；只有真正保存时才落盘。
  */
-export function buildBossConfigFromPayload(payload: Record<string, any>): Record<string, any> {
+export function buildBossConfigFromPayload(
+  payload: Record<string, any>,
+  baseConfig?: Record<string, any>
+): Record<string, any> {
   ensureConfigFileExist()
 
-  let bossConfig = readConfigFile('boss.json')
+  let bossConfig = baseConfig
+    ? (JSON.parse(JSON.stringify(baseConfig)) as Record<string, any>)
+    : readConfigFile('boss.json')
   // 保存前先完成公司名单版本迁移，再由表单值覆盖。
   if (needsTargetCompanyListMigration(bossConfig)) {
     bossConfig = applyTargetCompanyListMigration(bossConfig, readLegacyTargetCompanyListFile())
@@ -123,6 +131,12 @@ export function buildBossConfigFromPayload(payload: Record<string, any>): Record
     bossConfig.jobFilterLlmPrompt =
       typeof payload.jobFilterLlmPrompt === 'string' ? payload.jobFilterLlmPrompt.trim() : ''
   }
+  if (hasOwn(payload, 'jobFilterListBatchSize')) {
+    // 无效值（非正整数、0）一律回落默认 15，落盘保持干净值
+    bossConfig.jobFilterListBatchSize = normalizeJobFilterListBatchSize(
+      payload.jobFilterListBatchSize
+    )
+  }
   if (hasOwn(payload, 'jobSourceList')) {
     bossConfig.jobSourceList = payload.jobSourceList
   }
@@ -158,4 +172,33 @@ export function buildBossConfigFromPayload(payload: Record<string, any>): Record
   completeCommonConfigMigration(bossConfig, payload)
   // 只有所有迁移都处理完（开关已不存在）才写 configVersion。
   return finalizeBossConfigVersion(bossConfig).bossConfig
+}
+
+/**
+ * OOBE 完成时用「模板默认值 + 向导字段」整体覆盖 boss.json。
+ *
+ * 与主配置页的保存不同：这里不读旧配置，所有未在向导中出现的字段都回到模板默认值
+ * （公司白名单清空、职位来源恢复默认、活跃度/摸鱼模式恢复默认等）。空字段同样回落默认。
+ */
+export function buildCompleteBossConfigFromPayload(
+  payload: Record<string, any>
+): Record<string, any> {
+  const normalized = { ...payload }
+  if (
+    !Array.isArray(normalized.expectSalaryTypeList) ||
+    normalized.expectSalaryTypeList.length === 0
+  ) {
+    normalized.expectSalaryTypeList = [1]
+  }
+  if (
+    normalized.jobFilterMatchType === 'ai' &&
+    !String(normalized.jobFilterLlmPrompt ?? '').trim()
+  ) {
+    normalized.jobFilterMatchType = 'regex'
+    normalized.jobFilterLlmPrompt = ''
+  }
+
+  const base = JSON.parse(JSON.stringify(defaultBossConfigJson)) as Record<string, any>
+  Object.assign(base, NOT_SUIT_CONFIG_DEFAULTS)
+  return buildBossConfigFromPayload(normalized, base)
 }

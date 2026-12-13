@@ -7,7 +7,10 @@
     <div class="not-suit-strategy-grid">
       <template v-for="(row, index) in rows" :key="row.key">
         <div v-if="index > 0" class="h-1px bg-#f0f0f0 mt16px mb16px" />
-        <div class="not-suit-strategy-item">
+        <div
+          class="not-suit-strategy-item"
+          :class="{ 'not-suit-strategy-item--single': hideScope }"
+        >
           <div class="not-suit-strategy-cell">
             <div class="not-suit-strategy-label">{{ row.label }}</div>
             <el-select
@@ -25,7 +28,7 @@
               />
             </el-select>
           </div>
-          <div class="not-suit-strategy-cell">
+          <div v-if="!hideScope" class="not-suit-strategy-cell">
             <template v-if="row.scopeField">
               <div class="not-suit-strategy-label">标记不合适针对的职位范围：</div>
               <el-select
@@ -74,7 +77,16 @@ type StrategyRow = {
   disabledReason: string
 }
 
-const props = defineProps<{ form: Record<string, any> }>()
+const props = withDefaults(
+  defineProps<{
+    form: Record<string, any>
+    /** 只展示指定的行（按给定顺序）；为空时展示全部，主配置页行为不变。 */
+    only?: string[]
+    /** 隐藏「标记不合适针对的职位范围」列；范围仍由 form 中的默认值决定。 */
+    hideScope?: boolean
+  }>(),
+  { only: () => [], hideScope: false }
+)
 
 const strategyOptions = NOT_SUIT_STRATEGY_OPTIONS
 const scopeOptions = NOT_SUIT_SCOPE_OPTIONS
@@ -93,7 +105,7 @@ const hasJobDetailCondition = computed(
     Boolean(props.form.expectJobDescRegExpStr?.trim?.())
 )
 
-const rows = computed<StrategyRow[]>(() => [
+const allRows = computed<StrategyRow[]>(() => [
   {
     key: 'blockCompany',
     label: '当前职位公司名命中屏蔽公司正则时：',
@@ -144,6 +156,13 @@ const rows = computed<StrategyRow[]>(() => [
   }
 ])
 
+const rows = computed<StrategyRow[]>(() => {
+  if (!props.only?.length) return allRows.value
+  return props.only
+    .map((key) => allRows.value.find((row) => row.key === key))
+    .filter((row): row is StrategyRow => Boolean(row))
+})
+
 function scopeEnabled(row: StrategyRow) {
   return row.conditionSet && isMarkStrategy(props.form[row.strategyField])
 }
@@ -171,6 +190,9 @@ function setField(field: string, value: number) {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 20px;
+}
+.not-suit-strategy-item--single {
+  grid-template-columns: minmax(0, 1fr);
 }
 .not-suit-strategy-cell {
   min-width: 0;

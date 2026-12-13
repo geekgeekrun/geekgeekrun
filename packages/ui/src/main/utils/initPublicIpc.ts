@@ -3,6 +3,7 @@ import gtag from './gtag'
 import { getAutostart, setAutostart } from './autostart'
 import { registerFilterAuthoringIpc } from '../features/filter-authoring/ipc'
 import { registerSkillInstallerIpc } from '../features/skillInstaller/ipc'
+import { focusActiveModalChildWindow } from '../features/modal-child/block-parent'
 import buildInfo from '../../common/build-info.json'
 import os from 'node:os'
 import fs from 'node:fs'
@@ -73,6 +74,8 @@ export default function initPublicIpc() {
       activate: true
     })
   })
+  // 父窗口点击遮罩时，把焦点交还当前打开的模态子窗口（配置向导/简历维护等）。
+  ipcMain.handle('modal-child:focus', () => focusActiveModalChildWindow())
   ipcMain.on('gtag', (ev, { name, params } = {}) => {
     gtag(name, {
       ...params,

@@ -296,10 +296,18 @@
       </div>
     </div>
 
-    <div v-if="chatVisible" class="greet-boss-dialog" @click.self="chatVisible = false">
-      <div class="greet-boss-dialog-content" role="dialog" aria-modal="true">
+    <div
+      v-if="chatVisible"
+      class="greet-boss-dialog zp-start-chat-greet-dialog"
+      @click.self="chatVisible = false"
+    >
+      <div
+        class="greet-boss-dialog-content zp-start-chat-greet-container"
+        role="dialog"
+        aria-modal="true"
+      >
         <a
-          class="greet-boss-dialog-close"
+          class="greet-boss-dialog-close zp-start-chat-greet-close"
           href="javascript:;"
           aria-label="关闭"
           @click.prevent="chatVisible = false"
@@ -308,9 +316,19 @@
         <h3 class="greet-boss-title">已向BOSS发送消息</h3>
         <div class="greet-boss-message">您好，非常喜欢贵公司，希望可以和您聊聊这个职位</div>
         <p class="greet-boss-desc">如需修改打招呼内容，请在【消息通知-设置招呼语】页面修改</p>
-        <div class="greet-boss-footer">
-          <a class="cancel-btn" href="javascript:;" @click.prevent="chatVisible = false">留在当前页</a>
-          <a class="confirm-btn" href="javascript:;" @click.prevent="chatVisible = false">继续沟通</a>
+        <div class="greet-boss-footer zp-start-chat-greet-footer">
+          <a
+            class="cancel-btn zp-start-chat-greet-btn"
+            href="javascript:;"
+            @click.prevent="chatVisible = false"
+            >留在当前页</a
+          >
+          <a
+            class="confirm-btn zp-start-chat-greet-btn zp-start-chat-greet-btn-primary"
+            href="javascript:;"
+            @click.prevent="chatVisible = false"
+            >继续沟通</a
+          >
         </div>
       </div>
     </div>

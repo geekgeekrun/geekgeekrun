@@ -3,9 +3,9 @@ import { mount } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
 import NotSuitStrategyCard from './NotSuitStrategyCard.vue'
 
-function mountCard(form: Record<string, any> = {}) {
+function mountCard(form: Record<string, any> = {}, extraProps: Record<string, unknown> = {}) {
   return mount(NotSuitStrategyCard, {
-    props: { form },
+    props: { form, ...extraProps },
     global: { plugins: [ElementPlus] }
   })
 }
@@ -36,6 +36,18 @@ describe('NotSuitStrategyCard', () => {
     expect(rows[5]).toContain('当前职位活跃度在所选范围内')
     expect(wrapper.text()).toContain('标记不合适针对的职位范围：')
     expect(wrapper.text()).not.toContain('不合适时怎么办')
+  })
+
+  it('only 只展示指定行，并按给定顺序排列', () => {
+    const wrapper = mountCard({}, { only: ['city', 'workExp', 'salary', 'jobDetail'] })
+    const rows = wrapper.findAll('.not-suit-strategy-item').map((item) => item.text())
+    expect(rows).toHaveLength(4)
+    expect(rows[0]).toContain('当前职位工作地与选择的工作地不匹配时')
+    expect(rows[1]).toContain('当前职位工作经验与期望经验不匹配时')
+    expect(rows[2]).toContain('当前职位薪资与期望薪资不匹配时')
+    expect(rows[3]).toContain('当前职位名称/类型/描述不符合投递条件时')
+    expect(wrapper.text()).not.toContain('当前职位公司名命中屏蔽公司正则时')
+    expect(wrapper.text()).not.toContain('当前职位活跃度在所选范围内')
   })
 
   it('未设置条件时仍展示该行，下拉置空并禁用', () => {
@@ -75,6 +87,27 @@ describe('NotSuitStrategyCard', () => {
       .findAllComponents({ name: 'ElSelect' })
     expect(citySelects[1].props('disabled')).toBe(true)
     expect(citySelects[1].props('placeholder')).toBe('选择会“标记不合适”的策略后可设置')
+  })
+
+  it('hideScope 时隐藏范围列，只保留策略下拉', () => {
+    const wrapper = mountCard(
+      {
+        expectCityList: ['北京'],
+        expectCityNotMatchStrategy: 1,
+        expectSalaryLow: 20,
+        expectWorkExpList: ['3-5年']
+      },
+      { hideScope: true, only: ['city', 'workExp', 'salary', 'jobDetail'] }
+    )
+    expect(wrapper.text()).not.toContain('标记不合适针对的职位范围：')
+    const selectGroups = wrapper
+      .findAll('.not-suit-strategy-item')
+      .map((row) => row.findAllComponents({ name: 'ElSelect' }))
+    expect(selectGroups).toHaveLength(4)
+    for (const selects of selectGroups) {
+      expect(selects).toHaveLength(1)
+    }
+    expect(wrapper.findAll('.not-suit-strategy-item--single')).toHaveLength(4)
   })
 
   it('默认只勾选月薪 K 时，薪资行可用（类型门槛生效）', () => {

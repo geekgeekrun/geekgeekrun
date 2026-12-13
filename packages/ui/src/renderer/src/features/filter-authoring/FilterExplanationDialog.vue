@@ -56,8 +56,9 @@
       <div v-else-if="!loading && !hasPendingTyping" class="color-#999">没有可展示的解读结果</div>
     </div>
     <div font-size-12px class="color-#999" line-height-1.6em mt10px>
-      解读范围：期望公司、屏蔽公司正则、工作地、薪资、工作经验、职位详情三正则与匹配逻辑、活跃度。
-      示例职位为模型根据当前条件构造的说明性例子，不代表实时职位。解读不会修改或保存任何配置。
+      解读范围：期望公司、屏蔽公司正则、工作地、薪资、工作经验、职位详情三正则与匹配逻辑、活跃度，
+      以及各条件不匹配时的处理策略。示例职位为模型根据当前条件构造的说明性例子，不代表实时职位。
+      解读不会修改或保存任何配置。
     </div>
     <template #footer>
       <el-button @click="emit('update:modelValue', false)">关闭</el-button>
@@ -70,7 +71,15 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { pickFilterExplanationConfig } from '@geekgeekrun/geek-auto-start-chat-with-boss/filter-explainer.mjs'
 import { toIpcPlain } from './filter-assets'
 
-const props = defineProps<{ modelValue: boolean; form: Record<string, any> }>()
+const props = withDefaults(
+  defineProps<{
+    modelValue: boolean
+    form: Record<string, any>
+    /** 向导隐藏了标记范围选择，提示词不应把它描述成可选项 */
+    scopeSelectionHidden?: boolean
+  }>(),
+  { scopeSelectionHidden: false }
+)
 const emit = defineEmits<{ 'update:modelValue': [value: boolean] }>()
 
 const STICK_TO_BOTTOM_THRESHOLD_PX = 40
@@ -289,7 +298,8 @@ async function requestExplanation(retryAfterConfig = true) {
   try {
     const result = await window.api.filterAuthoring.explainFilters({
       config: pickFilterExplanationConfig(toIpcPlain(props.form)),
-      requestId: currentRequestId
+      requestId: currentRequestId,
+      ...(props.scopeSelectionHidden ? { scopeSelectionHidden: true } : {})
     })
     const finalExplanation = reconcileFinalText(
       explanation.value,

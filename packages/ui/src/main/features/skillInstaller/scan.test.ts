@@ -209,11 +209,23 @@ describe('scanSkills', () => {
     expect(tool.skillDir).toBe(path.join(home, '.cursor', 'skills'))
   })
 
-  it('Cherry Studio 使用 AppData/Roaming/CherryStudio/Data/Skills', () => {
+  it('Cherry Studio 在 Windows 使用 AppData/Roaming/CherryStudio/Data/Skills', () => {
     const home = makeHome()
-    const tool = scanSkills({ home }).tools.find((item) => item.id === 'cherry-studio')!
+    const tool = scanSkills({ home, platform: 'win32' }).tools.find(
+      (item) => item.id === 'cherry-studio'
+    )!
     expect(tool.skillDir).toBe(
       path.join(home, 'AppData', 'Roaming', 'CherryStudio', 'Data', 'Skills')
+    )
+  })
+
+  it('Cherry Studio 在 macOS 使用 ~/Library/Application Support/CherryStudio/Data/Skills', () => {
+    const home = makeHome()
+    const tool = scanSkills({ home, platform: 'darwin' }).tools.find(
+      (item) => item.id === 'cherry-studio'
+    )!
+    expect(tool.skillDir).toBe(
+      path.join(home, 'Library', 'Application Support', 'CherryStudio', 'Data', 'Skills')
     )
   })
 

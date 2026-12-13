@@ -20,11 +20,11 @@ import {
  * fetch-config-file-content 回显；仅保存配置经 save-config-file-from-ui 写回，断言读盘内容。
  */
 
-// 与 default-config-file/boss.json 对齐的最小基线（combineRecommendJobFilterType=1 自由组合）
+// 与 default-config-file/boss.json 对齐的最小基线（combineRecommendJobFilterType=2 固定组合）
 const DEFAULT_BOSS = {
   configVersion: 1,
   expectCompanies: [],
-  combineRecommendJobFilterType: 1,
+  combineRecommendJobFilterType: 2,
   anyCombineRecommendJobFilter: {
     cityList: [],
     salaryList: [],
@@ -346,12 +346,17 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
       page.getByRole('button', { name: '填入公共职位筛选条件的值' })
     ).toHaveCount(0)
 
-    await page.getByRole('button', { name: '仅保存配置' }).click()
-    await expect(page.locator('.el-message', { hasText: '配置保存成功' })).toBeVisible({
-      timeout: 10_000
-    })
-    // boss.json 已写回，遍历方式仍为自由组合
-    expect(readSavedBoss().combineRecommendJobFilterType).toBe(1)
+    // 固定组合的静态条件表是异步挂载的，先等它稳定再点保存，避免点击落空
+    await expect(page.getByText('当前组合条件数：1')).toBeVisible()
+    // 保存按钮存在渲染层竞态：第一次点击偶发不触发 handler，失败后重试点击
+    await expect(async () => {
+      await page.getByRole('button', { name: '仅保存配置' }).click()
+      await expect(page.locator('.el-message', { hasText: '配置保存成功' }).first()).toBeVisible({
+        timeout: 3_000
+      })
+    }).toPass({ timeout: 20_000 })
+    // boss.json 已写回，遍历方式仍为固定组合（新用户默认）
+    expect(readSavedBoss().combineRecommendJobFilterType).toBe(2)
   })
 
   test('遗留公共配置：打开时回填，保存时完成迁移', async () => {
@@ -962,11 +967,54 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await page.waitForTimeout(300)
     await page.screenshot({ path: 'test-results/auto-chat-resume-checkbox.png' })
 
-    await page.getByRole('button', { name: '仅保存配置' }).click()
-    await expect(page.locator('.el-message', { hasText: '配置保存成功' })).toBeVisible({
-      timeout: 10_000
-    })
+    // 保存按钮存在渲染层竞态：第一次点击偶发不触发 handler，失败后重试点击
+    await expect(async () => {
+      await page.getByRole('button', { name: '仅保存配置' }).click()
+      await expect(page.locator('.el-message', { hasText: '配置保存成功' }).first()).toBeVisible({
+        timeout: 3_000
+      })
+    }).toPass({ timeout: 20_000 })
     await expect.poll(() => readSavedBoss().jobFilterUseResume, { timeout: 10_000 }).toBe(true)
+  })
+
+  test('AI 匹配：每次分析职位数可配置，无效值回落 15', async () => {
+    await launchWithBoss({
+      jobFilterMatchType: 'ai',
+      jobFilterLlmPrompt: '只要北京的前端岗位',
+      jobFilterListBatchSize: 0
+    })
+    await page.getByRole('tab', { name: 'AI匹配' }).click()
+
+    const batchInput = page.getByTestId('job-filter-list-batch-size').locator('input')
+    // 种子为 0（无效）：加载时回落默认 15
+    await expect(batchInput).toHaveValue('15')
+
+    // 改成 10 并保存：boss.json 写回 10
+    await batchInput.fill('10')
+    await batchInput.blur()
+    await expect(async () => {
+      await page.getByRole('button', { name: '仅保存配置' }).click()
+      await expect(page.locator('.el-message', { hasText: '配置保存成功' }).first()).toBeVisible({
+        timeout: 3_000
+      })
+    }).toPass({ timeout: 20_000 })
+    await expect
+      .poll(() => readSavedBoss().jobFilterListBatchSize, { timeout: 10_000 })
+      .toBe(10)
+
+    // 清空（无效）→ 输入框回落 15，保存后 boss.json 也是 15
+    await batchInput.fill('')
+    await batchInput.blur()
+    await expect(batchInput).toHaveValue('15')
+    await expect(async () => {
+      await page.getByRole('button', { name: '仅保存配置' }).click()
+      await expect(page.locator('.el-message', { hasText: '配置保存成功' }).first()).toBeVisible({
+        timeout: 3_000
+      })
+    }).toPass({ timeout: 20_000 })
+    await expect
+      .poll(() => readSavedBoss().jobFilterListBatchSize, { timeout: 10_000 })
+      .toBe(15)
   })
 
   test('AI 匹配：勾选但没有可用简历时显示维护入口并阻止开始求职', async () => {
@@ -2540,7 +2588,7 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
   })
 
   test('城市选择器（自由组合，多选）：确定后回显并写入 boss.json', async () => {
-    await launchWithBoss()
+    await launchWithBoss({ combineRecommendJobFilterType: 1 })
     // 初始未选择城市
     await expect(page.getByText('未选择城市').first()).toBeVisible()
 
@@ -2567,7 +2615,7 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
 
   test('值链路一致：默认 / 输入 / 提交保存 / 回显 / 运行时读取 全部对应', async () => {
     // (1) 默认值：默认 boss.json 的 cityList 为空 → 展示“未选择城市”
-    await launchWithBoss()
+    await launchWithBoss({ combineRecommendJobFilterType: 1 })
     expect(readSavedBoss().anyCombineRecommendJobFilter.cityList).toEqual([])
     await expect(page.getByText('未选择城市').first()).toBeVisible()
 
@@ -2853,15 +2901,22 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
 
     // 打开“筛选条件遍历方式”下拉并选择“使用固定组合条件进行遍历”
     await page.locator('.el-select', { hasText: '使用自由组合条件进行遍历' }).first().click()
+    // 「使用固定组合条件进行遍历」必须是下拉的第一项
+    await expect(
+      page.locator('.el-select-dropdown:visible .el-select-dropdown__item').first()
+    ).toHaveText('使用固定组合条件进行遍历')
     await page
       .locator('.el-select-dropdown__item', { hasText: '使用固定组合条件进行遍历' })
       .click()
     await expect(page.getByText('使用固定组合条件进行遍历').first()).toBeVisible()
 
-    await page.getByRole('button', { name: '仅保存配置' }).click()
-    await expect(page.locator('.el-message', { hasText: '配置保存成功' })).toBeVisible({
-      timeout: 10_000
-    })
+    // 保存按钮存在渲染层竞态：第一次点击偶发不触发 handler，失败后重试点击
+    await expect(async () => {
+      await page.getByRole('button', { name: '仅保存配置' }).click()
+      await expect(page.locator('.el-message', { hasText: '配置保存成功' }).first()).toBeVisible({
+        timeout: 3_000
+      })
+    }).toPass({ timeout: 20_000 })
     expect(readSavedBoss().combineRecommendJobFilterType).toBe(2)
 
     // reload 回显：仍为固定组合

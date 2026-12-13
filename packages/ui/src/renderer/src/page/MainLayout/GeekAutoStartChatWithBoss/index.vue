@@ -1113,6 +1113,24 @@
                     "
                   />
                 </el-form-item>
+                <el-form-item class="llm-list-batch-form-item mt10px">
+                  <div class="flex items-center gap8px">
+                    <el-input-number
+                      v-model="formContent.jobFilterListBatchSize"
+                      :step="1"
+                      :precision="0"
+                      controls-position="right"
+                      size="small"
+                      class="w120px"
+                      data-testid="job-filter-list-batch-size"
+                      @change="handleJobFilterListBatchSizeChange"
+                    />
+                    <div class="font-size-12px color-#6b827d">
+                      每次分析职位数：列表筛选时一次发给大模型的职位数量；留空或无效时按 15
+                      处理
+                    </div>
+                  </div>
+                </el-form-item>
                 <el-form-item class="resume-match-form-item mt10px">
                   <div>
                     <el-checkbox v-model="formContent.jobFilterUseResume"
@@ -1252,6 +1270,7 @@ import {
   formatStaticCombineFilters
 } from '@geekgeekrun/geek-auto-start-chat-with-boss/combineCalculator.mjs'
 import { gtagRenderer as baseGtagRenderer } from '@renderer/utils/gtag'
+import { normalizeJobFilterListBatchSize } from '@geekgeekrun/geek-auto-start-chat-with-boss/job-filter-batch-size.mjs'
 import { classifyLaunchError, alreadyRunningMessage } from '@renderer/utils/launch-feedback'
 import {
   CombineRecommendJobFilterType,
@@ -1281,6 +1300,10 @@ import {
 import type { FilterAsset, FilterAssetKind, FilterLibraryScope } from '@geekgeekrun/client-sdk'
 import conditions from '@geekgeekrun/geek-auto-start-chat-with-boss/internal-config/job-filter-conditions-20241002.json'
 import JobSourceDragOrderer from '../../../features/JobSourceDragOrderer/index.vue'
+import {
+  formatJobSourceConfigToFormValue,
+  formatJobSourceFormValueToConfig
+} from '@renderer/features/JobSourceDragOrderer/job-source-model'
 import expectJobFilterTemplateList from './expectJobFilterTemplateList'
 import RunningOverlay from '@renderer/features/RunningOverlay/index.vue'
 import { RUNNING_STATUS_ENUM } from '../../../../../common/enums/auto-start-chat'
@@ -1322,7 +1345,7 @@ const formContent = ref({
   dingtalkRobotAccessToken: '',
   expectCompanies: '',
   anyCombineRecommendJobFilter: {},
-  combineRecommendJobFilterType: 1,
+  combineRecommendJobFilterType: CombineRecommendJobFilterType.STATIC_COMBINE,
   staticCombineRecommendJobFilterConditions: [],
   expectJobNameRegExpStr: '',
   expectJobTypeRegExpStr: '',
@@ -1372,7 +1395,8 @@ const formContent = ref({
   blockCompanyNameRegMatchStrategy: MarkAsNotSuitOp.NO_OP,
   jobFilterLlmPrompt: '',
   jobFilterMatchType: 'regex',
-  jobFilterUseResume: false
+  jobFilterUseResume: false,
+  jobFilterListBatchSize: 15
 })
 
 const salarySectionEl = ref()
@@ -1539,7 +1563,11 @@ onBeforeUnmount(() => {
   unwatchAnyCombineRecommendJobFilter.value?.()
 })
 const pendingCommonConfigMigration = ref(false)
-electron.ipcRenderer.invoke('fetch-config-file-content').then((res) => {
+let configFetchSeq = 0
+async function fetchConfigFileContent(): Promise<void> {
+  const seq = ++configFetchSeq
+  const res = await electron.ipcRenderer.invoke('fetch-config-file-content')
+  if (seq !== configFetchSeq) return
   console.log(res)
   pendingCommonConfigMigration.value = Object.hasOwn(
     res.config['boss.json'] ?? {},
@@ -1555,6 +1583,7 @@ electron.ipcRenderer.invoke('fetch-config-file-content').then((res) => {
     scaleList: [],
     industryList: []
   }
+  unwatchAnyCombineRecommendJobFilter.value?.()
   unwatchAnyCombineRecommendJobFilter.value = watch(
     () => formContent.value?.anyCombineRecommendJobFilter,
     debounce(() => {
@@ -1564,8 +1593,11 @@ electron.ipcRenderer.invoke('fetch-config-file-content').then((res) => {
       deep: true
     }
   )
+  // 旧配置缺字段时仍按自由组合兜底，与运行时 index.mjs 的 ?? ANY_COMBINE 一致；
+  // 新用户的默认值来自模板（固定组合），不受这里的兜底影响。
   formContent.value.combineRecommendJobFilterType =
-    res.config['boss.json']?.combineRecommendJobFilterType ?? 1
+    res.config['boss.json']?.combineRecommendJobFilterType ??
+    CombineRecommendJobFilterType.ANY_COMBINE
   formContent.value.staticCombineRecommendJobFilterConditions = res.config['boss.json']
     ?.staticCombineRecommendJobFilterConditions?.length
     ? res.config['boss.json'].staticCombineRecommendJobFilterConditions
@@ -1679,7 +1711,12 @@ electron.ipcRenderer.invoke('fetch-config-file-content').then((res) => {
     res.config['boss.json']?.jobFilterMatchType === 'ai' ? 'ai' : 'regex'
   formContent.value.jobFilterUseResume =
     res.config['boss.json']?.jobFilterUseResume === true
-})
+  // 无效值（非正整数、0、缺字段）回落默认 15
+  formContent.value.jobFilterListBatchSize = normalizeJobFilterListBatchSize(
+    res.config['boss.json']?.jobFilterListBatchSize
+  )
+}
+void fetchConfigFileContent()
 
 const jobSourceFormItemSectionEl = ref()
 const jobDetailRegExpSectionEl = ref()
@@ -1839,7 +1876,13 @@ function handleWorkerExited(
   }
 }
 
+let unsubscribeOobeCompleted: (() => void) | null = null
 onMounted(async () => {
+  unsubscribeOobeCompleted = window.api.oobe.onCompleted(() => {
+    // 向导会整体覆盖 boss.json；主面板保持挂载（KeepAlive）时必须主动重读，
+    // 否则匹配方式、筛选条件等仍是打开向导前的旧值。
+    void fetchConfigFileContent()
+  })
   electron.ipcRenderer.on('worker-exited', handleWorkerExited)
   electron.ipcRenderer.on('resume-library:updated', fetchResumeSummary)
   void fetchResumeSummary()
@@ -1854,6 +1897,10 @@ onMounted(async () => {
   // 运行浮层的接管由 useRunningTaskAdoption 负责（也覆盖「页面挂载之后
   // 任务才被外部启动」的情况，这里不再单独做一次 onMounted 判定）。
   await taskManagerStore.getRunningTasks()
+})
+
+onBeforeUnmount(() => {
+  unsubscribeOobeCompleted?.()
 })
 
 // #region 简历匹配拦截对话框：10s 倒计时后自动继续（不使用简历）
@@ -2349,63 +2396,27 @@ function handleHowToFillDetailFilterClick() {
   )
 }
 
-function formatJobSourceConfigToFormValue(config = []) {
-  const typeToNameKey = {
-    recommend: '推荐列表中的职位',
-    expect: '根据设置的求职期望推荐的职位',
-    search: '通过搜索找到的职位'
-  }
-  const isInitEmpty = !config?.length
-  config = config.filter((it) => Object.hasOwn(typeToNameKey, it.type))
+// 职位来源列表的表单 ↔ 配置转换已抽到
+// @renderer/features/JobSourceDragOrderer/job-source-model，配置向导的搜索条件步骤
+// 复用同一套转换，保持类型与标签映射只有一份。
 
-  const addedSet = new Set()
-  const tempArr = []
-  config.forEach((it) => {
-    if (!Object.hasOwn(typeToNameKey, it.type)) {
-      return
-    }
-    tempArr.push(it)
-    addedSet.add(it.type)
-  })
-  config = tempArr
-  Object.keys(typeToNameKey).forEach((k) => {
-    if (addedSet.has(k)) {
-      return
-    }
-    // handle init value
-    tempArr.push({
-      type: k,
-      enabled: isInitEmpty && k === 'expect'
-    })
-    addedSet.add(k)
-  })
-
-  return config.map((outerItem) => {
-    return {
-      ...outerItem,
-      label: typeToNameKey[outerItem.type]
-    }
-  })
-}
-
-function formatJobSourceFormValueToConfig(formValue = []) {
-  return formValue.map((it) => {
-    it = { ...it }
-    delete it.label
-    return it
-  })
-}
-
+// 固定组合放在第一位，并作为新用户的默认遍历方式；数值含义不变，
+// 旧配置的 combineRecommendJobFilterType 仍按原值回显。
 const combineRecommendJobFilterTypeOptions = [
   {
-    name: '使用自由组合条件进行遍历',
-    value: 1
+    name: '使用固定组合条件进行遍历',
+    value: CombineRecommendJobFilterType.STATIC_COMBINE
   },
   {
-    name: '使用固定组合条件进行遍历',
-    value: 2
+    name: '使用自由组合条件进行遍历',
+    value: CombineRecommendJobFilterType.ANY_COMBINE
   }
 ]
+
+/** 「每次分析职位数」输入无效（0、负数、清空）时回落到默认 15。 */
+function handleJobFilterListBatchSizeChange(value: number | undefined) {
+  formContent.value.jobFilterListBatchSize = normalizeJobFilterListBatchSize(value)
+}
 
 const needToCheckRuntimeDependenciesHandler = () => {
   router.replace('/')

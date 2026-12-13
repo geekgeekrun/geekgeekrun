@@ -8,6 +8,7 @@ import {
   DEFAULT_LLM_LIST_BATCH_SIZE,
   classifyJobDetailWithCache,
   classifyJobListWithCache,
+  normalizeJobFilterListBatchSize,
   splitIntoBatches
 } from './llm-job-filter-cache.mjs'
 
@@ -327,6 +328,17 @@ describe('列表判定分批', () => {
     expect(splitIntoBatches([], 2)).toEqual([])
     expect(splitIntoBatches([1, 2], 0)).toEqual([[1, 2]])
     expect(DEFAULT_LLM_LIST_BATCH_SIZE).toBe(15)
+  })
+
+  it('每次分析职位数：无效值（0/负数/小数/非数字/缺失）一律回落 15', () => {
+    expect(normalizeJobFilterListBatchSize(10)).toBe(10)
+    expect(normalizeJobFilterListBatchSize('8')).toBe(8)
+    expect(normalizeJobFilterListBatchSize(0)).toBe(15)
+    expect(normalizeJobFilterListBatchSize(-3)).toBe(15)
+    expect(normalizeJobFilterListBatchSize(3.5)).toBe(15)
+    expect(normalizeJobFilterListBatchSize('abc')).toBe(15)
+    expect(normalizeJobFilterListBatchSize(null)).toBe(15)
+    expect(normalizeJobFilterListBatchSize(undefined)).toBe(15)
   })
 
   it('未开启缓存时超过一批会分多次请求，并按原顺序合并决策', async () => {

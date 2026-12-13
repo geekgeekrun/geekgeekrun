@@ -1,6 +1,7 @@
 import { app, BrowserWindow } from 'electron'
 import path from 'path'
 import { registerResumeEditorIpc } from './ipc'
+import { blockParentForModalChild } from '../modal-child/block-parent'
 
 export let resumeEditorWindow: BrowserWindow | null = null
 
@@ -24,7 +25,19 @@ export function createResumeEditorWindow(opt?: ResumeEditorWindowOptions): Brows
   // Singleton focus logic
   if (resumeEditorWindow) {
     resumeEditorWindow.show()
+    resumeEditorWindow.focus()
     return resumeEditorWindow
+  }
+
+  const windowOptions: ResumeEditorWindowOptions = { ...opts }
+  const parentWindow = windowOptions.parent instanceof BrowserWindow ? windowOptions.parent : null
+  // macOS 上 modal 子窗口是附着在父窗口上的 sheet，没有自己的标题栏；
+  // 改用非 modal 子窗口 + 通用父窗口遮罩模拟模态，保留原生标题栏与关闭按钮。
+  // Windows/Linux 继续用原生 modal。
+  const simulateModal =
+    Boolean(parentWindow && windowOptions.modal) && process.platform === 'darwin'
+  if (simulateModal) {
+    windowOptions.modal = false
   }
 
   resumeEditorWindow = new BrowserWindow({
@@ -41,8 +54,13 @@ export function createResumeEditorWindow(opt?: ResumeEditorWindowOptions): Brows
       preload: path.join(__dirname, '../preload/index.js'),
       sandbox: false
     },
-    ...opts
+    ...windowOptions
   })
+
+  const unblockParent =
+    simulateModal && parentWindow
+      ? blockParentForModalChild(parentWindow, resumeEditorWindow)
+      : null
 
   resumeEditorWindow.on('ready-to-show', () => {
     resumeEditorWindow!.show()
@@ -61,6 +79,7 @@ export function createResumeEditorWindow(opt?: ResumeEditorWindowOptions): Brows
   const unregisterIpc = registerResumeEditorIpc(resumeEditorWindow)
 
   resumeEditorWindow.once('closed', () => {
+    unblockParent?.()
     unregisterIpc()
     resumeEditorWindow = null
     if (opts.standalone) {

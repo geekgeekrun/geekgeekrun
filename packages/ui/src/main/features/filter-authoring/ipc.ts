@@ -25,6 +25,7 @@ import { openPromptWizardWindow } from './prompt-wizard-window'
 
 export const FILTER_AUTHORING_CHANNELS = {
   buildPrompt: 'filter-authoring:build-prompt',
+  cancelBuildPrompt: 'filter-authoring:cancel-build-prompt',
   generateRules: 'filter-authoring:generate-rules',
   explainFilters: 'filter-authoring:explain-filters',
   explainFiltersChunk: 'filter-authoring:explain-filters-chunk',
@@ -37,17 +38,28 @@ type PromptBuildPayload = {
   /** 预览区里用户可能在本地草稿上改过再润色，优先用它而不是重建 */
   draft?: string
   mode?: 'local' | 'llm'
+  /** 调用方生成的请求 id，用于离开页面时取消仍在进行的润色 */
+  requestId?: string
 }
 
 type RuleGeneratePayload = { prompt?: string }
 
-type FilterExplainPayload = { config?: Record<string, unknown>; requestId?: string }
+type FilterExplainPayload = {
+  config?: Record<string, unknown>
+  requestId?: string
+  /** 向导隐藏了标记范围选择，提示词不应把它描述成可选项 */
+  scopeSelectionHidden?: boolean
+}
 
 async function getLlmConfig() {
   return pickUsableLlmConfig(await readConfig<unknown>('llm.json'))
 }
 
-async function polishPrompt(localDraft: string, conditions: Record<string, unknown>) {
+async function polishPrompt(
+  localDraft: string,
+  conditions: Record<string, unknown>,
+  signal?: AbortSignal
+) {
   const config = await getLlmConfig()
   if (!config) return { prompt: localDraft, warning: '没有可用的大语言模型配置，已保留本地草稿' }
   // 推理模型的思考过程也占 max_tokens，预算给小了最终回答为空（见 pickPolishMaxTokens）
@@ -58,7 +70,7 @@ async function polishPrompt(localDraft: string, conditions: Record<string, unkno
       const completion = await completes(
         config,
         buildPromptPolishMessages({ draft: localDraft, conditions }),
-        { maxTokens, temperature: 0.2 }
+        { maxTokens, temperature: 0.2, signal }
       )
       const choice = completion?.choices?.[0]
       const polished = ensurePromptPremise(choice?.message?.content)
@@ -70,9 +82,14 @@ async function polishPrompt(localDraft: string, conditions: Record<string, unkno
             ? '模型只返回了思考内容、没有最终回答'
             : '模型返回为空'
     } catch (err) {
+      // 用户离开页面导致的取消不该被当成润色失败再重试/回落本地草稿
+      if (signal?.aborted) throw err
       failure = err instanceof Error ? err.message : String(err)
     }
-    if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 500))
+    if (attempt === 0) {
+      await new Promise((resolve) => setTimeout(resolve, 500))
+      if (signal?.aborted) throw new Error('PROMPT_BUILD_ABORTED')
+    }
   }
   return { prompt: localDraft, warning: `润色失败，已保留本地草稿：${failure}` }
 }
@@ -82,6 +99,8 @@ async function polishPrompt(localDraft: string, conditions: Record<string, unkno
  * 渲染层不接触 llm.json / API key，也不直接 import worker 包。
  */
 export function registerFilterAuthoringIpc(): () => void {
+  const buildPromptControllers = new Map<string, AbortController>()
+
   const onBuildPrompt = async (_: unknown, payload: PromptBuildPayload = {}) => {
     const draft = typeof payload.draft === 'string' ? payload.draft.trim() : ''
     const localDraft =
@@ -90,7 +109,34 @@ export function registerFilterAuthoringIpc(): () => void {
         ? buildPromptDraftFromWizard(payload.wizard)
         : buildPromptDraftFromRegexForm(payload.form ?? {}))
     if (payload.mode !== 'llm') return { prompt: localDraft, warning: null }
-    return polishPrompt(localDraft, payload.form ?? payload.wizard ?? {})
+
+    const requestId = typeof payload.requestId === 'string' ? payload.requestId : ''
+    const controller = requestId ? new AbortController() : null
+    if (controller) {
+      // 同一 id 重复发起时先取消旧请求，避免两个结果互相覆盖
+      buildPromptControllers.get(requestId)?.abort()
+      buildPromptControllers.set(requestId, controller)
+    }
+    try {
+      return await polishPrompt(
+        localDraft,
+        payload.form ?? payload.wizard ?? {},
+        controller?.signal
+      )
+    } finally {
+      if (controller && buildPromptControllers.get(requestId) === controller) {
+        buildPromptControllers.delete(requestId)
+      }
+    }
+  }
+
+  const onCancelBuildPrompt = (_: unknown, requestId: unknown) => {
+    const id = typeof requestId === 'string' ? requestId : ''
+    const controller = id ? buildPromptControllers.get(id) : undefined
+    if (!controller) return false
+    controller.abort()
+    buildPromptControllers.delete(id)
+    return true
   }
 
   const onGenerateRules = async (_: unknown, payload: RuleGeneratePayload = {}) => {
@@ -139,7 +185,9 @@ export function registerFilterAuthoringIpc(): () => void {
     const maxTokens = Number.isFinite(configured) && configured > 0 ? configured : 4096
     const { content, reasoning, finishReason } = await completesStream(
       llmConfig,
-      buildFilterExplanationMessages(config),
+      buildFilterExplanationMessages(config, {
+        scopeSelectionHidden: payload.scopeSelectionHidden === true
+      }),
       { maxTokens, temperature: 0.3 },
       sendChunk
     )
@@ -170,18 +218,23 @@ export function registerFilterAuthoringIpc(): () => void {
     )
 
   ipcMain.removeHandler(FILTER_AUTHORING_CHANNELS.buildPrompt)
+  ipcMain.removeHandler(FILTER_AUTHORING_CHANNELS.cancelBuildPrompt)
   ipcMain.removeHandler(FILTER_AUTHORING_CHANNELS.generateRules)
   ipcMain.removeHandler(FILTER_AUTHORING_CHANNELS.explainFilters)
   ipcMain.removeHandler(FILTER_AUTHORING_CHANNELS.openWizard)
   ipcMain.handle(FILTER_AUTHORING_CHANNELS.buildPrompt, onBuildPrompt)
+  ipcMain.handle(FILTER_AUTHORING_CHANNELS.cancelBuildPrompt, onCancelBuildPrompt)
   ipcMain.handle(FILTER_AUTHORING_CHANNELS.generateRules, onGenerateRules)
   ipcMain.handle(FILTER_AUTHORING_CHANNELS.explainFilters, onExplainFilters)
   ipcMain.handle(FILTER_AUTHORING_CHANNELS.openWizard, onOpenWizard)
 
   return () => {
     ipcMain.removeHandler(FILTER_AUTHORING_CHANNELS.buildPrompt)
+    ipcMain.removeHandler(FILTER_AUTHORING_CHANNELS.cancelBuildPrompt)
     ipcMain.removeHandler(FILTER_AUTHORING_CHANNELS.generateRules)
     ipcMain.removeHandler(FILTER_AUTHORING_CHANNELS.explainFilters)
     ipcMain.removeHandler(FILTER_AUTHORING_CHANNELS.openWizard)
+    for (const controller of buildPromptControllers.values()) controller.abort()
+    buildPromptControllers.clear()
   }
 }

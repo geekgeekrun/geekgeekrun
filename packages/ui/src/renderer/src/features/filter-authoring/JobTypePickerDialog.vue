@@ -99,7 +99,8 @@ function withPickerKeys(nodes: BossPositionTypeNode[]): PickerNode[] {
 withDefaults(defineProps<{ modelValue: boolean }>(), { modelValue: false })
 const emit = defineEmits<{
   (event: 'update:modelValue', value: boolean): void
-  (event: 'apply', pattern: string): void
+  /** 第二个参数是所选名称（含展开的子类型），供 OOBE 展示；既有调用方忽略即可。 */
+  (event: 'apply', pattern: string, names: string[]): void
 }>()
 
 // el-tree 会给每个节点数据挂 `$treeNodeId` 等内部字段；枚举数据是冻结的，
@@ -190,7 +191,7 @@ function clearSelection() {
 
 function apply() {
   if (!previewPattern.value) return
-  emit('apply', previewPattern.value)
+  emit('apply', previewPattern.value, [...selectedNames.value])
   emit('update:modelValue', false)
 }
 

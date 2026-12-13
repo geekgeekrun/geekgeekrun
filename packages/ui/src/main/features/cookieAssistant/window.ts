@@ -14,10 +14,9 @@ export type { CookieAssistantWindowOptions }
  * - **独立模式**：由 `main/index.ts` 的 `--mode=cookieAssistant` 分支调用，
  *   关闭后根据用户是否保存决定 `process.exit(0 | 1)`。
  */
-export function createCookieAssistantWindow(
-  opt?: CookieAssistantWindowOptions
-): BrowserWindow {
+export function createCookieAssistantWindow(opt?: CookieAssistantWindowOptions): BrowserWindow {
   const opts: CookieAssistantWindowOptions = opt ?? {}
+  const { autoLaunch, autoSaveOnCookieCollected, ...windowOpts } = opts
 
   // Singleton show logic
   if (cookieAssistantWindow) {
@@ -34,7 +33,7 @@ export function createCookieAssistantWindow(
       preload: path.join(__dirname, '../preload/index.js'),
       sandbox: false
     },
-    ...opts
+    ...windowOpts
   })
   cookieAssistantWindow!.setAlwaysOnTop(true, 'normal')
   cookieAssistantWindow!.focus()
@@ -53,7 +52,11 @@ export function createCookieAssistantWindow(
   }
 
   // Register IPC（幂等）
-  const ipc = registerCookieAssistantIpc(cookieAssistantWindow, opts)
+  const ipc = registerCookieAssistantIpc(cookieAssistantWindow, {
+    standalone: opts.standalone,
+    autoLaunch,
+    autoSaveOnCookieCollected
+  })
 
   cookieAssistantWindow!.once('closed', () => {
     ipc.killSubprocess()

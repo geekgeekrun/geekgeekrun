@@ -6,10 +6,7 @@
  * 它的输入始终是这里的本地草稿，避免模型增删条件。
  */
 
-import {
-  findBossPositionTypeNodesByName,
-  findCommonBossPositionTypeAncestorName
-} from './boss-position-types.mjs'
+import { findBossPositionTypeNodesByName } from './boss-position-types.mjs'
 import { activeDescList } from './constant.mjs'
 import {
   getNotSuitScopeOption,
@@ -277,10 +274,13 @@ function formatJobTypeClause(pattern) {
   return names ? `职位类型包括「${names.join('、')}」` : `职位类型需匹配 /${text}/`
 }
 
+/**
+ * 职位类型在 Prompt 里只写所选名称本身（均为枚举的最后一层/叶子），
+ * 不再概括成上级分类方向：如「前端/移动开发」会让模型把同组的
+ * Android 等也当成目标方向，导致误投。
+ */
 function buildJobDetailPromptLines({ name, type, desc } = {}) {
-  const typeNames = parseEnumTypeNames(type)
   return {
-    direction: typeNames ? findCommonBossPositionTypeAncestorName(typeNames) : '',
     clauses: [
       formatRegex('职位名称', name, '包含'),
       formatJobTypeClause(type),
@@ -337,7 +337,6 @@ export function normalizeRegexFormToPromptConditions(form = {}) {
     salaryText,
     activeRange,
     regexLines: jobDetail.clauses,
-    jobDirection: jobDetail.direction,
     matchLogic: form.jobDetailRegExpMatchLogic,
     notSuit: pickNotSuitConfig(form)
   }
@@ -390,7 +389,6 @@ export function normalizeWizardToPromptConditions(conditions = {}) {
     salaryText,
     activeRange: formatActiveRangeText(conditions.activeRange),
     regexLines: jobDetail.clauses,
-    jobDirection: jobDetail.direction,
     matchLogic: conditions.jobDetailRegExpMatchLogic,
     notSuit: normalizeNotSuitConfig(
       conditions.notSuit ?? {
@@ -443,10 +441,7 @@ export function renderPromptFromConditions(conditions = {}) {
       conditions.matchLogic === 2
         ? '以下条件满足任一匹配即可'
         : `以下条件需${MATCH_LOGIC_LABELS[conditions.matchLogic] ?? '全部匹配'}`
-    const body = `${logic}：${conditions.regexLines.join('；')}`
-    lines.push(
-      conditions.jobDirection ? `职位方向：${conditions.jobDirection}（${body}）。` : `${body}。`
-    )
+    lines.push(`${logic}：${conditions.regexLines.join('；')}。`)
   }
   if (conditions.activeRange) {
     lines.push(`${conditions.activeRange}。`)

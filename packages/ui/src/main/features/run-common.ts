@@ -5,6 +5,26 @@ import { createDaemonClient } from '@geekgeekrun/client-sdk'
 import { getReLaunchEntryArgs } from '../utils/relaunch-args'
 import minimist from 'minimist'
 
+const GET_STATUS_TIMEOUT_MS = 10_000
+const CREATE_RUN_RECORD_TIMEOUT_MS = 10_000
+const START_WORKER_TIMEOUT_MS = 30_000
+
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(message)), timeoutMs)
+    promise.then(
+      (value) => {
+        clearTimeout(timer)
+        resolve(value)
+      },
+      (err) => {
+        clearTimeout(timer)
+        reject(err)
+      }
+    )
+  })
+}
+
 export async function runCommon({
   mode,
   extraEnv = {},
@@ -34,7 +54,8 @@ export async function runCommon({
         type: 'get-status'
       },
       {
-        needCallback: true
+        needCallback: true,
+        timeout: GET_STATUS_TIMEOUT_MS
       }
     )
   )?.workers
@@ -54,9 +75,16 @@ export async function runCommon({
   const endpoint = readDaemonEndpoint()
   const currentRunRecord =
     createRunRecord && endpoint
-      ? await createDaemonClient({ endpoint: endpoint.endpoint, token: endpoint.token }).createRunRecord<{
-          id?: number
-        }>()
+      ? await withTimeout(
+          createDaemonClient({
+            endpoint: endpoint.endpoint,
+            token: endpoint.token
+          }).createRunRecord<{
+            id?: number
+          }>(),
+          CREATE_RUN_RECORD_TIMEOUT_MS,
+          '创建运行记录超时，请检查守护进程是否正常'
+        )
       : undefined
   // 不再注入 GEEKGEEKRUND_NO_AUTO_RESTART_EXIT_CODE：是否重启已由**退出原因**决定。
   // 守护进程侧的兼容解析也已删除（该变量现已无任何读写方）。
@@ -75,7 +103,8 @@ export async function runCommon({
       env: subProcessEnv
     },
     {
-      needCallback: true
+      needCallback: true,
+      timeout: START_WORKER_TIMEOUT_MS
     }
   )
   daemonEE.on('message', (message) => {

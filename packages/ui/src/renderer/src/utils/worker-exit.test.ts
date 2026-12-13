@@ -40,6 +40,7 @@ describe('isNormalWorkerExit —— 有守护进程结论时以结论为准', ()
     'ACCESS_IS_DENIED',
     'BROWSER_NOT_FOUND',
     'LLM_UNAVAILABLE',
+    'DAEMON_HANDSHAKE_FAILED',
     'USER_REFUSED_CONTINUE'
   ])('故障类结论 %s → 异常', (reasonCode) => {
     expect(isNormalWorkerExit({ code: 1, reason: { code: reasonCode } })).toBe(false)

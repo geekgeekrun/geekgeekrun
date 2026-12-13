@@ -9,7 +9,8 @@ import { configWithBrowserAssistant } from '../config-with-browser-assistant'
 const channels = {
   cookieSaved: 'cookie-saved',
   launch: 'launch-bosszhipin-login-page-with-preload-extension',
-  kill: 'kill-bosszhipin-login-page-with-preload-extension'
+  kill: 'kill-bosszhipin-login-page-with-preload-extension',
+  getOptions: 'cookie-assistant:get-options'
 } as const
 
 export interface CookieAssistantIpcResult {
@@ -24,6 +25,10 @@ export interface CookieAssistantIpcResult {
 export interface CookieAssistantWindowOptions extends Electron.BrowserWindowConstructorOptions {
   /** 独立模式：进程只开这一个窗口，关闭后 `process.exit()` */
   standalone?: boolean
+  /** 窗口加载后自动启动登录页浏览器（OOBE 使用；默认关闭） */
+  autoLaunch?: boolean
+  /** 采集到 Cookie 后自动保存并关闭（OOBE 使用；默认关闭） */
+  autoSaveOnCookieCollected?: boolean
 }
 
 /**
@@ -76,6 +81,11 @@ export function registerCookieAssistantIpc(
 
   // 幂等防御：只清掉本模块上一次的注册，不碰别人在同频道上的监听
   lastRegistration?.unregister()
+
+  ipcMain.handle(channels.getOptions, () => ({
+    autoLaunch: opts.autoLaunch === true,
+    autoSaveOnCookieCollected: opts.autoSaveOnCookieCollected === true
+  }))
 
   const onCookieSaved = () => {
     saved = true
@@ -181,6 +191,7 @@ export function registerCookieAssistantIpc(
 
   const registration: CookieAssistantIpcResult = {
     unregister() {
+      ipcMain.removeHandler(channels.getOptions)
       ipcMain.off(channels.launch, launchHandler)
       ipcMain.off(channels.kill, killHandler)
       ipcMain.off(channels.cookieSaved, onCookieSaved)

@@ -77,9 +77,12 @@ function buildChatParams(
  */
 export async function completes(config, messages, options = {}) {
   const openai = createClient(config);
-  const completion = await openai.chat.completions.create(
-    buildChatParams(config, messages, options)
-  );
+  const params = buildChatParams(config, messages, options);
+  // OpenAI SDK 的请求级取消：只有确实传了 signal 才加第二个参数，
+  // 保持其它调用方的调用形态不变。
+  const completion = options.signal
+    ? await openai.chat.completions.create(params, { signal: options.signal })
+    : await openai.chat.completions.create(params);
 
   console.log(completion.choices[0].message.content);
   return completion;

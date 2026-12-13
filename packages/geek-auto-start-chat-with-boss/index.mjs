@@ -59,6 +59,7 @@ import {
   resolveJobSalaryType
 } from './salary-filter.mjs'
 import { isBossNotActive } from './boss-activeness.mjs'
+import { closeChatGreetDialog } from './chat-greet-dialog.mjs'
 import { evaluateJobForRegexFilters } from './filter-evaluator.mjs'
 import { buildFilterConditionSnapshot } from './filter-condition-snapshot.mjs'
 import {
@@ -75,10 +76,10 @@ import {
 } from './ai-filter-verification-cache.mjs'
 import { formatResumesForLlm } from './resume-markdown.mjs'
 import {
-  DEFAULT_LLM_LIST_BATCH_SIZE,
   classifyJobDetailWithCache,
   classifyJobListWithCache
 } from './llm-job-filter-cache.mjs'
+import { normalizeJobFilterListBatchSize } from './job-filter-batch-size.mjs'
 import { createNextJobListPageWaiter } from './job-list-page-waiter.mjs'
 import {
   JOB_CURRENT_ITEM_FIELDS,
@@ -404,6 +405,13 @@ const jobFilterLlmPrompt = typeof bossConfigForLlm.jobFilterLlmPrompt === 'strin
   : ''
 const isLlmJobFilterEnabled =
   jobFilterMatchType === 'ai' && jobFilterLlmPrompt.length > 0
+/**
+ * 列表阶段每次发给模型的职位数。配置页「每次分析职位数」可调；
+ * 缺失/无效（非正整数、0）时回落默认 15（`normalizeJobFilterListBatchSize`）。
+ */
+const jobFilterListBatchSize = normalizeJobFilterListBatchSize(
+  bossConfigForLlm.jobFilterListBatchSize
+)
 
 /**
  * 勾选「使用简历进行匹配」时，携带所有「已启用」简历（enabled 缺省为 true）。
@@ -613,9 +621,9 @@ async function classifyLlmListJobs(jobs, hooks) {
   if (!llmJobFilterConfig) {
     throw new LlmJobFilterError('没有可用的大语言模型配置，无法执行 AI 职位筛选')
   }
-  const listBatchCount = Math.ceil(pendingJobs.length / DEFAULT_LLM_LIST_BATCH_SIZE)
+  const listBatchCount = Math.ceil(pendingJobs.length / jobFilterListBatchSize)
   console.log(
-    `[llm-job-filter] 列表判定：${pendingJobs.length} 个未分析职位（列表共 ${jobs.length} 个），分 ${listBatchCount} 批`
+    `[llm-job-filter] 列表判定：${pendingJobs.length} 个未分析职位（列表共 ${jobs.length} 个），按每次 ${jobFilterListBatchSize} 个分 ${listBatchCount} 批`
   )
   await waitForSageTimeOrJustContinue({ tag: 'beforeLlmListFilter', hooks })
   const pendingJobIds = pendingJobs.map((job) => job.encryptJobId)
@@ -627,6 +635,7 @@ async function classifyLlmListJobs(jobs, hooks) {
       prompt: jobFilterLlmPrompt,
       resumeMarkdown: jobFilterResumeMarkdown,
       jobs: pendingJobs,
+      batchSize: jobFilterListBatchSize,
       cacheClient: aiFilterVerificationCacheClient,
       cacheEnabled: isAiFilterVerificationCacheOn,
       onResponse: (response) =>
@@ -2003,11 +2012,7 @@ async function toRecommendPage (hooks) {
             throw new Error('CANNOT_FIND_START_CHAT_BUTTON')
           }
           // 兜底：上一轮的招呼弹窗若还开着，会挡住开聊按钮
-          const leftoverChatDialogButton = await page.$('.greet-boss-dialog .greet-boss-footer .cancel-btn')
-          if (leftoverChatDialogButton) {
-            await leftoverChatDialogButton.click()
-            await sleep(500)
-          }
+          await closeChatGreetDialog(page)
           /**
            * 必须在点击之前创建 waitForResponse：mock 站点的响应是 120ms 级，
            * 点击后再挂监听会错过响应，最终以 30s 超时收场。
@@ -2079,13 +2084,11 @@ async function toRecommendPage (hooks) {
             }
             // 弹窗在响应之后由页面渲染，等它出现再关；只查一次 page.$ 会漏掉。
             // 跳去聊天页再 goBack 的路径上通常没有这个弹窗，就不必等满超时。
-            const closeDialogButtonProxy = hasGoToChatPage
-              ? await page.$('.greet-boss-dialog .greet-boss-footer .cancel-btn')
-              : await page
-                  .waitForSelector('.greet-boss-dialog .greet-boss-footer .cancel-btn', { timeout: 2000 })
-                  .catch(() => null)
-            if (closeDialogButtonProxy) {
-              await closeDialogButtonProxy.click()
+            await closeChatGreetDialog(page, {
+              wait: !hasGoToChatPage,
+              timeout: 5000
+            })
+            if (!hasGoToChatPage) {
               await sleepWithRandomDelay(2000)
             }
           }
