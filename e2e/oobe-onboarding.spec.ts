@@ -143,7 +143,11 @@ async function launchOobeWindow(options: OobeSetupOptions = {}): Promise<void> {
       timeout: 15_000
     })
   } else {
+    // Windows/Linux 用 Electron 原生 modal：父窗口由窗口系统管理（Windows 上会被
+    // 置为 disabled），但应用不应手动 setFocusable(false)，也不该渲染 macOS 的遮罩。
     expect(windowState.modal).toBe(true)
+    expect(windowState.parentFocusable).toBe(true)
+    await expect(mainWindow.getByTestId('modal-parent-blocker')).toHaveCount(0)
   }
   fs.mkdirSync(path.join('test-results', 'oobe'), { recursive: true })
   await oobe.screenshot({
@@ -188,9 +192,33 @@ async function closeOobeWindowWithConfirm(target: Page): Promise<void> {
   await expect.poll(() => target.isClosed(), { timeout: 10_000 }).toBe(true)
 }
 
+/**
+ * 等待协议 iframe 真正 load 完成。
+ *
+ * 只在 DOM 里看到复选框并不等于 iframe 的 `load` 已经触发：向导的
+ * `iframeReady` 由 iframe 的 `load` 事件置位，未置位时点「下一步」会走
+ * 「协议正在加载」分支，而不是向 iframe 发 check-agreement。Linux 上
+ * 子资源加载较慢，这个窗口比 macOS 明显，必须在点下一步前等 load。
+ */
+async function waitForAgreementFrameReady(page: Page): Promise<void> {
+  await expect
+    .poll(
+      () => page.frames().some((frame) => frame.url().includes('landing-page/page.html')),
+      { timeout: 15_000 }
+    )
+    .toBe(true)
+  const frame = page.frames().find((it) => it.url().includes('landing-page/page.html'))
+  await frame?.waitForLoadState('load')
+  await expect
+    .poll(() => page.frameLocator('iframe').locator('label.el-checkbox').count(), {
+      timeout: 15_000
+    })
+    .toBeGreaterThan(0)
+}
+
 async function acceptAllAgreementTerms(page: Page): Promise<void> {
+  await waitForAgreementFrameReady(page)
   const frameBoxes = page.frameLocator('iframe').locator('label.el-checkbox')
-  await expect.poll(() => frameBoxes.count(), { timeout: 15_000 }).toBeGreaterThan(0)
   const count = await frameBoxes.count()
   for (let i = 0; i < count; i += 1) {
     await frameBoxes.nth(i).click()
@@ -243,27 +271,38 @@ test.describe('OOBE 配置向导（非 BOSS 站内）', () => {
     // 新用户在欢迎页也能跳过；未同意协议时关闭向导后会补一次协议窗口
     await expect(oobe.getByTestId('oobe-skip-onboarding')).toBeVisible()
 
-    // 点击父窗口内容区：点击被遮罩接住，焦点回到向导，而不是穿透到后方窗口
-    await mainWindow.getByTestId('modal-parent-blocker').click()
-    await expect
-      .poll(() =>
-        app.evaluate(({ BrowserWindow }) => {
-          const focused = BrowserWindow.getFocusedWindow()
-          return focused?.webContents.getURL().includes('#/oobe') ?? false
-        })
-      )
-      .toBe(true)
+    if (process.platform === 'darwin') {
+      // macOS：点击父窗口内容区由遮罩接住，焦点回到向导，而不是穿透到后方窗口
+      await mainWindow.getByTestId('modal-parent-blocker').click()
+      await expect
+        .poll(() =>
+          app.evaluate(({ BrowserWindow }) => {
+            const focused = BrowserWindow.getFocusedWindow()
+            return focused?.webContents.getURL().includes('#/oobe') ?? false
+          })
+        )
+        .toBe(true)
+    } else {
+      // Windows/Linux：原生 modal 由窗口系统拦截父窗口交互，不渲染遮罩；
+      // 焦点应保持在向导窗口。
+      await expect(mainWindow.getByTestId('modal-parent-blocker')).toHaveCount(0)
+      await expect
+        .poll(() =>
+          app.evaluate(({ BrowserWindow }) => {
+            const focused = BrowserWindow.getFocusedWindow()
+            return focused?.webContents.getURL().includes('#/oobe') ?? false
+          })
+        )
+        .toBe(true)
+    }
 
     const next = oobe.getByTestId('oobe-next')
 
     await next.click()
     // ---- 协议：先不勾选点同意，应停留在协议页 ----
     await expect(oobe.getByRole('heading', { name: '用户协议' })).toBeVisible()
-    await expect
-      .poll(() => oobe.frameLocator('iframe').locator('label.el-checkbox').count(), {
-        timeout: 15_000
-      })
-      .toBeGreaterThan(0)
+    // 等 iframe 的 load 完成，否则点下一步会走“协议正在加载”分支。
+    await waitForAgreementFrameReady(oobe)
     await next.click()
     await expect(oobe.getByRole('heading', { name: '用户协议' })).toBeVisible()
     await expect(
@@ -529,6 +568,11 @@ test.describe('OOBE 配置向导（非 BOSS 站内）', () => {
     const regexHistoryRes = await fetch(`${daemon.endpoint}/api/filter/history?kind=regex`, {
       headers: auth
     })
+    if (!regexHistoryRes.ok) {
+      console.log(
+        `[OOBE-E2E] filter/history regex 失败: status=${regexHistoryRes.status} endpoint=${daemon.endpoint} body=${await regexHistoryRes.text().catch(() => '')}`
+      )
+    }
     expect(regexHistoryRes.ok).toBe(true)
     const regexHistory = (await regexHistoryRes.json()) as {
       content: Record<string, unknown>
@@ -569,7 +613,14 @@ test.describe('OOBE 配置向导（非 BOSS 站内）', () => {
     await expect(reopened.getByRole('heading', { name: '欢迎使用牛人快跑' })).toBeVisible({
       timeout: 20_000
     })
-    await expect(mainWindow.getByTestId('modal-parent-blocker')).toBeVisible({ timeout: 15_000 })
+    if (process.platform === 'darwin') {
+      await expect(mainWindow.getByTestId('modal-parent-blocker')).toBeVisible({
+        timeout: 15_000
+      })
+    } else {
+      // Windows/Linux 原生 modal：重新打开向导也不应出现遮罩。
+      await expect(mainWindow.getByTestId('modal-parent-blocker')).toHaveCount(0)
+    }
     await closeOobeWindowWithConfirm(reopened)
     await expect(mainWindow.getByTestId('modal-parent-blocker')).toHaveCount(0)
   })

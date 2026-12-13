@@ -36,7 +36,9 @@ function executableRelativePaths(): string[] {
   if (process.platform === 'darwin') {
     return [path.join('GeekGeekRun.app', 'Contents', 'MacOS', 'GeekGeekRun')]
   }
-  return ['geekgeekrun']
+  // Linux 未在 electron-builder.yml 里指定 executableName，electron-builder 会
+  // 按 package.json 的 name 生成 `geekgeekrun-ui`；Windows 显式指定为 `geekgeekrun`。
+  return ['geekgeekrun', 'geekgeekrun-ui']
 }
 
 /**

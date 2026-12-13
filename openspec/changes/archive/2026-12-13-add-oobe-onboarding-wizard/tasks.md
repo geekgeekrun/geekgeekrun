@@ -55,5 +55,9 @@
   - typecheck 棘轮 92/93 通过；相关单测全绿。全量 `pnpm test:unit` 261 文件 / 2793 条全绿——顺手修掉 2 条 skill-installer 既有失败（重新运行 `sync:skill-bundled` 同步 CRLF 漂移的 bundled 内容；Cherry Studio 单测按平台传 `platform` 并补 macOS 用例）。`pnpm test:coverage` 通过（测试范围内行覆盖 85.26%，≥80% 门槛）。OOBE 纯逻辑（model/store/state）已有单测，整窗页面按仓库约定排除覆盖率并交 E2E。
 - [x] 5.4 如需打包验证：`pnpm --filter geekgeekrun-ui build`（或 `build:unpack`）并跑目标 E2E 用例。
 - [x] 5.5 视觉留档：在相同窗口尺寸下截图各步骤（保存到 `test-results/`，不提交）。
-- [x] 5.7 Windows 专项标注（不具备合并条件）：向导窗口在 Windows/Linux 的原生 `modal: true` 分支、父窗口遮罩链路与整体运行未在 Windows 实跑（开发机为 macOS），按仓库纪律标注「不具备合并条件」；归档后由用户在 Windows 机器上验证（`build:win` 打包 + 向导 E2E 的 modal 断言与遮罩链路）。
+- [x] 5.7 Windows/Linux 专项验收（2026-12-13，devbox + ubuntu2 容器）：原生 `modal: true` 分支、父窗口链路与整体运行已实跑通过。
+  - Windows（devbox，`build:unpack` + `build:win` 均成功）：`oobe-platform-acceptance` 全部 PASS——`isModal=true`、有 parent、无 macOS 遮罩、关闭后父窗口恢复 enabled/focusable；「首次启动走完向导并整体覆盖配置」「老用户升级跳过」「系统关闭按钮确认」「新用户跳过补弹协议」用例全绿。
+  - Linux（192.168.66.1 上的 ubuntu2 容器，Ubuntu 24.04.1 + XFCE/Xvnc，`build:unpack`）：同样验收项与 4 条用例全绿。
+  - 容器首轮失败是环境问题：容器内 pnpm store 预置了 node ABI 的 better-sqlite3，`install-app-deps` 因 `/config/.npm` 属主为 root 而无法写缓存，静默沿用了旧二进制，daemon 查询返回 500（`Module did not self-register`）；`chown` 后重建 Electron ABI 并重新打包即通过，非产品缺陷。
+  - 顺带修正跨平台 E2E：仅 macOS 断言父窗口遮罩；Linux 打包可执行文件名为 `geekgeekrun-ui`；协议 iframe 需等 `load` 完成再点「下一步」。
 - [x] 5.6 补充老用户升级与跳过入口验证：`state.test.ts` 断言有有效 Cookie 但无完成标志时仍展示且不静默写标志；E2E 不再用 `GEEKGEEKRUN_FORCE_OOBE` 绕过判定，新增「老用户升级后展示一次、跳过按钮位于主按钮左侧、确认后写完成标志且配置不变」「新用户跳过向导后补弹一次协议窗口、同意后进入主面板」「欢迎页系统关闭按钮弹确认框、取消保留向导、确认后关闭」用例。
