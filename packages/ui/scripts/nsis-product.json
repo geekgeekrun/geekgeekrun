@@ -9,7 +9,9 @@
   "branding": "GeekGeekRun",
   "icon": "../build/icon.ico",
   "finishWebsiteUrl": "https://github.com/geekgeekrun",
-  "uninstallDoneUrl": "https://github.com/geekgeekrun",
+  "uninstallDoneUrl": "https://github.com/geekgeekrun/geekgeekrun/discussions/new?category=uninstall-survey",
+  "preUninstallArgs": "--uninstall",
+  "preUninstallTimeoutMs": 60000,
   "legacy": {
     "uninstallKey": "6e77d8c4-a51d-50a2-8d0d-bc2b82019990",
     "exe": "geekgeekrun.exe",
