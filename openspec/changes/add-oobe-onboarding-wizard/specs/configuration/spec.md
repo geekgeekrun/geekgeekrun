@@ -21,3 +21,21 @@
 
 - **WHEN** `boss.json` 缺少 `combineRecommendJobFilterType` 字段
 - **THEN** 配置页与运行时均按自由组合（1）处理，与本次变更前行为一致
+
+### Requirement: AI 列表筛选的每次分析职位数
+
+`boss.json` SHALL 新增 `jobFilterListBatchSize` 字段（正整数，默认 15），控制 AI 职位筛选列表阶段单次发给大模型的职位数量。
+
+- 配置页 AI 匹配标签页、AI 筛选 Prompt 输入框下方 MUST 提供「每次分析职位数」输入；留空或无效值（0、负数、小数、非数字）时 MUST 回落到 15。
+- 取值归一化 MUST 集中在无 Node 专属依赖的 `job-filter-batch-size.mjs`，配置页加载、保存（`buildBossConfigFromPayload`）与 worker 启动读取三处 MUST 共用同一实现，MUST NOT 各写一份「无效按 15」。
+- worker 列表判定 MUST 按该值分批请求模型；字段缺失或无效时 MUST 按 15 处理，行为与本次变更前一致。
+
+#### Scenario: 配置每次分析职位数并生效
+
+- **WHEN** 用户在配置页把「每次分析职位数」设为 10 并保存
+- **THEN** `boss.json.jobFilterListBatchSize` 为 10，worker 列表判定按每次 10 个职位分批
+
+#### Scenario: 无效值回落 15
+
+- **WHEN** 输入被清空或 `boss.json` 里该字段为 0/负数/小数/缺失
+- **THEN** 输入框显示 15、保存写回 15，worker 按 15 分批

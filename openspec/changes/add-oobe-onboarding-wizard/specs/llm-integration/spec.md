@@ -29,3 +29,15 @@
 
 - **WHEN** 用户点击测试后直接关闭窗口或点击「取消」
 - **THEN** `llm.json` MUST 保持原样
+
+### Requirement: 推理模型预置输出预算与截断提示
+
+deepseek-reasoner（DeepSeek-R1）预设的「解读最大输出 token」MUST 为 32768：推理模型的思考过程计入 `max_tokens`，8192 会让列表判定的分类输出中途截断。
+
+- AI 职位筛选请求到 `finish_reason === 'length'` 的响应时 MUST 视为输出被截断，最终错误信息 MUST 提示「调大『解读最大输出 token』或减少『每次分析职位数』」。
+- 列表判定结果解析出合法 JSON 但缺少 `match`/`mismatch`/`unknown` 数组时（含截断后只抠出内层记录对象的情况），错误信息 MUST 同样携带上述指引，MUST NOT 静默把整批职位降级为 unknown。
+
+#### Scenario: 截断响应给出可操作提示
+
+- **WHEN** 模型响应 `finish_reason` 为 `length`，或解析出的 JSON 缺少分类数组
+- **THEN** 重试仍失败后弹出的「AI 职位筛选失败，任务已停止」详情里 MUST 包含减少「每次分析职位数」或调大「解读最大输出 token」的指引

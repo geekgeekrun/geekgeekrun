@@ -277,7 +277,7 @@
 - 全职工作 + 月薪 K 且该行已勾选（输入框启用）时，输入框内的「千元」单位 MUST 加粗并使用主文字色；未勾选/禁用时 MUST 保持普通单位样式。输入框 MUST 与前面的月薪/年包单选按钮垂直居中对齐；换算备注 MUST 与输入框右边缘右对齐。
 - 向导内全职工作的月薪 K 与年包输入上限均 MUST 为 10000；其余计薪方式沿用各自共享上限，主配置页的共享上限 MUST NOT 受影响。
 - 职位类型 MUST 只能通过 BOSS 官方职位类型枚举选择，并生成 `expectJobTypeRegExpStr`；MUST NOT 手写或接受枚举外的类型。
-- 匹配方式 MUST 在「字符串/正则匹配」与「使用大模型匹配」之间选择；选择 AI 时 MUST 由现有 Prompt 构建逻辑生成 `jobFilterLlmPrompt`，并写入 `jobFilterMatchType = 'ai'`；选择正则时写入 `'regex'`。
+- 匹配方式 MUST 在「字符串/正则匹配」与「使用大模型匹配」之间选择；选择 AI 时 MUST 由现有 Prompt 构建逻辑生成 `jobFilterLlmPrompt`，并写入 `jobFilterMatchType = 'ai'`；选择正则时写入 `'regex'`。生成的 Prompt 里职位类型 MUST 只写所选名称本身（`职位类型包括「…」`），MUST NOT 概括成上级分类方向（如「前端/移动开发」会把同组的 Android 等也变成目标方向）。
 - AI 模式下，Prompt 生成失败 MUST 展示可理解的警告并保留可编辑的本地草稿；用户 MUST 能在确认页修改 Prompt 后保存。
 - Prompt 润色进行中时，确认页 MUST 禁用「保存并继续」并展示 loading 状态；Prompt 输入框 MUST 禁用，MUST NOT 接受输入。
 - 用户点击「上一步」或以其它方式离开确认页时 MUST 取消仍在进行的润色请求并重置 loading；取消结果 MUST NOT 回落成本地草稿，也 MUST NOT 覆盖已离开页面的状态。
@@ -321,6 +321,7 @@
 
 - **WHEN** 用户选择「使用大模型匹配」并继续
 - **THEN** 系统用当前结构化条件生成 `jobFilterLlmPrompt`，保存时同时写入 `jobFilterMatchType: "ai"` 与该 Prompt
+- **AND** 选择职位类型「JavaScript、前端开发工程师」时，Prompt 只写「职位类型包括「JavaScript、前端开发工程师」」，不出现「职位方向：前端/移动开发」等上级分类名
 
 #### Scenario: Prompt 体现隐含的活跃度默认值
 

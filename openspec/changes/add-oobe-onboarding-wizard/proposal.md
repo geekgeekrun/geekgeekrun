@@ -13,7 +13,8 @@
 - 用户协议仍只使用 `@geekgeekrun/landing-page` 的唯一正文源：向导内以 iframe 加载 `page.html#/term-of-use`，通过既有 `postMessage` 契约校验勾选；同意后写入首启协议标志，不同意则退出应用。已同意过协议（安装器或上次向导写入）时整步跳过，不重复展示。
 - 浏览器步骤复用现有浏览器解析与下载能力，支持「自动检测 / 换一个浏览器 / 手动查找 / 直接下载 / 跳过」；不展示 Chrome/Edge 品牌图标；「重新检测」优先复用已保存且仍有效的浏览器记录，不会把当前可用浏览器判成未找到。登录步骤复用 Cookie 助手并新增自动拉起登录页、登录成功自动保存的可选模式；未登录时允许「跳过，稍后登录」继续配置，不再强制阻塞。
 - 大模型步骤复用现有 `llm.json` 字段（Base URL、model、深度思考强度、解读最大输出 token、API Secret），保存前可「测试」；不使用大模型时跳过第 6 步。已配置 0/1 份时直接回填内联表单，点「保存并继续」立即写盘；多份配置时先让用户选择「使用配置大模型窗口」或「重置所有配置后重填」，也可跳过保留现有配置；配置窗口点「确定」后进入下一步，点「取消」或直接关窗停留在选择页，重置保存会整体覆盖 `llm.json`。
-- 求职期望步骤写入现有 `boss.json` 筛选项：`expectCityList`、`expectWorkExpList`、5 种计薪方式及金额、职位类型正则（仅由 BOSS 官方职位类型枚举生成）、`jobFilterMatchType`。选择「AI 匹配」时用 `filter-prompt-builder` 生成并保存 `jobFilterLlmPrompt`；向导不采集但运行时会生效的默认活跃度（7）与默认标记策略（在 BOSS 上标记不合适）也必须写入 Prompt 表单，保证 Prompt 与实际筛选一致。
+- 求职期望步骤写入现有 `boss.json` 筛选项：`expectCityList`、`expectWorkExpList`、5 种计薪方式及金额、职位类型正则（仅由 BOSS 官方职位类型枚举生成）、`jobFilterMatchType`。选择「AI 匹配」时用 `filter-prompt-builder` 生成并保存 `jobFilterLlmPrompt`；向导不采集但运行时会生效的默认活跃度（7）与默认标记策略（在 BOSS 上标记不合适）也必须写入 Prompt 表单，保证 Prompt 与实际筛选一致。生成的 Prompt 里职位类型只写所选名称，不概括「职位方向：上级分类」（避免「前端/移动开发」把同组 Android 卷进来）。
+- 配置页 AI 匹配标签页新增「每次分析职位数」（`jobFilterListBatchSize`，默认 15、留空/无效回落 15），worker 列表判定按该值分批请求大模型。
 - 求职期望、不合适处理与确认页不继承任何现有筛选配置：进入步骤时城市、经验、薪资、职位类型、匹配方式、AI Prompt 与不合适策略均从空白/默认值开始，确认页只反映本次输入；完成时整体覆盖旧筛选与搜索条件。
 - 完成向导时以模板默认值重建 `boss.json`，再整体覆盖向导字段：**所有筛选条件与搜索条件直接覆盖旧配置**；向导里没出现或留空的字段（期望公司、活跃度、职位来源、职位名称/描述正则、薪资上限等）回落默认值，而不是保留主面板旧值。组合推荐遍历方式（`combineRecommendJobFilterType`）不在向导中管理，随模板默认值落为固定组合（2）。
 - 配置页「筛选条件遍历方式」下拉把「使用固定组合条件进行遍历」放在第一项；模板 `combineRecommendJobFilterType` 默认改为固定组合（2），使新用户（首次初始化与向导完成）默认使用固定组合遍历。枚举数值含义不变，旧配置按原值回显，字段缺失的兜底仍为自由组合。
@@ -33,7 +34,7 @@
 
 - `desktop-app`: 首次启动协议门槛由「协议弹窗 + 浏览器弹窗」改为优先打开独立的 OOBE 模态窗口；是否展示只看 OOBE 完成标志，老用户升级后也展示一次并可跳过，不再静默迁移；引导页内嵌协议 iframe 并沿用同一消息契约；`BootstrapSplash` 在 `pre-enter-setting-ui` 返回后统一进入 `/main-layout`。
 - `configuration`: 配置页「筛选条件遍历方式」下拉把「使用固定组合条件进行遍历」放在第一项，模板 `combineRecommendJobFilterType` 默认改为固定组合（2）；枚举数值含义不变，旧配置回显与字段缺失兜底行为不变。
-- `llm-integration`: 大模型配置窗口每个模型条目新增「测试连接」按钮，与向导共用连接测试实现；测试不写盘、不关窗。
+- `llm-integration`: 大模型配置窗口每个模型条目新增「测试连接」按钮，与向导共用连接测试实现；测试不写盘、不关窗。deepseek-reasoner 预置「解读最大输出 token」提到 32768；列表判定输出截断（`finish_reason=length` 或缺少 match/mismatch/unknown 数组）时错误提示减少「每次分析职位数」或调大 token。
 
 ## Impact
 

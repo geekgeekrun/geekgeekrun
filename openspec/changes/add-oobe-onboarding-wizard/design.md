@@ -130,6 +130,9 @@ welcome → agreement → browser → login → llmIntent
 - 保存走新的 `oobe:save-complete-config` → `buildCompleteBossConfigFromPayload`：以 `default-config-file/boss.json` 为底重建完整配置，再覆盖向导字段。未在向导中出现的字段（`expectCompanies`、职位名称/描述正则、活跃度、摸鱼模式、职位来源、组合推荐筛选条件、上限薪资等）一律回到模板默认值，而不是保留旧配置；空字段同样回落默认。这与主配置页的「合并保存」刻意不同，满足「配置完毕后所有配置直接覆盖」的要求。
 - 整体覆盖前先通过 `oobe:get-previous-boss-config` 读取旧 `boss.json`，调用 `savePreviousFilterHistory` 将旧 Prompt 与旧正则条件写入 `filter_history`。`hasFilterConditions` 只把城市/经验/公司、职位三正则、屏蔽公司正则、薪资金额/非默认计薪方式、非默认活跃度视为「设置过」；模板默认值（月薪 `[1]`、活跃度 `7`、各种策略字段）不算，避免首次安装也产生一条空历史。写入复用主面板相同的 `savePromptHistory` / `saveRegexHistory`，失败只 `console.warn`，不阻断向导完成。
 - 组合推荐遍历方式（`combineRecommendJobFilterType`）不在向导中管理：模板默认改为 `STATIC_COMBINE`（2），新用户首次初始化与向导整体覆盖都得到固定组合，静态条件为空数组；空静态条件与自由组合空条件的运行时行为一致（只按基础条件遍历一次）。配置页下拉把「使用固定组合条件进行遍历」放第一项，枚举数值不变，旧配置按原值回显；字段缺失时配置页与运行时的兜底仍为 `ANY_COMBINE`，不改变旧配置行为。
+- AI 列表筛选的批次可配置：`boss.json` 新增 `jobFilterListBatchSize`（默认 15），配置页 AI 筛选 Prompt 下方可设置「每次分析职位数」；归一化拆到无 Node 依赖的 `job-filter-batch-size.mjs`，配置页加载、保存与 worker 读取三处共用（`llm-job-filter-cache.mjs` 会引入 `node:crypto`，不能进渲染层 bundle）。worker 列表判定按该值分批。
+- 推理模型输出截断是列表判定的主要失败模式（deepseek-reasoner 的思考计入 `max_tokens`）：该预置的「解读最大输出 token」提到 32768；请求到 `finish_reason === 'length'` 或解析出缺少 `match/mismatch/unknown` 数组的 JSON（截断后解析器只抠出内层记录对象）时，报错信息带上「调大 token 或减少每次分析职位数」的指引，不再让用户看到无出路的失败。
+- 生成的 AI Prompt 里职位类型只写所选名称本身，不再用 `findCommonBossPositionTypeAncestorName` 概括「职位方向：上级分类」——「前端/移动开发」这类一级方向会让模型把同组 Android 也当成目标，导致误投。
 - `target-company-list.json` / `common-job-condition-config.json` 是已退役文件，只有在 `boss.json` 缺 `configVersion` 或仍带 `fieldsForUseCommonConfig` 时才会被迁移合并；写入的完整配置带最新版本号，因此不再改写这两个遗留文件。
 
 ### D7 不合适处理：复用唯一选项源，只展示四行
