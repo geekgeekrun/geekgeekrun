@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { parseSalaryDetails, matchesSalaryDetails, parseCompanySize, explicitJobNature } from '../job-values.cjs'
+import { hasObfuscatedSalaryGlyphs, parseSalaryDetails, matchesSalaryDetails, parseCompanySize, explicitJobNature } from '../job-values.cjs'
 
 test('pay parsing retains the stated period and yuan amount', () => {
   for (const [raw, low, high, unit, month] of [
@@ -15,8 +15,12 @@ test('pay parsing retains the stated period and yuan amount', () => {
   ]) assert.deepEqual(parseSalaryDetails(raw), { raw, low, high, unit, month, status: 'parsed' }, raw)
 })
 
-test('ambiguous or malformed salaries remain unknown', () => {
+test('ambiguous, obfuscated or malformed salaries remain unparsed', () => {
   assert.equal(parseSalaryDetails('薪资面议').status, 'negotiable')
+  assert.equal(hasObfuscatedSalaryGlyphs('\uE031\uE035-\uE032\uE035K'), true)
+  assert.equal(hasObfuscatedSalaryGlyphs('15-25K'), false)
+  assert.equal(parseSalaryDetails('\uE031\uE035-\uE032\uE035K').status, 'obfuscated')
+  assert.equal(matchesSalaryDetails(parseSalaryDetails('\uE031\uE035-\uE032\uE035K'), { low: 10, unit: 1 }), false)
   for (const raw of ['', '保密', '5000', '20-30万', '30-10K', '-10K', '15K美元', '15-20K·0薪'])
     assert.notEqual(parseSalaryDetails(raw).status, 'parsed', raw)
 })

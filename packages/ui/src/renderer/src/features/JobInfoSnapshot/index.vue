@@ -25,17 +25,20 @@
       }}
     </el-form-item>
     <el-form-item label="工作经验">{{ jobInfo.experienceName }}</el-form-item>
-    <el-form-item label="薪资">{{
-      `${jobInfo.salaryLow}-${jobInfo.salaryHigh}k` +
-      (jobInfo.salaryMonth ? `* ${jobInfo.salaryMonth}薪` : '')
-    }}</el-form-item>
+    <el-form-item v-if="jobInfo.degreeName" label="学历">{{ jobInfo.degreeName }}</el-form-item>
+    <el-form-item v-if="jobInfo.jobNatureName" label="求职类型">{{ jobInfo.jobNatureName }}</el-form-item>
+    <el-form-item v-if="jobInfo.address" label="工作地址">{{ jobInfo.address }}</el-form-item>
+    <el-form-item label="薪资">{{ formatSalary(jobInfo) || '未提供' }}</el-form-item>
     <el-form-item label="职位描述">
       <pre class="of-auto">{{ jobInfo.description }}</pre>
     </el-form-item>
     <el-form-item label="BOSS"
       >{{ jobInfo.bossName
-      }}<template v-if="'bossTitle' in jobInfo && jobInfo.bossTitle"> - {{ jobInfo.bossTitle }}</template></el-form-item
+      }}<template v-if="'bossTitle' in jobInfo && jobInfo.bossTitle"> - {{ jobInfo.bossTitle }}</template
+      ><template v-if="'bossActiveStatus' in jobInfo && jobInfo.bossActiveStatus">（{{ jobInfo.bossActiveStatus }}）</template></el-form-item
     >
+    <el-form-item v-if="'importSkillTags' in jobInfo && jobInfo.importSkillTags" label="技能标签">{{ jobInfo.importSkillTags }}</el-form-item>
+    <el-form-item v-if="'importWelfare' in jobInfo && jobInfo.importWelfare" label="福利待遇">{{ jobInfo.importWelfare }}</el-form-item>
   </el-form>
 </template>
 
@@ -44,6 +47,7 @@ import { PropType } from 'vue'
 import { type VChatStartupLog } from '@geekgeekrun/sqlite-plugin/src/entity/VChatStartupLog'
 import { type VMarkAsNotSuitLog } from '@geekgeekrun/sqlite-plugin/src/entity/VMarkAsNotSuitLog'
 import { transformUtcDateToLocalDate } from '@geekgeekrun/utils/date.mjs'
+import { formatSalary } from '../RunDataTable/format'
 
 defineProps({
   jobInfo: {
@@ -65,6 +69,10 @@ defineProps({
   }
   :deep(.el-form-item__label) {
     color: #999;
+  }
+  pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
 }
 </style>

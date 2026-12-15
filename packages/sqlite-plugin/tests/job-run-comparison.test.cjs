@@ -15,12 +15,24 @@ async function fixture(t) {
   const ds = await plugin.initDb(':memory:'); ds.setOptions({ logging: false })
   t.after(() => ds.destroy())
   const db = ds.driver.databaseConnection
-  const { bindJobRunScope, getJobRunComparison } = require('../dist/job-run-comparison.js')
+  const { bindJobRunScope, getJobRunComparison, listComparableBaselineRuns } = require('../dist/job-run-comparison.js')
   const { saveCapturedJob } = require('../dist/job-discovery.js')
   const bind = (id, account = 'account', scope = signature) => bindJobRunScope(db, id, account, scope)
   const capture = (run, ...ids) => ids.forEach(id => saveCapturedJob(db, job(id), run))
-  return { db, bind, capture, compare: (id, base) => getJobRunComparison(db, id, base) }
+  return { db, bind, capture, compare: (id, base) => getJobRunComparison(db, id, base), baselines: id => listComparableBaselineRuns(db, id) }
 }
+
+test('listComparableBaselineRuns returns earlier same-account same-scope runs with observations newest first', { skip }, async t => {
+  const f = await fixture(t)
+  f.bind(1); f.capture(1, 'a', 'b')
+  f.bind(2); /* empty run excluded */
+  f.bind(3, 'other-account'); f.capture(3, 'c')
+  f.bind(4, 'account', other); f.capture(4, 'd')
+  f.bind(5); f.capture(5, 'a', 'e', 'f')
+  f.bind(6); f.capture(6, 'a', 'g')
+  assert.deepEqual(f.baselines(6).map(r => [r.runRecordId, r.observedCount]), [[5, 3], [1, 2]])
+  assert.deepEqual(f.baselines(1), [])
+})
 
 test('same-scope differences use observed IDs, survive resumes and ignore unrelated accounts/ranges', { skip }, async t => {
   const f = await fixture(t)

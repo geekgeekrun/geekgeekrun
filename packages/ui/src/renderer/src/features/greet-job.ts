@@ -14,8 +14,9 @@ export interface GreetableJob {
 }
 
 type GreetResult = {
-  status: 'sent' | 'already' | 'confirm-in-browser' | 'closed' | 'missing' | 'login' | 'failed'
+  status: 'sent' | 'already' | 'confirm-in-browser' | 'unconfirmed' | 'closed' | 'missing' | 'login' | 'failed'
   message?: string
+  recorded?: boolean
 }
 
 const jobLabel = (job: GreetableJob) =>
@@ -64,14 +65,17 @@ export async function greetJobManually(job: GreetableJob): Promise<boolean> {
       encryptJobId: job.encryptJobId
     })) as GreetResult
   } catch (err) {
-    result = { status: 'failed', message: String((err as Error)?.message ?? err) }
+    result = { status: 'unconfirmed', message: String((err as Error)?.message ?? err) }
   } finally {
     pending.close()
   }
   const detail = result.message ? `：${result.message}` : ''
   switch (result.status) {
     case 'sent':
-      toast.success({ title: '已打招呼', message: `已向「${label}」打招呼，已记入求职记录。` })
+      if (result.recorded)
+        toast.success({ title: '已打招呼', message: `BOSS已确认向「${label}」开聊，记录已保存。` })
+      else
+        toast.warning({ title: 'BOSS已确认开聊', message: `「${label}」的本地记录未能保存，请在BOSS会话中查看。` })
       return true
     case 'already':
       toast.info({
@@ -82,8 +86,11 @@ export async function greetJobManually(job: GreetableJob): Promise<boolean> {
     case 'confirm-in-browser':
       toast.warning({
         title: '需要在浏览器中确认',
-        message: `BOSS提示${detail || '需要二次确认'}。请在打开的页面中决定是否继续，确认后会自动记录。`
+        message: `BOSS提示${detail || '需要二次确认'}。请在打开的页面中决定是否继续。`
       })
+      return false
+    case 'unconfirmed':
+      toast.warning({ title: '结果未确认', message: `请先在BOSS会话中核对「${label}」，避免重复发送。` })
       return false
     case 'closed':
       toast.warning({ title: '职位已关闭', message: `「${label}」已关闭，无法打招呼。` })

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runMockWorkflow } from '../examples/mock-workflow.mjs';
-import { scopedId, idValue, idNumber, IdNamespaceError, RuntimeAssociationRequiredError, SessionChangedError, ConfirmationRejectedError, TaskDeliveryClient, ZhijueAIClient, AuthSessionManager, bindPendingDelivery } from '../dist/index.js';
+import { scopedId, idValue, idNumber, IdNamespaceError, RuntimeAssociationRequiredError, SessionChangedError, ConfirmationRejectedError, TaskDeliveryClient, ZhijueAIClient, AuthSessionManager, bindPendingDelivery, selectPendingRow, buildConfirmedResume, buildPendingRowConfirmation } from '../dist/index.js';
 
 test('complete offline login/AI/task/pending/confirm/record/BOSS flow uses distinct ID namespaces',async()=>{
   const {result,requests,imSends}=await runMockWorkflow();
@@ -32,6 +32,28 @@ test('ID namespace mismatches fail even when their primitive values coincide',as
   assert.equal(scopedId('BossServerMessageId','18446744073709551615').value,'18446744073709551615');
   let requests=0;const client=new ZhijueAIClient({baseUrl:'https://offline.invalid',fetch:async()=>{requests++;throw new Error('not expected');}});
   assert.throws(()=>new TaskDeliveryClient(client).results(scopedId('PendingResultId',30101)),IdNamespaceError);assert.equal(requests,0);client.dispose();
+});
+
+test('duplicate pending IDs cannot select an arbitrary job for confirmation',()=>{
+  const rows=[{id:501,content:{job_info:{jobId:601,bossId:701}}},{id:501,content:{job_info:{jobId:602,bossId:702}}}];
+  const pending=scopedId('PendingResultId',501);
+  assert.throws(()=>selectPendingRow(rows,pending),/ambiguous/);
+  assert.throws(()=>bindPendingDelivery(rows,pending,{taskId:scopedId('AiTaskId',301),resultId:scopedId('AiTaskResultId',302)},
+    {source:'synthetic-fixture',evidence:'fixture'}),/ambiguous/);
+  const padded=[{...rows[0],id:'0501'},rows[1]];
+  assert.throws(()=>selectPendingRow(padded,pending),/ambiguous/);
+  assert.equal(buildPendingRowConfirmation(selectPendingRow([padded[0]],pending)).messageId,501);
+});
+
+test('bound pending data is snapshotted and later content changes are rejected',()=>{
+  const row={id:501,content:{job_info:{jobId:601,bossId:701,title:'原岗位'}}};
+  const source={taskId:scopedId('AiTaskId',301),resultId:scopedId('AiTaskResultId',302)};
+  const selection=bindPendingDelivery([row],scopedId('PendingResultId',501),source,
+    {source:'synthetic-fixture',evidence:'fixture'});
+  row.content.job_info.title='刷新后的岗位';
+  assert.equal(buildConfirmedResume(selection).jobDetail.title,'原岗位');
+  selection.raw.content.job_info.title='被改动的岗位';
+  assert.throws(()=>buildConfirmedResume(selection),/content changed/);
 });
 
 test('confirmation code0 alone or ADD_FRIEND under another code is not accepted or retried',async()=>{

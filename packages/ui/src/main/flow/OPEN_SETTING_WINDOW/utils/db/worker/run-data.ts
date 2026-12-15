@@ -68,13 +68,20 @@ const baseSql: Record<RunDataDatasetKey, string> = {
   jobLibrary: `SELECT
     j.rowid AS _rowid, j.encryptJobId, ${jobColumns},
     d.firstSeenAt, d.firstSeenRunId, d.origin AS discoveryOrigin, d.lastSeenAt,
-    b.name AS bossName, b.title AS bossTitle, COALESCE(NULLIF(c.name, ''), i.companyName) AS companyName,
+    b.name AS bossName, b.title AS bossTitle,
+    COALESCE(NULLIF(a.lastActiveStatus, ''), i.bossActiveStatus) AS bossActiveStatus,
+    COALESCE(NULLIF(c.name, ''), i.companyName) AS companyName,
     i.sourceFormat AS importSource, i.sourceCapturedAt, i.importedAt, i.fileName AS importFileName,
+    i.companyFilter AS importCompanyFilter, i.skillTags AS importSkillTags,
+    i.welfare AS importWelfare, i.salarySource AS importSalarySource,
     h.hireStatus, h.lastSeenDate AS hireStatusCheckedAt, ch.chattedAt
   FROM job_info j
     LEFT JOIN job_import_record i ON i.encryptJobId = j.encryptJobId
     LEFT JOIN job_discovery d ON d.encryptJobId = j.encryptJobId
     LEFT JOIN boss_info b ON b.encryptBossId = j.encryptBossId
+    LEFT JOIN (SELECT encryptBossId, lastActiveStatus, MAX(id) AS _id
+      FROM boss_active_status_record GROUP BY encryptBossId) a
+      ON a.encryptBossId = j.encryptBossId
     LEFT JOIN company_info c ON c.encryptCompanyId = j.encryptCompanyId
     LEFT JOIN job_hire_status_record h ON h.encryptJobId = j.encryptJobId
     LEFT JOIN (SELECT encryptJobId, MAX(date) AS chattedAt FROM chat_startup_log
@@ -84,8 +91,12 @@ const baseSql: Record<RunDataDatasetKey, string> = {
     f.id, f.folderId, f.encryptJobId, f.createdAt AS favoritedAt, ff.name AS folderName,
     ${jobColumns},
     d.firstSeenAt, d.firstSeenRunId, d.origin AS discoveryOrigin, d.lastSeenAt,
-    b.name AS bossName, b.title AS bossTitle, COALESCE(NULLIF(c.name, ''), i.companyName) AS companyName,
+    b.name AS bossName, b.title AS bossTitle,
+    COALESCE(NULLIF(a.lastActiveStatus, ''), i.bossActiveStatus) AS bossActiveStatus,
+    COALESCE(NULLIF(c.name, ''), i.companyName) AS companyName,
     i.sourceFormat AS importSource, i.sourceCapturedAt, i.importedAt, i.fileName AS importFileName,
+    i.companyFilter AS importCompanyFilter, i.skillTags AS importSkillTags,
+    i.welfare AS importWelfare, i.salarySource AS importSalarySource,
     h.hireStatus, h.lastSeenDate AS hireStatusCheckedAt,
     (SELECT MAX(l.checkedAt) FROM job_hire_status_log l
       WHERE l.encryptJobId = f.encryptJobId AND l.hireStatus IN (2, 3)) AS closedAt
@@ -95,6 +106,9 @@ const baseSql: Record<RunDataDatasetKey, string> = {
     LEFT JOIN job_info j ON j.encryptJobId = f.encryptJobId
     LEFT JOIN job_discovery d ON d.encryptJobId = f.encryptJobId
     LEFT JOIN boss_info b ON b.encryptBossId = j.encryptBossId
+    LEFT JOIN (SELECT encryptBossId, lastActiveStatus, MAX(id) AS _id
+      FROM boss_active_status_record GROUP BY encryptBossId) a
+      ON a.encryptBossId = j.encryptBossId
     LEFT JOIN company_info c ON c.encryptCompanyId = j.encryptCompanyId
     LEFT JOIN job_hire_status_record h ON h.encryptJobId = f.encryptJobId`,
   // BOSS has no profile page for job seekers: the recruiter is reached through the job they
@@ -161,6 +175,19 @@ function buildFilterSql(dataset: RunDataDatasetKey, filter: RunDataFilter, param
     case 'contains':
       params.push(escapeLike(String(v ?? '')))
       return `${c} LIKE ? ESCAPE '\\'`
+    case 'containsAny': {
+      const tokens = (Array.isArray(v) ? v : String(v ?? '').split(/[,，、\r\n]+/))
+        .map((item) => String(item ?? '').trim())
+        .filter(Boolean)
+      const unique = [...new Set(tokens.map((t) => t.toLowerCase()))]
+      if (!unique.length) return ''
+      return `(${unique
+        .map((token) => {
+          params.push(escapeLike(token))
+          return `LOWER(${c}) LIKE ? ESCAPE '\\'`
+        })
+        .join(' OR ')})`
+    }
     case 'notContains':
       params.push(escapeLike(String(v ?? '')))
       return `(${c} IS NULL OR ${c} NOT LIKE ? ESCAPE '\\')`
@@ -321,7 +348,11 @@ export function getJobSummary(db: Db, query: RunDataQuery): JobSummary {
     const { total } = db.prepare(`SELECT COUNT(DISTINCT t.encryptJobId) AS total ${from} ${where}`).get(...params) as { total: number }
     const rows = db.prepare(`SELECT t.encryptJobId,
       substr(t.description, 1, 50000) AS description, t.firstSeenAt, t.discoveryOrigin,
-      length(t.description) > 50000 AS textTruncated
+      length(t.description) > 50000 AS textTruncated,
+      t.salaryDesc, t.salaryUnit, t.salaryAmountLow, t.salaryAmountHigh, t.salaryLow, t.salaryHigh,
+      t.experienceName, t.degreeName, t.address, t.companyName,
+      t.companyScaleLow, t.companyScaleHigh, t.companyStageName, t.companyIndustryName,
+      t.bossActiveStatus, t.importSkillTags
       ${from} ${where} GROUP BY t.encryptJobId ORDER BY t.firstSeenAt DESC, t.encryptJobId LIMIT ?`)
       .iterate(...params, JOB_SUMMARY_LIMIT) as Parameters<typeof summarizeJobs>[0]
     return summarizeJobs(rows, total, JOB_SUMMARY_LIMIT)
@@ -676,15 +707,38 @@ export function importRunData(db: Db, req: RunDataImportReq): RunDataImportRes {
         {
           const result = upsertJobFromRow(db, row)
           if (req.sourceFormat === 'boss-zhipin-scraper') {
+            const activeStatus = str(row.bossActiveStatus)
+            const bossId = key(row.encryptBossId)
+            if (bossId && activeStatus) {
+              const latest = db
+                .prepare(
+                  `SELECT id, lastActiveStatus FROM boss_active_status_record
+                   WHERE encryptBossId = ? ORDER BY id DESC LIMIT 1`
+                )
+                .get(bossId) as { id?: number; lastActiveStatus?: string } | undefined
+              if (!latest || latest.lastActiveStatus !== activeStatus) {
+                db.prepare(
+                  `INSERT INTO boss_active_status_record (encryptBossId, lastActiveStatus, updateTime)
+                   VALUES (?, ?, ?)`
+                ).run(bossId, activeStatus, nowDbDate())
+              }
+            }
             db.prepare(`INSERT INTO job_import_record
-              (encryptJobId, sourceFormat, sourceCapturedAt, importedAt, fileName, companyName, missingDescription)
-              VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(encryptJobId) DO UPDATE SET
+              (encryptJobId, sourceFormat, sourceCapturedAt, importedAt, fileName, companyName, missingDescription,
+               bossActiveStatus, skillTags, welfare, companyFilter, salarySource)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(encryptJobId) DO UPDATE SET
               sourceFormat = excluded.sourceFormat, sourceCapturedAt = excluded.sourceCapturedAt,
               importedAt = excluded.importedAt, fileName = excluded.fileName,
               companyName = COALESCE(NULLIF(excluded.companyName, ''), job_import_record.companyName),
-              missingDescription = excluded.missingDescription`)
+              missingDescription = excluded.missingDescription,
+              bossActiveStatus = COALESCE(NULLIF(excluded.bossActiveStatus, ''), job_import_record.bossActiveStatus),
+              skillTags = COALESCE(NULLIF(excluded.skillTags, ''), job_import_record.skillTags),
+              welfare = COALESCE(NULLIF(excluded.welfare, ''), job_import_record.welfare),
+              companyFilter = excluded.companyFilter,
+              salarySource = COALESCE(NULLIF(excluded.salarySource, ''), job_import_record.salarySource)`)
               .run(key(row.encryptJobId), req.sourceFormat, scraperCapturedAt(row.sourceCapturedAt), nowDbDate(),
-                String(req.sourceFileName || '').replace(/^.*[\\/]/, '').slice(0, 255), str(row.companyName), str(row.description) ? 0 : 1)
+                String(req.sourceFileName || '').replace(/^.*[\\/]/, '').slice(0, 255), str(row.companyName), str(row.description) ? 0 : 1,
+                activeStatus, str(row.importSkillTags), str(row.importWelfare), str(row.importCompanyFilter), str(row.importSalarySource))
             return result === 'unchanged' ? 'updated' : result
           }
           return result

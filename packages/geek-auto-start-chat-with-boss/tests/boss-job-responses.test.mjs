@@ -81,8 +81,16 @@ test('job responses distinguish empty results from authentication and restrictio
   assert.equal(classifyJobResponse(200, { code: 0, zpData: { jobInfo: { encryptId: 'a' } } }, 'detail').status, 'available')
   for (const jobInfo of [{}, [], null])
     assert.equal(classifyJobResponse(200, { code: 0, zpData: { jobInfo } }, 'detail').status, 'unknown')
-  for (const body of [{ code: 31 }, { code: '37' }, { code: 1, message: '请完成安全验证' }])
+  for (const body of [{ code: 31 }, { code: '37' }, { code: 1, message: '请完成安全验证' }, { code: 1, msg: '操作太频繁，请稍后重试' }])
     assert.equal(classifyJobResponse(200, body).status, 'restricted')
+  assert.equal(
+    classifyJobResponse(200, { code: 0, zpData: { jobList: [{ encryptJobId: 'a', salaryDesc: '\uE031\uE035-\uE032\uE030K' }] } }).status,
+    'unknown'
+  )
+  assert.equal(
+    classifyJobResponse(200, { code: 0, zpData: { jobInfo: { encryptId: 'a', salaryDesc: '\uE031\uE035-\uE032\uE030K' } } }, 'detail').status,
+    'unknown'
+  )
   for (const status of [403, 429]) assert.equal(classifyJobResponse(status, null).status, 'restricted')
   assert.equal(classifyJobResponse(401, null).status, 'invalid')
   for (const body of [null, {}, { code: 0 }, { code: 0, zpData: {} }, { code: 2 }])

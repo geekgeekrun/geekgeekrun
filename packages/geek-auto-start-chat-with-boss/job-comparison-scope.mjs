@@ -35,3 +35,26 @@ export function jobComparisonScope(config) {
     companies: config['target-company-list.json'] })
   return 'v1:' + createHash('sha256').update(JSON.stringify(scope)).digest('hex')
 }
+
+/** Shared SqlitePlugin wiring for both CLI and Electron GUI workers. */
+export function sqlitePluginOptionsForConfig(config = {}) {
+  const boss = config['boss.json'] || {}
+  const settings = readRunSettings(boss)
+  let hasCompanySource = false
+  try {
+    hasCompanySource = normalizeJobSources(boss.jobSourceList).some(source => source.type === 'company')
+  } catch {
+    // Validation errors surface through the worker's normal startup path.
+  }
+  let comparisonScope = null
+  try {
+    comparisonScope = jobComparisonScope(config)
+  } catch {
+    comparisonScope = null
+  }
+  return {
+    collectOnlyMatched: settings.runMode === 'collect' && settings.collectOnlyMatchingJobs,
+    captureNetworkDetails: !hasCompanySource,
+    comparisonScope
+  }
+}

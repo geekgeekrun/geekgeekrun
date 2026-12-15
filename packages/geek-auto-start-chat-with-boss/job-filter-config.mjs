@@ -74,10 +74,25 @@ export function validateJobFilterConfig(config = {}) {
     catch { throw new Error(label + '匹配规则无效，请修改后再保存') }
   }
 }
+const COMPANY_SPLIT_RE = /[,，、\r\n]+/
 export function companySelections(value) {
-  if (Array.isArray(value)) return value.map(word => String(word).trim()).filter(Boolean)
-  // Backward compatibility for the legacy comma-separated settings window.
-  return String(value ?? '').split(',').map(word => word.trim()).filter(Boolean)
+  const rawList = Array.isArray(value)
+    ? value.map(item => String(item ?? ''))
+    : String(value ?? '').split(COMPANY_SPLIT_RE)
+  const seen = new Set()
+  const result = []
+  for (const part of rawList) {
+    const word = part.trim()
+    if (!word) continue
+    const key = word.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    result.push(word)
+  }
+  return result
+}
+export function normalizeCompanyFilterKey(value) {
+  return companySelections(value).map(word => word.toLowerCase()).sort().join(',')
 }
 export function mergeJobFilterConfig(previous, patch) {
   const next = { ...previous, ...patch }

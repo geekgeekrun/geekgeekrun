@@ -117,6 +117,8 @@ export const getRunDataStats = (payload: RunDataStatsReq) =>
 export const getJobSummary = (payload: RunDataQuery) => runDataWorkerCall('getJobSummary', payload)
 export const getJobRunComparison = (payload: { runRecordId: number; baselineRunId?: number }) =>
   runDataWorkerCall('getJobRunComparison', payload)
+export const listComparableBaselineRuns = (payload: { runRecordId: number; limit?: number }) =>
+  runDataWorkerCall('listComparableBaselineRuns', payload)
 
 export const deleteRunData = (payload: RunDataDeleteReq) =>
   runDataWorkerCall('deleteRunData', payload)

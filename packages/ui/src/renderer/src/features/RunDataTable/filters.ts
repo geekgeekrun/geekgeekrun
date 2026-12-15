@@ -19,6 +19,7 @@ export interface FilterRow {
 
 export const opLabels: Record<RunDataFilterOp, string> = {
   contains: '包含',
+  containsAny: '包含任一',
   notContains: '不包含',
   eq: '等于',
   neq: '不等于',
@@ -38,7 +39,7 @@ const dateOpLabels: Partial<Record<RunDataFilterOp, string>> = {
 }
 
 export const opsForType: Record<RunDataFieldType, RunDataFilterOp[]> = {
-  string: ['contains', 'notContains', 'eq', 'neq', 'isEmpty', 'isNotEmpty'],
+  string: ['contains', 'containsAny', 'notContains', 'eq', 'neq', 'isEmpty', 'isNotEmpty'],
   number: ['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'between', 'isEmpty', 'isNotEmpty'],
   date: ['between', 'gte', 'lte', 'isEmpty', 'isNotEmpty'],
   enum: ['in']

@@ -1,7 +1,14 @@
 // Currency amounts are yuan per stated period. Daily/hourly pay is never annualized.
+// BOSS font-cipher digits live in the Unicode Private Use Area (\uE030-\uE03F).
+const OBFUSCATED_SALARY_GLYPHS = /[\uE030-\uE03F]/
+function hasObfuscatedSalaryGlyphs(value) {
+  return typeof value === 'string' && OBFUSCATED_SALARY_GLYPHS.test(value)
+}
+
 function parseSalaryDetails(value) {
   const raw = String(value ?? '').trim()
   const result = { raw, low: null, high: null, unit: null, month: null, status: 'unknown' }
+  if (hasObfuscatedSalaryGlyphs(raw)) return { ...result, status: 'obfuscated' }
   if (/面议|保密/.test(raw)) return { ...result, status: 'negotiable' }
   const text = raw.replace(/\s/g, '').replace(/[–—－~～至]/g, '-').replace(/^[¥￥]/, '')
   const match = text.match(/^(\d+(?:\.\d+)?)(万元?|千元?|k|元)?(?:-(\d+(?:\.\d+)?)(万元?|千元?|k|元)?)?/i)
@@ -62,6 +69,7 @@ function explicitJobNature(job = {}) {
   return Object.hasOwn(DETAIL_JOB_NATURES, job.jobType) ? DETAIL_JOB_NATURES[job.jobType] : null
 }
 
+exports.hasObfuscatedSalaryGlyphs = hasObfuscatedSalaryGlyphs
 exports.parseSalaryDetails = parseSalaryDetails
 exports.matchesSalaryDetails = matchesSalaryDetails
 exports.parseCompanySize = parseCompanySize

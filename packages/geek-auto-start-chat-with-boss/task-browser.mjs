@@ -5,6 +5,27 @@ import { browserLaunchError } from './browser-health.mjs'
 
 export const BACKGROUND_WINDOW_ERROR = 'AUTO_CHAT_BACKGROUND_WINDOW_UNAVAILABLE'
 const viewport = { width: 1440, height: 760 }
+export const BACKGROUND_VISIBILITY_SCRIPT =
+  "Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });" +
+  "Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });" +
+  "Object.defineProperty(document, 'webkitHidden', { configurable: true, get: () => false });" +
+  "Object.defineProperty(document, 'webkitVisibilityState', { configurable: true, get: () => 'visible' });"
+
+async function enableBackgroundFocusEmulation(page) {
+  if (typeof page?.createCDPSession !== 'function') return
+  let pageSession
+  try {
+    pageSession = await page.createCDPSession()
+    // Minimized tabs report hidden/unfocused by default, which can stall BOSS infinite scroll.
+    // Focus emulation keeps visibility/focus true inside the page without activating the OS window.
+    await pageSession.send('Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {})
+    await pageSession.send('Page.addScriptToEvaluateOnNewDocument', { source: BACKGROUND_VISIBILITY_SCRIPT }).catch(() => {})
+  } catch {
+    // Older/custom Chromium builds without these CDP domains still fall back to DOM input helpers.
+  } finally {
+    await pageSession?.detach?.().catch(() => {})
+  }
+}
 
 // Keep a normal, headed Chrome session. Create its first window inactive and minimized,
 // rather than showing a default window first and trying to hide it afterwards.
@@ -41,6 +62,7 @@ export async function launchTaskBrowser(puppeteer, { background = true } = {}) {
       await session.send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'minimized' } })
     const state = await session.send('Browser.getWindowBounds', { windowId })
     if (state.bounds.windowState !== 'minimized') throw new Error('Browser did not minimize the task window')
+    await enableBackgroundFocusEmulation(page)
     useBackgroundTaskInput(page)
     return { browser, page }
   } catch (cause) {

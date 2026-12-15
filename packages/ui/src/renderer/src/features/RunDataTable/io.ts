@@ -118,7 +118,8 @@ function normalizeValue(field: RunDataField, v: unknown, rawDb: boolean): unknow
 export async function parseImportFile(
   dataset: RunDataDatasetKey,
   file: File,
-  sourceFormat: 'native' | 'boss-zhipin-scraper' = 'native'
+  sourceFormat: 'native' | 'boss-zhipin-scraper' = 'native',
+  options: { companyFilter?: string } = {}
 ): Promise<ParsedImport> {
   const fields = runDataDatasets[dataset].fields
   const byHeader = new Map<string, RunDataField>()
@@ -164,9 +165,14 @@ export async function parseImportFile(
   }
 
   if (sourceFormat === 'boss-zhipin-scraper') {
-    const adapted = adaptScraperRecords(records, metadata)
+    const adapted = adaptScraperRecords(records, metadata, { companyFilter: options.companyFilter })
     const keys = new Set<string>()
-    for (const row of adapted.rows) for (const key of Object.keys(row)) keys.add(key)
+    for (const row of adapted.rows) {
+      for (const [key, value] of Object.entries(row)) {
+        if (value !== null && value !== undefined && value !== '') keys.add(key)
+      }
+    }
+    keys.add('encryptJobId')
     return { fileName: file.name, rows: adapted.rows, mappedFields: fields.filter(field => keys.has(field.key)),
       unknownHeaders: adapted.ignoredHeaders, warnings: adapted.warnings, sourceFormat }
   }

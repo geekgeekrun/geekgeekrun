@@ -51,6 +51,7 @@ export interface RunDataDatasetDef {
 
 export type RunDataFilterOp =
   | 'contains'
+  | 'containsAny'
   | 'notContains'
   | 'eq'
   | 'neq'
@@ -209,7 +210,11 @@ const discoveryFields: RunDataField[] = [
   { key: 'importSource', label: '最近导入格式', type: 'string' },
   { key: 'sourceCapturedAt', label: '导入源采集时间（原文）', type: 'string' },
   { key: 'importedAt', label: '最近导入时间', type: 'date' },
-  { key: 'importFileName', label: '最近导入文件', type: 'string' }
+  { key: 'importFileName', label: '最近导入文件', type: 'string' },
+  { key: 'importCompanyFilter', label: '导入公司范围', type: 'string' },
+  { key: 'importSkillTags', label: '导入技能标签', type: 'string', searchable: true },
+  { key: 'importWelfare', label: '导入福利标签', type: 'string' },
+  { key: 'importSalarySource', label: '导入薪资来源', type: 'string' }
 ]
 
 const hireStatusFields: RunDataField[] = [
@@ -280,6 +285,7 @@ export const runDataDatasets: Record<RunDataDatasetKey, RunDataDatasetDef> = {
       ...discoveryFields,
       { key: 'bossName', label: 'BOSS', type: 'string', searchable: true },
       { key: 'bossTitle', label: 'BOSS身份', type: 'string', searchable: true },
+      { key: 'bossActiveStatus', label: '招聘者活跃', type: 'string' },
       { key: 'chattedAt', label: '开聊时间', type: 'date' },
       ...hireStatusFields,
       ...jobIdFields
@@ -300,6 +306,7 @@ export const runDataDatasets: Record<RunDataDatasetKey, RunDataDatasetDef> = {
       ...discoveryFields,
       { key: 'bossName', label: 'BOSS', type: 'string', searchable: true },
       { key: 'bossTitle', label: 'BOSS身份', type: 'string', searchable: true },
+      { key: 'bossActiveStatus', label: '招聘者活跃', type: 'string' },
       { key: 'favoritedAt', label: '收藏时间', type: 'date' },
       { key: 'id', label: '收藏ID', type: 'number' },
       { key: 'folderId', label: '收藏夹ID', type: 'number' },

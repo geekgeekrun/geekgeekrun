@@ -9,11 +9,18 @@ import {
   SseSession,
 } from "@recovered/zhijue-ai-sdk";
 import {
+  advanceChatStatus,
+  aiLines,
   applyAiEvent,
   apiOrigin,
   deliveryContact,
+  isChatPeerMessage,
+  mergeAiHistory,
+  mergeAiLines,
   pendingCard,
   errorMessage,
+  taskResultJobs,
+  taskStatusLabel,
 } from "../src/services/models.ts";
 import {
   createNativeBossFactory,
@@ -211,6 +218,307 @@ test("AI reducer keeps conversation ownership and refuses prototype patch paths"
       applyAiEvent(state, ev({ o: "add", v: { id: 12, conversation_id: 99 } })),
     /Conversation changed/,
   );
+});
+test("AI job cards remain display-only and task results never become pending IDs", () => {
+  const job = {
+    jobId: 601,
+    bossId: 701,
+    title: "测试岗位",
+    brand: "示例公司",
+    salary: "20K",
+    description: "岗位说明",
+  };
+  const message = {
+    id: 11,
+    author: { role: "assistant" },
+    content: {
+      parts: [
+        {
+          content_type: "job_list",
+          content: [{ content_type: "job", content: job, task_result_id: 501 }],
+        },
+      ],
+    },
+  };
+  const [line] = aiLines([message]);
+  assert.equal(line.text, "");
+  assert.equal(line.jobs.length, 1);
+  assert.equal(line.jobs[0].title, "测试岗位");
+  assert.equal("id" in line.jobs[0], false);
+  assert.equal("raw" in line.jobs[0], false);
+  assert.equal("task_result_id" in line.jobs[0], false);
+  const results = taskResultJobs({
+    id: 501,
+    content: { job_info: job, jobs: [{ title: "另一个岗位" }] },
+  });
+  assert.deepEqual(
+    results.map((item) => item.title),
+    ["测试岗位", "另一个岗位"],
+  );
+  assert.ok(results.every((item) => !("id" in item) && !("raw" in item)));
+  assert.deepEqual(
+    taskResultJobs({ id: 501, content: { summary: "只是总结" } }),
+    [],
+  );
+  assert.equal(taskStatusLabel("RUNNING"), "进行中");
+  assert.equal(taskStatusLabel("SUCCESS"), "已完成");
+  assert.equal(taskStatusLabel("unknown-server-status"), "状态待确认");
+});
+test("AI parent skips hidden and auxiliary messages; patches cannot grow sparse arrays or replace identity", () => {
+  const state = { messages: [] },
+    ev = (data) => ({ event: "delta", data, done: false, raw: { data: "" } });
+  applyAiEvent(
+    state,
+    ev({
+      o: "add",
+      v: {
+        id: 11,
+        content: { content_type: "text", parts: [{ text: "回复" }] },
+      },
+    }),
+  );
+  applyAiEvent(
+    state,
+    ev({
+      o: "add",
+      v: { id: 12, metadata: { is_visually_hidden_from_conversation: true } },
+    }),
+  );
+  applyAiEvent(
+    state,
+    ev({
+      o: "add",
+      v: { id: 13, content: { content_type: "douzi_work_mode_job_seeking" } },
+    }),
+  );
+  assert.equal(state.parentId, "11");
+  applyAiEvent(
+    state,
+    ev({
+      o: "add",
+      v: {
+        id: 14,
+        content: { content_type: "text", parts: [{ text: "较新回复" }] },
+      },
+    }),
+  );
+  applyAiEvent(
+    state,
+    ev({
+      o: "add",
+      v: {
+        id: 11,
+        content: { content_type: "text", parts: [{ text: "较旧回复更新" }] },
+      },
+    }),
+  );
+  assert.equal(state.parentId, "14");
+  applyAiEvent(
+    state,
+    ev({
+      o: "add",
+      v: {
+        id: 14,
+        content: { content_type: "text", parts: [{ text: "较新回复更新" }] },
+      },
+    }),
+  );
+  assert.equal(state.parentId, "14");
+  applyAiEvent(
+    state,
+    ev({
+      o: "replace",
+      id: 11,
+      p: "/content/parts/4294967294",
+      v: { text: "unexpected" },
+    }),
+  );
+  applyAiEvent(state, ev({ o: "replace", id: 11, p: "/id", v: 99 }));
+  assert.equal(state.messages[0].content.parts.length, 1);
+  assert.equal(state.messages[0].id, 11);
+  applyAiEvent(
+    state,
+    ev({
+      o: "replace",
+      id: 14,
+      p: "/metadata",
+      v: { is_visually_hidden_from_conversation: true },
+    }),
+  );
+  assert.equal(state.parentId, undefined);
+});
+test("optimistic questions survive assistant-only updates and resolve only against a unique new user echo", () => {
+  const pending = [
+    {
+      id: "local-1",
+      role: "user",
+      text: "想找岗位",
+      status: "发送中",
+      previousIds: new Set(["1"]),
+    },
+  ];
+  const assistant = {
+    id: 2,
+    author: { role: "assistant" },
+    content: { parts: [{ text: "这是建议" }] },
+  };
+  let merged = mergeAiLines([assistant], pending);
+  assert.deepEqual(
+    merged.lines.map((item) => item.text),
+    ["想找岗位", "这是建议"],
+  );
+  assert.equal(merged.pending.length, 1);
+  const echo = {
+    id: 3,
+    author: { role: "user" },
+    content: { parts: [{ text: "想找岗位" }] },
+  };
+  merged = mergeAiLines([echo, assistant], pending);
+  assert.deepEqual(
+    merged.lines.map((item) => item.text),
+    ["想找岗位", "这是建议"],
+  );
+  assert.equal(merged.pending.length, 0);
+  merged = mergeAiLines([echo, { ...echo, id: 4 }, assistant], pending);
+  assert.equal(
+    merged.pending.length,
+    1,
+    "ambiguous echoes must not erase the local question",
+  );
+  merged = mergeAiLines(
+    [echo, assistant],
+    [pending[0], { ...pending[0], id: "local-2" }],
+  );
+  assert.equal(
+    merged.pending.length,
+    2,
+    "one echo must not be assigned to either of two identical pending questions",
+  );
+  merged = mergeAiLines([{ ...echo, id: "local_3" }, assistant], pending);
+  assert.equal(
+    merged.pending.length,
+    1,
+    "a client-local ID is not a server echo",
+  );
+  merged = mergeAiLines(
+    [{ ...echo, metadata: { style: "agent_job_chat" } }, assistant],
+    pending,
+  );
+  assert.equal(
+    merged.pending.length,
+    1,
+    "a hidden command is not a visible user echo",
+  );
+});
+test("incomplete history preserves streamed messages and rejects a different conversation", () => {
+  const streamed = [
+    {
+      id: 11,
+      conversation_id: 10,
+      content: { parts: [{ text: "已经收到的回复" }] },
+    },
+  ];
+  const partial = mergeAiHistory(streamed, [], "10");
+  assert.equal(partial.missingVisible, true);
+  assert.equal(aiLines(partial.messages)[0].text, "已经收到的回复");
+  assert.throws(
+    () => mergeAiHistory(streamed, [{ id: 12, conversation_id: 99 }], "10"),
+    /different conversation/,
+  );
+  const stale = mergeAiHistory(
+    streamed,
+    [
+      {
+        id: 11,
+        conversation_id: 10,
+        content: { parts: [{ text: "已经收到" }] },
+      },
+    ],
+    "10",
+  );
+  assert.equal(stale.missingVisible, true);
+  assert.equal(aiLines(stale.messages)[0].text, "已经收到的回复");
+  assert.deepEqual(stale.synchronizedIds, []);
+  const synced = mergeAiHistory(
+    streamed,
+    [{ id: 11, conversation_id: 10, content: { parts: [{ text: "已同步" }] } }],
+    "10",
+  );
+  assert.equal(
+    synced.missingVisible,
+    true,
+    "different canonical text cannot silently overwrite current SSE output",
+  );
+  const completed = mergeAiHistory(
+    streamed,
+    [
+      {
+        id: 11,
+        conversation_id: 10,
+        content: { parts: [{ text: "已经收到的回复。" }] },
+      },
+    ],
+    "10",
+  );
+  assert.equal(completed.missingVisible, false);
+  assert.deepEqual(completed.synchronizedIds, ["11"]);
+  assert.equal(aiLines(completed.messages)[0].text, "已经收到的回复。");
+  assert.throws(
+    () => mergeAiHistory(streamed, [{ id: 11 }, { id: "0011" }], "10"),
+    /duplicate/,
+  );
+});
+test("numeric string IDs are normalized consistently across SSE patches and history", () => {
+  const state = { messages: [] },
+    ev = (data) => ({ event: "delta", data, done: false, raw: { data: "" } });
+  applyAiEvent(
+    state,
+    ev({
+      o: "add",
+      v: {
+        id: "0011",
+        conversation_id: 10,
+        content: { content_type: "text", parts: [{ text: "你" }] },
+      },
+    }),
+  );
+  applyAiEvent(
+    state,
+    ev({ o: "append", id: 11, p: "/content/parts/0/text", v: "好" }),
+  );
+  assert.equal(aiLines(state.messages)[0].text, "你好");
+  assert.equal(aiLines(state.messages)[0].id, "11");
+  const merged = mergeAiHistory(
+    state.messages,
+    [{ id: 11, conversation_id: 10, content: { parts: [{ text: "你好" }] } }],
+    "10",
+  );
+  assert.equal(merged.messages.length, 1);
+  assert.equal(merged.missingVisible, false);
+  applyAiEvent(
+    state,
+    ev({
+      o: "replace",
+      id: 11,
+      p: "/metadata",
+      v: { is_visually_hidden_from_conversation: true },
+    }),
+  );
+  assert.equal(state.parentId, undefined);
+});
+test("live chat requires both participants and acknowledgments cannot downgrade read status", () => {
+  const message = (from, to) => ({ from: { uid: from }, to: { uid: to } });
+  assert.equal(isChatPeerMessage(message("100", "200"), "100", "200"), true);
+  assert.equal(isChatPeerMessage(message("200", "100"), "100", "200"), true);
+  assert.equal(isChatPeerMessage(message("999", "200"), "100", "200"), false);
+  assert.equal(isChatPeerMessage(message("200", "999"), "100", "200"), false);
+  assert.equal(isChatPeerMessage(message("100", "100"), "100", "100"), false);
+  const line = { id: "1", role: "user", text: "离线测试", status: "已排队" };
+  advanceChatStatus(line, "已读");
+  advanceChatStatus(line, "服务器已接收");
+  advanceChatStatus(line, "服务器已确认");
+  advanceChatStatus(line, "结果未确认，请核对会话");
+  assert.equal(line.status, "已读");
 });
 test("native SSE preserves fragmented multibyte data through SDK DONE and cancels reader once", async () => {
   const b = bridge();

@@ -18,7 +18,7 @@ function fixtures() {
       configurationPreserved: true, uninstallPreservesData: true, sent: 0, marked: 0, bossRequests: 0,
       installer: { name, bytes: 7, sha256: createHash('sha256').update('fixture').digest('hex') },
       data: ['fresh', 'seed', 'upgrade', 'reopen'].map(phase => ({ success: true, phase, platform, arch,
-        version: phase === 'seed' ? '0.22.2' : version, migrations: phase === 'seed' ? 9 : 15,
+        version: phase === 'seed' ? '0.22.2' : version, migrations: phase === 'seed' ? 9 : 16,
         electron: '39.2.7', abi: '140', jobs: phase === 'fresh' ? 0 : 3, historicalChats: phase === 'fresh' ? 0 : 1,
         sent: 0, marked: 0, bossRequests: 0 })),
       gui: [0, 3, 3].map(jobs => ({ success: true, version, jobs, rendererLoaded: true, lazyPages: true,

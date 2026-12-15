@@ -1,5 +1,6 @@
 import * as fs from 'node:fs'
 import type { InstalledBrowser } from '@puppeteer/browsers'
+import { findFallbackChromiumExecutable } from './browser-candidates.mjs'
 import {
   saveLastUsedAndAvailableBrowserInfo,
   BrowserInfo,
@@ -129,16 +130,22 @@ export const getAnyAvailablePuppeteerExecutable = async ({
 
 export async function findAndLocateUserInstalledChromiumExecutableSync(): Promise<BrowserInfo> {
   const exceptChromiumMainVersion = Number(EXPECT_CHROMIUM_BUILD_ID.split('.')[0])
-  const findChrome: typeof import('find-chrome-bin').findChrome = (await import('find-chrome-bin'))
-    .findChrome
-  const targetBrowser = await findChrome({
-    min: exceptChromiumMainVersion + 1
-  })
-  if (!targetBrowser?.executablePath) {
-    throw new Error('NO_EXPECT_CHROMIUM_FOUND')
+  try {
+    const findChrome: typeof import('find-chrome-bin').findChrome = (await import('find-chrome-bin'))
+      .findChrome
+    const targetBrowser = await findChrome({
+      min: exceptChromiumMainVersion + 1
+    })
+    if (targetBrowser?.executablePath) {
+      return {
+        executablePath: targetBrowser.executablePath,
+        browser: targetBrowser.browser
+      }
+    }
+  } catch {
+    // Fall back to direct Chrome / Chromium / Edge executable probing below.
   }
-  return {
-    executablePath: targetBrowser.executablePath,
-    browser: targetBrowser.browser
-  }
+  const fallback = findFallbackChromiumExecutable()
+  if (fallback) return fallback
+  throw new Error('NO_EXPECT_CHROMIUM_FOUND')
 }

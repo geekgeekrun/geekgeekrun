@@ -6,6 +6,7 @@ database.sqlite
 .local/
 .runtime/
 
-# macOS AppleDouble metadata files
+# macOS metadata files
+.DS_Store
 ._*
 

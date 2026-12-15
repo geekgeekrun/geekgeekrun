@@ -3,11 +3,13 @@ import { app } from 'electron'
 import { SyncHook, AsyncSeriesHook, AsyncSeriesWaterfallHook } from 'tapable'
 import {
   readConfigFile,
+  readRunConfigFile,
   getPublicDbFilePath
 } from '@geekgeekrun/geek-auto-start-chat-with-boss/runtime-file-utils.mjs'
 // import { pipeWriteRegardlessError } from '../utils/pipe'
 import { sleep } from '@geekgeekrun/utils/sleep.mjs'
 import { readRunSettings } from '@geekgeekrun/geek-auto-start-chat-with-boss/run-settings.mjs'
+import { sqlitePluginOptionsForConfig } from '@geekgeekrun/geek-auto-start-chat-with-boss/job-comparison-scope.mjs'
 import { AUTO_CHAT_ERROR_EXIT_CODE } from '../../../common/enums/auto-start-chat'
 import attachListenerForKillSelfOnParentExited from '../../utils/attachListenerForKillSelfOnParentExited'
 import minimist from 'minimist'
@@ -36,10 +38,13 @@ const { groupRobotAccessToken: dingTalkAccessToken } = readConfigFile('dingtalk.
 
 const initPlugins = (hooks) => {
   if (!process.env.GEEKGEEKRUN_COLLECT_AUDIT_DIR) new DingtalkPlugin(dingTalkAccessToken).apply(hooks)
-  const settings = readRunSettings(readConfigFile('boss.json'))
-  new SqlitePlugin(getPublicDbFilePath(), {
-    collectOnlyMatched: settings.runMode === 'collect' && settings.collectOnlyMatchingJobs
-  }).apply(hooks)
+  const config = Object.fromEntries(
+    ['boss.json', 'common-job-condition-config.json', 'target-company-list.json'].map((name) => [
+      name,
+      readRunConfigFile(name)
+    ])
+  )
+  new SqlitePlugin(getPublicDbFilePath(), sqlitePluginOptionsForConfig(config)).apply(hooks)
   // new PeriodPushCurrentPageScreenshotPlugin().apply(hooks)
   new CookieInvalidHandlePlugin().apply(hooks)
 }

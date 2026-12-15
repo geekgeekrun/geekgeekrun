@@ -100,7 +100,13 @@
             class="!w-full"
           />
           <!-- string -->
-          <ElInput v-else v-model="row.value" size="small" placeholder="输入值" clearable />
+          <ElInput
+            v-else
+            v-model="row.value"
+            size="small"
+            :placeholder="row.op === 'containsAny' ? '多个关键词用逗号、中文逗号或顿号分隔' : '输入值'"
+            clearable
+          />
         </template>
       </div>
       <ElButton size="small" link type="danger" :icon="Delete" @click="draft.splice(index, 1)" />

@@ -1,4 +1,5 @@
 import { classifyBossLoginResponse, bossLoginError } from '@geekgeekrun/utils/boss-login.mjs'
+import { hasObfuscatedSalaryGlyphs } from '@geekgeekrun/utils/job-values.cjs'
 import { isCompanyJobsDocument } from './company-source.mjs'
 import { watchJobDocument } from './job-response-document.mjs'
 
@@ -36,11 +37,21 @@ export function classifyJobResponse(httpStatus, body, kind = 'list') {
   const access = classifyBossLoginResponse(httpStatus, body)
   if (['invalid', 'restricted'].includes(access.status)) return access
   if (httpStatus >= 200 && httpStatus < 300 && (body?.code === 0 || body?.code === '0')) {
-    if (kind === 'list' && Array.isArray(body?.zpData?.jobList))
-      return { status: body.zpData.jobList.length ? 'available' : 'empty', detail: '' }
-    if (kind === 'detail' && body?.zpData?.jobInfo && !Array.isArray(body.zpData.jobInfo) &&
-      String(body.zpData.jobInfo.encryptId || body.zpData.jobInfo.encryptJobId || '').trim())
+    if (kind === 'list' && Array.isArray(body?.zpData?.jobList)) {
+      if (!body.zpData.jobList.length) return { status: 'empty', detail: '' }
+      const salaries = body.zpData.jobList
+        .map(item => (item && typeof item === 'object' ? item.salaryDesc : null))
+        .filter(value => typeof value === 'string' && value.trim())
+      if (salaries.length && salaries.every(hasObfuscatedSalaryGlyphs))
+        return { status: 'unknown', detail: 'BOSS职位列表薪资出现加密字体占位符，可能未处于正常登录态，已暂停任务；登录凭证和已完成的进度会保留' }
       return { status: 'available', detail: '' }
+    }
+    if (kind === 'detail' && body?.zpData?.jobInfo && !Array.isArray(body.zpData.jobInfo) &&
+      String(body.zpData.jobInfo.encryptId || body.zpData.jobInfo.encryptJobId || '').trim()) {
+      if (hasObfuscatedSalaryGlyphs(body.zpData.jobInfo.salaryDesc))
+        return { status: 'unknown', detail: 'BOSS职位详情薪资出现加密字体占位符，可能未处于正常登录态，已暂停任务；登录凭证和已完成的进度会保留' }
+      return { status: 'available', detail: '' }
+    }
   }
   return { status: 'unknown', detail: 'BOSS职位接口响应暂时无法确认，已暂停任务；登录凭证和已完成的进度会保留' }
 }

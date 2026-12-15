@@ -9,9 +9,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { get__dirname } from '@geekgeekrun/utils/legacy-path.mjs';
 import JSON5 from 'json5'
-import { readRunSettings } from '@geekgeekrun/geek-auto-start-chat-with-boss/run-settings.mjs'
-import { jobComparisonScope } from '@geekgeekrun/geek-auto-start-chat-with-boss/job-comparison-scope.mjs'
-import { normalizeJobSources } from '@geekgeekrun/geek-auto-start-chat-with-boss/search-source.mjs'
+import { sqlitePluginOptionsForConfig } from '@geekgeekrun/geek-auto-start-chat-with-boss/job-comparison-scope.mjs'
 import { createAutomaticRetry } from '@geekgeekrun/geek-auto-start-chat-with-boss/automatic-retry.mjs'
 import { installWorkerShutdown } from '@geekgeekrun/utils/worker-shutdown.mjs'
 import {
@@ -26,13 +24,10 @@ const {
 const initPlugins = (hooks, { readConfigFile, getPublicDbFilePath }) => {
   const { groupRobotAccessToken: dingTalkAccessToken } = readConfigFile('dingtalk.json')
   if (!process.env.GEEKGEEKRUN_COLLECT_AUDIT_DIR) new DingtalkPlugin(dingTalkAccessToken).apply(hooks)
-  const settings = readRunSettings(readConfigFile('boss.json'))
-  new SqlitePlugin(getPublicDbFilePath(), {
-    collectOnlyMatched: settings.runMode === 'collect' && settings.collectOnlyMatchingJobs,
-    captureNetworkDetails: !normalizeJobSources(readConfigFile('boss.json').jobSourceList).some(source => source.type === 'company'),
-    comparisonScope: jobComparisonScope(Object.fromEntries(
-      ['boss.json', 'common-job-condition-config.json', 'target-company-list.json'].map(name => [name, readConfigFile(name)])))
-  }).apply(hooks)
+  const config = Object.fromEntries(
+    ['boss.json', 'common-job-condition-config.json', 'target-company-list.json'].map(name => [name, readConfigFile(name)])
+  )
+  new SqlitePlugin(getPublicDbFilePath(), sqlitePluginOptionsForConfig(config)).apply(hooks)
 }
 
 const main = async () => {

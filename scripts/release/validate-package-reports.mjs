@@ -37,7 +37,7 @@ export function validatePackageReports(reports, { version, sha, installersDirect
       assert.equal(item.platform + '-' + item.arch, identity)
       assert.equal(item.electron, '39.2.7'); assert.equal(item.abi, '140')
       assert.equal(item.version, item.phase === 'seed' ? '0.22.2' : version)
-      assert.equal(item.migrations, item.phase === 'seed' ? 9 : 15)
+      assert.equal(item.migrations, item.phase === 'seed' ? 9 : 16)
       assert.equal(item.jobs, item.phase === 'fresh' ? 0 : 3)
       assert.equal(item.historicalChats, item.phase === 'fresh' ? 0 : 1)
       zeroActions(item)

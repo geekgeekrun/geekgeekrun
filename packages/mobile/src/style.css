@@ -414,6 +414,89 @@ small {
 .ai-feed .assistant .bubble {
   max-width: 100%;
 }
+.ai-job-cards {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  margin-top: 4px;
+}
+.ai-job-card {
+  min-width: 0;
+  border: 1px solid #dce8d9;
+  border-radius: 12px;
+  background: #fff;
+  color: #345740;
+}
+.ai-job-card summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 7px 12px;
+  padding: 14px;
+  cursor: pointer;
+  list-style: none;
+}
+.ai-job-card summary::-webkit-details-marker {
+  display: none;
+}
+.ai-job-card summary:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: 3px;
+  border-radius: 8px;
+}
+.ai-job-title {
+  font-size: 13px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.ai-job-salary {
+  color: #af7949;
+  font-size: 12px;
+  font-weight: 600;
+}
+.ai-job-meta,
+.ai-job-expand {
+  font-size: 10px;
+  color: #829185;
+}
+.ai-job-meta {
+  overflow-wrap: anywhere;
+}
+.ai-job-expand {
+  grid-column: 2;
+  color: var(--green);
+}
+.ai-job-card[open] .ai-job-expand {
+  font-size: 0;
+}
+.ai-job-card[open] .ai-job-expand::after {
+  content: "收起详情";
+  font-size: 10px;
+}
+.ai-job-detail {
+  border-top: 1px solid #edf2ea;
+  padding: 12px 14px 14px;
+  font-size: 11px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+.ai-job-detail p {
+  white-space: pre-wrap;
+}
+.ai-job-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.ai-job-tags span {
+  border-radius: 5px;
+  padding: 2px 7px;
+  background: #edf4ea;
+  color: #668265;
+}
+.ai-job-empty {
+  color: #89978f;
+}
 .typing {
   display: flex;
   align-items: center;

@@ -36,6 +36,14 @@ test('background launch creates its first headed window minimized without activa
   assert.equal(create.background, true)
   assert.equal(create.windowState, 'minimized')
   assert.equal(f.state.window, 'minimized')
+  assert.deepEqual(
+    f.calls.find(call => call.command === 'Emulation.setFocusEmulationEnabled')?.params,
+    { enabled: true }
+  )
+  assert.match(
+    f.calls.find(call => call.command === 'Page.addScriptToEvaluateOnNewDocument')?.params?.source || '',
+    /visibilityState/
+  )
   assert.ok(!f.calls.includes('activate'))
   assert.equal(f.calls.at(-1), 'detach')
 })

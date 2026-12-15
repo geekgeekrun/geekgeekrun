@@ -1,6 +1,11 @@
 // Shared by the startup probe and browser workers. Unknown errors never invalidate cookies.
 export function classifyBossLoginResponse(httpStatus, body) {
-  const message = typeof body?.message === 'string' ? body.message.slice(0, 240) : ''
+  const rawMessage = typeof body?.message === 'string' && body.message.trim()
+    ? body.message
+    : typeof body?.msg === 'string'
+      ? body.msg
+      : ''
+  const message = rawMessage.slice(0, 240)
   if (!httpStatus || httpStatus >= 500)
     return { status: 'unknown', detail: httpStatus ? `BOSS服务暂时不可用（HTTP ${httpStatus}）` : '未能收到BOSS登录状态响应，请检查网络后重试' }
   if (httpStatus === 403 || httpStatus === 429 || [31, 37].includes(Number(body?.code)) ||

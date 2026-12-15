@@ -1,4 +1,4 @@
-import { reactive } from "vue";
+import { reactive, toRaw } from "vue";
 import { Capacitor } from "@capacitor/core";
 import { Browser } from "@capacitor/browser";
 import { App as NativeApp } from "@capacitor/app";
@@ -7,6 +7,7 @@ import {
   BossImClient,
   TaskDeliveryClient,
   buildDouziText,
+  buildPendingRowConfirmation,
   createAuthenticatedClient,
   enrichDeliveryRecords,
   requireRows,
@@ -27,17 +28,27 @@ import {
   isNative,
 } from "./native.ts";
 import {
+  advanceChatStatus,
   aiLines,
   apiOrigin,
   applyAiEvent,
   deliveryContact,
   errorMessage,
+  isChatPeerMessage,
+  mergeAiHistory,
+  mergeAiLines,
   pendingCard,
   record,
   text,
 } from "./models.ts";
-import type { AiState, ChatLine, Contact, JobCard } from "./models.ts";
-import { demoContacts, demoJobs, welcome } from "./demo.ts";
+import type {
+  AiState,
+  ChatLine,
+  Contact,
+  JobCard,
+  PendingAiLine,
+} from "./models.ts";
+import { demoAiJobs, demoContacts, demoJobs, welcome } from "./demo.ts";
 
 type Runtime = ReturnType<typeof createAuthenticatedClient>;
 const stored = () => {
@@ -61,6 +72,7 @@ export function createWorkspace() {
     busy: "",
     error: "",
     notice: "",
+    aiReceiving: false,
     connection: "未连接",
     ai: [{ id: "welcome", role: "assistant", text: welcome }] as ChatLine[],
     jobs: demoJobs(),
@@ -81,6 +93,13 @@ export function createWorkspace() {
   let peerId = "";
   let chatVersion = 0;
   let aiState: AiState = { messages: [] };
+  let pendingAi: PendingAiLine[] = [];
+  let aiGeneration = 0;
+  let pendingListRevision = 0;
+  const pendingOwners = new WeakMap<
+    object,
+    { scope: number; revision: number }
+  >();
   let unsubscribe: (() => void) | undefined;
   let proofNonce = "";
   let proofPhone = "";
@@ -92,6 +111,7 @@ export function createWorkspace() {
     : undefined;
   function resetViews() {
     chatVersion++;
+    aiGeneration++;
     stream?.abort();
     stream = undefined;
     im?.disconnect();
@@ -99,6 +119,8 @@ export function createWorkspace() {
     credentials = undefined;
     peerId = "";
     aiState = { messages: [] };
+    pendingAi = [];
+    state.aiReceiving = false;
     state.ai = [];
     state.jobs = [];
     state.contacts = [];
@@ -358,88 +380,164 @@ export function createWorkspace() {
     });
   }
   async function canonical(rt: Runtime, version: number) {
-    if (!aiState.conversationId) return;
+    const conversationId = aiState.conversationId;
+    if (!conversationId) return { synced: false, missingVisible: false };
     const response = await rt.client.messages({
-      conversation_id: aiState.conversationId,
+      conversation_id: conversationId,
     });
-    if (version !== scopeVersion) return;
+    if (version !== scopeVersion)
+      return { synced: false, missingVisible: false };
     const rows = requireRows(response, "messages/list");
-    aiState.messages = rows;
-    state.ai = aiLines(rows);
+    const merged = mergeAiHistory(
+      aiState.messages,
+      rows,
+      conversationId,
+      aiState.streamedIds,
+    );
+    aiState.messages = merged.messages;
+    for (const id of merged.synchronizedIds) aiState.streamedIds?.delete(id);
+    renderAI();
     // History ordering is not verified. Keep the parent observed in this SSE
     // round; never replace it with an assumed newest/oldest array element.
+    return { synced: true, missingVisible: merged.missingVisible };
+  }
+  function renderAI() {
+    const merged = mergeAiLines(aiState.messages, pendingAi);
+    pendingAi = merged.pending;
+    state.ai = merged.lines;
+  }
+  function setPendingStatus(id: string, status: string) {
+    const pending = pendingAi.find((line) => line.id === id);
+    if (pending) pending.status = status;
+    renderAI();
   }
   async function sendAI(input: string) {
-    if (!input.trim()) return;
+    if (!input.trim()) return false;
+    let submitted = false;
     await run(
       "ai",
       async () => {
         if (state.demo) {
+          submitted = true;
+          const generation = ++aiGeneration;
+          state.aiReceiving = true;
           state.ai.push({
             id: crypto.randomUUID(),
             role: "user",
             text: input.trim(),
           });
           await new Promise((resolve) => setTimeout(resolve, 350));
+          if (generation !== aiGeneration) return;
+          state.aiReceiving = false;
           state.ai.push({
             id: crypto.randomUUID(),
             role: "assistant",
-            text: "我整理了 3 个示例岗位，覆盖前端、AI 应用和移动端方向。你可以在「岗位」中查看详情，体验确认投递。\n\n这些是虚构数据。连接你有权使用的服务后，可获取真实结果。",
+            text: "我整理了 3 个示例岗位，覆盖前端、AI 应用和移动端方向。\n\n这些是虚构数据。连接你有权使用的服务后，可获取真实结果。",
+            jobs: demoAiJobs(),
           });
           return;
         }
         const rt = live(),
           version = scopeVersion;
-        state.ai.push({
-          id: "local-" + crypto.randomUUID(),
+        submitted = true;
+        const localId = "local-" + crypto.randomUUID();
+        pendingAi.push({
+          id: localId,
           role: "user",
           text: input.trim(),
+          status: "发送中",
+          previousIds: new Set(
+            aiLines(aiState.messages).map((message) => message.id),
+          ),
         });
-        const next = rt.client.userSay(
-          buildDouziText(input, {
-            context: {
-              parent: aiState.parentId,
-              conversation_id: aiState.conversationId,
-            },
-          }),
-        );
-        stream = next;
+        renderAI();
+        let next: SseSession | undefined;
         try {
+          next = rt.client.userSay(
+            buildDouziText(input, {
+              context: {
+                parent: aiState.parentId,
+                conversation_id: aiState.conversationId,
+              },
+            }),
+          );
+          stream = next;
+          state.aiReceiving = true;
           for await (const event of next) {
             if (version !== scopeVersion) return;
             applyAiEvent(aiState, event);
-            const lines = aiLines(aiState.messages);
-            if (lines.length) state.ai = lines;
+            renderAI();
             if (event.workModeSignal)
               state.workModeSignal = event.workModeSignal;
           }
           const completion = await next.completion;
-          if (completion.termination === "done") {
-            await canonical(rt, version);
-            if (version === scopeVersion)
-              state.notice = "回复已完成，可查询任务进度或刷新待确认岗位";
+          if (completion.termination === "done" && version === scopeVersion) {
+            state.aiReceiving = false;
+            state.notice = "正在同步对话…";
+            setPendingStatus(localId, "状态待核对");
+            try {
+              const result = await canonical(rt, version);
+              if (version === scopeVersion)
+                state.notice = !result.synced
+                  ? "回复已完成，暂不能同步对话。"
+                  : result.missingVisible
+                    ? "部分记录暂未在历史中出现，已保留当前显示。"
+                    : "回复已完成，可查看任务进度。";
+            } catch {
+              if (version === scopeVersion) {
+                state.loggedIn = rt.sessions.authenticated;
+                state.expiresAt = rt.sessions.snapshot().expiresAt ?? 0;
+                if (!state.loggedIn) {
+                  persist();
+                  state.notice = "回复已收到；登录已失效，请先保存内容再重新登录。";
+                } else state.notice = "回复已完成，对话同步失败，可稍后刷新。";
+              }
+              return;
+            }
           }
+        } catch (error) {
+          if (version === scopeVersion) setPendingStatus(localId, "状态待核对");
+          if (next?.signal.aborted) {
+            if (version === scopeVersion)
+              state.notice = "已停止接收，任务状态可在任务进度中查看。";
+            return;
+          }
+          throw error;
         } finally {
-          if (stream === next) stream = undefined;
+          if (stream === next) {
+            stream = undefined;
+            state.aiReceiving = false;
+          }
         }
       },
       true,
     );
+    return submitted;
   }
   async function stopAI() {
+    aiGeneration++;
     stream?.abort();
     stream = undefined;
-    state.notice = "已停止接收回复；后台任务状态请通过任务查询核对";
+    state.aiReceiving = false;
+    state.notice = state.demo
+      ? "已停止体验回复。"
+      : "已停止接收，任务状态可在任务进度中查看。";
   }
   async function refreshAI() {
     await run("history", async () => {
       const rt = live();
-      await canonical(rt, scopeVersion);
+      const version = scopeVersion,
+        result = await canonical(rt, version);
+      if (version === scopeVersion && (!result.synced || result.missingVisible))
+        state.notice = !result.synced
+          ? "暂无可刷新的对话记录。"
+          : "部分记录暂未在历史中出现，已保留当前显示。";
     });
   }
   function newConversation() {
     if (state.busy) return;
     aiState = { messages: [] };
+    pendingAi = [];
     state.ai = [{ id: "welcome", role: "assistant", text: welcome }];
     state.tasks = [];
     state.results = [];
@@ -455,7 +553,12 @@ export function createWorkspace() {
           {
             id: 9403,
             status: "COMPLETED",
-            content: { summary: "已找到 3 个示例岗位" },
+            content: {
+              summary: "已找到 3 个示例岗位",
+              jobs: demoJobs().map((job) =>
+                record(record(job.raw.content).job_info),
+              ),
+            },
           },
         ];
         return;
@@ -500,16 +603,37 @@ export function createWorkspace() {
         return;
       }
       const rt = live(),
-        v = scopeVersion;
-      const rows = requireRows(
-        await new TaskDeliveryClient(rt.client).pending(
-          rt.client.sessionOptions(),
-        ),
-        "pending",
-      );
-      const cards = rows.map(pendingCard);
-      if (v === scopeVersion) state.jobs = cards;
+        v = scopeVersion,
+        revision = ++pendingListRevision;
+      try {
+        const rows = requireRows(
+          await new TaskDeliveryClient(rt.client).pending(
+            rt.client.sessionOptions(),
+          ),
+          "pending",
+        );
+        if (v !== scopeVersion) return;
+        const cards = rows.map(pendingCard);
+        if (new Set(cards.map((card) => card.id)).size !== cards.length)
+          throw Object.assign(new Error(), {
+            name: "PendingSelectionChangedError",
+          });
+        for (const card of cards)
+          pendingOwners.set(card, { scope: v, revision });
+        state.jobs = cards;
+      } catch (error) {
+        if (v === scopeVersion && revision === pendingListRevision)
+          state.jobs = [];
+        throw error;
+      }
     });
+  }
+  function selectJob(job: JobCard): JobCard {
+    const raw = toRaw(job);
+    const copy = JSON.parse(JSON.stringify(raw)) as JobCard;
+    const owner = pendingOwners.get(raw);
+    if (owner) pendingOwners.set(copy, owner);
+    return copy;
   }
   async function confirmJob(job: JobCard) {
     await run(
@@ -522,12 +646,36 @@ export function createWorkspace() {
         }
         const rt = live(),
           v = scopeVersion;
-        const selection = selectPendingRow(
-          state.jobs.map((row) => row.raw),
-          scopedId("PendingResultId", job.id),
-          rt.client.sessionOptions(),
-        );
-        await new TaskDeliveryClient(rt.client).confirmPending(selection);
+        const owner = pendingOwners.get(toRaw(job));
+        if (
+          !owner ||
+          owner.scope !== v ||
+          owner.revision !== pendingListRevision
+        )
+          throw Object.assign(new Error(), {
+            name: "PendingSelectionChangedError",
+          });
+        const scope = rt.client.sessionOptions();
+        let original: ReturnType<typeof selectPendingRow>;
+        try {
+          const id = scopedId("PendingResultId", job.id);
+          original = selectPendingRow([job.raw], id, scope);
+          const selection = selectPendingRow(
+            state.jobs.map((row) => row.raw),
+            id,
+            scope,
+          );
+          if (
+            JSON.stringify(buildPendingRowConfirmation(original)) !==
+            JSON.stringify(buildPendingRowConfirmation(selection))
+          )
+            throw new Error();
+        } catch {
+          throw Object.assign(new Error(), {
+            name: "PendingSelectionChangedError",
+          });
+        }
+        await new TaskDeliveryClient(rt.client).confirmPending(original);
         if (v !== scopeVersion) return;
         state.jobs = state.jobs.filter((row) => row.id !== job.id);
         state.notice = "已提交确认，实际状态请刷新投递记录核对";
@@ -639,9 +787,8 @@ export function createWorkspace() {
         )
           return;
         const m = record(message),
-          from = record(m.from),
-          to = record(m.to);
-        if (![text(from.uid), text(to.uid)].includes(resolved.friendId)) return;
+          from = record(m.from);
+        if (!isChatPeerMessage(m, creds.zpUserId, resolved.friendId)) return;
         const identifiers = [text(m.mid), text(m.cmid)].filter(Boolean);
         if (state.chat.some((line) => identifiers.includes(line.id))) return;
         state.chat.push({
@@ -690,7 +837,7 @@ export function createWorkspace() {
         const update = (status: string) => {
           if (v !== scopeVersion || connectionVersion !== chatVersion) return;
           const row = state.chat.find((item) => item.id === handle.cmid);
-          if (row) row.status = status;
+          if (row) advanceChatStatus(row, status);
         };
         void handle.brokerReceived
           .then(() => update("服务器已接收"))
@@ -698,7 +845,7 @@ export function createWorkspace() {
         void handle.read.then(() => update("已读")).catch(() => {});
         try {
           await handle.brokerAck;
-          update("已确认接收");
+          update("服务器已确认");
         } catch (error) {
           update("结果未确认，请核对会话");
           throw error;
@@ -756,6 +903,7 @@ export function createWorkspace() {
     refreshTasks,
     taskResults,
     refreshJobs,
+    selectJob,
     confirmJob,
     refreshContacts,
     openContact,

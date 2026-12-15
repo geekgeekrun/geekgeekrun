@@ -70,9 +70,12 @@ page.on("pageerror", (error) => errors.push(error.message));
 page.on("console", (message) => {
   if (message.type() === "error") errors.push(message.text());
 });
+await page.setRequestInterception(true);
 page.on("request", (request) => {
-  if (!request.url().startsWith(origin) && !request.url().startsWith("data:"))
+  if (!request.url().startsWith(origin) && !request.url().startsWith("data:")) {
     external.push(request.url());
+    void request.abort().catch(() => {});
+  } else void request.continue().catch(() => {});
 });
 try {
   await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2 });
@@ -84,6 +87,46 @@ try {
   await page.waitForFunction(() =>
     document.querySelector(".ai-feed").textContent.includes("虚构数据"),
   );
+  await page.waitForFunction(() => !document.querySelector(".typing"));
+  assert.equal((await page.$$(".ai-feed .ai-job-card")).length, 3);
+  await page.click(".ai-feed .ai-job-card summary");
+  assert.equal(
+    await page.$eval(".ai-feed .ai-job-card", (card) => card.open),
+    true,
+  );
+  assert.match(
+    await page.$eval(".ai-feed .ai-job-card", (card) => card.textContent),
+    /高级前端工程师/,
+  );
+  assert.equal((await page.$$(".ai-feed .ai-job-card button")).length, 0);
+  await page.screenshot({ path: path.join(output, "01b-ai-job-cards.png") });
+  for (const width of [320, 390, 430]) {
+    await page.setViewport({ width, height: 844, deviceScaleFactor: 1 });
+    assert.equal(
+      await page.$eval(
+        ".ai-feed .ai-job-card",
+        (card) => card.scrollWidth > card.clientWidth,
+      ),
+      false,
+      `AI job card overflows at ${width}`,
+    );
+  }
+  await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2 });
+  await page.click(".conversation-heading .text-button");
+  await page.waitForSelector(".result-row .ai-job-card");
+  assert.equal(
+    await page.$eval("#tasks-title", (node) => node.textContent.trim()),
+    "任务进度",
+  );
+  assert.match(
+    await page.$eval(".task-row", (node) => node.textContent),
+    /已完成/,
+  );
+  assert.equal((await page.$$(".result-row .ai-job-card")).length, 3);
+  await page.click(".result-row .ai-job-card summary");
+  await new Promise((resolve) => setTimeout(resolve, 250));
+  await page.screenshot({ path: path.join(output, "01c-task-results.png") });
+  await page.click('button[aria-label="关闭任务进度"]');
   await page.click("nav button:nth-child(2)");
   await page.waitForSelector(".job-card");
   assert.equal((await page.$$(".job-card")).length, 3);
@@ -123,6 +166,20 @@ try {
       `horizontal overflow at ${width}`,
     );
   }
+  await page.click(".mode-badge");
+  await page.type(
+    'input[placeholder="https://api.example.com"]',
+    "https://service.invalid",
+  );
+  await page.click('.sheet[aria-labelledby="settings-title"] .primary');
+  await page.click("nav button:nth-child(1)");
+  await page.type('input[aria-label="求职问题"]', "未登录时保留的输入");
+  await page.click('button[aria-label="发送问题"]');
+  await page.waitForSelector(".banner.error");
+  assert.equal(
+    await page.$eval('input[aria-label="求职问题"]', (input) => input.value),
+    "未登录时保留的输入",
+  );
   assert.deepEqual(errors, []);
   assert.deepEqual(external, []);
   await import("node:fs/promises").then(({ writeFile }) =>
@@ -133,10 +190,12 @@ try {
           status: "passed",
           flows: [
             "demo AI",
+            "read-only AI and task-result job cards",
             "pending job details",
             "explicit confirmation",
             "demo BOSS chat",
             "account",
+            "unsent input retained when login is missing",
             "responsive layout",
           ],
           externalRequests: external.length,

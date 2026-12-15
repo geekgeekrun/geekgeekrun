@@ -3,7 +3,7 @@ import { createDetailWriter } from './detail-writer'
 import { observeJob } from './job-discovery'
 import { bindJobRunScope } from './job-run-comparison'
 export { ensureJobDiscovery } from './job-discovery'
-export { getJobRunComparison } from './job-run-comparison'
+export { getJobRunComparison, listComparableBaselineRuns } from './job-run-comparison'
 import "reflect-metadata";
 import { type DataSource } from "typeorm";
 
@@ -53,18 +53,19 @@ import { BackfillJobNatures1792454600000 } from './migrations/1792454600000-Back
 import { IndexAccountHistory1792454700000 } from './migrations/1792454700000-IndexAccountHistory'
 import { AddJobRunScope1792630000000 } from './migrations/1792630000000-AddJobRunScope'
 import { AddJobImportRecord1792630100000 } from './migrations/1792630100000-AddJobImportRecord'
+import { ExtendJobImportRecord1792630200000 } from './migrations/1792630200000-ExtendJobImportRecord'
 import { FavoriteFolder } from "./entity/FavoriteFolder";
 import { FavoriteJob } from "./entity/FavoriteJob";
 import { JobHireStatusLog } from "./entity/JobHireStatusLog";
 import chunk from 'lodash/chunk'
 import * as typeorm from 'typeorm'
 
-export function initDb(dbFilePath) {
+export function initDb(dbFilePath, options?: { logging?: boolean }) {
   const { DataSource } = typeorm
   const appDataSource = new DataSource({
     type: "better-sqlite3",
     synchronize: false,
-    logging: true,
+    logging: options?.logging ?? true,
     logger: "simple-console",
     database: dbFilePath,
     entities: [
@@ -106,7 +107,8 @@ export function initDb(dbFilePath) {
       BackfillJobNatures1792454600000,
       IndexAccountHistory1792454700000,
       AddJobRunScope1792630000000,
-      AddJobImportRecord1792630100000
+      AddJobImportRecord1792630100000,
+      ExtendJobImportRecord1792630200000
     ],
     migrationsRun: true
   });

@@ -67,3 +67,55 @@ test('a provenance write failure rolls back its job, relations and discovery whi
     assert.equal(db.prepare('SELECT COUNT(*) n FROM '+table+" WHERE encryptJobId='fail'").get().n, 0)
   assert.equal(db.prepare("SELECT COUNT(*) n FROM company_info WHERE encryptCompanyId='failed-brand'").get().n, 0)
 })
+
+test('scraper v2.4 fields persist boss active status, tags, containsAny company filtering and rich SQLite summary', { skip }, async t => {
+  const { db, e, submit } = await fixture(t)
+  submit([
+    {
+      encrypt_job_id: 'v24-1', title: 'AI Agent 工程师', boss_name: '字节跳动',
+      encrypt_brand_id: 'brand-bd', encrypt_boss_id: 'boss-1', boss_title: '技术总监',
+      boss_active_status: '刚刚活跃', tags: '3-5年 | 本科', salary: '30-50K·15薪',
+      location: '上海·闵行区·虹桥', skills: 'Python | RAG | Agent', welfare: '零食下午茶',
+      jd: '负责 AI Agent 与 RAG 检索增强系统建设'
+    },
+    {
+      encrypt_job_id: 'v24-2', title: '服务端研发', boss_name: 'SHEIN',
+      boss_active_status: '在线', tags: '5-10年 | 硕士', salary: '25-40K',
+      location: '上海·长宁区·中山公园', skills: 'Go | Kafka',
+      jd: '负责高并发分布式系统开发'
+    },
+    {
+      encrypt_job_id: 'v24-3', title: '外包开发', boss_name: '其他公司',
+      salary: '10-15K', location: '杭州·西湖区'
+    }
+  ], { scraped_at: '2026-11-03T16:45:00', company_filter: '字节跳动,SHEIN' })
+
+  const all = e.queryAllRunData(db, { dataset: 'jobLibrary' })
+  const first = all.find(r => r.encryptJobId === 'v24-1')
+  const second = all.find(r => r.encryptJobId === 'v24-2')
+  assert.equal(first.bossActiveStatus, '刚刚活跃')
+  assert.equal(first.experienceName, '3-5年')
+  assert.equal(first.degreeName, '本科')
+  assert.equal(first.importSkillTags, 'Python | RAG | Agent')
+  assert.equal(first.importWelfare, '零食下午茶')
+  assert.equal(first.importCompanyFilter, '字节跳动,SHEIN')
+  assert.equal(second.bossActiveStatus, '在线')
+  assert.equal(db.prepare("SELECT lastActiveStatus FROM boss_active_status_record WHERE encryptBossId='boss-1'").get().lastActiveStatus, '刚刚活跃')
+
+  const filtered = e.queryAllRunData(db, {
+    dataset: 'jobLibrary',
+    filters: [{ field: 'companyName', op: 'containsAny', value: '字节跳动，shein' }]
+  })
+  assert.deepEqual(filtered.map(r => r.encryptJobId).sort(), ['v24-1', 'v24-2'])
+
+  const summary = e.getJobSummary(db, {
+    dataset: 'jobLibrary',
+    filters: [{ field: 'companyName', op: 'containsAny', value: '字节跳动、SHEIN' }]
+  })
+  assert.equal(summary.sampledJobs, 2)
+  assert.equal(summary.salaryStats.monthlyCount, 2)
+  assert.equal(summary.salaryStats.medianLowK, 27.5)
+  assert.ok(summary.bossActiveStatuses.some(a => a.term === '刚刚活跃'))
+  assert.ok(summary.skills.some(s => s.term === 'RAG'))
+  assert.ok(summary.importedSkills.some(s => s.term === 'Kafka'))
+})

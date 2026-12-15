@@ -1,4 +1,10 @@
-import { pendingCard, deliveryContact } from "./models.ts";
+import {
+  aiJobPreview,
+  pendingCard,
+  deliveryContact,
+  record,
+} from "./models.ts";
+import type { AiJobPreview } from "./models.ts";
 export function demoJobs() {
   return [
     {
@@ -73,6 +79,12 @@ export function demoContacts() {
       },
     }),
   ];
+}
+export function demoAiJobs(): AiJobPreview[] {
+  return demoJobs().flatMap((job) => {
+    const preview = aiJobPreview(record(record(job.raw.content).job_info));
+    return preview ? [preview] : [];
+  });
 }
 export const welcome =
   "你好，我是你的求职助手。\n告诉我期待的岗位、城市和薪资，我们一起找到合适的下一站。";

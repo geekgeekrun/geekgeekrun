@@ -4,8 +4,9 @@ export interface SalaryDetails {
   high: number | null;
   unit: 'month' | 'year' | 'day' | 'hour' | null;
   month: number | null;
-  status: 'parsed' | 'negotiable' | 'unknown';
+  status: 'parsed' | 'negotiable' | 'obfuscated' | 'unknown';
 }
+export function hasObfuscatedSalaryGlyphs(value: unknown): boolean;
 export function parseSalaryDetails(value: unknown): SalaryDetails;
 export function matchesSalaryDetails(actual: SalaryDetails, expected?: {
   low?: number | null; high?: number | null; unit?: number;

@@ -1,8 +1,14 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
 import Icon from "./Icon.vue";
+import AiJobCards from "./AiJobCards.vue";
 import { createWorkspace } from "./services/workspace.ts";
-import { record, text } from "./services/models.ts";
+import {
+  record,
+  taskResultJobs,
+  taskStatusLabel,
+  text,
+} from "./services/models.ts";
 import type { JobCard } from "./services/models.ts";
 const ws = createWorkspace(),
   s = ws.state;
@@ -16,7 +22,8 @@ const input = ref(""),
   tasksOpen = ref(false),
   selected = ref<JobCard | null>(null),
   confirmOpen = ref(false),
-  feed = ref<HTMLElement>();
+  feed = ref<HTMLElement>(),
+  followFeed = ref(true);
 const titles: Record<string, string> = {
   assistant: "求职助手",
   jobs: "为你发现",
@@ -43,13 +50,17 @@ const subtitle = computed(() =>
 );
 async function send(value = input.value) {
   if (!value.trim() || s.busy) return;
+  const original = input.value;
   input.value = "";
-  await ws.sendAI(value);
+  followFeed.value = true;
+  const submitted = await ws.sendAI(value);
+  if (!submitted && value === original && !input.value) input.value = original;
 }
 async function sendChat() {
   if (!chatInput.value.trim() || s.busy) return;
   const value = chatInput.value;
   chatInput.value = "";
+  followFeed.value = true;
   await ws.sendBoss(value);
 }
 async function confirm() {
@@ -65,10 +76,23 @@ function configure() {
   }
 }
 watch(
-  () => [s.ai.length, s.chat.length, s.busy],
+  () => [s.ai.length, s.ai.at(-1)?.text.length, s.chat.length, s.busy],
   async () => {
+    if (!followFeed.value) return;
     await nextTick();
-    feed.value?.scrollTo({ top: feed.value.scrollHeight, behavior: "smooth" });
+    feed.value?.scrollTo({ top: feed.value.scrollHeight, behavior: "auto" });
+  },
+);
+function onFeedScroll() {
+  const node = feed.value;
+  if (node)
+    followFeed.value =
+      node.scrollHeight - node.scrollTop - node.clientHeight < 120;
+}
+watch(
+  () => s.tab,
+  () => {
+    followFeed.value = true;
   },
 );
 function dateTime(value: number) {
@@ -120,6 +144,7 @@ function dateTime(value: number) {
       ref="feed"
       class="main"
       :class="{ 'conversation-main': s.currentContact }"
+      @scroll.passive="onFeedScroll"
     >
       <div v-if="s.error" class="banner error" role="alert">
         <span>{{ s.error }}</span
@@ -204,6 +229,7 @@ function dateTime(value: number) {
           <span><i class="green-dot" />当前对话</span
           ><button
             class="text-button"
+            :disabled="!!s.busy"
             @click="
               tasksOpen = true;
               ws.refreshTasks();
@@ -222,9 +248,11 @@ function dateTime(value: number) {
             <span v-if="line.role === 'assistant'" class="assistant-mark"
               ><Icon name="spark"
             /></span>
-            <div class="bubble">{{ line.text }}</div>
+            <div v-if="line.text" class="bubble">{{ line.text }}</div>
+            <AiJobCards v-if="line.jobs?.length" :jobs="line.jobs" />
+            <small v-if="line.status">{{ line.status }}</small>
           </div>
-          <div v-if="s.busy === 'ai'" class="typing">
+          <div v-if="s.busy === 'ai' && s.aiReceiving" class="typing">
             <i /><i /><i /><span>正在整理思路</span>
           </div>
         </div>
@@ -264,7 +292,11 @@ function dateTime(value: number) {
             v-for="(job, index) in s.jobs"
             :key="job.id"
             class="job-card"
-            @click="selected = job"
+            :disabled="!!s.busy"
+            @click="
+              s.error = '';
+              selected = ws.selectJob(job);
+            "
           >
             <div class="job-card-top">
               <span class="job-monogram" :class="'tone-' + (index % 3)">{{
@@ -300,7 +332,7 @@ function dateTime(value: number) {
         <div v-if="!s.jobs.length" class="empty">
           <Icon name="briefcase" />
           <h2>好机会，值得耐心等一等</h2>
-          <p>对话任务完成后，刷新查看待确认岗位。</p>
+          <p>暂时没有待确认岗位，试试刷新列表。</p>
           <button
             class="secondary"
             :disabled="!!s.busy"
@@ -311,9 +343,7 @@ function dateTime(value: number) {
         </div>
         <p class="footnote">
           {{
-            s.demo
-              ? "当前为虚构岗位，仅供体验。"
-              : "岗位来自服务端待确认列表，任务完成后可能需要稍后刷新。"
+            s.demo ? "当前为虚构岗位，仅供体验。" : "岗位来自服务端待确认列表。"
           }}
         </p>
       </template>
@@ -504,7 +534,7 @@ function dateTime(value: number) {
           :disabled="!!s.busy"
           @keydown.enter.prevent="send()"
         /><button
-          v-if="s.busy === 'ai'"
+          v-if="s.busy === 'ai' && s.aiReceiving"
           class="stop-button"
           aria-label="停止接收回复"
           @click="ws.stopAI"
@@ -649,6 +679,7 @@ function dateTime(value: number) {
             selected.description || "岗位详情暂未提供，请在联系前向招聘方核实。"
           }}
         </p>
+        <p v-if="s.error" class="banner error" role="alert">{{ s.error }}</p>
         <div v-if="confirmOpen" class="confirm-panel">
           <strong>确认联系这家招聘方？</strong>
           <p>
@@ -697,10 +728,8 @@ function dateTime(value: number) {
         >
           <Icon name="close" /></button
         ><span class="eyebrow">WORK IN PROGRESS</span>
-        <h2 id="tasks-title">正在为你寻找</h2>
-        <p class="sheet-lead">
-          对话结束后，岗位任务可能仍在运行。完成后可刷新待确认岗位。
-        </p>
+        <h2 id="tasks-title">任务进度</h2>
+        <p class="sheet-lead">任务和待确认岗位分别更新，可在各自页面刷新。</p>
         <button
           v-for="(task, index) in s.tasks"
           :key="text(task.id)"
@@ -710,7 +739,7 @@ function dateTime(value: number) {
         >
           <Icon name="briefcase" /><span
             >岗位任务 {{ index + 1
-            }}<small>{{ text(task.status, "等待服务更新") }}</small></span
+            }}<small>{{ taskStatusLabel(task.status) }}</small></span
           ><Icon name="arrow" />
         </button>
         <div v-if="!s.tasks.length" class="empty compact">
@@ -726,9 +755,10 @@ function dateTime(value: number) {
           <p>
             {{
               text(record(result.content).summary) ||
-              text(result.status, "结果已返回，可刷新待确认岗位")
+              taskStatusLabel(result.status)
             }}
           </p>
+          <AiJobCards :jobs="taskResultJobs(result)" />
         </div>
         <button
           class="secondary full"

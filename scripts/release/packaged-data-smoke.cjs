@@ -53,11 +53,11 @@ async function main() {
   const rows = await snapshot(db)
   const migrations = await db.query('SELECT timestamp, name FROM migrations ORDER BY timestamp')
   if (phase === 'fresh') {
-    assert.equal(migrations.length, 15)
+    assert.equal(migrations.length, 16)
     assert.ok(Object.values(rows).every(items => items.length === 0))
   } else if (phase !== 'seed') {
     const before = JSON.parse(fs.readFileSync(snapshotFile, 'utf8'))
-    assert.equal(migrations.length, 15)
+    assert.equal(migrations.length, 16)
     assert.deepEqual(migrations.slice(0, before.migrations.length), before.migrations)
     for (const table of tables) {
       assert.equal(rows[table].length, before.rows[table].length, table)

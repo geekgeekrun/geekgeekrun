@@ -35,6 +35,7 @@ import attachListenerForKillSelfOnParentExited from '../../utils/attachListenerF
 import { type ChatMessageRecord } from '@geekgeekrun/sqlite-plugin/src/entity/ChatMessageRecord'
 import { BossInfo } from '@geekgeekrun/sqlite-plugin/dist/entity/BossInfo'
 import { messageForSaveFilter } from '../../../common/utils/chat-list'
+import { createGreetRecordOnce, friendAddJobId, readManualGreetResponse, verifiedPageAccountId } from '../../../common/manual-greet-result.mjs'
 
 import {
   ensureEditThisCookie,
@@ -45,32 +46,21 @@ const dbInitPromise = initDb(getPublicDbFilePath())
 
 const JOB_DETAIL_URL_RE = /^https:\/\/www\.zhipin\.com\/job_detail\/([^/?#]+)\.html/
 const isAddFriendResponse = (url: string, encryptJobId: string) =>
-  url.startsWith('https://www.zhipin.com/wapi/zpgeek/friend/add.json') &&
-  new URL(url).searchParams.get('jobId') === encryptJobId
+  friendAddJobId(url) === encryptJobId
 
-// the job detail page has no logged-in user data to read; reuse the account of earlier records
-async function currentUserIdFromDb() {
-  const ds = await dbInitPromise
-  const [log] = await ds.query(
-    'SELECT encryptCurrentUserId AS id FROM chat_startup_log ORDER BY id DESC LIMIT 1'
-  )
-  if (log?.id) return log.id as string
-  const [user] = await ds.query('SELECT encryptUserId AS id FROM user_info LIMIT 1')
-  return (user?.id as string) ?? ''
-}
-
-/**
- * friend/add.json answered: did BOSS start the chat? The page may jump to the chat page before
- * the body can be read, which also means the chat was started.
- */
-async function readAddFriendResult(page: Page, response: HTTPResponse) {
-  try {
-    const body = await response.json()
-    return { ok: body?.code === 0, body }
-  } catch {
-    await new Promise((r) => setTimeout(r, 2000))
-    return { ok: page.url().startsWith('https://www.zhipin.com/web/geek/chat'), body: null }
-  }
+const greetRecordOnce = createGreetRecordOnce()
+async function recordConfirmedDetailGreeting(response: HTTPResponse, page: Page, jobId: string) {
+  return greetRecordOnce(response, async () => {
+    const accountId = await verifiedPageAccountId(page)
+    if (!accountId) return false
+    await saveChatStartupRecord(
+      await dbInitPromise,
+      { jobInfo: { encryptId: jobId } },
+      { encryptUserId: accountId },
+      { chatStartupFrom: ChatStartupFrom.ManuallyFromRecommendList }
+    )
+    return true
+  })
 }
 
 const attachRequestsListener = async (target: Target) => {
@@ -193,15 +183,7 @@ const attachRequestsListener = async (target: Target) => {
     const detailJobId = page.url().match(JOB_DETAIL_URL_RE)?.[1]
     if (detailJobId && isAddFriendResponse(response.url(), detailJobId)) {
       // 立即沟通 on a job detail page: clicked by the user, or by 资料库 → 打招呼
-      const { ok } = await readAddFriendResult(page, response)
-      if (ok) {
-        await saveChatStartupRecord(
-          await dbInitPromise,
-          { jobInfo: { encryptId: detailJobId } },
-          { encryptUserId: await currentUserIdFromDb() },
-          { chatStartupFrom: ChatStartupFrom.ManuallyFromRecommendList }
-        )
-      }
+      await recordConfirmedDetailGreeting(response, page, detailJobId)
       return
     }
     if (response.url().match(/^https:\/\/www.zhipin.com\/job_detail\/(.+)\.html/)) {
@@ -285,39 +267,25 @@ const attachRequestsListener = async (target: Target) => {
       )
     } else if (
       page.url().startsWith('https://www.zhipin.com/web/geek/jobs') &&
-      response.url().startsWith('https://www.zhipin.com/wapi/zpgeek/friend/add.json')
+      friendAddJobId(response.url())
     ) {
-      const request = response.request().url()
-
-      const url = new URL(request)
-      const jobIdInAddFriendUrl = url.searchParams.get('jobId')
-
-      // access current page, predict if jobId of current page is equal to jobId in request
-      // in case of page changed after startup chat
-      const currentJobData = await page.evaluate(
-        'document.querySelector(".job-detail-box").__vue__.data'
-      ) as BossJobDetail | null
-      if (!currentJobData) return
-      const currentJobId = currentJobData?.jobInfo?.encryptId
-      if (jobIdInAddFriendUrl !== currentJobId) {
-        return
-      }
-
-      const currentUserInfo = await page.evaluate(
-        'document.querySelector(".job-detail-box").__vue__.$store.state.userInfo'
-      ) as BossUserInfo
-      const jobSource = await getCurrentJobSource()
-      await saveChatStartupRecord(
-        await dbInitPromise,
-        currentJobData,
-        {
-          encryptUserId: currentUserInfo.encryptUserId
-        },
-        {
-          chatStartupFrom: ChatStartupFrom.ManuallyFromRecommendList,
-          jobSource: JobSource[jobSource]
-        }
-      )
+      await greetRecordOnce(response, async () => {
+        const jobIdInAddFriendUrl = friendAddJobId(response.url())
+        const currentJobData = await page.evaluate(
+          'document.querySelector(".job-detail-box").__vue__.data'
+        ) as BossJobDetail | null
+        if (!currentJobData || jobIdInAddFriendUrl !== currentJobData?.jobInfo?.encryptId) return false
+        const currentUserInfo = await page.evaluate(
+          'document.querySelector(".job-detail-box").__vue__.$store.state.userInfo'
+        ) as BossUserInfo
+        if (typeof currentUserInfo?.encryptUserId !== 'string' || !currentUserInfo.encryptUserId.trim()) return false
+        const jobSource = await getCurrentJobSource()
+        await saveChatStartupRecord(
+          await dbInitPromise, currentJobData, { encryptUserId: currentUserInfo.encryptUserId.trim() },
+          { chatStartupFrom: ChatStartupFrom.ManuallyFromRecommendList, jobSource: JobSource[jobSource] }
+        )
+        return true
+      })
     } else if (
       page.url().startsWith('https://www.zhipin.com/web/geek/chat') &&
       response.url().startsWith('https://www.zhipin.com/wapi/zpchat/geek/historyMsg')
@@ -401,6 +369,7 @@ export type GreetJobStatus =
   | 'sent'
   | 'already'
   | 'confirm-in-browser'
+  | 'unconfirmed'
   | 'closed'
   | 'missing'
   | 'login'
@@ -411,7 +380,7 @@ export type GreetJobStatus =
 async function greetJob(
   browser: Browser,
   encryptJobId: string
-): Promise<{ status: GreetJobStatus; message?: string }> {
+): Promise<{ status: GreetJobStatus; message?: string; recorded?: boolean }> {
   const page = await browser.newPage()
   try {
     await page.goto(`https://www.zhipin.com/job_detail/${encryptJobId}.html`, {
@@ -448,10 +417,6 @@ async function greetJob(
   if (state === 'closed') return { status: 'closed' }
   if (state === 'continue') return { status: 'already' }
 
-  const responsePromise = page.waitForResponse(
-    (response) => isAddFriendResponse(response.url(), encryptJobId),
-    { timeout: 20 * 1000 }
-  )
   const button = await page.evaluateHandle(() =>
     [...document.querySelectorAll<HTMLElement>('a, button, span, div')].find(
       (el) =>
@@ -462,23 +427,21 @@ async function greetJob(
   )
   const element = button.asElement() as ElementHandle<Element> | null
   if (!element) return { status: 'failed', message: '“立即沟通”按钮已消失，请在打开的页面中查看' }
-  await element.click()
-  let response: HTTPResponse
-  try {
-    response = await responsePromise
-  } catch {
-    return { status: 'failed', message: 'BOSS没有响应开聊请求，请在打开的页面中查看' }
+  const responsePromise = page.waitForResponse(
+    (response) => isAddFriendResponse(response.url(), encryptJobId),
+    { timeout: 20 * 1000 }
+  ).catch(() => null)
+  try { await element.click() }
+  catch {
+    return { status: 'unconfirmed', message: '页面中断，请先在BOSS会话中核对' }
   }
-  const { ok, body } = await readAddFriendResult(page, response)
-  if (ok) return { status: 'sent' }
-  // BOSS asks to confirm when few chances are left today; leave that decision to the user
-  if (body?.zpData?.bizData?.chatRemindDialog) {
-    return {
-      status: 'confirm-in-browser',
-      message: body.zpData.bizData.chatRemindDialog.content ?? ''
-    }
+  const response = await responsePromise
+  if (!response) {
+    return { status: 'unconfirmed', message: 'BOSS响应超时，请先在会话中核对' }
   }
-  return { status: 'failed', message: body?.message || body?.zpData?.bizData?.toast || '' }
+  const outcome = await readManualGreetResponse(response)
+  if (outcome.status !== 'sent') return outcome
+  return { ...outcome, recorded: await recordConfirmedDetailGreeting(response, page, encryptJobId) }
 }
 
 export async function launchBossSite() {
@@ -519,9 +482,9 @@ export async function launchBossSite() {
   }
   pipeForRead?.pipe(JSONStream.parse())?.on('data', async function handler(data) {
     if (data.type === 'GREET_JOB') {
-      const result = await greetJob(browser, data.encryptJobId).catch((err) => ({
-        status: 'failed' as const,
-        message: String(err?.message ?? err)
+      const result = await greetJob(browser, data.encryptJobId).catch(() => ({
+        status: 'unconfirmed' as const,
+        message: '浏览器发生异常，请先在BOSS会话中核对'
       }))
       pipeWriteRegardlessError(
         pipeForWrite,

@@ -100,6 +100,8 @@
       <span
         >已选 <strong>{{ selection.length }}</strong> 项</span
       >
+      <ElButton v-if="dataset === 'jobLibrary' || dataset === 'favoriteJobs'" size="small" link
+        type="primary" @click="openJobCompare">对比岗位</ElButton>
       <ElDropdown trigger="click" @command="exportSelected">
         <ElButton size="small" link type="primary" :icon="Download">导出选中</ElButton>
         <template #dropdown>
@@ -265,6 +267,7 @@
       @drill="handleDrill"
     />
     <JobSummaryPanel v-model:visible="jobSummaryVisible" :query="jobSummaryQuery" />
+    <JobComparePanel v-model:visible="jobCompareVisible" :ids="jobCompareIds" />
     <ImportDialog v-model:visible="importVisible" :dataset="dataset" @imported="fetchData" />
     <FavoriteFolderPicker
       v-model:visible="favoritePickerVisible"
@@ -325,6 +328,7 @@ import {
 } from '../../../../common/run-data'
 import type { PagedRes } from '../../../../common/types/pagination'
 import type { RunDataColumn, RunDataRow, RunDataStatsPreset } from './types'
+import { selectedJobIds } from '../../../../common/job-compare.mjs'
 import { useRunDataTablePrefs } from './prefs'
 import { enumLabel, formatFieldValue, toPlain } from './format'
 import {
@@ -344,6 +348,7 @@ import FilterPresets from './FilterPresets.vue'
 import { type FilterSnapshot, sessionFilters, useFilterMemory } from './filter-memory'
 import StatsPanel from './StatsPanel.vue'
 import JobSummaryPanel from './JobSummaryPanel.vue'
+import JobComparePanel from './JobComparePanel.vue'
 import ImportDialog from './ImportDialog.vue'
 import FavoriteFolderPicker from './FavoriteFolderPicker.vue'
 import { useRunDataJumpStore } from '../../store'
@@ -934,6 +939,16 @@ async function exportAll(format: ExportFormat) {
 const filterDialogVisible = ref(false)
 const statsVisible = ref(false)
 const jobSummaryVisible = ref(false)
+const jobCompareVisible = ref(false)
+const jobCompareIds = ref<string[]>([])
+function openJobCompare() {
+  try {
+    jobCompareIds.value = selectedJobIds(selection.value)
+    jobCompareVisible.value = true
+  } catch (error) {
+    toast.warning((error as Error).message)
+  }
+}
 const jobSummaryQuery = ref<RunDataQuery>({ dataset: props.dataset })
 function openJobSummary() {
   jobSummaryQuery.value = toPlain(query.value)

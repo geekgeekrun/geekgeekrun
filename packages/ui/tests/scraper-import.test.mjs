@@ -64,3 +64,38 @@ test('the real CSV parser accepts list/detail exports, preserves ID zeros and qu
   assert.equal(parsed.rows[0].sourceCapturedAt, null)
   assert.equal(parsed.rows[0].encryptBossId, null)
 })
+
+test('scraper v2.4 tags, boss_active_status, skills, welfare, dom_untrusted warning and companyFilter are adapted', async () => {
+  const adapted = adaptScraperRecords([
+    {
+      encrypt_job_id: 'v24-a', title: 'AI Agent 工程师', boss_name: '字节跳动',
+      salary: '30-50K·15薪', salary_source: 'api', location: '上海·闵行区·虹桥',
+      tags: '3-5年 | 本科', boss_active_status: '刚刚活跃',
+      skills: 'Python | RAG | Agent', welfare: '节日福利 | 零食下午茶'
+    },
+    {
+      encrypt_job_id: 'v24-b', title: '前端工程师', boss_name: '其他公司',
+      salary: '20-30K', salary_source: 'dom_untrusted',
+      tags_list: '1-3年 | 硕士', boss_active_status: '在线'
+    }
+  ], { scraped_at: '2026-11-03T16:45:00', company_filter: '字节跳动,阿里巴巴' })
+  assert.equal(adapted.rows[0].experienceName, '3-5年')
+  assert.equal(adapted.rows[0].degreeName, '本科')
+  assert.equal(adapted.rows[0].bossActiveStatus, '刚刚活跃')
+  assert.equal(adapted.rows[0].importSkillTags, 'Python | RAG | Agent')
+  assert.equal(adapted.rows[0].importWelfare, '节日福利 | 零食下午茶')
+  assert.equal(adapted.rows[0].importCompanyFilter, '字节跳动,阿里巴巴')
+  assert.ok(adapted.warnings.some(w => w.includes('dom_untrusted')))
+  assert.ok(adapted.warnings.some(w => w.includes('字节跳动、阿里巴巴')))
+
+  const file = new File([JSON.stringify({
+    jobs: [
+      { encrypt_job_id: 'keep-1', title: 'Agent', boss_name: '字节跳动', tags: '3-5年 | 本科', boss_active_status: '今日活跃' },
+      { encrypt_job_id: 'drop-1', title: 'Java', boss_name: '无关公司' }
+    ]
+  })], 'v24.json')
+  const filtered = await parseImportFile('jobLibrary', file, 'boss-zhipin-scraper', { companyFilter: '字节跳动、SHEIN' })
+  assert.equal(filtered.rows.length, 1)
+  assert.equal(filtered.rows[0].encryptJobId, 'keep-1')
+  assert.ok(filtered.warnings.some(w => w.includes('筛除 1 行')))
+})

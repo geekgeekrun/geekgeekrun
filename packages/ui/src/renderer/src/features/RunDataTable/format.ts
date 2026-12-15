@@ -56,7 +56,4 @@ export function formatFieldValue(field: RunDataField | undefined, v: unknown) {
   }
 }
 
-export const formatSalary = (row: Record<string, unknown>) =>
-  !isBlank(row.salaryDesc) ? String(row.salaryDesc) : isBlank(row.salaryLow) && isBlank(row.salaryHigh)
-    ? ''
-    : `${row.salaryLow}-${row.salaryHigh}k` + (row.salaryMonth ? ` * ${row.salaryMonth}薪` : '')
+export { formatJobSalary as formatSalary } from '../../../../common/job-salary-display.mjs'

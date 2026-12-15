@@ -49,13 +49,29 @@ function selectedRow(
   rows: readonly JsonRecord[],
   id: string,
   label: string,
+  namespace: "PendingResultId" | "DeliveryRecordId",
 ): JsonRecord {
-  const row = rows.find((value) => String(value.id) === id);
-  if (!row)
+  const matches = rows.filter((value) => {
+    try {
+      return scopedId(namespace, value.id).value === id;
+    } catch {
+      return false;
+    }
+  });
+  if (!matches.length)
     throw new ProtocolError(
       `${label} ID is not in the independently fetched rows`,
     );
-  return row;
+  if (matches.length !== 1)
+    throw new ProtocolError(
+      `${label} ID is ambiguous in the independently fetched rows`,
+    );
+  return matches[0]!;
+}
+const pendingSnapshots = new WeakMap<PendingRowSelection, string>();
+function rememberPending<T extends PendingRowSelection>(selection: T): T {
+  pendingSnapshots.set(selection, JSON.stringify(selection.raw));
+  return selection;
 }
 export interface PendingRowSelection {
   readonly pendingId: ScopedId<"PendingResultId">;
@@ -79,18 +95,21 @@ export function selectPendingRow(
     rows,
     idValue("PendingResultId", id),
     "Pending confirmation",
+    "PendingResultId",
   );
   // Snapshot the wire data: subsequent refreshes/mutations cannot change the selected action.
   const copy = JSON.parse(JSON.stringify(raw)) as JsonRecord;
   const content = record(copy.content),
     job = record(content.job_info || content.jobInfo);
-  return Object.freeze({
-    pendingId: id,
-    jobId: scopedId("PendingJobId", job.jobId || job.job_id),
-    bossId: scopedId("PendingBossId", job.bossId || job.boss_id),
-    raw: copy,
-    sessionEpoch: scope.sessionEpoch,
-  });
+  return rememberPending(
+    Object.freeze({
+      pendingId: id,
+      jobId: scopedId("PendingJobId", job.jobId || job.job_id),
+      bossId: scopedId("PendingBossId", job.bossId || job.boss_id),
+      raw: copy,
+      sessionEpoch: scope.sessionEpoch,
+    }),
+  );
 }
 /** No R.id -> P.id conversion exists here. P must be selected from a separate query. */
 export function bindPendingDelivery(
@@ -110,19 +129,25 @@ export function bindPendingDelivery(
   const pid = idValue("PendingResultId", pendingId);
   idValue("AiTaskId", source.taskId);
   idValue("AiTaskResultId", source.resultId);
-  const raw = selectedRow(pendingRows, pid, "Pending confirmation");
+  const raw = JSON.parse(
+    JSON.stringify(
+      selectedRow(pendingRows, pid, "Pending confirmation", "PendingResultId"),
+    ),
+  ) as JsonRecord;
   const content = record(raw.content),
     job = record(content.job_info || content.jobInfo);
-  return Object.freeze({
-    pendingId,
-    taskId: source.taskId,
-    resultId: source.resultId,
-    jobId: scopedId("PendingJobId", job.jobId || job.job_id),
-    bossId: scopedId("PendingBossId", job.bossId || job.boss_id),
-    raw,
-    association: provenance,
-    sessionEpoch: scope.sessionEpoch,
-  });
+  return rememberPending(
+    Object.freeze({
+      pendingId,
+      taskId: source.taskId,
+      resultId: source.resultId,
+      jobId: scopedId("PendingJobId", job.jobId || job.job_id),
+      bossId: scopedId("PendingBossId", job.bossId || job.boss_id),
+      raw,
+      association: provenance,
+      sessionEpoch: scope.sessionEpoch,
+    }),
+  );
 }
 export function buildConfirmedResume(selection: PendingDeliverySelection): {
   messageId: number;
@@ -143,9 +168,13 @@ export function buildPendingRowConfirmation(selection: PendingRowSelection): {
   if (
     jobId.value !== idValue("PendingJobId", selection.jobId) ||
     bossId.value !== idValue("PendingBossId", selection.bossId) ||
-    String(selection.raw.id) !== idValue("PendingResultId", selection.pendingId)
+    scopedId("PendingResultId", selection.raw.id).value !==
+      idValue("PendingResultId", selection.pendingId)
   )
     throw new ProtocolError("Pending row identity changed after selection");
+  const snapshot = pendingSnapshots.get(selection);
+  if (snapshot !== undefined && snapshot !== JSON.stringify(selection.raw))
+    throw new ProtocolError("Pending row content changed after selection");
   const detail: JsonRecord = {};
   for (const key of [
     "title",
@@ -207,6 +236,7 @@ export function bindDeliveryRecord(
       rows,
       idValue("DeliveryRecordId", id),
       "Delivery record",
+      "DeliveryRecordId",
     ),
     snapshot = record(raw.jobSnapshot);
   return Object.freeze({

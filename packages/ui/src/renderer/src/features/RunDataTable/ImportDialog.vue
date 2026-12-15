@@ -10,10 +10,21 @@
     @update:model-value="emit('update:visible', $event)"
     @closed="resetState"
   >
-    <ElRadioGroup v-if="dataset === 'jobLibrary' && !parsed" v-model="sourceFormat" class="mb12px" aria-label="导入文件格式" :disabled="parsing">
-      <ElRadioButton value="native">本软件导出</ElRadioButton>
-      <ElRadioButton value="boss-zhipin-scraper">boss-zhipin-scraper</ElRadioButton>
-    </ElRadioGroup>
+    <div v-if="dataset === 'jobLibrary' && !parsed" class="flex flex-wrap items-center gap-8px mb12px">
+      <ElRadioGroup v-model="sourceFormat" aria-label="导入文件格式" :disabled="parsing">
+        <ElRadioButton value="native">本软件导出</ElRadioButton>
+        <ElRadioButton value="boss-zhipin-scraper">boss-zhipin-scraper</ElRadioButton>
+      </ElRadioGroup>
+      <ElInput
+        v-if="sourceFormat === 'boss-zhipin-scraper'"
+        v-model="scraperCompanyFilter"
+        size="small"
+        clearable
+        :disabled="parsing"
+        class="flex-1 min-w220px"
+        placeholder="可选：按公司名本地过滤（逗号/顿号分隔，如 字节跳动,阿里巴巴）"
+      />
+    </div>
     <ElAlert type="warning" :closable="false" show-icon class="mb12px">
       <template #title>导入会直接写入本地数据库</template>
       <div class="text-12px leading-18px">
@@ -149,6 +160,7 @@ import {
   ElButton,
   ElDialog,
   ElIcon,
+  ElInput,
   ElProgress,
   ElRadioGroup,
   ElRadioButton,
@@ -193,6 +205,7 @@ const importing = ref(false)
 const progress = ref(0)
 const result = ref<RunDataImportRes | null>(null)
 const sourceFormat = ref<'native' | 'boss-zhipin-scraper'>('native')
+const scraperCompanyFilter = ref('')
 
 const missingRequired = computed(() =>
   parsed.value
@@ -216,7 +229,9 @@ async function handleFile(file?: File | null) {
   if (!file) return
   parsing.value = true
   try {
-    parsed.value = await parseImportFile(props.dataset, file, sourceFormat.value)
+    parsed.value = await parseImportFile(props.dataset, file, sourceFormat.value, {
+      companyFilter: sourceFormat.value === 'boss-zhipin-scraper' ? scraperCompanyFilter.value : undefined
+    })
   } catch (err) {
     toast.error(`解析文件失败：${(err as Error)?.message ?? err}`)
   } finally {

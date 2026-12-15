@@ -88,6 +88,9 @@
       <a href="javascript:void(0)" @click="handleLaunchBossSite">
         手动逛<TopRight w-1em h-1em mr10px />
       </a>
+      <a href="javascript:void(0)" title="用当前 BOSS 账号登录职决 AI" @click="handleOpenZhijueAi">
+        职决 AI<TopRight w-1em h-1em mr10px />
+      </a>
     </div>
   </div>
 </template>
@@ -119,6 +122,14 @@ const handleLaunchBossSite = debounce(
   1000,
   { leading: true, trailing: false }
 )
+
+async function handleOpenZhijueAi() {
+  try {
+    await electron.ipcRenderer.invoke('open-zhijue-ai')
+  } catch {
+    toast.error('职决 AI 无法打开，请检查网络后重试。')
+  }
+}
 </script>
 
 <style scoped lang="scss" src="./style.scss"></style>

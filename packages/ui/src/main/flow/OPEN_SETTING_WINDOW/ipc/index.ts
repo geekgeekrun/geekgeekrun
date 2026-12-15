@@ -54,6 +54,7 @@ import * as JSONStream from 'JSONStream'
 import { checkCookieListFormat } from '../../../../common/utils/cookie'
 import { getAnyAvailablePuppeteerExecutable } from '../../DOWNLOAD_DEPENDENCIES/utils/puppeteer-executable/index'
 import { mainWindow } from '../../../window/mainWindow'
+import { openZhijueAiWindow } from '../../../window/zhijueAiWindow'
 import {
   getJobHistoryByEncryptId,
   queryRunData,
@@ -62,6 +63,7 @@ import {
   getRunDataStats,
   getJobSummary,
   getJobRunComparison,
+  listComparableBaselineRuns,
   deleteRunData,
   importRunData,
   listFavoriteFolders,
@@ -118,6 +120,12 @@ import { ensureConfigFileExist } from '@geekgeekrun/geek-auto-start-chat-with-bo
 
 export default function initIpc() {
   initUxIpc()
+  ipcMain.handle('open-zhijue-ai', async event => {
+    if (!mainWindow || event.sender !== mainWindow.webContents || event.senderFrame !== mainWindow.webContents.mainFrame) {
+      throw new Error('无权打开职决 AI')
+    }
+    await openZhijueAiWindow()
+  })
   ipcMain.handle('save-config-file-from-ui', async (_ev, payload) => {
     payload = JSON.parse(payload)
     ensureConfigFileExist()
@@ -600,6 +608,7 @@ export default function initIpc() {
   )
   ipcMain.handle('run-data-job-summary', (_, payload) => getJobSummary(payload))
   ipcMain.handle('run-data-job-comparison', (_, payload) => getJobRunComparison(payload))
+  ipcMain.handle('run-data-job-comparison-baselines', (_, payload) => listComparableBaselineRuns(payload))
   ipcMain.handle('run-data-delete', (_, payload) => deleteRunData(payload))
   ipcMain.handle('run-data-import', (_, payload) => importRunData(payload))
   ipcMain.handle(
@@ -687,7 +696,7 @@ export default function initIpc() {
       subProcessOfOpenBossSite.once('exit', () => {
         subProcessOfOpenBossSiteDefer = null
         for (const resolve of greetJobResolvers.values())
-          resolve({ status: 'failed', message: '浏览器已关闭' })
+          resolve({ status: 'unconfirmed', message: '浏览器已关闭，请先在BOSS会话中核对' })
         greetJobResolvers.clear()
       })
       subProcessOfOpenBossSite.stdio[3]!.pipe(JSONStream.parse()).on(
@@ -744,7 +753,7 @@ export default function initIpc() {
       greetJobResolvers.set(requestId, resolve)
       setTimeout(() => {
         if (greetJobResolvers.delete(requestId))
-          resolve({ status: 'failed', message: '等待BOSS页面超时，请在打开的页面中查看' })
+          resolve({ status: 'unconfirmed', message: '等待BOSS页面超时，请先在会话中核对' })
       }, 90 * 1000)
     })
     pipeWriteRegardlessError(

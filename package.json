@@ -7,6 +7,7 @@
   "type": "module",
   "scripts": {
     "start": "node ./packages/run-core-of-geek-auto-start-chat-with-boss/daemon-main.mjs",
+    "ggr": "node ./packages/geek-auto-start-chat-with-boss/cli.mjs",
     "build:sqlite": "pnpm --filter @geekgeekrun/sqlite-plugin build",
     "typecheck": "pnpm --filter geekgeekrun-ui typecheck",
     "test": "node scripts/ci/run-tests.mjs",

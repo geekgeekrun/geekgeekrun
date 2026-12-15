@@ -556,7 +556,7 @@ export default Vue.defineComponent({
     ];
     // groups of the left navigation; "browse" is the 自己逛 action, not a page
     const navGroups = [
-      ["逛BOSS", ["auto", "follow", "browse"]],
+      ["逛BOSS", ["auto", "follow", "browse", "zhijue"]],
       ["数据", ["records", "library"]],
       ["系统", ["tasks", "settings"]],
     ];
@@ -620,6 +620,26 @@ export default Vue.defineComponent({
           ),
         ],
       );
+    }
+    function zhijueLink() {
+      return h("a", {
+        href: "#",
+        "data-v-e836690d": "",
+        "aria-label": "职决 AI",
+        title: "用当前 BOSS 账号登录职决 AI",
+        onClick: async (event) => {
+          event.preventDefault();
+          try {
+            await window.electron.ipcRenderer.invoke("open-zhijue-ai");
+          } catch (error) {
+            toast.error(error?.message || "职决 AI 无法打开，请检查网络后重试。");
+          }
+        },
+      }, [
+        E("ElIcon", { class: "ux-nav-icon", size: 16 }, () => h(ChatDotRound)),
+        h("span", { class: "ux-nav-label" }, "职决 AI"),
+        E("ElIcon", { class: "ux-nav-label ux-nav-external", size: 12 }, () => h(TopRight)),
+      ]);
     }
     const navIcons = {
       auto: ChatDotRound,
@@ -8720,7 +8740,7 @@ export default Vue.defineComponent({
                       "div",
                       { class: "link-list", "data-v-e836690d": "" },
                       items.map((key) =>
-                        key === "browse" ? browseLink() : navLink(key, taskCount),
+                        key === "browse" ? browseLink() : key === "zhijue" ? zhijueLink() : navLink(key, taskCount),
                       ),
                     ),
                   ],

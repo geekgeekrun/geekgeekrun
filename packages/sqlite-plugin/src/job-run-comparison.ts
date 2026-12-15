@@ -1,8 +1,13 @@
 interface Db {
-  prepare(sql: string): { get(...params: any[]): any; run(...params: any[]): unknown }
+  prepare(sql: string): { get(...params: any[]): any; all?(...params: any[]): any[]; run(...params: any[]): unknown }
   transaction<T>(fn: () => T): () => T
 }
 interface Scope { runRecordId: number; accountId: string; signature: string; comparable: number; reason: string | null }
+export interface ComparableBaselineRun {
+  runRecordId: number
+  date: string | null
+  observedCount: number
+}
 export interface JobRunComparison {
   runRecordId: number
   baselineRunId: number | null
@@ -74,5 +79,34 @@ export function getJobRunComparison(db: Db, value: unknown, baseline?: unknown):
     result.added = result.currentObserved - result.retained!
     result.notObserved = result.baselineObserved - result.retained!
     return result
+  })()
+}
+
+/** List earlier comparable runs sharing the same account and frozen scope (newest first). */
+export function listComparableBaselineRuns(db: Db, value: unknown, limit = 50): ComparableBaselineRun[] {
+  const id = runId(value)
+  const maxRows = Math.min(200, Math.max(1, Number(limit) || 50))
+  return db.transaction(() => {
+    const scope = db.prepare('SELECT * FROM job_run_scope WHERE runRecordId = ?').get(id) as Scope | undefined
+    if (!scope?.comparable) return []
+    const stmt = db.prepare(`SELECT s.runRecordId, r.date, COUNT(o.encryptJobId) AS observedCount
+      FROM job_run_scope s
+      JOIN job_run_observation o ON o.runRecordId = s.runRecordId
+      LEFT JOIN auto_start_chat_run_record r ON r.id = s.runRecordId
+      WHERE s.accountId = ? AND s.signature = ? AND s.comparable = 1 AND s.runRecordId < ?
+      GROUP BY s.runRecordId
+      HAVING observedCount > 0
+      ORDER BY s.runRecordId DESC
+      LIMIT ?`)
+    const rows = (stmt.all ? stmt.all(scope.accountId, scope.signature, id, maxRows) : []) as {
+      runRecordId: number
+      date: string | null
+      observedCount: number
+    }[]
+    return rows.map((row) => ({
+      runRecordId: Number(row.runRecordId),
+      date: row.date ?? null,
+      observedCount: Number(row.observedCount)
+    }))
   })()
 }
