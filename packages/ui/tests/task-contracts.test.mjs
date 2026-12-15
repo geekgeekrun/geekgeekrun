@@ -77,10 +77,12 @@ const dbModule = await compile('../src/main/flow/OPEN_SETTING_WINDOW/utils/db/in
 const runnerModule = await compile('../src/main/features/run-common.ts',
   /connect-to-daemon$|utils\/db$|task-resume$|runtime-file-utils\.mjs$|run-budget-store\.mjs$|task-config-snapshot\.mjs$|run-settings\.mjs$|search-source\.mjs$|^electron$/,
   `const f=globalThis.__ggrTaskContract;
-   export const sendToDaemon=f.send,daemonEE=f.events,saveAndGetCurrentRunRecord=f.saveRecord;
+   export const sendToDaemon=f.send,daemonEE=f.events,saveAndGetCurrentRunRecord=f.saveRecord,saveRunConfigSnapshot=async()=>{};
    export const app={isPackaged:true},runtimeFolderPath='/fixture',storageFilePath='/fixture';
-   export const readConfigFile=()=>({}),createBudgetStore=()=>({save(){}}),writeTaskConfigSnapshot=()=>'/fixture/snapshot';
-   export const readRunSettings=()=>({runMode:'collect'}),normalizeJobSources=()=>[],initializeAutoChatResume=()=>{},readAutoChatResume=()=>f.resume;`)
+   export const readConfigFile=()=>({}),writeConfigFile=async()=>{},readStorageFile=()=>[];
+   export const createBudgetStore=()=>({save(){}}),writeTaskConfigSnapshot=()=>'/fixture/snapshot',jobConfigSnapshot=v=>v;
+   export const RUN_PACE_FILE='run-pace.json',runPaceFromBossConfig=()=>({}),readRunSettings=()=>({runMode:'collect'});
+   export const normalizeJobSources=()=>[],initializeAutoChatResume=()=>{},readAutoChatResume=()=>f.resume;`)
 
 function taskFixture(t, reply) {
   const requests = [], commands = []
