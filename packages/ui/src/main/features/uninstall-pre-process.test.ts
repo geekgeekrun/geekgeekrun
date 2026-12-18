@@ -3,13 +3,23 @@ import {
   UNINSTALL_GRACE_MS,
   UNINSTALL_PROCESS_IMAGE,
   isUninstallRequested,
+  normalizeExecutablePath,
   runUninstallPreProcess
 } from './uninstall-pre-process'
+
+const EXE_PATH = 'C:\\Program Files\\GeekGeekRun\\geekgeekrun.exe'
 
 function createHarness(platform: NodeJS.Platform = 'win32') {
   const commands: string[][] = []
   const delays: number[] = []
   const exits: number[] = []
+  const processes = [
+    { pid: 4242, path: EXE_PATH },
+    { pid: 1111, path: EXE_PATH.toUpperCase().replace(/\\/g, '/') },
+    { pid: 2222, path: EXE_PATH },
+    { pid: 3333, path: 'C:\\OtherInstall\\geekgeekrun.exe' }
+  ]
+  const listProcesses = vi.fn(() => processes)
   const runTaskkill = vi.fn((args: string[]) => {
     commands.push(args)
     return { status: 0 }
@@ -23,6 +33,8 @@ function createHarness(platform: NodeJS.Platform = 'win32') {
   return {
     platform,
     pid: 4242,
+    executablePath: EXE_PATH,
+    listProcesses,
     runTaskkill,
     delay,
     exit,
@@ -50,13 +62,24 @@ describe('从入口 argv 识别 --uninstall', () => {
   })
 })
 
+describe('按可执行文件路径筛选进程', () => {
+  it('路径比较忽略大小写、斜杠方向与引号', () => {
+    expect(normalizeExecutablePath('"C:\\Apps\\GeekGeekRun\\geekgeekrun.exe"')).toBe(
+      normalizeExecutablePath('c:/apps/geekgeekrun/geekgeekrun.exe')
+    )
+    expect(normalizeExecutablePath(EXE_PATH)).not.toBe(normalizeExecutablePath('C:\\Other\\geekgeekrun.exe'))
+  })
+})
+
 describe('Windows 预卸载停止序列', () => {
-  it('先优雅停止，等待 5 秒，再强制结束，最后退出 0', async () => {
+  it('只按 PID 结束当前安装路径下的进程，排除自身和其他路径，等待 5 秒后强制结束', async () => {
     const h = createHarness()
     await runUninstallPreProcess(h)
     expect(h.commands).toEqual([
-      ['/IM', UNINSTALL_PROCESS_IMAGE, '/FI', 'PID ne 4242'],
-      ['/F', '/IM', UNINSTALL_PROCESS_IMAGE]
+      ['/PID', '1111'],
+      ['/PID', '2222'],
+      ['/F', '/PID', '1111'],
+      ['/F', '/PID', '2222']
     ])
     expect(h.delays).toEqual([UNINSTALL_GRACE_MS])
     expect(h.exits).toEqual([0])
@@ -65,9 +88,12 @@ describe('Windows 预卸载停止序列', () => {
   it('允许覆盖映像名', async () => {
     const h = createHarness()
     await runUninstallPreProcess({ ...h, imageName: 'geekgeekrun-dev.exe' })
+    expect(h.listProcesses).toHaveBeenCalledTimes(2)
     expect(h.commands).toEqual([
-      ['/IM', 'geekgeekrun-dev.exe', '/FI', 'PID ne 4242'],
-      ['/F', '/IM', 'geekgeekrun-dev.exe']
+      ['/PID', '1111'],
+      ['/PID', '2222'],
+      ['/F', '/PID', '1111'],
+      ['/F', '/PID', '2222']
     ])
   })
 
@@ -79,8 +105,10 @@ describe('Windows 预卸载停止序列', () => {
     })
     await runUninstallPreProcess(h)
     expect(h.commands).toEqual([
-      ['/IM', UNINSTALL_PROCESS_IMAGE, '/FI', 'PID ne 4242'],
-      ['/F', '/IM', UNINSTALL_PROCESS_IMAGE]
+      ['/PID', '1111'],
+      ['/PID', '2222'],
+      ['/F', '/PID', '1111'],
+      ['/F', '/PID', '2222']
     ])
     expect(h.delays).toEqual([UNINSTALL_GRACE_MS])
     expect(h.exits).toEqual([0])
@@ -94,9 +122,21 @@ describe('Windows 预卸载停止序列', () => {
     })
     await runUninstallPreProcess(h)
     expect(h.commands).toEqual([
-      ['/IM', UNINSTALL_PROCESS_IMAGE, '/FI', 'PID ne 4242'],
-      ['/F', '/IM', UNINSTALL_PROCESS_IMAGE]
+      ['/PID', '1111'],
+      ['/PID', '2222'],
+      ['/F', '/PID', '1111'],
+      ['/F', '/PID', '2222']
     ])
+    expect(h.exits).toEqual([0])
+  })
+
+  it('枚举进程抛错时保持退出码 0', async () => {
+    const h = createHarness()
+    h.listProcesses.mockImplementation(() => {
+      throw new Error('cim unavailable')
+    })
+    await runUninstallPreProcess(h)
+    expect(h.commands).toEqual([])
     expect(h.exits).toEqual([0])
   })
 
@@ -106,5 +146,9 @@ describe('Windows 预卸载停止序列', () => {
     expect(h.commands).toEqual([])
     expect(h.delays).toEqual([])
     expect(h.exits).toEqual([0])
+  })
+
+  it('映像名默认值为 geekgeekrun.exe', () => {
+    expect(UNINSTALL_PROCESS_IMAGE).toBe('geekgeekrun.exe')
   })
 })
