@@ -115,6 +115,18 @@ foreach ($iconKey in 'icon', 'uninstallerIcon') {
 }
 $productConfig | Add-Member -NotePropertyName buildVersion -NotePropertyValue $buildInfo.buildVersion -Force
 $productConfig | Add-Member -NotePropertyName buildHash -NotePropertyValue $buildInfo.buildHash -Force
+# Analytics config comes from the same CI-injected env vars as the app's Vite build. Never log the values.
+$gtagMeasurementId = [string] $env:VITE_APP_GTAG_MEASUREMENT_ID
+$gtagApiSecret = [string] $env:VITE_APP_GTAG_API_SECRET
+$hasGtagId = -not [string]::IsNullOrWhiteSpace($gtagMeasurementId)
+$hasGtagSecret = -not [string]::IsNullOrWhiteSpace($gtagApiSecret)
+if ($hasGtagId -xor $hasGtagSecret) {
+    throw 'VITE_APP_GTAG_MEASUREMENT_ID and VITE_APP_GTAG_API_SECRET must be set together (or both empty)'
+}
+if ($hasGtagId) {
+    $productConfig | Add-Member -NotePropertyName gtagMeasurementId -NotePropertyValue $gtagMeasurementId.Trim() -Force
+    $productConfig | Add-Member -NotePropertyName gtagApiSecret -NotePropertyValue $gtagApiSecret.Trim() -Force
+}
 $runtimeConfig = Join-Path ([IO.Path]::GetTempPath()) ("geekgeekrun-nsis-" + [guid]::NewGuid().ToString('N') + '.json')
 $productConfig | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $runtimeConfig -Encoding utf8
 
