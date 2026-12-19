@@ -1243,7 +1243,7 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await expect.poll(() => readSavedBoss().jobFilterUseResume, { timeout: 10_000 }).toBe(false)
   })
 
-  test('页面布局：选项卡与工具按钮在筛选卡片顶部，不合适处理合并进筛选卡片', async () => {
+  test('页面布局：卡片按筛选→搜索→摸鱼排列，选项卡与工具按钮在筛选卡片顶部，不合适处理合并进筛选卡片', async () => {
     await launchWithBoss({
       blockCompanyNameRegExpStr: '外包',
       expectCityList: ['北京'],
@@ -1255,7 +1255,7 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
       strategyScopeOptionWhenMarkJobCityNotMatch: 1
     })
 
-    // 卡片顺序保持原样：职位来源在前，职位列表筛选条件在后
+    // 卡片顺序：筛选条件 → 搜索条件 → 摸鱼模式
     const cardTexts = await page
       .locator('.el-card')
       .evaluateAll((els) => els.map((el) => el.textContent ?? ''))
@@ -1263,8 +1263,10 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     const sourceIndex = cardTexts.findIndex((text) =>
       text.includes('你想投递BOSS直聘上哪些列表里的职位？')
     )
-    expect(sourceIndex).toBeGreaterThanOrEqual(0)
-    expect(filterIndex).toBeGreaterThan(sourceIndex)
+    const sageTimeIndex = cardTexts.findIndex((text) => text.includes('启用摸鱼模式'))
+    expect(filterIndex).toBeGreaterThanOrEqual(0)
+    expect(sourceIndex).toBeGreaterThan(filterIndex)
+    expect(sageTimeIndex).toBeGreaterThan(sourceIndex)
 
     // 卡片内部（视觉顺序）：选项卡 → 工具按钮 → 标题 → 筛选字段
     const tops = await page.evaluate(() => {

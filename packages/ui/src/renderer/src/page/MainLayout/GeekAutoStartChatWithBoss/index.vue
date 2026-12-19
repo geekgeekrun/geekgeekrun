@@ -16,235 +16,6 @@
           :validate-on-rule-change="false"
         >
           <el-card class="config-section">
-            <div>
-              <div font-size-14px>
-                摸鱼模式
-                <el-tooltip
-                  effect="light"
-                  placement="bottom-start"
-                  @show="gtagRenderer('tooltip_show_about_sage_t')"
-                >
-                  <template #content>
-                    <div>
-                      本程序运行较长时间后，BOSS直聘会对账号进行风控，导致本程序不能继续执行。<br />
-                      为此，加入摸鱼模式。通过此配置，主动减慢本程序的运行速度，降低潜在的被风控监测到的概率。<br />
-                      你可以自定义开启摸鱼模式的频率 - 默认为操作100次后，暂停运行15分钟。
-                    </div>
-                  </template>
-                  <el-button type="text" font-size-12px
-                    ><span><QuestionFilled w-1em h-1em mr2px /></span
-                    >这个配置会对本程序运行过程造成什么影响？</el-button
-                  >
-                </el-tooltip>
-              </div>
-              <div>
-                <el-checkbox
-                  v-model="formContent.isSageTimeEnabled"
-                  @change="
-                    (v) => {
-                      gtagRenderer('sage_t_enable_changed', { v })
-                    }
-                  "
-                >
-                  启用摸鱼模式
-                </el-checkbox>
-              </div>
-              <div pl-1.5em font-size-12px>
-                <div
-                  :style="{
-                    color: formContent.isSageTimeEnabled ? '' : '#aaa'
-                  }"
-                >
-                  当如下行为的次数总计达
-                  <el-form-item mb0 inline-block prop="sageTimeOpTimes">
-                    <el-input-number
-                      v-model="formContent.sageTimeOpTimes"
-                      :step="1"
-                      step-strictly
-                      :precision="0"
-                      :min="1"
-                      :disabled="!formContent.isSageTimeEnabled"
-                      controls-position="right"
-                      @change="
-                        (v) => {
-                          gtagRenderer('sage_t_op_times_changed', { v })
-                        }
-                      "
-                    />
-                  </el-form-item>
-                  次时，暂停运行
-                  <el-form-item mb0 inline-block prop="sageTimePauseMinute">
-                    <el-input-number
-                      v-model="formContent.sageTimePauseMinute"
-                      :step="0.5"
-                      step-strictly
-                      :precision="1"
-                      :min="0"
-                      :disabled="!formContent.isSageTimeEnabled"
-                      controls-position="right"
-                      @change="
-                        (v) => {
-                          gtagRenderer('sage_t_pause_minute_changed', { v })
-                        }
-                      "
-                    />
-                  </el-form-item>
-                  分钟：
-                  <ul
-                    pl-1em
-                    mb0
-                    mt14px
-                    :style="{
-                      display: 'grid',
-                      gridTemplateColumns: '1fr 1fr 1fr',
-                      lineHeight: '1.5em'
-                    }"
-                  >
-                    <li>职位来源变更</li>
-                    <li>职位列表滚动后发生加载</li>
-                    <li>职位详情加载</li>
-                    <li>职位被标记不合适</li>
-                    <li>职位被开聊</li>
-                  </ul>
-                  <div mt14px>之后继续运行并重新计次，循环整个过程</div>
-                </div>
-              </div>
-            </div>
-          </el-card>
-          <el-card class="config-section">
-            <el-form-item class="job-source-form-item" prop="__jobSourceList">
-              <div w-full>
-                <div ref="jobSourceFormItemSectionEl" font-size-16px>
-                  <div>
-                    你想投递BOSS直聘上哪些列表里的职位？
-                    <el-tooltip
-                      effect="light"
-                      placement="bottom-start"
-                      @show="gtagRenderer('tooltip_show_about_job_source_ui')"
-                    >
-                      <template #content>
-                        <div m0 line-height-1.5em w-fit-content>
-                          <img block h-320px src="../resources/intro-of-job-source.png" />
-                        </div>
-                      </template>
-                      <el-button type="text" font-size-12px
-                        ><span><QuestionFilled w-1em h-1em mr2px /></span
-                        >下方展示的各条目与BOSS直聘界面对应关系是怎样的？</el-button
-                      >
-                    </el-tooltip>
-                  </div>
-                </div>
-                <div font-size-12px>
-                  拖放条目前方的手柄以调整职位列表查找顺序；点击条目前方的开关以启用/禁用对应的职位列表
-                </div>
-                <JobSourceDragOrderer
-                  v-model="formContent.__jobSourceList"
-                  class="job-source-drag-orderer"
-                />
-              </div>
-            </el-form-item>
-            <el-form-item prop="filter" mt18px mb0px w-full>
-              <div flex-1>
-                <div font-size-16px>
-                  你希望BOSS直聘为你筛选出什么样的职位？
-                  <el-tooltip
-                    effect="light"
-                    placement="bottom-start"
-                    @show="gtagRenderer('tooltip_show_about_wrongly_mark_not_suit')"
-                  >
-                    <template #content>
-                      <ul m0 line-height-1.5em w-540px pl2em>
-                        <li>
-                          这个配置决定了下面列表中会展示哪些职位。查找职位时，会在BOSS直聘页面上自动组合下方设置的筛选条件。对应UI：<br />
-                          <img h-270px src="../resources/intro-of-job-filter-auto-change.png" />
-                        </li>
-                        <li color-orange>
-                          建议不要筛选过多条件，否则最终组合数会成为一个很大的数字。这将在当前职位中尝试太多筛选条件，不能及时进入下一个职位，且会增加命中风控的概率
-                        </li>
-                      </ul>
-                    </template>
-                    <el-button type="text" font-size-12px
-                      ><span><QuestionFilled w-1em h-1em mr2px /></span
-                      >这个配置是如何工作的？</el-button
-                    >
-                  </el-tooltip>
-                </div>
-                <div>
-                  <div>
-                    <div font-size-12px>筛选条件遍历方式</div>
-                    <el-select
-                      v-model="formContent.combineRecommendJobFilterType"
-                      w-320px
-                      @change="
-                        (v) => {
-                          gtagRenderer('crjf_type_changed', { v })
-                        }
-                      "
-                    >
-                      <el-option
-                        v-for="op in combineRecommendJobFilterTypeOptions"
-                        :key="op.value"
-                        :value="op.value"
-                        :label="op.name"
-                        >{{ op.name }}</el-option
-                      >
-                    </el-select>
-                  </div>
-                  <div
-                    v-if="
-                      formContent.combineRecommendJobFilterType ===
-                      CombineRecommendJobFilterType.STATIC_COMBINE
-                    "
-                    mt8px
-                  >
-                    <StaticCombineBossRecommendFilter
-                      v-model="formContent.staticCombineRecommendJobFilterConditions"
-                    />
-                  </div>
-                  <div v-else mt8px>
-                    <AnyCombineBossRecommendFilter
-                      v-model="formContent.anyCombineRecommendJobFilter"
-                    />
-                    <div mb0>
-                      <el-checkbox
-                        v-if="anyCombineBossRecommendFilterHasCondition"
-                        v-model="formContent.isSkipEmptyConditionForCombineRecommendJobFilter"
-                        @change="
-                          (v) => {
-                            gtagRenderer('is_skip_empty_condition_4crjf_changed', { v })
-                          }
-                        "
-                      >
-                        <span font-size-12px>跳过初始空条件，直接使用设置的条件查找职位</span>
-                      </el-checkbox>
-                      <el-checkbox v-else :model-value="false" disabled>
-                        <span font-size-12px>跳过初始空条件，直接使用设置的条件查找职位</span>
-                      </el-checkbox>
-                    </div>
-                  </div>
-                </div>
-                <div font-size-12px>
-                  当前组合条件数：{{
-                    currentAnyCombineRecommendJobFilterCombinationCount.toLocaleString()
-                  }}
-                  <span
-                    v-if="currentAnyCombineRecommendJobFilterCombinationCount >= 5"
-                    class="color-orange"
-                    >不建议选择太多组合条件 -
-                    否则将在当前职位中尝试太多筛选条件，不能及时进入下一个职位，且会增加命中风控的概率</span
-                  >
-                </div>
-              </div>
-            </el-form-item>
-          </el-card>
-          <!-- <el-form-item
-          label="钉钉机器人 AccessToken（用于记录开聊，请勿使用公司内部群）"
-          prop="dingtalkRobotAccessToken"
-        >
-          <el-input v-model="formContent.dingtalkRobotAccessToken" />
-        </el-form-item> -->
-
-          <el-card class="config-section">
             <div class="job-filter-mode-wrap">
               <!-- 历史记录 / 收藏的入口：点开抽屉，内容随当前选中的筛选方式（单选）切换 -->
               <div class="job-filter-mode-entries">
@@ -1163,6 +934,235 @@
               :kind="assetDrawerKind"
               @use="handleAssetUse"
             />
+          </el-card>
+          <!-- <el-form-item
+          label="钉钉机器人 AccessToken（用于记录开聊，请勿使用公司内部群）"
+          prop="dingtalkRobotAccessToken"
+        >
+          <el-input v-model="formContent.dingtalkRobotAccessToken" />
+        </el-form-item> -->
+
+          <el-card class="config-section">
+            <el-form-item class="job-source-form-item" prop="__jobSourceList">
+              <div w-full>
+                <div ref="jobSourceFormItemSectionEl" font-size-16px>
+                  <div>
+                    你想投递BOSS直聘上哪些列表里的职位？
+                    <el-tooltip
+                      effect="light"
+                      placement="bottom-start"
+                      @show="gtagRenderer('tooltip_show_about_job_source_ui')"
+                    >
+                      <template #content>
+                        <div m0 line-height-1.5em w-fit-content>
+                          <img block h-320px src="../resources/intro-of-job-source.png" />
+                        </div>
+                      </template>
+                      <el-button type="text" font-size-12px
+                        ><span><QuestionFilled w-1em h-1em mr2px /></span
+                        >下方展示的各条目与BOSS直聘界面对应关系是怎样的？</el-button
+                      >
+                    </el-tooltip>
+                  </div>
+                </div>
+                <div font-size-12px>
+                  拖放条目前方的手柄以调整职位列表查找顺序；点击条目前方的开关以启用/禁用对应的职位列表
+                </div>
+                <JobSourceDragOrderer
+                  v-model="formContent.__jobSourceList"
+                  class="job-source-drag-orderer"
+                />
+              </div>
+            </el-form-item>
+            <el-form-item prop="filter" mt18px mb0px w-full>
+              <div flex-1>
+                <div font-size-16px>
+                  你希望BOSS直聘为你筛选出什么样的职位？
+                  <el-tooltip
+                    effect="light"
+                    placement="bottom-start"
+                    @show="gtagRenderer('tooltip_show_about_wrongly_mark_not_suit')"
+                  >
+                    <template #content>
+                      <ul m0 line-height-1.5em w-540px pl2em>
+                        <li>
+                          这个配置决定了下面列表中会展示哪些职位。查找职位时，会在BOSS直聘页面上自动组合上方设置的筛选条件。对应UI：<br />
+                          <img h-270px src="../resources/intro-of-job-filter-auto-change.png" />
+                        </li>
+                        <li color-orange>
+                          建议不要筛选过多条件，否则最终组合数会成为一个很大的数字。这将在当前职位中尝试太多筛选条件，不能及时进入下一个职位，且会增加命中风控的概率
+                        </li>
+                      </ul>
+                    </template>
+                    <el-button type="text" font-size-12px
+                      ><span><QuestionFilled w-1em h-1em mr2px /></span
+                      >这个配置是如何工作的？</el-button
+                    >
+                  </el-tooltip>
+                </div>
+                <div>
+                  <div>
+                    <div font-size-12px>筛选条件遍历方式</div>
+                    <el-select
+                      v-model="formContent.combineRecommendJobFilterType"
+                      w-320px
+                      @change="
+                        (v) => {
+                          gtagRenderer('crjf_type_changed', { v })
+                        }
+                      "
+                    >
+                      <el-option
+                        v-for="op in combineRecommendJobFilterTypeOptions"
+                        :key="op.value"
+                        :value="op.value"
+                        :label="op.name"
+                        >{{ op.name }}</el-option
+                      >
+                    </el-select>
+                  </div>
+                  <div
+                    v-if="
+                      formContent.combineRecommendJobFilterType ===
+                      CombineRecommendJobFilterType.STATIC_COMBINE
+                    "
+                    mt8px
+                  >
+                    <StaticCombineBossRecommendFilter
+                      v-model="formContent.staticCombineRecommendJobFilterConditions"
+                    />
+                  </div>
+                  <div v-else mt8px>
+                    <AnyCombineBossRecommendFilter
+                      v-model="formContent.anyCombineRecommendJobFilter"
+                    />
+                    <div mb0>
+                      <el-checkbox
+                        v-if="anyCombineBossRecommendFilterHasCondition"
+                        v-model="formContent.isSkipEmptyConditionForCombineRecommendJobFilter"
+                        @change="
+                          (v) => {
+                            gtagRenderer('is_skip_empty_condition_4crjf_changed', { v })
+                          }
+                        "
+                      >
+                        <span font-size-12px>跳过初始空条件，直接使用设置的条件查找职位</span>
+                      </el-checkbox>
+                      <el-checkbox v-else :model-value="false" disabled>
+                        <span font-size-12px>跳过初始空条件，直接使用设置的条件查找职位</span>
+                      </el-checkbox>
+                    </div>
+                  </div>
+                </div>
+                <div font-size-12px>
+                  当前组合条件数：{{
+                    currentAnyCombineRecommendJobFilterCombinationCount.toLocaleString()
+                  }}
+                  <span
+                    v-if="currentAnyCombineRecommendJobFilterCombinationCount >= 5"
+                    class="color-orange"
+                    >不建议选择太多组合条件 -
+                    否则将在当前职位中尝试太多筛选条件，不能及时进入下一个职位，且会增加命中风控的概率</span
+                  >
+                </div>
+              </div>
+            </el-form-item>
+          </el-card>
+          <el-card class="config-section">
+            <div>
+              <div font-size-14px>
+                摸鱼模式
+                <el-tooltip
+                  effect="light"
+                  placement="bottom-start"
+                  @show="gtagRenderer('tooltip_show_about_sage_t')"
+                >
+                  <template #content>
+                    <div>
+                      本程序运行较长时间后，BOSS直聘会对账号进行风控，导致本程序不能继续执行。<br />
+                      为此，加入摸鱼模式。通过此配置，主动减慢本程序的运行速度，降低潜在的被风控监测到的概率。<br />
+                      你可以自定义开启摸鱼模式的频率 - 默认为操作100次后，暂停运行15分钟。
+                    </div>
+                  </template>
+                  <el-button type="text" font-size-12px
+                    ><span><QuestionFilled w-1em h-1em mr2px /></span
+                    >这个配置会对本程序运行过程造成什么影响？</el-button
+                  >
+                </el-tooltip>
+              </div>
+              <div>
+                <el-checkbox
+                  v-model="formContent.isSageTimeEnabled"
+                  @change="
+                    (v) => {
+                      gtagRenderer('sage_t_enable_changed', { v })
+                    }
+                  "
+                >
+                  启用摸鱼模式
+                </el-checkbox>
+              </div>
+              <div pl-1.5em font-size-12px>
+                <div
+                  :style="{
+                    color: formContent.isSageTimeEnabled ? '' : '#aaa'
+                  }"
+                >
+                  当如下行为的次数总计达
+                  <el-form-item mb0 inline-block prop="sageTimeOpTimes">
+                    <el-input-number
+                      v-model="formContent.sageTimeOpTimes"
+                      :step="1"
+                      step-strictly
+                      :precision="0"
+                      :min="1"
+                      :disabled="!formContent.isSageTimeEnabled"
+                      controls-position="right"
+                      @change="
+                        (v) => {
+                          gtagRenderer('sage_t_op_times_changed', { v })
+                        }
+                      "
+                    />
+                  </el-form-item>
+                  次时，暂停运行
+                  <el-form-item mb0 inline-block prop="sageTimePauseMinute">
+                    <el-input-number
+                      v-model="formContent.sageTimePauseMinute"
+                      :step="0.5"
+                      step-strictly
+                      :precision="1"
+                      :min="0"
+                      :disabled="!formContent.isSageTimeEnabled"
+                      controls-position="right"
+                      @change="
+                        (v) => {
+                          gtagRenderer('sage_t_pause_minute_changed', { v })
+                        }
+                      "
+                    />
+                  </el-form-item>
+                  分钟：
+                  <ul
+                    pl-1em
+                    mb0
+                    mt14px
+                    :style="{
+                      display: 'grid',
+                      gridTemplateColumns: '1fr 1fr 1fr',
+                      lineHeight: '1.5em'
+                    }"
+                  >
+                    <li>职位来源变更</li>
+                    <li>职位列表滚动后发生加载</li>
+                    <li>职位详情加载</li>
+                    <li>职位被标记不合适</li>
+                    <li>职位被开聊</li>
+                  </ul>
+                  <div mt14px>之后继续运行并重新计次，循环整个过程</div>
+                </div>
+              </div>
+            </div>
           </el-card>
         </el-form>
       </div>
