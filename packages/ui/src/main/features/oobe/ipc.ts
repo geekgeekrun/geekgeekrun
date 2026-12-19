@@ -20,18 +20,7 @@ import {
 } from '../first-launch-flag'
 import { hasValidBossCookie, isOobeComplete, markOobeComplete } from './state'
 import { getOobeLastScreenSnapshot, openOobeWindow } from './window'
-import gtag from '../../utils/gtag'
-
-async function flushAnalyticsWithTimeout(ms: number, work: Promise<unknown>): Promise<void> {
-  await new Promise<void>((resolve) => {
-    const timer = setTimeout(resolve, ms)
-    const done = () => {
-      clearTimeout(timer)
-      resolve()
-    }
-    work.then(done, done)
-  })
-}
+import gtag, { flushUiAnalytics } from '../../utils/gtag'
 
 export const OOBE_CHANNELS = {
   getInitialState: 'oobe:get-initial-state',
@@ -377,14 +366,12 @@ export function registerOobeIpc(): void {
   })
 
   ipcMain.handle(OOBE_CHANNELS.exitApp, async () => {
-    // 协议页「不同意并退出」会立刻结束进程；先等待埋点发出（带短超时兜底）再退出。
-    await flushAnalyticsWithTimeout(
-      300,
-      gtag('oobe_close_clicked', {
-        source: 'cancel_button',
-        ...getOobeLastScreenSnapshot()
-      })
-    )
+    // 协议页「不同意并退出」会立刻结束进程；先入队并做有界 flush（短超时）再退出。
+    await gtag('oobe_close_clicked', {
+      source: 'cancel_button',
+      ...getOobeLastScreenSnapshot()
+    })
+    await flushUiAnalytics(300)
     app.exit(0)
   })
 }

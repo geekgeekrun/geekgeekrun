@@ -1,4 +1,5 @@
 import { app, BrowserWindow } from 'electron'
+import { trackWindowLifecycle } from '../../utils/gtag/window-lifecycle'
 import path from 'path'
 import { URL } from 'node:url'
 import { registerReadNoReplyReminderLlmMockIpc } from './ipc'
@@ -48,6 +49,7 @@ export function createReadNoReplyReminderLlmMockWindow(
     },
     ...opts
   })
+  trackWindowLifecycle(readNoReplyReminderLlmMockWindow, 'read-no-reply-reminder-llm-mock')
 
   readNoReplyReminderLlmMockWindow.on('ready-to-show', () => {
     readNoReplyReminderLlmMockWindow!.show()

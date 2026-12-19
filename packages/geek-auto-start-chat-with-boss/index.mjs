@@ -529,6 +529,7 @@ async function saveLlmMatchRecord(hooks, encryptJobId, decision) {
   if (!encryptJobId || !decision || decision.status === 'unknown') return null
   const matchContext = {
     encryptJobId,
+    status: decision.status,
     matchScore: decision.matchScore,
     explain: decision.explain,
     reason: decision.reason,

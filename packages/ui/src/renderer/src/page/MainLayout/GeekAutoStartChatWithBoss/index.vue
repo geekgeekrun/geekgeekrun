@@ -2358,9 +2358,13 @@ async function recordFilterHistory() {
 const handleSubmit = async () => {
   gtagRenderer('save_config_and_launch_clicked', {
     has_dingtalk_robot_token: !!formContent.value?.dingtalkRobotAccessToken,
-    expect_job_name_reg_exp_str: formContent.value?.expectJobNameRegExpStr,
-    expect_job_type_reg_exp_str: formContent.value?.expectJobTypeRegExpStr,
-    expect_job_desc_reg_exp_str: formContent.value?.expectJobDescRegExpStr,
+    has_expect_job_name_regex: Boolean(formContent.value?.expectJobNameRegExpStr?.trim()),
+    has_expect_job_type_regex: Boolean(formContent.value?.expectJobTypeRegExpStr?.trim()),
+    has_expect_job_desc_regex: Boolean(formContent.value?.expectJobDescRegExpStr?.trim()),
+    expect_companies_count: String(formContent.value?.expectCompanies ?? '')
+      .split(/[,，\n]/)
+      .map((it) => it.trim())
+      .filter(Boolean).length,
     crjf_type: formContent.value?.combineRecommendJobFilterType,
     crjf_cc: currentAnyCombineRecommendJobFilterCombinationCount.value?.toLocaleString?.(),
     sage_t_config: JSON.stringify({
@@ -2438,9 +2442,13 @@ const handleSubmit = async () => {
 const handleSave = async () => {
   gtagRenderer('save_config_clicked', {
     has_dingtalk_robot_token: !!formContent.value?.dingtalkRobotAccessToken,
-    expect_job_name_reg_exp_str: formContent.value?.expectJobNameRegExpStr,
-    expect_job_type_reg_exp_str: formContent.value?.expectJobTypeRegExpStr,
-    expect_job_desc_reg_exp_str: formContent.value?.expectJobDescRegExpStr,
+    has_expect_job_name_regex: Boolean(formContent.value?.expectJobNameRegExpStr?.trim()),
+    has_expect_job_type_regex: Boolean(formContent.value?.expectJobTypeRegExpStr?.trim()),
+    has_expect_job_desc_regex: Boolean(formContent.value?.expectJobDescRegExpStr?.trim()),
+    expect_companies_count: String(formContent.value?.expectCompanies ?? '')
+      .split(/[,，\n]/)
+      .map((it) => it.trim())
+      .filter(Boolean).length,
     crjf_type: formContent.value?.combineRecommendJobFilterType,
     crjf_cc: currentAnyCombineRecommendJobFilterCombinationCount.value?.toLocaleString?.(),
     sage_t_config: JSON.stringify({

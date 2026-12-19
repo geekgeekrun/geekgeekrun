@@ -18,18 +18,19 @@ const mainPlugins = [
       '@geekgeekrun/launch-bosszhipin-login-page-with-preload-extension'
     ]
   }),
+  // 埋点凭证构建期注入 UI 主进程入口（再由主进程通过环境变量传给 daemon/worker）
   Replace({
     delimiters: ['', ''],
     sourcemap: true,
-    include: ['**/src/main/utils/gtag/Analytics.ts'],
+    include: ['**/src/main/utils/gtag/index.ts'],
     values: [
       {
-        find: /<measurement_id>/g,
-        replacement: process.env.VITE_APP_GTAG_MEASUREMENT_ID as string
+        find: /__GGR_GTAG_MEASUREMENT_ID__/g,
+        replacement: (process.env.VITE_APP_GTAG_MEASUREMENT_ID as string) || ''
       },
       {
-        find: /<api_secret>/g,
-        replacement: process.env.VITE_APP_GTAG_API_SECRET as string
+        find: /__GGR_GTAG_API_SECRET__/g,
+        replacement: (process.env.VITE_APP_GTAG_API_SECRET as string) || ''
       }
     ]
   })

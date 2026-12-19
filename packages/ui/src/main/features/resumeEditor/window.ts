@@ -1,4 +1,5 @@
 import { app, BrowserWindow } from 'electron'
+import { trackWindowLifecycle } from '../../utils/gtag/window-lifecycle'
 import path from 'path'
 import { registerResumeEditorIpc } from './ipc'
 import { blockParentForModalChild } from '../modal-child/block-parent'
@@ -56,6 +57,7 @@ export function createResumeEditorWindow(opt?: ResumeEditorWindowOptions): Brows
     },
     ...windowOptions
   })
+  trackWindowLifecycle(resumeEditorWindow, 'resume-editor')
 
   const unblockParent =
     simulateModal && parentWindow

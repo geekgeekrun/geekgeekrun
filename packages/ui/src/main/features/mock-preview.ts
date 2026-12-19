@@ -1,4 +1,5 @@
 import { app, BrowserWindow } from 'electron'
+import { trackWindowLifecycle } from '../utils/gtag/window-lifecycle'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
 import net from 'node:net'
@@ -244,6 +245,7 @@ export async function openMockPreviewWindow(
       nodeIntegration: false
     }
   })
+  trackWindowLifecycle(previewWindow, 'mock-preview')
   previewWindow.on('closed', () => {
     previewWindow = null
   })

@@ -33,3 +33,6 @@ packages/ui/dist-*/
 
 # macOS Finder 元数据（经 SMB 共享工作树时会被写入）
 .DS_Store
+
+# 构建期生成的埋点凭证（由 scripts/steps/generate-analytics-credentials.mjs 生成）
+packages/utils/analytics/credentials.generated.json

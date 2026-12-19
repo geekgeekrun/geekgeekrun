@@ -7,6 +7,8 @@ import {
   type Schedule
 } from '../lifecycle/schedules.js'
 import { TaskManagerService } from '../tasks/task-manager.service.js'
+import { getDaemonAnalytics } from '../analytics.js'
+import { classifyError } from '@geekgeekrun/utils/analytics/error-classify.mjs'
 
 /**
  * 定时任务调度。
@@ -61,11 +63,35 @@ export class ScheduleService {
   }
 
   upsert(id: string, patch: Partial<Schedule>): Schedule {
-    return upsertSchedule(id, patch)
+    const existing = findScheduleById(id)
+    const result = upsertSchedule(id, patch)
+    const keys = Object.keys(patch).filter((key) => key !== 'nextRunAt' && key !== 'id')
+    const action = !existing
+      ? 'create'
+      : keys.length === 1 && keys[0] === 'enabled'
+        ? 'toggle'
+        : 'update'
+    getDaemonAnalytics().track('schedule_changed', {
+      action,
+      worker_mode: result.taskName,
+      interval_minutes: result.intervalMinutes,
+      enabled: result.enabled !== false
+    })
+    return result
   }
 
   remove(id: string): boolean {
-    return deleteScheduleById(id)
+    const existing = findScheduleById(id)
+    const deleted = deleteScheduleById(id)
+    if (deleted && existing) {
+      getDaemonAnalytics().track('schedule_changed', {
+        action: 'delete',
+        worker_mode: existing.taskName,
+        interval_minutes: existing.intervalMinutes,
+        enabled: existing.enabled !== false
+      })
+    }
+    return deleted
   }
 
   /**
@@ -106,7 +132,8 @@ export class ScheduleService {
         command: process.execPath,
         args: [`--mode=${schedule.taskName}`],
         // 定时任务不归属任何会话——它得在没有界面的时候也能跑
-        owner: `schedule:${schedule.id}`
+        owner: `schedule:${schedule.id}`,
+        trigger: 'schedule'
       })
       const taskId = typeof result === 'string' ? result : (result as { taskId?: string })?.taskId
       upsertSchedule(schedule.id, {
@@ -115,12 +142,23 @@ export class ScheduleService {
         lastError: undefined
       })
       this.logger.log(`schedule ${schedule.id} 触发任务 ${schedule.taskName} (task ${taskId})`)
+      getDaemonAnalytics().track('schedule_triggered', {
+        worker_mode: schedule.taskName,
+        interval_minutes: schedule.intervalMinutes,
+        ok: true
+      })
       this.broadcast({ type: 'schedule-fired', id: schedule.id, taskName: schedule.taskName, taskId })
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
       // 失败只记录，不立即重试——下一轮扫描自然会再来
       upsertSchedule(schedule.id, { lastRunAt: now, lastError: message })
       this.logger.warn(`schedule ${schedule.id} 启动失败：${message}`)
+      getDaemonAnalytics().track('schedule_triggered', {
+        worker_mode: schedule.taskName || 'unknown',
+        interval_minutes: schedule.intervalMinutes,
+        ok: false,
+        error_code: classifyError(err)
+      })
       this.broadcast({ type: 'schedule-failed', id: schedule.id, error: message })
     }
   }

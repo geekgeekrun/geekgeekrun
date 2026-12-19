@@ -1,4 +1,5 @@
 import { ChildProcess } from 'child_process'
+import { trackWindowLifecycle } from '../utils/gtag/window-lifecycle'
 import { BrowserWindow, ipcMain } from 'electron'
 import { getReLaunchEntryArgs } from '../utils/relaunch-args'
 import path from 'path'
@@ -43,6 +44,7 @@ export function createBrowserDownloadProgressWindow(
     },
     ...opt
   })
+  trackWindowLifecycle(browserDownloadProgressWindow, 'standalone:browser-download-progress')
 
   browserDownloadProgressWindow.on('ready-to-show', () => {
     browserDownloadProgressWindow!.show()

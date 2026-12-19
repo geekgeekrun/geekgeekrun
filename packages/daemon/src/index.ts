@@ -33,6 +33,7 @@ import { readScheduleCount } from './lifecycle/schedules.js'
 import { sessionOwner } from './shared/task-model.js'
 import { closeDataSource } from './data/data-source.js'
 import { DAEMON_APP_VERSION_ENV_KEY } from '@geekgeekrun/protocol/spawn-contract.mjs'
+import { getDaemonAnalytics, initDaemonAnalytics } from './analytics.js'
 
 export { EVENTS_PATH }
 export { getLockFilePath, readLockFile, removeLockFile } from './runtime/lock-file.js'
@@ -122,6 +123,7 @@ export async function bootstrapDaemonService(
     token: randomUUID(),
     version: options.version ?? resolveInjectedVersion() ?? resolveOwnVersion()
   })
+  initDaemonAnalytics({ appVersion: ctx.version })
 
   const app: NestExpressApplication = await NestFactory.create(
     AppModule.register(ctx),
@@ -223,7 +225,9 @@ export async function bootstrapDaemonService(
    * 再走正常的 close() 清理锁文件与服务端。
    */
   const signalHandlers = new Map<NodeJS.Signals, () => void>()
+  let daemonExitReason: 'normal' | 'idle' | 'user_quit' | 'signal' | 'fatal' = 'normal'
   const onSignal = (signal: NodeJS.Signals) => (): void => {
+    daemonExitReason = 'signal'
     console.log(`[daemon] 收到 ${signal}，开始优雅退出`)
     for (const [sig, handler] of signalHandlers) {
       process.off(sig, handler)
@@ -283,6 +287,7 @@ export async function bootstrapDaemonService(
     await app.close()
     // 释放 better-sqlite3 文件句柄；Windows 上不释放会让临时目录删除/覆盖安装 EBUSY
     await closeDataSource()
+    await getDaemonAnalytics().shutdown({ exitReason: daemonExitReason, timeoutMs: 1000 })
   }
 
   idleSupervisor = new IdleSupervisor({
@@ -290,6 +295,7 @@ export async function bootstrapDaemonService(
     keepAlive: options.keepAlive ?? false,
     ...(options.idleTimings ?? {}),
     onExit: (reason) => {
+      daemonExitReason = 'idle'
       console.log(`[daemon] 空转（无会话、无任务、无定时任务），自行退出：${reason}`)
       const finish = () => process.exit(0)
       void close().then(finish, finish)

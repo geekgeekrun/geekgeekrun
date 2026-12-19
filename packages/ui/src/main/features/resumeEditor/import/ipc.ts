@@ -88,7 +88,8 @@ export function registerResumeImportIpc(): () => void {
       try {
         const completion = await completes(config, messages, {
           maxTokens: RESUME_IMPORT_MAX_TOKENS,
-          temperature: RESUME_IMPORT_TEMPERATURE
+          temperature: RESUME_IMPORT_TEMPERATURE,
+          purpose: 'resume_parse'
         })
         Object.assign(record, {
           completionTokens: completion.usage?.completion_tokens ?? null,

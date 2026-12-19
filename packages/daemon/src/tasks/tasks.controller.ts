@@ -43,7 +43,8 @@ export class TasksController {
       args: body.args,
       env: body.env,
       owner: body.owner,
-      persistent: body.persistent ?? false
+      persistent: body.persistent ?? false,
+      trigger: 'ui'
     })
   }
 
@@ -93,7 +94,8 @@ export class TasksController {
       args,
       env: launch.env,
       owner: body.owner,
-      persistent: body.persistent ?? false
+      persistent: body.persistent ?? false,
+      trigger: 'mcp'
     })
   }
 

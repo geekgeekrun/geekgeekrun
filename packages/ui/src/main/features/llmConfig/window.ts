@@ -1,4 +1,5 @@
 import { app, BrowserWindow } from 'electron'
+import { trackWindowLifecycle } from '../../utils/gtag/window-lifecycle'
 import path from 'path'
 import { registerLlmConfigIpc } from './ipc'
 
@@ -42,6 +43,7 @@ export function createLlmConfigWindow(opt?: LlmConfigWindowOptions): BrowserWind
     },
     ...opts
   })
+  trackWindowLifecycle(llmConfigWindow, 'llm-config')
 
   llmConfigWindow.on('ready-to-show', () => {
     llmConfigWindow!.show()

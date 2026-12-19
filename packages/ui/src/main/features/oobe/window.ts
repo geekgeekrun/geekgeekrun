@@ -1,4 +1,5 @@
 import { BrowserWindow, ipcMain } from 'electron'
+import { trackWindowLifecycle } from '../../utils/gtag/window-lifecycle'
 import path from 'path'
 import { blockParentForModalChild } from '../modal-child/block-parent'
 import gtag from '../../utils/gtag'
@@ -82,6 +83,7 @@ export function openOobeWindow({
       sandbox: false
     }
   })
+  trackWindowLifecycle(win, 'oobe')
 
   // macOS 非 modal 子窗口不会自动锁住父窗口；用通用遮罩模块模拟模态，
   // 关闭时由 unblockParent 恢复父窗口并移除遮罩。

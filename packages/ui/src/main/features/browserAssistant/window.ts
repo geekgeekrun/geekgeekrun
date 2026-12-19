@@ -1,4 +1,5 @@
 import { BrowserWindow } from 'electron'
+import { trackWindowLifecycle } from '../../utils/gtag/window-lifecycle'
 import path from 'path'
 import { registerBrowserAssistantIpc } from './ipc'
 
@@ -42,6 +43,7 @@ export function createBrowserAssistantWindow(
     },
     ...opts
   })
+  trackWindowLifecycle(browserAssistantWindow, 'browser-assistant')
 
   browserAssistantWindow!.setAlwaysOnTop(true, 'normal')
   browserAssistantWindow!.focus()
