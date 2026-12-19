@@ -1,5 +1,9 @@
 import type { FilterAsset, FilterAssetKind, FilterLibraryScope } from '@geekgeekrun/client-sdk'
 import { getDaemonClient } from '../daemon-client'
+import {
+  hasSearchConditions,
+  pickSearchConditions
+} from '../JobSourceDragOrderer/search-conditions'
 
 /** 正则/字符串表单里允许进入历史/收藏、以及允许从生成结果回填的字段。 */
 export const FILTER_RULE_FIELD_KEYS = [
@@ -116,6 +120,26 @@ export async function saveRegexHistory(form: Record<string, unknown>): Promise<v
     await saveFilterAsset('history', 'regex', fields as Record<string, unknown>)
   } catch (err) {
     console.warn('[filter-authoring] 保存正则历史失败', err)
+  }
+}
+
+/** 把主配置页当前搜索条件写入历史；默认模板不算有值，不制造空历史。 */
+export async function saveSearchHistory(form: Record<string, unknown>): Promise<void> {
+  const snapshot = pickSearchConditions(form)
+  if (!hasSearchConditions(snapshot)) return
+  await saveSearchHistorySnapshot(snapshot)
+}
+
+/** 把指定搜索条件快照写入历史（不做默认值过滤，供向导保存旧条件使用）。 */
+export async function saveSearchHistorySnapshot(snapshot: unknown): Promise<void> {
+  try {
+    await saveFilterAsset(
+      'history',
+      'search',
+      pickSearchConditions(snapshot as Record<string, unknown>) as unknown as Record<string, unknown>
+    )
+  } catch (err) {
+    console.warn('[filter-authoring] 保存搜索条件历史失败', err)
   }
 }
 

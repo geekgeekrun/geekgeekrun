@@ -57,6 +57,15 @@ declare global {
         generateRules: (payload: {
           prompt: string
         }) => Promise<{ fields: Record<string, unknown>; errors: string[]; reasoning: string }>
+        generateSearchConditions: (payload: {
+          form?: Record<string, unknown>
+        }) => Promise<{
+          jobSourceList: Record<string, unknown>[]
+          staticCombineRecommendJobFilterConditions: Record<string, unknown>[]
+          combineRecommendJobFilterType: number
+          errors: string[]
+          reasoning?: string
+        }>
         explainFilters: (payload: {
           config?: Record<string, unknown>
           requestId?: string

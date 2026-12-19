@@ -10,6 +10,15 @@
         <div v-if="kind === 'prompt'" class="filter-asset-list__summary">
           {{ String(asset.content) }}
         </div>
+        <div v-else-if="kind === 'search'" class="filter-asset-list__summary">
+          <span
+            v-for="entry in searchSummary(asset)"
+            :key="entry.label"
+            class="filter-asset-list__field"
+          >
+            <b>{{ entry.label }}</b>：{{ entry.value }}
+          </span>
+        </div>
         <div v-else class="filter-asset-list__summary">
           <span v-for="(value, key) in summary(asset)" :key="key" class="filter-asset-list__field">
             <b>{{ fieldLabel(String(key)) }}</b>：{{ value }}
@@ -45,6 +54,7 @@ import {
   saveFilterAsset,
   useFilterAsset
 } from './filter-assets'
+import { describeSearchConditionsSnapshot } from '../JobSourceDragOrderer/search-conditions'
 
 const props = defineProps<{
   scope: FilterLibraryScope
@@ -87,6 +97,10 @@ function summary(asset: FilterAsset): Record<string, string> {
       Array.isArray(value) ? value.join('、') : String(value)
     ])
   )
+}
+
+function searchSummary(asset: FilterAsset) {
+  return describeSearchConditionsSnapshot(asset.content)
 }
 
 function formatTime(value: string) {

@@ -1706,6 +1706,13 @@
     color: var(--oobe-primary);
   }
 
+  .oobe-search__toolbar {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    margin-bottom: 12px;
+  }
+
   .oobe-search__form {
     padding: 18px 20px;
   }

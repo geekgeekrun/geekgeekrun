@@ -1566,4 +1566,244 @@ test.describe('OOBE 配置向导（非 BOSS 站内）', () => {
       path: path.join('test-results', 'oobe', '09-browser-redetect.png')
     })
   })
+
+  test('搜索条件：未配置大模型时生成按钮禁用', async () => {
+    await launchOobeWindow({ agreementAccepted: true })
+    const next = oobe.getByTestId('oobe-next')
+
+    await next.click()
+    await expect(oobe.getByRole('heading', { name: '选择浏览器' })).toBeVisible()
+    await next.click()
+    await expect(oobe.getByRole('heading', { name: '登录 BOSS 直聘' })).toBeVisible()
+    await next.click()
+    await expect(
+      oobe.getByRole('heading', { name: '你期望在本程序中使用大模型吗？' })
+    ).toBeVisible()
+    await oobe.getByRole('button', { name: /暂不使用大模型/ }).click()
+    await next.click()
+    await expect(oobe.getByRole('heading', { name: '我先了解一下你的求职期望' })).toBeVisible()
+    await next.click()
+    await expect(oobe.getByRole('heading', { name: '你想获得怎样的薪资？' })).toBeVisible()
+    await oobe.locator('.oobe-salary__row').first().locator('.el-checkbox').click()
+    await next.click()
+    await expect(
+      oobe.getByRole('heading', { name: '请选择一些契合你求职期望的职位类型' })
+    ).toBeVisible()
+    await next.click()
+    await expect(
+      oobe.getByRole('heading', { name: '以上条件不适合，你想如何处理？' })
+    ).toBeVisible()
+    await next.click()
+    await expect(oobe.getByRole('heading', { name: '你倾向于如何筛选职位？' })).toBeVisible()
+    await next.click()
+    await expect(
+      oobe.getByRole('heading', { name: '好的，如下是你设置的筛选，检查一下看是否有问题' })
+    ).toBeVisible()
+    await next.click()
+    await expect(
+      oobe.getByRole('heading', {
+        name: 'BOSS直聘是否总在给你推荐与你的求职期望无关的职位？'
+      })
+    ).toBeVisible()
+    await oobe.getByTestId('oobe-search-setup').click()
+
+    const generateButton = oobe.getByTestId('oobe-generate-search-conditions')
+    await expect(generateButton).toBeVisible()
+    await expect(generateButton).toBeDisabled()
+    await expect(generateButton).toContainText('通过筛选条件生成搜索条件')
+  })
+
+  test('搜索条件：向导生成搜索条件并在完成时保存旧搜索条件历史', async () => {
+    await launchOobeWindow({
+      agreementAccepted: true,
+      llmConfigList: [MULTI_LLM_CONFIG[0]],
+      bossConfig: {
+        configVersion: 1,
+        expectCityList: ['北京'],
+        jobSourceList: [
+          { type: 'expect', enabled: true },
+          {
+            type: 'search',
+            enabled: true,
+            children: [{ type: 'search-kw', enabled: true, keyword: '旧关键词' }]
+          }
+        ],
+        combineRecommendJobFilterType: 2,
+        staticCombineRecommendJobFilterConditions: [
+          {
+            city: '北京',
+            salary: null,
+            experience: null,
+            degree: null,
+            industry: null,
+            scale: null
+          }
+        ]
+      }
+    })
+    // 等守护进程就绪后再走流程：历史写入经守护进程，冷启动竞态不属于本用例关注点。
+    await waitForDaemonReady(runtimeDir)
+
+    await app.evaluate(({ ipcMain }) => {
+      ;(globalThis as any).__oobeSearchPayload = null
+      ipcMain.removeHandler('filter-authoring:generate-search-conditions')
+      ipcMain.handle('filter-authoring:generate-search-conditions', async (_event, payload) => {
+        ;(globalThis as any).__oobeSearchPayload = payload
+        return {
+          jobSourceList: [
+            { type: 'expect', enabled: true },
+            {
+              type: 'search',
+              enabled: true,
+              children: [{ type: 'search-kw', enabled: true, keyword: '前端' }]
+            },
+            { type: 'recommend', enabled: false }
+          ],
+          staticCombineRecommendJobFilterConditions: [
+            {
+              city: '杭州',
+              salary: 406,
+              experience: 105,
+              degree: null,
+              industry: null,
+              scale: null
+            }
+          ],
+          combineRecommendJobFilterType: 2,
+          errors: [],
+          reasoning: ''
+        }
+      })
+    })
+
+    const next = oobe.getByTestId('oobe-next')
+    await next.click()
+    await expect(oobe.getByRole('heading', { name: '选择浏览器' })).toBeVisible()
+    await next.click()
+    await expect(oobe.getByRole('heading', { name: '登录 BOSS 直聘' })).toBeVisible()
+    await next.click()
+    await expect(
+      oobe.getByRole('heading', { name: '你期望在本程序中使用大模型吗？' })
+    ).toBeVisible()
+    await next.click()
+    await expect(oobe.getByRole('heading', { name: '配置大模型' })).toBeVisible()
+    await next.click()
+
+    await expect(oobe.getByRole('heading', { name: '我先了解一下你的求职期望' })).toBeVisible()
+    await oobe.getByRole('button', { name: '选择城市' }).click()
+    const cityDialog = oobe.getByRole('dialog', { name: '请选择城市' })
+    await cityDialog.getByText('杭州', { exact: true }).first().click()
+    await cityDialog.getByRole('button', { name: '确定' }).click()
+    await expect(oobe.locator('.oobe-tag-list').getByText('杭州')).toBeVisible()
+    await next.click()
+    await expect(oobe.getByRole('heading', { name: '你想获得怎样的薪资？' })).toBeVisible()
+    await oobe.locator('.oobe-salary__row').first().locator('.el-checkbox').click()
+    await next.click()
+    await expect(
+      oobe.getByRole('heading', { name: '请选择一些契合你求职期望的职位类型' })
+    ).toBeVisible()
+    await next.click()
+    await expect(
+      oobe.getByRole('heading', { name: '以上条件不适合，你想如何处理？' })
+    ).toBeVisible()
+    await next.click()
+    await expect(oobe.getByRole('heading', { name: '你倾向于如何筛选职位？' })).toBeVisible()
+    await next.click()
+    await expect(
+      oobe.getByRole('heading', { name: '好的，如下是你设置的筛选，检查一下看是否有问题' })
+    ).toBeVisible()
+    // 等步骤进入过渡完成，确保确认页组件已挂载（beforeNext 才会被调用）
+    await oobe.waitForTimeout(400)
+    await next.click()
+    await expect(
+      oobe.getByRole('heading', {
+        name: 'BOSS直聘是否总在给你推荐与你的求职期望无关的职位？'
+      })
+    ).toBeVisible()
+    await oobe.getByTestId('oobe-search-setup').click()
+
+    const generateButton = oobe.getByTestId('oobe-generate-search-conditions')
+    await expect(generateButton).toBeEnabled()
+    await generateButton.click()
+    await expect(oobe.locator('.el-message', { hasText: '已生成搜索条件' })).toBeVisible({
+      timeout: 10_000
+    })
+
+    const payload = await app.evaluate(
+      () => (globalThis as any).__oobeSearchPayload as Record<string, any> | null
+    )
+    expect(payload?.form?.expectCityList).toEqual(['杭州'])
+
+    const searchRow = oobe
+      .locator('.list-group-item')
+      .filter({ hasText: '通过搜索找到的职位' })
+      .first()
+    await expect(searchRow.locator('.el-switch').first()).toHaveClass(/is-checked/)
+    await expect(searchRow.locator('input.el-input__inner')).toHaveValue('前端')
+    const staticRows = oobe.locator('.oobe-search__static .el-table__body tbody tr')
+    await expect(staticRows).toHaveCount(1)
+    await expect(staticRows.nth(0)).toContainText('杭州')
+    await expect(staticRows.nth(0)).toContainText('20-50K')
+    await expect(oobe.getByText('当前组合条件数：1')).toBeVisible()
+
+    // 后退再进入：生成结果不被按城市自动生成的条件覆盖
+    await oobe.getByRole('button', { name: '上一步' }).click()
+    await expect(
+      oobe.getByRole('heading', {
+        name: 'BOSS直聘是否总在给你推荐与你的求职期望无关的职位？'
+      })
+    ).toBeVisible()
+    await oobe.getByTestId('oobe-search-setup').click()
+    await expect(searchRow.locator('input.el-input__inner')).toHaveValue('前端')
+    await expect(staticRows.nth(0)).toContainText('20-50K')
+
+    // 保存并完成
+    await next.click()
+    await expect(oobe.getByRole('heading', { name: '你已完成配置向导，祝你成功！' })).toBeVisible()
+    await expect
+      .poll(() => fs.existsSync(path.join(runtimeDir, 'storage', 'ui-oobe-complete-flag')), {
+        timeout: 15_000
+      })
+      .toBe(true)
+
+    const savedBoss = JSON.parse(
+      fs.readFileSync(path.join(runtimeDir, 'config', 'boss.json'), 'utf-8')
+    )
+    expect(savedBoss.jobSourceList.map((it: { type: string }) => it.type)).toEqual([
+      'expect',
+      'search',
+      'recommend'
+    ])
+    expect(
+      savedBoss.jobSourceList.find((it: { type: string }) => it.type === 'search')
+    ).toMatchObject({
+      enabled: true,
+      children: [{ type: 'search-kw', enabled: true, keyword: '前端' }]
+    })
+    expect(savedBoss.combineRecommendJobFilterType).toBe(2)
+    expect(savedBoss.staticCombineRecommendJobFilterConditions).toEqual([
+      {
+        city: '杭州',
+        salary: 406,
+        experience: 105,
+        degree: null,
+        industry: null,
+        scale: null
+      }
+    ])
+
+    // 旧搜索条件写入历史，新生成的搜索条件不因保存动作入历史
+    const daemon = await waitForDaemonReady(runtimeDir)
+    const auth = { Authorization: `Bearer ${daemon.token}` }
+    const historyRes = await fetch(`${daemon.endpoint}/api/filter/history?kind=search`, {
+      headers: auth
+    })
+    expect(historyRes.ok).toBe(true)
+    const history = (await historyRes.json()) as { content: Record<string, unknown> }[]
+    const oldEntry = history.find((it) => JSON.stringify(it.content).includes('旧关键词'))
+    expect(oldEntry).toBeTruthy()
+    expect(JSON.stringify(oldEntry?.content)).not.toContain('前端')
+    expect(JSON.stringify(oldEntry?.content)).toContain('北京')
+    expect(history.some((it) => JSON.stringify(it.content).includes('前端'))).toBe(false)
+  })
 })

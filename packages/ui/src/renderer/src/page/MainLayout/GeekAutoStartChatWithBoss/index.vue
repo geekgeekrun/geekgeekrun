@@ -943,6 +943,32 @@
         </el-form-item> -->
 
           <el-card class="config-section">
+            <div class="search-conditions-toolbar">
+              <el-button
+                link
+                type="primary"
+                :loading="generatingSearchConditions"
+                :disabled="generatingSearchConditions"
+                data-testid="generate-search-conditions"
+                @click="handleGenerateSearchConditions"
+                >通过筛选条件生成搜索条件</el-button
+              >
+              <span class="search-conditions-toolbar__divider" aria-hidden="true" />
+              <el-button
+                link
+                type="primary"
+                data-testid="open-search-history"
+                @click="openSearchAssetDrawer('history')"
+                >历史记录</el-button
+              >
+              <el-button
+                link
+                type="primary"
+                data-testid="open-search-favorite"
+                @click="openSearchAssetDrawer('favorite')"
+                >收藏</el-button
+              >
+            </div>
             <el-form-item class="job-source-form-item" prop="__jobSourceList">
               <div w-full>
                 <div ref="jobSourceFormItemSectionEl" font-size-16px>
@@ -1067,6 +1093,12 @@
                 </div>
               </div>
             </el-form-item>
+            <FilterAssetDrawer
+              v-model="searchAssetDrawerVisible"
+              :scope="searchAssetDrawerScope"
+              kind="search"
+              @use="handleSearchAssetUse"
+            />
           </el-card>
           <el-card class="config-section">
             <div>
@@ -1295,7 +1327,9 @@ import {
   applyFilterRuleFields,
   parseFilterAssetContent,
   savePromptHistory,
-  saveRegexHistory
+  saveRegexHistory,
+  saveSearchHistory,
+  toIpcPlain
 } from '@renderer/features/filter-authoring/filter-assets'
 import type { FilterAsset, FilterAssetKind, FilterLibraryScope } from '@geekgeekrun/client-sdk'
 import conditions from '@geekgeekrun/geek-auto-start-chat-with-boss/internal-config/job-filter-conditions-20241002.json'
@@ -1304,6 +1338,10 @@ import {
   formatJobSourceConfigToFormValue,
   formatJobSourceFormValueToConfig
 } from '@renderer/features/JobSourceDragOrderer/job-source-model'
+import {
+  applyGeneratedSearchConditions,
+  applySearchConditions
+} from '@renderer/features/JobSourceDragOrderer/search-conditions'
 import expectJobFilterTemplateList from './expectJobFilterTemplateList'
 import RunningOverlay from '@renderer/features/RunningOverlay/index.vue'
 import { RUNNING_STATUS_ENUM } from '../../../../../common/enums/auto-start-chat'
@@ -2149,7 +2187,62 @@ function openAssetDrawer(scope: FilterLibraryScope) {
 
 function handleAssetUse(asset: FilterAsset) {
   if (asset.kind === 'prompt') handlePromptAssetUse(asset)
+  else if (asset.kind === 'search') handleSearchAssetUse(asset)
   else handleRegexAssetUse(asset)
+}
+
+// 搜索条件的历史记录 / 收藏抽屉
+const searchAssetDrawerVisible = ref(false)
+const searchAssetDrawerScope = ref<FilterLibraryScope>('history')
+
+function openSearchAssetDrawer(scope: FilterLibraryScope) {
+  searchAssetDrawerScope.value = scope
+  searchAssetDrawerVisible.value = true
+}
+
+function handleSearchAssetUse(asset: FilterAsset) {
+  const content = parseFilterAssetContent(asset)
+  applySearchConditions(formContent.value as unknown as Record<string, unknown>, content)
+}
+
+const generatingSearchConditions = ref(false)
+
+async function handleGenerateSearchConditions() {
+  if (generatingSearchConditions.value) return
+  const llmReady = await checkLlmConfigOrGuide({
+    invoke: (channel, ...args) => electron.ipcRenderer.invoke(channel, ...args),
+    showError: (message) => ElMessage.error({ message, grouping: true })
+  })
+  if (!llmReady) return
+  generatingSearchConditions.value = true
+  try {
+    const result = await window.api.filterAuthoring.generateSearchConditions({
+      form: toIpcPlain(formContent.value) as Record<string, unknown>
+    })
+    applyGeneratedSearchConditions(formContent.value as unknown as Record<string, unknown>, result)
+    await saveSearchHistory(formContent.value as unknown as Record<string, unknown>)
+    if (result.errors?.length) {
+      const detail =
+        result.errors.length > 3
+          ? `${result.errors.slice(0, 3).join('；')} 等 ${result.errors.length} 项`
+          : result.errors.join('；')
+      ElMessage.warning({
+        message: `已生成搜索条件，部分内容被忽略：${detail}`,
+        duration: 8000,
+        grouping: true
+      })
+    } else {
+      ElMessage.success({ message: '已生成搜索条件', grouping: true })
+    }
+  } catch (err) {
+    ElMessage.error({
+      message: `生成搜索条件失败：${err instanceof Error ? err.message : String(err)}`,
+      duration: 8000,
+      grouping: true
+    })
+  } finally {
+    generatingSearchConditions.value = false
+  }
 }
 
 function applyJobTypeRegExp(pattern: string) {
@@ -2175,7 +2268,8 @@ async function recordFilterHistory() {
   // 就一直空着。e2e/auto-chat-config.spec.ts 的 Prompt 历史两条用例偶发失败即源于此。
   await Promise.allSettled([
     savePromptHistory(formContent.value.jobFilterLlmPrompt ?? ''),
-    saveRegexHistory(formContent.value as Record<string, unknown>)
+    saveRegexHistory(formContent.value as Record<string, unknown>),
+    saveSearchHistory(formContent.value as unknown as Record<string, unknown>)
   ])
 }
 
@@ -2505,6 +2599,24 @@ const handleBlockCompanyNameRegExpTemplateClicked =
   }
 }
 
+
+// 搜索条件卡片顶部的工具区：单独一行靠右排列，竖线分隔 AI 生成与历史/收藏入口。
+.search-conditions-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-bottom: 8px;
+  .search-conditions-toolbar__divider {
+    width: 1px;
+    height: 14px;
+    background-color: var(--el-border-color);
+    flex: none;
+  }
+  :deep(.el-button + .el-button) {
+    margin-left: 0;
+  }
+}
 
 // 历史记录 / 收藏入口：绝对定位到选项卡标题行的右侧（el-tabs 没有右侧插槽）。
 // 标题行高 40px，入口与标签文字垂直居中对齐。

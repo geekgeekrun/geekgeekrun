@@ -14,6 +14,10 @@ import {
   buildFilterExplanationMessages,
   pickFilterExplanationConfig
 } from '@geekgeekrun/geek-auto-start-chat-with-boss/filter-explainer.mjs'
+import {
+  buildSearchConditionGenerationMessages,
+  parseAndNormalizeSearchConditions
+} from '@geekgeekrun/geek-auto-start-chat-with-boss/search-condition-generator.mjs'
 import { pickUsableLlmConfig } from '@geekgeekrun/geek-auto-start-chat-with-boss/llm-job-filter.mjs'
 import {
   completes,
@@ -27,6 +31,7 @@ export const FILTER_AUTHORING_CHANNELS = {
   buildPrompt: 'filter-authoring:build-prompt',
   cancelBuildPrompt: 'filter-authoring:cancel-build-prompt',
   generateRules: 'filter-authoring:generate-rules',
+  generateSearchConditions: 'filter-authoring:generate-search-conditions',
   explainFilters: 'filter-authoring:explain-filters',
   explainFiltersChunk: 'filter-authoring:explain-filters-chunk',
   openWizard: 'filter-authoring:open-wizard'
@@ -43,6 +48,7 @@ type PromptBuildPayload = {
 }
 
 type RuleGeneratePayload = { prompt?: string }
+type SearchConditionGeneratePayload = { form?: Record<string, unknown> }
 
 type FilterExplainPayload = {
   config?: Record<string, unknown>
@@ -167,6 +173,35 @@ export function registerFilterAuthoringIpc(): () => void {
     )
   }
 
+  const onGenerateSearchConditions = async (
+    _: unknown,
+    payload: SearchConditionGeneratePayload = {}
+  ) => {
+    const config = await getLlmConfig()
+    if (!config) throw new Error('LLM_CONFIG_MISSING')
+    const messages = buildSearchConditionGenerationMessages(payload.form ?? {})
+    let lastError: unknown = null
+    for (let attempt = 0; attempt <= 2; attempt += 1) {
+      try {
+        const completion = await completes(config, messages, {
+          maxTokens: 2048,
+          temperature: 0.1
+        })
+        const content = completion?.choices?.[0]?.message?.content
+        return {
+          ...parseAndNormalizeSearchConditions(content),
+          reasoning: extractReasoningContent(completion)
+        }
+      } catch (err) {
+        lastError = err
+        if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 500 * (attempt + 1)))
+      }
+    }
+    throw new Error(
+      `生成搜索条件失败（已重试 2 次）：${lastError instanceof Error ? lastError.message : String(lastError)}`
+    )
+  }
+
   const onExplainFilters = async (event, payload: FilterExplainPayload = {}) => {
     const config = pickFilterExplanationConfig(payload.config ?? {})
     const llmConfig = await getLlmConfig()
@@ -220,11 +255,13 @@ export function registerFilterAuthoringIpc(): () => void {
   ipcMain.removeHandler(FILTER_AUTHORING_CHANNELS.buildPrompt)
   ipcMain.removeHandler(FILTER_AUTHORING_CHANNELS.cancelBuildPrompt)
   ipcMain.removeHandler(FILTER_AUTHORING_CHANNELS.generateRules)
+  ipcMain.removeHandler(FILTER_AUTHORING_CHANNELS.generateSearchConditions)
   ipcMain.removeHandler(FILTER_AUTHORING_CHANNELS.explainFilters)
   ipcMain.removeHandler(FILTER_AUTHORING_CHANNELS.openWizard)
   ipcMain.handle(FILTER_AUTHORING_CHANNELS.buildPrompt, onBuildPrompt)
   ipcMain.handle(FILTER_AUTHORING_CHANNELS.cancelBuildPrompt, onCancelBuildPrompt)
   ipcMain.handle(FILTER_AUTHORING_CHANNELS.generateRules, onGenerateRules)
+  ipcMain.handle(FILTER_AUTHORING_CHANNELS.generateSearchConditions, onGenerateSearchConditions)
   ipcMain.handle(FILTER_AUTHORING_CHANNELS.explainFilters, onExplainFilters)
   ipcMain.handle(FILTER_AUTHORING_CHANNELS.openWizard, onOpenWizard)
 
@@ -232,6 +269,7 @@ export function registerFilterAuthoringIpc(): () => void {
     ipcMain.removeHandler(FILTER_AUTHORING_CHANNELS.buildPrompt)
     ipcMain.removeHandler(FILTER_AUTHORING_CHANNELS.cancelBuildPrompt)
     ipcMain.removeHandler(FILTER_AUTHORING_CHANNELS.generateRules)
+    ipcMain.removeHandler(FILTER_AUTHORING_CHANNELS.generateSearchConditions)
     ipcMain.removeHandler(FILTER_AUTHORING_CHANNELS.explainFilters)
     ipcMain.removeHandler(FILTER_AUTHORING_CHANNELS.openWizard)
     for (const controller of buildPromptControllers.values()) controller.abort()

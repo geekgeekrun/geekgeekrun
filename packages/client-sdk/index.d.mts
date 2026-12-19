@@ -8,7 +8,7 @@ export interface PagedResult<T = Record<string, unknown>> {
   totalItemCount: number
 }
 
-export type FilterAssetKind = 'prompt' | 'regex'
+export type FilterAssetKind = 'prompt' | 'regex' | 'search'
 export type FilterLibraryScope = 'history' | 'favorite'
 
 export interface FilterAsset {

@@ -77,6 +77,27 @@ describe('filter-library.service', () => {
     expect(await touchFilterAsset(ds, 'favorite', favorite.id)).toBeNull()
   })
 
+  it('搜索条件对象按 canonical JSON 去重并与正则/Prompt 隔离', async () => {
+    const ds = await db()
+    const first = await saveFilterAsset(ds, 'history', 'search', {
+      jobSourceList: [{ type: 'expect', enabled: true }],
+      combineRecommendJobFilterType: 2
+    })
+    const second = await saveFilterAsset(ds, 'history', 'search', {
+      combineRecommendJobFilterType: 2,
+      jobSourceList: [{ type: 'expect', enabled: true }]
+    })
+    expect(second.id).toBe(first.id)
+    expect(first.kind).toBe('search')
+    expect(first.content).toEqual({
+      jobSourceList: [{ type: 'expect', enabled: true }],
+      combineRecommendJobFilterType: 2
+    })
+    expect(await listFilterAssets(ds, 'history', 'search')).toHaveLength(1)
+    expect(await listFilterAssets(ds, 'history', 'regex')).toHaveLength(0)
+    expect(await touchFilterAsset(ds, 'history', first.id)).toMatchObject({ kind: 'search' })
+  })
+
   it('非法 kind/content 被拒绝', async () => {
     const ds = await db()
     await expect(saveFilterAsset(ds, 'history', 'other', 'x')).rejects.toThrow(
@@ -87,6 +108,9 @@ describe('filter-library.service', () => {
     )
     await expect(saveFilterAsset(ds, 'history', 'regex', 'x')).rejects.toThrow(
       'REGEX_CONTENT_OBJECT_REQUIRED'
+    )
+    await expect(saveFilterAsset(ds, 'history', 'search', 'x')).rejects.toThrow(
+      'SEARCH_CONTENT_OBJECT_REQUIRED'
     )
     expect(filterAssetId('prompt', 'x')).toMatch(/^[0-9a-f]{64}$/)
   })

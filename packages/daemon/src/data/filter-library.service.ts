@@ -4,7 +4,7 @@ import { FilterFavorite } from '../entities/FilterFavorite.js'
 import { FilterHistory } from '../entities/FilterHistory.js'
 import { canonicalJson } from './condition-snapshot.js'
 
-export const FILTER_ASSET_KINDS = ['prompt', 'regex'] as const
+export const FILTER_ASSET_KINDS = ['prompt', 'regex', 'search'] as const
 export type FilterAssetKind = (typeof FILTER_ASSET_KINDS)[number]
 export type FilterLibraryScope = 'history' | 'favorite'
 
@@ -27,13 +27,13 @@ function repoOf(
 }
 
 export function assertFilterKind(kind: unknown): FilterAssetKind {
-  if (kind !== 'prompt' && kind !== 'regex') {
+  if (kind !== 'prompt' && kind !== 'regex' && kind !== 'search') {
     throw new Error('UNKNOWN_FILTER_ASSET_KIND')
   }
   return kind
 }
 
-/** content 对 prompt 是原文，对 regex 是对象；返回写入数据库的字符串。 */
+/** content 对 prompt 是原文，对 regex / search 是对象；返回写入数据库的字符串。 */
 export function serializeFilterContent(kind: FilterAssetKind, content: unknown): string {
   if (kind === 'prompt') {
     if (typeof content !== 'string' || !content.trim()) {
@@ -42,7 +42,9 @@ export function serializeFilterContent(kind: FilterAssetKind, content: unknown):
     return content.trim()
   }
   if (content === null || typeof content !== 'object' || Array.isArray(content)) {
-    throw new Error('REGEX_CONTENT_OBJECT_REQUIRED')
+    throw new Error(
+      kind === 'search' ? 'SEARCH_CONTENT_OBJECT_REQUIRED' : 'REGEX_CONTENT_OBJECT_REQUIRED'
+    )
   }
   return canonicalJson(content)
 }
@@ -55,7 +57,7 @@ function toView(entity: FilterAssetEntity, kind: FilterAssetKind): FilterAssetVi
   return {
     id: entity.id,
     kind,
-    content: kind === 'regex' ? JSON.parse(entity.content) : entity.content,
+    content: kind === 'prompt' ? entity.content : JSON.parse(entity.content),
     createdAt: entity.createdAt,
     updatedAt: entity.updatedAt,
     lastUsedAt: entity.lastUsedAt

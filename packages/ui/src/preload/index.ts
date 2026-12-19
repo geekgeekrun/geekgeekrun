@@ -109,6 +109,15 @@ const api = {
       prompt: string
     }): Promise<{ fields: Record<string, unknown>; errors: string[]; reasoning: string }> =>
       ipcRenderer.invoke('filter-authoring:generate-rules', payload),
+    generateSearchConditions: (payload: {
+      form?: Record<string, unknown>
+    }): Promise<{
+      jobSourceList: Record<string, unknown>[]
+      staticCombineRecommendJobFilterConditions: Record<string, unknown>[]
+      combineRecommendJobFilterType: number
+      errors: string[]
+      reasoning?: string
+    }> => ipcRenderer.invoke('filter-authoring:generate-search-conditions', payload),
     explainFilters: (payload: {
       config?: Record<string, unknown>
       requestId?: string

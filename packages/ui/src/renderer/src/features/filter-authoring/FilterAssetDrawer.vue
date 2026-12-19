@@ -31,8 +31,9 @@ import FilterAssetList from './FilterAssetList.vue'
 /**
  * 历史记录 / 收藏的抽屉。
  *
- * 展示哪一类内容由调用方的「筛选方式」决定（kind）：字符串/正则匹配 → 正则历史/收藏，
- * AI 匹配 → Prompt 历史/收藏。抽屉本身不判断模式，也不碰表单——回填交给 `use` 事件。
+ * 展示哪一类内容由调用方传入的 kind 决定：字符串/正则匹配 → 正则历史/收藏，
+ * AI 匹配 → Prompt 历史/收藏，搜索条件 → 搜索条件历史/收藏。抽屉本身不判断模式，
+ * 也不碰表单——回填交给 `use` 事件。
  */
 const props = defineProps<{
   modelValue: boolean
@@ -47,14 +48,18 @@ const emit = defineEmits<{
 
 const LIST_TITLES: Record<FilterAssetKind, Record<FilterLibraryScope, string>> = {
   regex: { history: '历史字符串/正则', favorite: '收藏的字符串/正则' },
-  prompt: { history: 'Prompt 历史', favorite: '收藏的 Prompt' }
+  prompt: { history: 'Prompt 历史', favorite: '收藏的 Prompt' },
+  search: { history: '搜索条件历史', favorite: '收藏的搜索条件' }
+}
+
+const KIND_TITLES: Record<FilterAssetKind, string> = {
+  regex: '字符串/正则匹配',
+  prompt: 'AI匹配',
+  search: '搜索条件'
 }
 
 const drawerTitle = computed(
-  () =>
-    `${props.scope === 'history' ? '历史记录' : '收藏'} · ${
-      props.kind === 'prompt' ? 'AI匹配' : '字符串/正则匹配'
-    }`
+  () => `${props.scope === 'history' ? '历史记录' : '收藏'} · ${KIND_TITLES[props.kind]}`
 )
 const listTitle = computed(() => LIST_TITLES[props.kind][props.scope])
 

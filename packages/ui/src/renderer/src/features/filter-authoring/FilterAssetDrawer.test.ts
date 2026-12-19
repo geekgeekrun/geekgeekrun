@@ -23,7 +23,7 @@ const promptAsset = {
 const mocked = vi.mocked({ listFilterAssets, useFilterAsset })
 
 type Scope = 'history' | 'favorite'
-type Kind = 'prompt' | 'regex'
+type Kind = 'prompt' | 'regex' | 'search'
 
 function mountDrawer(props: { modelValue: boolean; scope: Scope; kind: Kind }) {
   return mount(FilterAssetDrawer, {
@@ -58,7 +58,9 @@ describe('FilterAssetDrawer', () => {
     ['history', 'regex', '历史记录 · 字符串/正则匹配', '历史字符串/正则'],
     ['favorite', 'regex', '收藏 · 字符串/正则匹配', '收藏的字符串/正则'],
     ['history', 'prompt', '历史记录 · AI匹配', 'Prompt 历史'],
-    ['favorite', 'prompt', '收藏 · AI匹配', '收藏的 Prompt']
+    ['favorite', 'prompt', '收藏 · AI匹配', '收藏的 Prompt'],
+    ['history', 'search', '历史记录 · 搜索条件', '搜索条件历史'],
+    ['favorite', 'search', '收藏 · 搜索条件', '收藏的搜索条件']
   ] as const)('%s × %s：抽屉标题随筛选方式变化', async (scope, kind, title, listTitle) => {
     const wrapper = mountDrawer({ modelValue: true, scope, kind })
     await flushPromises()

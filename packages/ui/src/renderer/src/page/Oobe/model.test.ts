@@ -9,6 +9,7 @@ import {
   buildOobeExplanationConfig,
   buildOobeFilterPayload,
   buildOobePromptForm,
+  buildOobeSearchConditionsSnapshot,
   changeSalaryCalculateWay,
   countConfiguredLlmConfigs,
   createOobeState,
@@ -390,6 +391,58 @@ describe('保存载荷', () => {
     expect(jobSourceList[2].children).toEqual([
       { type: 'search-kw', enabled: true, keyword: '前端' }
     ])
+  })
+
+  it('buildOobeSearchConditionsSnapshot：回答否取默认快照，回答是取表单搜索条件', () => {
+    const state = createOobeState(initial())
+
+    // 未回答 / 回答否：模板默认搜索条件
+    const defaultSnapshot = buildOobeSearchConditionsSnapshot(state)
+    expect(defaultSnapshot.combineRecommendJobFilterType).toBe(
+      CombineRecommendJobFilterType.STATIC_COMBINE
+    )
+    expect(defaultSnapshot.staticCombineRecommendJobFilterConditions).toEqual([])
+    const defaultExpect = defaultSnapshot.jobSourceList.find((it) => it.type === 'expect')
+    expect(defaultExpect?.enabled).toBe(true)
+    expect(defaultSnapshot.jobSourceList.find((it) => it.type === 'search')?.enabled).toBe(false)
+
+    // 回答是：职位来源与固定组合条件来自当前表单
+    setSearchIntent(state, 'yes')
+    const search = state.jobSourceList.find((it) => it.type === 'search')!
+    search.enabled = true
+    search.children = [{ type: 'search-kw', enabled: true, keyword: '前端' }]
+    state.staticCombineRecommendJobFilterConditions = [
+      {
+        city: '杭州',
+        salary: 406,
+        experience: null,
+        degree: null,
+        industry: null,
+        scale: null
+      }
+    ]
+    const finalSnapshot = buildOobeSearchConditionsSnapshot(state)
+    expect(finalSnapshot.combineRecommendJobFilterType).toBe(
+      CombineRecommendJobFilterType.STATIC_COMBINE
+    )
+    expect(finalSnapshot.jobSourceList.find((it) => it.type === 'search')).toEqual({
+      type: 'search',
+      enabled: true,
+      children: [{ type: 'search-kw', enabled: true, keyword: '前端' }]
+    })
+    expect(finalSnapshot.staticCombineRecommendJobFilterConditions).toEqual([
+      {
+        city: '杭州',
+        salary: 406,
+        experience: null,
+        degree: null,
+        industry: null,
+        scale: null
+      }
+    ])
+
+    setSearchIntent(state, 'no')
+    expect(buildOobeSearchConditionsSnapshot(state)).toEqual(defaultSnapshot)
   })
 })
 

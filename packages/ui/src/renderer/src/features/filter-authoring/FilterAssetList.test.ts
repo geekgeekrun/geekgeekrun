@@ -32,7 +32,10 @@ const mocked = vi.mocked({
   deleteFilterAsset
 })
 
-function mountList(scope: 'history' | 'favorite' = 'history', kind: 'prompt' | 'regex' = 'prompt') {
+function mountList(
+  scope: 'history' | 'favorite' = 'history',
+  kind: 'prompt' | 'regex' | 'search' = 'prompt'
+) {
   return mount(FilterAssetList, {
     props: { scope, kind, title: 'Prompt 历史' },
     global: { plugins: [ElementPlus] }
@@ -86,6 +89,36 @@ describe('FilterAssetList', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('取消收藏')
     expect(wrapper.text()).not.toContain('收藏\n')
+  })
+
+  it('搜索条件记录展示来源/组合条件摘要并支持收藏', async () => {
+    const searchAsset = {
+      ...promptAsset,
+      id: 's1',
+      kind: 'search' as const,
+      content: {
+        jobSourceList: [
+          { type: 'expect', enabled: true },
+          {
+            type: 'search',
+            enabled: true,
+            children: [{ type: 'search-kw', enabled: true, keyword: '前端' }]
+          }
+        ],
+        combineRecommendJobFilterType: 2,
+        staticCombineRecommendJobFilterConditions: [{ city: '杭州', salary: 406 }]
+      }
+    }
+    mocked.listFilterAssets.mockResolvedValue([searchAsset])
+    mocked.useFilterAsset.mockResolvedValue(searchAsset)
+    const wrapper = mountList('history', 'search')
+    await flushPromises()
+    expect(wrapper.text()).toContain('职位来源')
+    expect(wrapper.text()).toContain('关键词：前端')
+    expect(wrapper.text()).toContain('杭州 / 薪资：20-50K')
+    await wrapper.findAll('button').find((it) => it.text() === '收藏')!.trigger('click')
+    await flushPromises()
+    expect(mocked.saveFilterAsset).toHaveBeenCalledWith('favorite', 'search', searchAsset.content)
   })
 
   it('正则记录按字段摘要展示并可回填', async () => {

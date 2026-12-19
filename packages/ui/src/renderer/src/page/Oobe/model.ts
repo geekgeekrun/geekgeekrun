@@ -18,6 +18,10 @@ import {
   formatJobSourceFormValueToConfig,
   type JobSourceFormItem
 } from '@renderer/features/JobSourceDragOrderer/job-source-model'
+import {
+  pickSearchConditions,
+  type SearchConditionsSnapshot
+} from '@renderer/features/JobSourceDragOrderer/search-conditions'
 
 export type OobeBrowserInfo = {
   executablePath: string
@@ -150,6 +154,8 @@ export type OobeState = {
   staticCombineRecommendJobFilterConditions: OobeStaticCombineCondition[]
   /** 上次自动生成所用的城市，用于判断条件是否仍未被用户修改。 */
   staticConditionsSourceCities: string[]
+  /** 确认页首次覆盖前抓取的旧搜索条件快照；用于收尾时判断是否变化并写历史。 */
+  previousSearchConditions: SearchConditionsSnapshot | null
 }
 
 export type OobeStep = {
@@ -444,7 +450,8 @@ export function createOobeState(initial: OobeInitialState): OobeState {
     searchView: 'question',
     jobSourceList: formatJobSourceConfigToFormValue([{ type: 'expect', enabled: true }]),
     staticCombineRecommendJobFilterConditions: [],
-    staticConditionsSourceCities: []
+    staticConditionsSourceCities: [],
+    previousSearchConditions: null
   }
 }
 
@@ -896,6 +903,40 @@ export function setLlmIntent(state: OobeState, intent: OobeLlmIntent): void {
 
 export function setSearchIntent(state: OobeState, intent: 'yes' | 'no'): void {
   state.searchIntent = intent
+}
+
+const EMPTY_ANY_COMBINE_FILTER = {
+  cityList: [],
+  salaryList: [],
+  experienceList: [],
+  degreeList: [],
+  scaleList: [],
+  industryList: []
+}
+
+/**
+ * 向导保存后最终生效的搜索条件快照。
+ *
+ * 回答「否」或尚未回答时整体覆盖会回落模板默认值（只投递期望职位、固定组合、无条件）；
+ * 回答「是」时取当前表单的职位来源与固定组合条件，遍历方式固定为固定组合。
+ */
+export function buildOobeSearchConditionsSnapshot(state: OobeState): SearchConditionsSnapshot {
+  if (state.searchIntent !== 'yes') {
+    return pickSearchConditions({
+      __jobSourceList: formatJobSourceConfigToFormValue([{ type: 'expect', enabled: true }]),
+      combineRecommendJobFilterType: CombineRecommendJobFilterType.STATIC_COMBINE,
+      staticCombineRecommendJobFilterConditions: [],
+      anyCombineRecommendJobFilter: { ...EMPTY_ANY_COMBINE_FILTER },
+      isSkipEmptyConditionForCombineRecommendJobFilter: false
+    })
+  }
+  return pickSearchConditions({
+    __jobSourceList: state.jobSourceList,
+    combineRecommendJobFilterType: CombineRecommendJobFilterType.STATIC_COMBINE,
+    staticCombineRecommendJobFilterConditions: state.staticCombineRecommendJobFilterConditions,
+    anyCombineRecommendJobFilter: { ...EMPTY_ANY_COMBINE_FILTER },
+    isSkipEmptyConditionForCombineRecommendJobFilter: false
+  })
 }
 
 function createStaticCondition(city: string): OobeStaticCombineCondition {

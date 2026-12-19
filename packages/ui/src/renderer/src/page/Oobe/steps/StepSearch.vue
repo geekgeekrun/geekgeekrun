@@ -35,6 +35,26 @@
     </template>
 
     <template v-else>
+      <div class="oobe-search__toolbar">
+        <el-tooltip
+          :disabled="canUseLlm"
+          content="需要先选择使用大模型并完成配置"
+          placement="top"
+        >
+          <span>
+            <el-button
+              class="oobe-btn oobe-btn--soft"
+              :disabled="!canUseLlm || generatingSearchConditions"
+              :loading="generatingSearchConditions"
+              data-testid="oobe-generate-search-conditions"
+              @click="generateSearchConditions"
+            >
+              <el-icon v-if="!generatingSearchConditions"><MagicStick /></el-icon>
+              通过筛选条件生成搜索条件
+            </el-button>
+          </span>
+        </el-tooltip>
+      </div>
       <div class="oobe-card oobe-search__form">
         <div class="oobe-search__form-head">
           <span>你想投递BOSS直聘上哪些列表里的职位？</span>
@@ -109,14 +129,19 @@
 import { computed, ref } from 'vue'
 import { useOobeStore } from '../store'
 import { ElIcon, ElMessage } from 'element-plus'
-import { ArrowRight, Loading, QuestionFilled } from '@element-plus/icons-vue'
+import { ArrowRight, Loading, MagicStick, QuestionFilled } from '@element-plus/icons-vue'
 import JobSourceDragOrderer from '@renderer/features/JobSourceDragOrderer/index.vue'
 import StaticCombineBossRecommendFilter from '@renderer/features/StaticCombineBossRecommendFilter/index.vue'
 import introOfJobSourceUrl from '@renderer/page/MainLayout/resources/intro-of-job-source.png'
 import introOfJobFilterAutoChangeUrl from '@renderer/page/MainLayout/resources/intro-of-job-filter-auto-change.png'
 import { formatStaticCombineFilters } from '@geekgeekrun/geek-auto-start-chat-with-boss/combineCalculator.mjs'
+import { formatJobSourceConfigToFormValue } from '@renderer/features/JobSourceDragOrderer/job-source-model'
+import { isSameSearchConditions } from '@renderer/features/JobSourceDragOrderer/search-conditions'
+import { saveSearchHistorySnapshot } from '@renderer/features/filter-authoring/filter-assets'
 import {
   buildOobeFilterPayload,
+  buildOobePromptForm,
+  buildOobeSearchConditionsSnapshot,
   setSearchIntent,
   syncStaticConditionsFromCities,
   toIpcPlain
@@ -126,6 +151,81 @@ const state = store.state!
 const emit = defineEmits<{ advance: [] }>()
 
 const submitting = ref(false)
+const generatingSearchConditions = ref(false)
+const canUseLlm = computed(() => state.llmIntent === 'yes' && state.llmConfigured)
+
+type SearchConditionGenerationResult = {
+  jobSourceList: Record<string, unknown>[]
+  staticCombineRecommendJobFilterConditions: Record<string, unknown>[]
+  combineRecommendJobFilterType: number
+  errors: string[]
+}
+
+function applyGeneratedSearchConditions(result: SearchConditionGenerationResult): void {
+  state.jobSourceList = formatJobSourceConfigToFormValue(
+    result.jobSourceList as Parameters<typeof formatJobSourceConfigToFormValue>[0]
+  )
+  state.staticCombineRecommendJobFilterConditions = (
+    result.staticCombineRecommendJobFilterConditions ?? []
+  ).map((row) => {
+    const source = (row ?? {}) as Record<string, unknown>
+    const toNumberOrNull = (value: unknown) =>
+      typeof value === 'number' && Number.isFinite(value) ? value : null
+    return {
+      city: typeof source.city === 'string' && source.city ? source.city : null,
+      salary: toNumberOrNull(source.salary),
+      experience: toNumberOrNull(source.experience),
+      degree: toNumberOrNull(source.degree),
+      industry: toNumberOrNull(source.industry),
+      scale: toNumberOrNull(source.scale)
+    }
+  })
+  // 生成结果视为用户已编辑，避免返回再进入时被按城市自动生成的条件覆盖。
+  state.staticConditionsSourceCities = []
+}
+
+async function generateSearchConditions(): Promise<void> {
+  if (!canUseLlm.value || generatingSearchConditions.value) return
+  generatingSearchConditions.value = true
+  try {
+    const form = toIpcPlain(buildOobePromptForm(state))
+    const result = await window.api.filterAuthoring.generateSearchConditions({ form })
+    applyGeneratedSearchConditions(result)
+    if (result.errors?.length) {
+      const detail =
+        result.errors.length > 3
+          ? `${result.errors.slice(0, 3).join('；')} 等 ${result.errors.length} 项`
+          : result.errors.join('；')
+      ElMessage.warning({
+        message: `已生成搜索条件，部分内容被忽略：${detail}`,
+        duration: 8000,
+        grouping: true
+      })
+    } else {
+      ElMessage.success({ message: '已生成搜索条件', grouping: true })
+    }
+  } catch (err) {
+    ElMessage.error({
+      message: `生成搜索条件失败：${err instanceof Error ? err.message : String(err)}`,
+      grouping: true,
+      duration: 8000
+    })
+  } finally {
+    generatingSearchConditions.value = false
+  }
+}
+
+/**
+ * 搜索条件收尾：最终生效的搜索条件与覆盖前旧快照不同时，把旧快照写入历史。
+ * 写入失败只记日志（saveSearchHistorySnapshot 内部吞掉），不阻断保存/完成。
+ */
+async function savePreviousSearchHistoryIfChanged(): Promise<void> {
+  const previous = state.previousSearchConditions
+  if (!previous) return
+  const finalSnapshot = buildOobeSearchConditionsSnapshot(state)
+  if (isSameSearchConditions(previous, finalSnapshot)) return
+  await saveSearchHistorySnapshot(previous)
+}
 
 const staticCombineCount = computed(
   () =>
@@ -147,6 +247,7 @@ async function selectNo(): Promise<void> {
   setSearchIntent(state, 'no')
   submitting.value = true
   try {
+    await savePreviousSearchHistoryIfChanged()
     await window.api.oobe.complete()
     emit('advance')
   } catch (err) {
@@ -163,6 +264,7 @@ async function beforeNext(): Promise<boolean> {
   try {
     // 列表视图：把职位来源列表与其余配置一起整体保存，再写完成标志。
     const payload = toIpcPlain(buildOobeFilterPayload(state))
+    await savePreviousSearchHistoryIfChanged()
     await window.api.oobe.saveCompleteConfig(payload)
     await window.api.oobe.complete()
     ElMessage.success({ message: '配置已保存，祝你求职顺利！', grouping: true })

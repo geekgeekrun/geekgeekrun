@@ -23,7 +23,7 @@ function parseKind(value: unknown) {
   try {
     return assertFilterKind(value)
   } catch {
-    throw new BadRequestException('`kind` 必须是 prompt 或 regex')
+    throw new BadRequestException('`kind` 必须是 prompt、regex 或 search')
   }
 }
 

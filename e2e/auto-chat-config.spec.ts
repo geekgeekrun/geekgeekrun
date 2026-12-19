@@ -3144,4 +3144,218 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     )
     expect(titlesAfterConfirm.some((title) => title.includes('Mock BOSS'))).toBe(false)
   })
+
+  test('搜索条件：顶部工具区入口与历史/收藏抽屉', async () => {
+    await launchWithBoss()
+
+    const toolbar = page.locator('.search-conditions-toolbar')
+    await expect(toolbar).toBeVisible()
+    await expect(toolbar).toHaveCSS('justify-content', 'flex-end')
+    await expect(
+      toolbar.getByRole('button', { name: '通过筛选条件生成搜索条件' })
+    ).toBeVisible()
+    await expect(toolbar.locator('.search-conditions-toolbar__divider')).toHaveCount(1)
+    await expect(toolbar.getByRole('button', { name: '历史记录', exact: true })).toBeVisible()
+    await expect(toolbar.getByRole('button', { name: '收藏', exact: true })).toBeVisible()
+
+    await page.getByTestId('open-search-history').click()
+    const drawer = page.getByRole('dialog', { name: '历史记录 · 搜索条件' })
+    await expect(drawer).toBeVisible()
+    await expect(drawer).toContainText('搜索条件历史')
+    await expect(drawer).toContainText('暂无记录')
+    // 抽屉禁止 Esc 与点遮罩关闭
+    await page.keyboard.press('Escape')
+    await expect(drawer).toBeVisible()
+    await drawer.locator('.el-drawer__close-btn').click()
+    await expect(drawer).toBeHidden()
+
+    await page.getByTestId('open-search-favorite').click()
+    const favoriteDrawer = page.getByRole('dialog', { name: '收藏 · 搜索条件' })
+    await expect(favoriteDrawer).toBeVisible()
+    await expect(favoriteDrawer).toContainText('收藏的搜索条件')
+    await favoriteDrawer.locator('.el-drawer__close-btn').click()
+    await expect(favoriteDrawer).toBeHidden()
+  })
+
+  test('搜索条件：未配置大模型时生成入口弹窗引导配置', async () => {
+    await launchWithBoss({ expectCityList: ['杭州'], expectJobNameRegExpStr: '前端' })
+
+    await page.getByTestId('generate-search-conditions').click()
+    const dialog = page.locator('.el-message-box')
+    await expect(dialog).toBeVisible({ timeout: 10_000 })
+    await expect(dialog).toContainText('大模型配置不存在或者包含无效配置')
+    // 禁止点遮罩 / Esc 关闭
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeVisible()
+    await dialog.getByRole('button', { name: '否', exact: true }).click()
+    await expect(dialog).toHaveCount(0)
+
+    // 未发起生成，搜索条件保持原样
+    const searchRow = page
+      .locator('.job-source-drag-orderer .list-group-item')
+      .filter({ hasText: '通过搜索找到的职位' })
+      .first()
+    await expect(searchRow.locator('.el-switch').first()).not.toHaveClass(/is-checked/)
+  })
+
+  test('搜索条件：按筛选条件生成、进入历史/收藏并可回填', async () => {
+    await launchWithBoss(
+      {
+        expectCityList: ['杭州'],
+        expectWorkExpList: ['3-5年'],
+        expectJobNameRegExpStr: '前端',
+        expectSalaryTypeList: [1],
+        expectSalaryLow: 20,
+        expectSalaryHigh: 50,
+        combineRecommendJobFilterType: 1
+      },
+      {
+        'llm.json': [
+          {
+            providerCompleteApiUrl: 'http://127.0.0.1:9/v1/chat/completions',
+            providerApiSecret: 'test-secret',
+            model: 'test-model'
+          }
+        ]
+      }
+    )
+
+    await app.evaluate(({ ipcMain }) => {
+      ;(globalThis as any).__searchGeneratePayload = null
+      ipcMain.removeHandler('filter-authoring:generate-search-conditions')
+      ipcMain.handle('filter-authoring:generate-search-conditions', async (_event, payload) => {
+        ;(globalThis as any).__searchGeneratePayload = payload
+        return {
+          jobSourceList: [
+            { type: 'expect', enabled: true },
+            {
+              type: 'search',
+              enabled: true,
+              children: [{ type: 'search-kw', enabled: true, keyword: '前端' }]
+            },
+            { type: 'recommend', enabled: false }
+          ],
+          staticCombineRecommendJobFilterConditions: [
+            {
+              city: '杭州',
+              salary: 406,
+              experience: 105,
+              degree: null,
+              industry: null,
+              scale: null
+            }
+          ],
+          combineRecommendJobFilterType: 2,
+          errors: [],
+          reasoning: ''
+        }
+      })
+    })
+
+    await page.getByTestId('generate-search-conditions').click()
+    await expect(page.locator('.el-message', { hasText: '已生成搜索条件' })).toBeVisible({
+      timeout: 10_000
+    })
+
+    // 请求携带当前筛选条件（普通对象，而非 Vue Proxy）
+    const payload = await app.evaluate(
+      () => (globalThis as any).__searchGeneratePayload as Record<string, any> | null
+    )
+    expect(payload?.form?.expectCityList).toEqual(['杭州'])
+    expect(payload?.form?.expectJobNameRegExpStr).toBe('前端')
+    expect(payload?.form?.expectWorkExpList).toEqual(['3-5年'])
+
+    // 生成结果回填表单
+    const searchRow = page
+      .locator('.job-source-drag-orderer .list-group-item')
+      .filter({ hasText: '通过搜索找到的职位' })
+      .first()
+    await expect(searchRow.locator('.el-switch').first()).toHaveClass(/is-checked/)
+    const keywordInput = searchRow.locator('input.el-input__inner')
+    await expect(keywordInput).toHaveValue('前端')
+    await expect(page.getByText('使用固定组合条件进行遍历').first()).toBeVisible()
+    await expect(page.getByText('当前组合条件数：1')).toBeVisible()
+
+    // 历史抽屉：展示摘要，可收藏
+    await page.getByTestId('open-search-history').click()
+    let drawer = page.getByRole('dialog', { name: '历史记录 · 搜索条件' })
+    await expect(drawer).toContainText('关键词：前端', { timeout: 10_000 })
+    await expect(drawer).toContainText('杭州 / 薪资：20-50K / 经验：3-5年')
+    await drawer.getByRole('button', { name: '收藏', exact: true }).click()
+    await expect(page.locator('.el-message', { hasText: '已收藏' })).toBeVisible()
+    await drawer.locator('.el-drawer__close-btn').click()
+    await expect(drawer).toBeHidden()
+
+    await page.getByTestId('open-search-favorite').click()
+    const favoriteDrawer = page.getByRole('dialog', { name: '收藏 · 搜索条件' })
+    await expect(favoriteDrawer).toContainText('关键词：前端', { timeout: 10_000 })
+    await favoriteDrawer.locator('.el-drawer__close-btn').click()
+    await expect(favoriteDrawer).toBeHidden()
+
+    // 改动关键词后从历史回填：抽屉关闭且表单恢复
+    await keywordInput.fill('被改掉')
+    await keywordInput.blur()
+    await page.getByTestId('open-search-history').click()
+    drawer = page.getByRole('dialog', { name: '历史记录 · 搜索条件' })
+    await drawer.getByRole('button', { name: '回填' }).first().click()
+    await expect(page.getByRole('dialog', { name: '历史记录 · 搜索条件' })).toBeHidden()
+    await expect(searchRow.locator('.el-switch').first()).toHaveClass(/is-checked/)
+    await expect(searchRow.locator('input.el-input__inner')).toHaveValue('前端')
+
+    // 保存写盘：职位来源、遍历方式与固定组合条件同时落盘
+    await page.getByRole('button', { name: '仅保存配置' }).click()
+    await expect(page.locator('.el-message', { hasText: '配置保存成功' })).toBeVisible({
+      timeout: 10_000
+    })
+    const saved = readSavedBoss()
+    const savedExpect = saved.jobSourceList.find((it: { type: string }) => it.type === 'expect')
+    const savedSearch = saved.jobSourceList.find((it: { type: string }) => it.type === 'search')
+    expect(savedExpect.enabled).toBe(true)
+    expect(savedSearch.enabled).toBe(true)
+    expect(savedSearch.children).toEqual([
+      { type: 'search-kw', enabled: true, keyword: '前端' }
+    ])
+    expect(saved.combineRecommendJobFilterType).toBe(2)
+    expect(saved.staticCombineRecommendJobFilterConditions).toEqual([
+      {
+        city: '杭州',
+        salary: 406,
+        experience: 105,
+        degree: null,
+        industry: null,
+        scale: null
+      }
+    ])
+  })
+
+  test('搜索条件：生成失败时提示错误且表单保持原样', async () => {
+    await launchWithBoss(
+      { expectCityList: ['杭州'] },
+      {
+        'llm.json': [
+          {
+            providerCompleteApiUrl: 'http://127.0.0.1:9/v1/chat/completions',
+            providerApiSecret: 'test-secret',
+            model: 'test-model'
+          }
+        ]
+      }
+    )
+    await app.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler('filter-authoring:generate-search-conditions')
+      ipcMain.handle('filter-authoring:generate-search-conditions', async () => {
+        throw new Error('模型不可用')
+      })
+    })
+
+    await page.getByTestId('generate-search-conditions').click()
+    const failureMessage = page.locator('.el-message', { hasText: '生成搜索条件失败' })
+    await expect(failureMessage).toBeVisible({ timeout: 10_000 })
+    await expect(failureMessage).toContainText('模型不可用')
+    const searchRow = page
+      .locator('.job-source-drag-orderer .list-group-item')
+      .filter({ hasText: '通过搜索找到的职位' })
+      .first()
+    await expect(searchRow.locator('.el-switch').first()).not.toHaveClass(/is-checked/)
+  })
 })

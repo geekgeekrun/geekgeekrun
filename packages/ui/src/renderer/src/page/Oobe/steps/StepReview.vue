@@ -195,6 +195,7 @@ import {
 } from '@element-plus/icons-vue'
 import FilterExplanationDialog from '@renderer/features/filter-authoring/FilterExplanationDialog.vue'
 import { savePreviousFilterHistory } from '@renderer/features/filter-authoring/filter-assets'
+import { pickSearchConditions } from '@renderer/features/JobSourceDragOrderer/search-conditions'
 import {
   buildOobeExplanationConfig,
   buildOobeFilterPayload,
@@ -328,6 +329,11 @@ async function beforeNext(): Promise<boolean> {
     // 覆盖前先把旧配置里真正设置过的筛选条件存进历史；失败只记日志，不阻断保存。
     try {
       const previousConfig = await window.api.oobe.getPreviousBossConfig()
+      // 整体覆盖后 boss.json 的搜索条件会被重置为模板默认值；旧搜索条件必须在
+      // 第一次覆盖前抓取，供搜索条件步骤收尾时判断是否变化并写入历史。
+      if (state.previousSearchConditions === null) {
+        state.previousSearchConditions = pickSearchConditions(previousConfig)
+      }
       await savePreviousFilterHistory(previousConfig)
     } catch (err) {
       console.warn('[oobe] 保存旧筛选条件到历史记录失败', err)
