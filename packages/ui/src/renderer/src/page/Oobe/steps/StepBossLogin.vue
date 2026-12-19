@@ -56,6 +56,7 @@ import { useOobeStore } from '../store'
 import { ref } from 'vue'
 import { ElIcon, ElMessage } from 'element-plus'
 import { CircleCheckFilled, Link } from '@element-plus/icons-vue'
+import { oobeGtag } from '../analytics'
 const store = useOobeStore()
 const state = store.state!
 
@@ -66,15 +67,18 @@ async function openLogin(): Promise<void> {
   if (pending.value) return
   pending.value = true
   message.value = ''
+  oobeGtag('oobe_login_launch_clicked', { relogin: state.cookieValid === true })
   try {
     const result = await window.api.oobe.startLogin()
     state.cookieValid = result.cookieValid === true
+    oobeGtag('oobe_login_result', { ok: result.cookieValid === true })
     if (result.cookieValid) {
       ElMessage.success({ message: '登录成功，凭证已保存', grouping: true })
     } else if (result.message) {
       message.value = '登录未完成，可以再次尝试。'
     }
   } catch (err) {
+    oobeGtag('oobe_login_result', { ok: false })
     message.value = err instanceof Error ? err.message : String(err)
   } finally {
     pending.value = false

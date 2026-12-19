@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import ElementPlus, { ElMessageBox } from 'element-plus'
 import BootstrapSplash from './index.vue'
+import { gtagRenderer } from '@renderer/utils/gtag'
 
 const replace = vi.fn()
 vi.mock('vue-router', () => ({ useRouter: () => ({ replace }) }))
@@ -63,6 +64,21 @@ describe('启动状态页', () => {
     expect(wrapper.find('[data-testid="startup-retry"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="startup-quit"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="startup-force-restart"]').exists()).toBe(false)
+
+    const failedCall = vi
+      .mocked(gtagRenderer)
+      .mock.calls.find(([name]) => name === 'startup_failed')
+    expect(failedCall).toBeTruthy()
+    expect(failedCall![1]).toEqual(
+      expect.objectContaining({
+        scene: 'bootstrap-splash',
+        reason: 'timeout',
+        can_force: false,
+        elapsed_ms: expect.any(Number)
+      })
+    )
+    expect(failedCall![1]).not.toHaveProperty('message')
+    expect(failedCall![1]).not.toHaveProperty('detail')
   })
 
   it('IPC 本身拒绝时也落到失败态，不永远 loading', async () => {
@@ -100,6 +116,14 @@ describe('启动状态页', () => {
 
     expect(retry).toHaveBeenCalledTimes(1)
     expect(replace).toHaveBeenCalledWith('/main-layout')
+    expect(gtagRenderer).toHaveBeenCalledWith(
+      'startup_retry_clicked',
+      expect.objectContaining({ reason: 'spawn-exit' })
+    )
+    expect(gtagRenderer).toHaveBeenCalledWith(
+      'startup_ready',
+      expect.objectContaining({ was_slow: false, elapsed_ms: expect.any(Number) })
+    )
   })
 
   it('强制重启需要二次确认，确认后执行', async () => {
@@ -118,6 +142,10 @@ describe('启动状态页', () => {
 
     expect(confirm).toHaveBeenCalledTimes(1)
     expect(forceRestart).toHaveBeenCalledTimes(1)
+    expect(gtagRenderer).toHaveBeenCalledWith(
+      'startup_force_restart_clicked',
+      expect.objectContaining({ reason: 'unresponsive' })
+    )
   })
 
   it('取消强制重启确认时不执行', async () => {
@@ -150,6 +178,9 @@ describe('启动状态页', () => {
     const wrapper = mountSplash()
     await vi.advanceTimersByTimeAsync(3_100)
     expect(wrapper.text()).toContain('仍在启动')
+    expect(
+      vi.mocked(gtagRenderer).mock.calls.filter(([name]) => name === 'startup_slow_hint_shown')
+    ).toHaveLength(1)
 
     resolveWait!({ ok: true })
     await vi.advanceTimersByTimeAsync(0)

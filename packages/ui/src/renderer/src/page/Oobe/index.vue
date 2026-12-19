@@ -13,7 +13,7 @@
         <div class="oobe__boot-error">{{ loadError }}</div>
         <div class="oobe__boot-actions">
           <el-button class="oobe-btn oobe-btn--primary" @click="loadInitial">重试</el-button>
-          <el-button class="oobe-btn oobe-btn--soft" @click="closeWizard">关闭窗口</el-button>
+          <el-button class="oobe-btn oobe-btn--soft" @click="handleLoadErrorClose">关闭窗口</el-button>
         </div>
       </div>
     </div>
@@ -134,7 +134,7 @@
               :disabled="busy || skipping"
               :loading="skipping"
               data-testid="oobe-skip-onboarding"
-              @click="requestCloseWizard"
+              @click="handleSkipButtonClick"
             >
               暂不配置，直接进入主界面
             </el-button>
@@ -200,6 +200,9 @@ import StepReview from './steps/StepReview.vue'
 import StepSearch from './steps/StepSearch.vue'
 import StepDone from './steps/StepDone.vue'
 import { useOobeStore } from './store'
+import { oobeGtag } from './analytics'
+import type { OobeCloseSource } from '../../../../common/oobe-analytics'
+import { OOBE_BOOT_ERROR_SCREEN, OOBE_BOOT_SCREEN, type OobeScreenSnapshot } from '../../../../common/oobe-analytics'
 
 const store = useOobeStore()
 
@@ -258,6 +261,52 @@ const isFilterScreen = computed(() => filterSubIndex.value >= 0)
 const filterSubTitle = computed(() => getFilterSubTitle(currentScreenKey.value))
 
 const currentComponent = computed(() => componentMap[currentScreenKey.value])
+
+/** 首次初始化成功的时间戳，用于 oobe_wizard_completed 的 duration_ms。 */
+let stateReadyAt = 0
+
+const currentSubView = computed<string | undefined>(() => {
+  if (!state.value) return undefined
+  if (currentScreenKey.value === 'llmConfig') return state.value.llmConfigView
+  if (currentScreenKey.value === 'search') return state.value.searchView
+  return undefined
+})
+
+const screenSnapshot = computed<OobeScreenSnapshot>(() => {
+  if (!state.value) {
+    return loadError.value ? { ...OOBE_BOOT_ERROR_SCREEN } : { ...OOBE_BOOT_SCREEN }
+  }
+  const stepKey = currentScreen.value.stepKey
+  const snapshot: OobeScreenSnapshot = {
+    screen_key: currentScreenKey.value,
+    step_key: stepKey,
+    step_index: getStepIndex(stepKey)
+  }
+  if (currentSubView.value) snapshot.sub_view = currentSubView.value
+  return snapshot
+})
+
+let lastScreenEventKey = ''
+watch(
+  screenSnapshot,
+  (snapshot) => {
+    const key = JSON.stringify(snapshot)
+    if (key === lastScreenEventKey) return
+    lastScreenEventKey = key
+    try {
+      window.api?.oobe?.setCurrentScreen?.({ ...snapshot })
+    } catch (err) {
+      console.log('sync oobe screen failed', err)
+    }
+    if (!state.value) return
+    const screenIndex = findScreenIndex(screens.value, currentScreenKey.value)
+    oobeGtag('oobe_screen_viewed', {
+      ...snapshot,
+      screen_index: screenIndex >= 0 ? screenIndex : 0
+    })
+  },
+  { immediate: true }
+)
 
 const showPrev = computed(
   () => currentScreenKey.value !== 'welcome' && currentScreenKey.value !== 'agreement'
@@ -394,9 +443,11 @@ async function loadInitial(): Promise<void> {
   try {
     const initial = await window.api.oobe.getInitialState()
     store.initialize(initial)
+    stateReadyAt = Date.now()
     currentScreenKey.value = 'welcome'
   } catch (err) {
     loadError.value = err instanceof Error ? err.message : String(err)
+    oobeGtag('oobe_wizard_load_failed', { error_code: 'init_failed' })
   }
 }
 
@@ -420,11 +471,17 @@ function finishWizard(): void {
  * 老用户（协议已同意）由 `pre-enter-setting-ui` 直接放行；新用户仍会
  * 收到一次首启协议窗口。不发送 `oobe:completed`，避免误提示「配置已更新」。
  */
-async function skipOnboarding(): Promise<void> {
+async function skipOnboarding(source: OobeCloseSource): Promise<void> {
   if (busy.value || skipping.value) return
   skipping.value = true
   try {
     await window.api.oobe.complete()
+    oobeGtag('oobe_skipped', {
+      source,
+      screen_key: 'welcome',
+      step_key: 'welcome',
+      step_index: getStepIndex('welcome')
+    })
     closeWizard()
   } catch (err) {
     skipping.value = false
@@ -438,8 +495,9 @@ async function skipOnboarding(): Promise<void> {
 /**
  * 欢迎页关闭向导前统一确认：点「暂不配置」与系统关闭按钮走同一个确认框。
  * 确认后写完成标志并关闭窗口；取消则留在欢迎页。
+ * source 区分入口：窗口右上角关闭按钮由主进程上报 close_clicked，按钮入口在渲染层上报。
  */
-async function requestCloseWizard(): Promise<void> {
+async function requestCloseWizard(source: OobeCloseSource): Promise<void> {
   if (busy.value || skipping.value || closeConfirming.value) return
   closeConfirming.value = true
   try {
@@ -456,10 +514,33 @@ async function requestCloseWizard(): Promise<void> {
     )
   } catch {
     closeConfirming.value = false
+    oobeGtag('oobe_close_confirm_cancelled', {
+      source,
+      screen_key: 'welcome',
+      step_key: 'welcome',
+      step_index: getStepIndex('welcome')
+    })
     return
   }
   closeConfirming.value = false
-  await skipOnboarding()
+  await skipOnboarding(source)
+}
+
+async function handleSkipButtonClick(): Promise<void> {
+  if (busy.value || skipping.value || closeConfirming.value) return
+  oobeGtag('oobe_close_clicked', {
+    source: 'cancel_button',
+    ...screenSnapshot.value
+  })
+  await requestCloseWizard('cancel_button')
+}
+
+function handleLoadErrorClose(): void {
+  oobeGtag('oobe_close_clicked', {
+    source: 'cancel_button',
+    ...screenSnapshot.value
+  })
+  closeWizard()
 }
 
 function closeWizard(): void {
@@ -495,6 +576,7 @@ async function skipLlmConfig(): Promise<void> {
     const index = findScreenIndex(list, currentScreenKey.value)
     if (index >= 0 && index < list.length - 1) {
       currentScreenKey.value = list[index + 1].key
+      oobeGtag('oobe_llm_skipped')
     }
   } catch (err) {
     ElMessage.error({
@@ -509,6 +591,12 @@ async function skipLlmConfig(): Promise<void> {
 async function next(): Promise<void> {
   if (!state.value || !canGoNext.value || busy.value) return
   if (currentScreenKey.value === 'done') {
+    oobeGtag('oobe_wizard_completed', {
+      match_type: state.value.matchType,
+      llm_intent: state.value.llmIntent ?? 'unset',
+      search_intent: state.value.searchIntent ?? 'unset',
+      duration_ms: Math.max(0, Date.now() - stateReadyAt)
+    })
     finishWizard()
     return
   }
@@ -518,6 +606,9 @@ async function next(): Promise<void> {
     if (typeof beforeNext === 'function') {
       const ok = await beforeNext()
       if (!ok) return
+    }
+    if (currentScreenKey.value === 'login' && !state.value.cookieValid) {
+      oobeGtag('oobe_login_skipped')
     }
     const list = getScreens(state.value)
     const index = findScreenIndex(list, currentScreenKey.value)
@@ -557,6 +648,7 @@ function prev(): void {
 
 /** 使用用户配置的浏览器（带 BOSS 登录凭据）打开职位推荐页。 */
 async function openBossSite(): Promise<void> {
+  oobeGtag('oobe_open_boss_site_clicked')
   try {
     await window.electron.ipcRenderer.invoke('open-site-with-boss-cookie', {
       url: 'https://www.zhipin.com/web/geek/jobs'
@@ -604,7 +696,7 @@ watch(
 )
 
 const unsubscribeCloseRequested = window.api.oobe.onCloseRequested(() => {
-  void requestCloseWizard()
+  void requestCloseWizard('window_close')
 })
 onBeforeUnmount(unsubscribeCloseRequested)
 

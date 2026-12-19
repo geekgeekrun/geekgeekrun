@@ -3,6 +3,9 @@ import { flushPromises, mount } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
 import PromptAuthoringPanel from './PromptAuthoringPanel.vue'
 import { FILTER_RULE_PROMPT_DRAFT_KEY } from './filter-assets'
+import { gtagRenderer } from '@renderer/utils/gtag'
+
+vi.mock('@renderer/utils/gtag', () => ({ gtagRenderer: vi.fn() }))
 
 const buildPrompt = vi.fn()
 const generateRules = vi.fn()
@@ -61,11 +64,24 @@ describe('PromptAuthoringPanel', () => {
     await flushPromises()
     expect(buildPrompt).toHaveBeenCalledWith(expect.objectContaining({ form, mode: 'local' }))
     expect(form.jobFilterLlmPrompt).toBe('旧 Prompt')
+    expect(gtagRenderer).toHaveBeenCalledWith(
+      'filter_prompt_generate_finished',
+      expect.objectContaining({
+        scene: 'filter-authoring',
+        source: 'form',
+        mode: 'local',
+        warning: false
+      })
+    )
 
     const apply = wrapper.findAll('button').find((it) => it.text() === '应用到 Prompt')!
     await apply.trigger('click')
     await flushPromises()
     expect(form.jobFilterLlmPrompt).toBe('本地生成的 Prompt')
+    expect(gtagRenderer).toHaveBeenCalledWith(
+      'filter_prompt_preview_applied',
+      expect.objectContaining({ scene: 'filter-authoring', source: 'form' })
+    )
   })
 
   it('不再提供生成方式选择；AI 润色在预览弹窗里，润色的是当前草稿', async () => {
@@ -117,12 +133,25 @@ describe('PromptAuthoringPanel', () => {
     expect(generateRules).toHaveBeenCalledWith({ prompt: '北京前端' })
     expect(wrapper.text()).toContain('查看深度思考')
     expect((wrapper.vm as any).ruleReasoning).toBe('先解析城市，再生成正则。')
+    expect(gtagRenderer).toHaveBeenCalledWith(
+      'filter_rules_generate_finished',
+      expect.objectContaining({
+        scene: 'filter-authoring',
+        field_count: 2,
+        error_count: 0,
+        has_reasoning: true
+      })
+    )
     const apply = wrapper.findAll('button').find((it) => it.text() === '应用到表单')!
     await apply.trigger('click')
     await flushPromises()
     expect(form.expectJobNameRegExpStr).toBe('前端')
     expect(form.expectCityList).toEqual(['北京'])
     expect(form.expectJobDescRegExpStr).toBe('旧描述')
+    expect(gtagRenderer).toHaveBeenCalledWith(
+      'filter_rules_applied',
+      expect.objectContaining({ scene: 'filter-authoring', field_count: expect.any(Number) })
+    )
     // 应用后输入框一起关闭
     expect((wrapper.vm as any).manualRuleVisible).toBe(false)
   })

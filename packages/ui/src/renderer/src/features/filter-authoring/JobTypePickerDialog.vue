@@ -60,6 +60,15 @@ import {
   BOSS_POSITION_TYPES,
   buildJobTypeRegExpFromNames
 } from '@geekgeekrun/geek-auto-start-chat-with-boss/boss-position-types.mjs'
+import { gtagRenderer as baseGtagRenderer } from '@renderer/utils/gtag'
+import {
+  ANALYTICS_SCENES,
+  FILTER_AUTHORING_ANALYTICS_EVENTS
+} from '../../../../common/analyticsEvents'
+
+function report(name: string, params: Record<string, unknown> = {}): void {
+  baseGtagRenderer(name, { scene: ANALYTICS_SCENES.filterAuthoring, ...params })
+}
 
 interface BossPositionTypeNode {
   code: number
@@ -96,12 +105,25 @@ function withPickerKeys(nodes: BossPositionTypeNode[]): PickerNode[] {
   })
 }
 
-withDefaults(defineProps<{ modelValue: boolean }>(), { modelValue: false })
+const props = withDefaults(
+  defineProps<{ modelValue: boolean; surface?: 'config' | 'oobe' }>(),
+  { modelValue: false, surface: 'config' }
+)
 const emit = defineEmits<{
   (event: 'update:modelValue', value: boolean): void
   /** 第二个参数是所选名称（含展开的子类型），供 OOBE 展示；既有调用方忽略即可。 */
   (event: 'apply', pattern: string, names: string[]): void
 }>()
+
+watch(
+  () => props.modelValue,
+  (visible) => {
+    if (visible) {
+      report(FILTER_AUTHORING_ANALYTICS_EVENTS.jobTypePickerOpened, { surface: props.surface })
+    }
+  },
+  { immediate: true }
+)
 
 // el-tree 会给每个节点数据挂 `$treeNodeId` 等内部字段；枚举数据是冻结的，
 // 必须传一份可写的副本，否则渲染时抛 “object is not extensible”。
@@ -187,10 +209,15 @@ function refreshSelected() {
 function clearSelection() {
   treeRef.value?.setCheckedKeys([])
   selectedNames.value = []
+  report(FILTER_AUTHORING_ANALYTICS_EVENTS.jobTypePickerCleared, { surface: props.surface })
 }
 
 function apply() {
   if (!previewPattern.value) return
+  report(FILTER_AUTHORING_ANALYTICS_EVENTS.jobTypePickerApplied, {
+    surface: props.surface,
+    selected_count: selectedNames.value.length
+  })
   emit('apply', previewPattern.value, [...selectedNames.value])
   emit('update:modelValue', false)
 }

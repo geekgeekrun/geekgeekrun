@@ -2,6 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
 import FilterExplanationDialog from './FilterExplanationDialog.vue'
+import { gtagRenderer } from '@renderer/utils/gtag'
+
+vi.mock('@renderer/utils/gtag', () => ({ gtagRenderer: vi.fn() }))
 
 const explainFilters = vi.fn()
 const invoke = vi.fn()
@@ -110,6 +113,19 @@ describe('FilterExplanationDialog', () => {
     expect(reasoning.find('.filter-explanation__reasoning-body').text()).toBe(
       '先看城市，再看薪资是否重叠。'
     )
+    expect(gtagRenderer).toHaveBeenCalledWith(
+      'filter_explanation_requested',
+      expect.objectContaining({ scene: 'filter-authoring', surface: 'config' })
+    )
+    expect(gtagRenderer).toHaveBeenCalledWith(
+      'filter_explanation_success',
+      expect.objectContaining({
+        scene: 'filter-authoring',
+        surface: 'config',
+        duration_ms: expect.any(Number),
+        has_reasoning: true
+      })
+    )
   })
 
   it('scopeSelectionHidden 时把界面约束一并传给主进程', async () => {
@@ -121,6 +137,24 @@ describe('FilterExplanationDialog', () => {
         config: expect.objectContaining({ expectCityList: ['北京'] })
       })
     )
+  })
+
+  it('OOBE 复核入口使用 surface=oobe_review，失败只上报归类错误码', async () => {
+    explainFilters.mockRejectedValueOnce(new Error('EMPTY_EXPLANATION_REASONING_ONLY'))
+    mountDialog({}, { surface: 'oobe_review' })
+    await flushPromises()
+    expect(gtagRenderer).toHaveBeenCalledWith(
+      'filter_explanation_requested',
+      expect.objectContaining({ surface: 'oobe_review' })
+    )
+    const errorCall = vi
+      .mocked(gtagRenderer)
+      .mock.calls.find(([name]) => name === 'filter_explanation_error')
+    expect(errorCall).toBeTruthy()
+    expect(errorCall![1]).toEqual(
+      expect.objectContaining({ surface: 'oobe_review', error_code: 'reasoning_only' })
+    )
+    expect(errorCall![1]).not.toHaveProperty('message')
   })
 
   it('没有深度思考内容或只有空白时不显示引用块', async () => {

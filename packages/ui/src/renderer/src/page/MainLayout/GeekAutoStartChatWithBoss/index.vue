@@ -34,7 +34,10 @@
                   >收藏</el-button
                 >
               </div>
-            <el-tabs v-model="formContent.jobFilterMatchType">
+            <el-tabs
+              v-model="formContent.jobFilterMatchType"
+              @tab-click="handleJobFilterMatchTypeTabClick"
+            >
               <el-tab-pane name="regex">
                 <template #label>
                   <span class="job-filter-mode-label">
@@ -337,7 +340,10 @@
                       :data-salary-type="group.type"
                       class="flex flex-col gap-6px"
                     >
-                      <el-checkbox :value="group.type">
+                      <el-checkbox
+                        :value="group.type"
+                        @change="(checked) => handleSalaryTypeToggle(group.type, checked)"
+                      >
                         {{ group.label }}
                       </el-checkbox>
                       <template v-if="group.type === SalaryType.MONTH_K">
@@ -904,7 +910,9 @@
                 </el-form-item>
                 <el-form-item class="resume-match-form-item mt10px">
                   <div>
-                    <el-checkbox v-model="formContent.jobFilterUseResume"
+                    <el-checkbox
+                      v-model="formContent.jobFilterUseResume"
+                      @change="handleJobFilterUseResumeChange"
                       >使用简历进行匹配</el-checkbox
                     >
                     <div class="mt2px ml22px">
@@ -1222,7 +1230,11 @@
         </div>
       </div>
     </div>
-    <JobTypePickerDialog v-model="jobTypePickerVisible" @apply="applyJobTypeRegExp" />
+    <JobTypePickerDialog
+      v-model="jobTypePickerVisible"
+      surface="config"
+      @apply="applyJobTypeRegExp"
+    />
     <div
       class="running-overlay__wrap"
       :style="{
@@ -1895,6 +1907,8 @@ async function openResumeMaintenance() {
 }
 const previewOpened = ref(false)
 let previewUpdateTimer: ReturnType<typeof setTimeout> | null = null
+/** 模拟运行启动时记录的匹配方式，用于结束事件与 UI 匹配方式变更解耦。 */
+const simulateRunMatchType = ref<'regex' | 'ai' | null>(null)
 
 function handleWorkerExited(
   _event,
@@ -1904,6 +1918,11 @@ function handleWorkerExited(
   // 「真实开聊」与「模拟运行」共用同一个 workerId，只有主进程知道这次是哪种。
   // 真实开聊结束（包括用户主动结束）不应提示「模拟运行结束」。
   if (!payload?.isSimulation || payload.restarting) return
+  const finishedMatchType =
+    simulateRunMatchType.value ??
+    (formContent.value.jobFilterMatchType === 'ai' ? 'ai' : 'regex')
+  simulateRunMatchType.value = null
+  gtagRenderer('simulate_run_finished', { match_type: finishedMatchType })
   if (formContent.value.jobFilterMatchType === 'ai') {
     ElMessage.info({
       message: previewOpened.value
@@ -1950,6 +1969,7 @@ const resumeGateCounting = ref(false)
 const resumeGateMessage = ref('')
 let resumeGateResolve: ((action: ResumeGateAction) => void) | null = null
 let resumeGateTimer: ReturnType<typeof setInterval> | null = null
+let resumeGateReason: 'no_enabled_resume' | 'invalid_resume' = 'no_enabled_resume'
 
 const resumeGateContinueText = computed(() => {
   const base = '继续运行，但不使用简历进行匹配'
@@ -1974,21 +1994,30 @@ function onResumeGateDocumentClick(event: MouseEvent) {
   clearResumeGateTimer()
 }
 
-function closeResumeGate(action: ResumeGateAction) {
+function closeResumeGate(action: ResumeGateAction, auto = false) {
   if (!resumeGateVisible.value && !resumeGateResolve) return
   clearResumeGateTimer()
   document.removeEventListener('click', onResumeGateDocumentClick, true)
   resumeGateVisible.value = false
+  gtagRenderer('resume_gate_action', {
+    action: auto ? 'auto_continue' : action,
+    reason: resumeGateReason
+  })
   const resolve = resumeGateResolve
   resumeGateResolve = null
   resolve?.(action)
 }
 
-function openResumeGateDialog(secondLine: string): Promise<ResumeGateAction> {
+function openResumeGateDialog(
+  secondLine: string,
+  reason: 'no_enabled_resume' | 'invalid_resume'
+): Promise<ResumeGateAction> {
+  resumeGateReason = reason
   resumeGateMessage.value = secondLine
   resumeGateCountdown.value = RESUME_GATE_COUNTDOWN_SECONDS
   resumeGateCounting.value = true
   resumeGateVisible.value = true
+  gtagRenderer('resume_gate_dialog_shown', { reason })
   document.removeEventListener('click', onResumeGateDocumentClick, true)
   document.addEventListener('click', onResumeGateDocumentClick, true)
   if (resumeGateTimer) clearInterval(resumeGateTimer)
@@ -1997,7 +2026,7 @@ function openResumeGateDialog(secondLine: string): Promise<ResumeGateAction> {
     resumeGateCountdown.value = Math.max(0, resumeGateCountdown.value - 1)
     if (resumeGateCountdown.value === 0) {
       // 10s 无操作：自动选择「继续运行，但不使用简历进行匹配」
-      closeResumeGate('continue')
+      closeResumeGate('continue', true)
     }
   }, 1000)
   return new Promise((resolve) => {
@@ -2022,7 +2051,14 @@ onBeforeUnmount(() => {
 })
 // #endregion
 
-async function validateJobFilterMatchType(): Promise<boolean> {
+type JobFilterValidationResult =
+  | { ok: true }
+  | {
+      ok: false
+      reason: 'prompt_missing' | 'resume_gate_cancelled' | 'resume_gate_edit'
+    }
+
+async function validateJobFilterMatchType(): Promise<JobFilterValidationResult> {
   if (
     formContent.value.jobFilterMatchType === 'ai' &&
     !formContent.value.jobFilterLlmPrompt?.trim()
@@ -2031,16 +2067,18 @@ async function validateJobFilterMatchType(): Promise<boolean> {
       message: 'AI 匹配模式需要填写 Prompt',
       grouping: true
     })
-    return false
+    return { ok: false, reason: 'prompt_missing' }
   }
   if (formContent.value.jobFilterMatchType === 'ai' && formContent.value.jobFilterUseResume) {
     // 运行前重新读一次启用摘要，避免页面展示过期
     await fetchResumeSummary()
     if (!resumeSummary.value.hasValid) {
+      const reason = resumeSummary.value.count ? 'invalid_resume' : 'no_enabled_resume'
       const action = await openResumeGateDialog(
         resumeSummary.value.count
           ? '但目前简历内容无效；您需要编辑一下您的简历'
-          : '但目前没有启用任何简历；您需要在简历维护中启用至少一份简历'
+          : '但目前没有启用任何简历；您需要在简历维护中启用至少一份简历',
+        reason
       )
       if (action === 'continue') {
         // 保留勾选：worker 发现没有有效简历时会自动按「不带简历」匹配。
@@ -2049,11 +2087,14 @@ async function validateJobFilterMatchType(): Promise<boolean> {
         formContent.value.jobFilterUseResume = true
       } else {
         if (action === 'edit') await openResumeMaintenance()
-        return false
+        return {
+          ok: false,
+          reason: action === 'edit' ? 'resume_gate_edit' : 'resume_gate_cancelled'
+        }
       }
     }
   }
-  return true
+  return { ok: true }
 }
 
 function buildMockConfigPayload(): string {
@@ -2067,8 +2108,22 @@ function buildMockConfigPayload(): string {
   return JSON.stringify(cloned)
 }
 
-async function ensureFormValidForRun(): Promise<boolean> {
-  if (!(await validateJobFilterMatchType())) return false
+type EnsureFormResult =
+  | { ok: true }
+  | {
+      ok: false
+      reason: 'form_invalid' | 'resume_gate_cancelled' | 'resume_gate_edit'
+    }
+
+async function ensureFormValidForRun(): Promise<EnsureFormResult> {
+  const matchTypeResult = await validateJobFilterMatchType()
+  if (!matchTypeResult.ok) {
+    return {
+      ok: false,
+      reason:
+        matchTypeResult.reason === 'prompt_missing' ? 'form_invalid' : matchTypeResult.reason
+    }
+  }
   try {
     await formRef.value!.validate()
   } catch (err) {
@@ -2077,16 +2132,22 @@ async function ensureFormValidForRun(): Promise<boolean> {
       grouping: true
     })
     console.log(err)
-    return false
+    return { ok: false, reason: 'form_invalid' }
   }
-  return true
+  return { ok: true }
 }
 
 const handleTestFilters = async () => {
+  const matchType = formContent.value.jobFilterMatchType === 'ai' ? 'ai' : 'regex'
+  gtagRenderer('mock_preview_open_clicked', { match_type: matchType })
   try {
     await electron.ipcRenderer.invoke('mock-preview:open', buildMockConfigPayload())
     previewOpened.value = true
   } catch (err) {
+    gtagRenderer('mock_preview_open_failed', {
+      match_type: matchType,
+      error_code: 'open_failed'
+    })
     ElMessage.error({
       message: `打开 mock 筛选测试失败：${err instanceof Error ? err.message : err}`,
       duration: 8000,
@@ -2102,7 +2163,10 @@ function isSimulationWorkerRunning(): boolean {
 }
 
 const handleSimulateRun = async () => {
+  const matchType = formContent.value.jobFilterMatchType === 'ai' ? 'ai' : 'regex'
+  gtagRenderer('simulate_run_clicked', { match_type: matchType })
   if (isSimulationWorkerRunning()) {
+    gtagRenderer('simulate_run_blocked', { reason: 'already_running' })
     ElMessage.warning({
       message: alreadyRunningMessage('求职'),
       duration: 8000,
@@ -2110,7 +2174,11 @@ const handleSimulateRun = async () => {
     })
     return
   }
-  if (!(await ensureFormValidForRun())) return
+  const guard = await ensureFormValidForRun()
+  if (!guard.ok) {
+    gtagRenderer('simulate_run_blocked', { reason: guard.reason })
+    return
+  }
   const isAiMode = formContent.value.jobFilterMatchType === 'ai'
   if (isAiMode) {
     // 与「已读不回提醒器」一致：配置无效时引导打开模型配置，但本次不自动继续
@@ -2118,9 +2186,15 @@ const handleSimulateRun = async () => {
       invoke: (channel, ...args) => electron.ipcRenderer.invoke(channel, ...args),
       showError: (message) => ElMessage.error({ message, grouping: true })
     })
-    if (!llmReady) return
+    if (!llmReady) {
+      gtagRenderer('simulate_run_blocked', { reason: 'llm_config_invalid' })
+      return
+    }
     const quotaConfirmed = await confirmLlmQuota()
-    if (!quotaConfirmed) return
+    if (!quotaConfirmed) {
+      gtagRenderer('simulate_run_blocked', { reason: 'llm_quota_cancelled' })
+      return
+    }
   }
   try {
     // 模拟运行只启动 worker 的浏览器；不自动打开 Electron 预览。
@@ -2132,14 +2206,22 @@ const handleSimulateRun = async () => {
     )
     runRecordId.value = rrId ?? 0
     if (isAlreadyRunning) {
+      gtagRenderer('simulate_run_blocked', { reason: 'already_running' })
       ElMessage.warning({
         message: alreadyRunningMessage('求职'),
         duration: 8000,
         grouping: true
       })
+    } else {
+      simulateRunMatchType.value = matchType
+      gtagRenderer('simulate_run_started', { match_type: matchType })
     }
   } catch (err) {
     runningOverlayRef.value?.hide()
+    gtagRenderer('simulate_run_start_failed', {
+      match_type: matchType,
+      error_code: 'launch_failed'
+    })
     ElMessage.error({
       message: `模拟运行启动失败：${err instanceof Error ? err.message : err}`,
       duration: 8000
@@ -2290,7 +2372,7 @@ const handleSubmit = async () => {
   // remove the obsolete filter - expectJobRegExpStr
   formContent.value.expectJobRegExpStr = undefined
   formContent.value.jobFilterLlmPrompt = (formContent.value.jobFilterLlmPrompt ?? '').trim()
-  if (!(await validateJobFilterMatchType())) return
+  if (!(await validateJobFilterMatchType()).ok) return
   try {
     await formRef.value!.validate()
   } catch (err) {
@@ -2369,7 +2451,7 @@ const handleSave = async () => {
   })
   formContent.value.expectCompanies = normalizeCommaSplittedStr(formContent.value.expectCompanies)
   formContent.value.jobFilterLlmPrompt = (formContent.value.jobFilterLlmPrompt ?? '').trim()
-  if (!(await validateJobFilterMatchType())) return
+  if (!(await validateJobFilterMatchType()).ok) return
   try {
     await formRef.value!.validate()
   } catch (err) {
@@ -2510,6 +2592,33 @@ const combineRecommendJobFilterTypeOptions = [
 /** 「每次分析职位数」输入无效（0、负数、清空）时回落到默认 15。 */
 function handleJobFilterListBatchSizeChange(value: number | undefined) {
   formContent.value.jobFilterListBatchSize = normalizeJobFilterListBatchSize(value)
+  gtagRenderer('job_filter_list_batch_size_changed', {
+    value: formContent.value.jobFilterListBatchSize
+  })
+}
+
+function handleSalaryTypeToggle(type: number, checked: unknown): void {
+  const enabled =
+    typeof checked === 'boolean'
+      ? checked
+      : formContent.value.expectSalaryTypeList.includes(type)
+  gtagRenderer('expect_salary_type_toggled', { type, checked: enabled })
+}
+
+function handleJobFilterMatchTypeTabClick(pane: {
+  paneName?: string | number
+  props?: { name?: string | number }
+}): void {
+  const name = pane?.paneName ?? pane?.props?.name
+  gtagRenderer('job_filter_match_type_changed', {
+    value: name === 'ai' ? 'ai' : 'regex'
+  })
+}
+
+function handleJobFilterUseResumeChange(checked: unknown): void {
+  const enabled =
+    typeof checked === 'boolean' ? checked : formContent.value.jobFilterUseResume === true
+  gtagRenderer('job_filter_use_resume_toggled', { enabled })
 }
 
 const needToCheckRuntimeDependenciesHandler = () => {

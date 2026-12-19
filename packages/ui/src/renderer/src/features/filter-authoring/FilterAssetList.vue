@@ -55,6 +55,15 @@ import {
   useFilterAsset
 } from './filter-assets'
 import { describeSearchConditionsSnapshot } from '../JobSourceDragOrderer/search-conditions'
+import { gtagRenderer as baseGtagRenderer } from '@renderer/utils/gtag'
+import {
+  ANALYTICS_SCENES,
+  FILTER_AUTHORING_ANALYTICS_EVENTS
+} from '../../../../common/analyticsEvents'
+
+function report(name: string, params: Record<string, unknown> = {}): void {
+  baseGtagRenderer(name, { scene: ANALYTICS_SCENES.filterAuthoring, ...params })
+}
 
 const props = defineProps<{
   scope: FilterLibraryScope
@@ -123,6 +132,10 @@ async function handleUse(asset: FilterAsset) {
   try {
     const updated = await useFilterAsset(props.scope, asset.id)
     emit('use', updated)
+    report(FILTER_AUTHORING_ANALYTICS_EVENTS.assetUsed, {
+      scope: props.scope,
+      kind: props.kind
+    })
   } catch (err) {
     ElMessage.error(err instanceof Error ? err.message : '回填失败')
   }
@@ -131,6 +144,7 @@ async function handleUse(asset: FilterAsset) {
 async function handleFavorite(asset: FilterAsset) {
   try {
     await saveFilterAsset('favorite', props.kind, asset.content)
+    report(FILTER_AUTHORING_ANALYTICS_EVENTS.assetFavorited, { kind: props.kind })
     ElMessage.success('已收藏')
   } catch (err) {
     ElMessage.error(err instanceof Error ? err.message : '收藏失败')
@@ -154,6 +168,10 @@ async function handleDelete(asset: FilterAsset) {
   try {
     await deleteFilterAsset(props.scope, asset.id)
     await reload()
+    report(FILTER_AUTHORING_ANALYTICS_EVENTS.assetDeleted, {
+      scope: props.scope,
+      kind: props.kind
+    })
     ElMessage.success('已删除')
   } catch (err) {
     ElMessage.error(err instanceof Error ? err.message : '删除失败')

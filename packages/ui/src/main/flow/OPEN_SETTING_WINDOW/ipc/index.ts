@@ -466,7 +466,8 @@ export default function initIpc() {
     if (shouldShowOobe()) {
       const result = await openOobeWindow({
         parent: mainWindow ?? undefined,
-        modal: Boolean(mainWindow)
+        modal: Boolean(mainWindow),
+        source: 'startup'
       })
       if (result.completed) return
       const oobeSkipped = isOobeComplete()

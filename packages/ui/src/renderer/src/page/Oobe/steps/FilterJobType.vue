@@ -52,7 +52,7 @@
       这两项会恢复为默认（不限），如需保留请先在主面板记录。
     </div>
 
-    <JobTypePickerDialog v-model="pickerVisible" @apply="handleApply" />
+    <JobTypePickerDialog v-model="pickerVisible" surface="oobe" @apply="handleApply" />
   </div>
 </template>
 

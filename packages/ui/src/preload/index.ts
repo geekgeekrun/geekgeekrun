@@ -217,6 +217,15 @@ const api = {
     setCloseGuard: (active: boolean): void => {
       ipcRenderer.send('oobe:set-close-guard', active)
     },
+    /** 同步当前屏幕/子视图快照，供主进程在点窗口关闭按钮时记录所在步骤。 */
+    setCurrentScreen: (snapshot: {
+      screen_key: string
+      step_key?: string
+      step_index?: number
+      sub_view?: string
+    }): void => {
+      ipcRenderer.send('oobe:set-current-screen', snapshot)
+    },
     /** 用户点系统关闭按钮、且当前处于欢迎页时触发。 */
     onCloseRequested: (listener: () => void): (() => void) => {
       const handler = () => listener()

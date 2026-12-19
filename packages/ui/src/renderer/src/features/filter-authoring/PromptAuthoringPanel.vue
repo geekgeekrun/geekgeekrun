@@ -181,6 +181,13 @@ import {
   writeFilterRulePromptDraft
 } from './filter-assets'
 import { pickNotSuitConfig } from '@geekgeekrun/geek-auto-start-chat-with-boss/not-suit-strategy-options.mjs'
+import { gtagRenderer as baseGtagRenderer } from '@renderer/utils/gtag'
+import { ANALYTICS_SCENES, FILTER_AUTHORING_ANALYTICS_EVENTS } from '../../../../common/analyticsEvents'
+import { classifyRulesGenerateError } from './explanation-error'
+
+function report(name: string, params: Record<string, unknown> = {}): void {
+  baseGtagRenderer(name, { scene: ANALYTICS_SCENES.filterAuthoring, ...params })
+}
 
 const props = withDefaults(
   defineProps<{ form: Record<string, any>; section?: 'all' | 'prompt' | 'rule' }>(),
@@ -193,6 +200,7 @@ const previewVisible = ref(false)
 const previewPrompt = ref('')
 const previewWarning = ref<string | null>(null)
 const previewNotSuitConfig = ref<Record<string, number> | null>(null)
+const previewSource = ref<'form' | 'wizard'>('form')
 
 async function requestPromptDraft(payload: { form?: unknown; wizard?: unknown }) {
   return window.api.filterAuthoring.buildPrompt({
@@ -203,16 +211,28 @@ async function requestPromptDraft(payload: { form?: unknown; wizard?: unknown })
 
 async function buildPrompt(
   payload: { form?: unknown; wizard?: unknown },
-  notSuitConfig: Record<string, number> | null = null
+  notSuitConfig: Record<string, number> | null = null,
+  source: 'form' | 'wizard' = 'form'
 ) {
   generating.value = true
   try {
     const result = await requestPromptDraft(payload)
+    previewSource.value = source
     previewPrompt.value = result.prompt
     previewWarning.value = result.warning
     previewNotSuitConfig.value = notSuitConfig
     previewVisible.value = true
+    report(FILTER_AUTHORING_ANALYTICS_EVENTS.promptGenerateFinished, {
+      source,
+      mode: 'local',
+      warning: Boolean(result.warning)
+    })
   } catch (err) {
+    report(FILTER_AUTHORING_ANALYTICS_EVENTS.promptGenerateFailed, {
+      source,
+      mode: 'local',
+      error_code: 'unknown'
+    })
     ElMessage.error(err instanceof Error ? err.message : '生成 Prompt 失败')
   } finally {
     generating.value = false
@@ -220,7 +240,7 @@ async function buildPrompt(
 }
 
 function handleBuildFromForm() {
-  return buildPrompt({ form: toIpcPlain(props.form) })
+  return buildPrompt({ form: toIpcPlain(props.form) }, null, 'form')
 }
 
 async function handlePolish() {
@@ -235,7 +255,9 @@ async function handlePolish() {
     })
     previewPrompt.value = result.prompt
     previewWarning.value = result.warning
+    report(FILTER_AUTHORING_ANALYTICS_EVENTS.promptPolishFinished, { ok: true })
   } catch (err) {
+    report(FILTER_AUTHORING_ANALYTICS_EVENTS.promptPolishFinished, { ok: false })
     ElMessage.error(err instanceof Error ? err.message : 'AI 润色失败')
   } finally {
     polishing.value = false
@@ -251,6 +273,9 @@ async function applyPreview() {
   // 与配置页保存同一契约：历史写完再提示。历史抽屉只在挂载时拉一次，
   // fire-and-forget 会让「回填后立刻开历史」看到「暂无记录」。
   await savePromptHistory(props.form.jobFilterLlmPrompt)
+  report(FILTER_AUTHORING_ANALYTICS_EVENTS.promptPreviewApplied, {
+    source: previewSource.value
+  })
   ElMessage.success('已回填 Prompt')
 }
 
@@ -259,6 +284,7 @@ const wizardPurpose = ref<'prompt' | 'rule'>('prompt')
 
 async function openWizard(purpose: 'prompt' | 'rule' = 'prompt') {
   wizardPurpose.value = purpose
+  report(FILTER_AUTHORING_ANALYTICS_EVENTS.promptWizardOpened, { purpose })
   try {
     const conditions = await window.api.filterAuthoring.openWizard({
       showCompanyDescription: purpose !== 'rule',
@@ -277,7 +303,7 @@ function handleWizardFinish(conditions: WizardConditions) {
     void fillManualPromptFromWizard(conditions)
     return
   }
-  void buildPrompt({ wizard: conditions }, conditions.notSuit ?? null)
+  void buildPrompt({ wizard: conditions }, conditions.notSuit ?? null, 'wizard')
 }
 
 async function fillManualPromptFromWizard(conditions: WizardConditions) {
@@ -330,6 +356,11 @@ async function requestRules(prompt: string, notSuitConfig: Record<string, number
   ruleErrors.value = result.errors
   ruleReasoning.value = result.reasoning ?? ''
   ruleVisible.value = true
+  report(FILTER_AUTHORING_ANALYTICS_EVENTS.rulesGenerateFinished, {
+    field_count: Object.keys(result.fields ?? {}).length,
+    error_count: Array.isArray(result.errors) ? result.errors.length : 0,
+    has_reasoning: Boolean((result.reasoning ?? '').trim())
+  })
 }
 
 async function generateRulesForPrompt(
@@ -346,9 +377,15 @@ async function generateRulesForPrompt(
         await window.electron.ipcRenderer.invoke('llm-config')
         await requestRules(prompt, notSuitConfig)
       } catch {
+        report(FILTER_AUTHORING_ANALYTICS_EVENTS.rulesGenerateFailed, {
+          error_code: 'llm_config_missing'
+        })
         ElMessage.warning('未配置大语言模型，已取消生成')
       }
     } else {
+      report(FILTER_AUTHORING_ANALYTICS_EVENTS.rulesGenerateFailed, {
+        error_code: classifyRulesGenerateError(err)
+      })
       ElMessage.error(message)
     }
   } finally {
@@ -391,6 +428,7 @@ async function applyRules() {
   manualRuleVisible.value = false
   // 同上：先落库再提示，避免紧接着打开正则历史看到空列表
   await saveRegexHistory(props.form)
+  report(FILTER_AUTHORING_ANALYTICS_EVENTS.rulesApplied, { field_count: applied.length })
   ElMessage.success(`已应用 ${applied.length} 个字段`)
 }
 

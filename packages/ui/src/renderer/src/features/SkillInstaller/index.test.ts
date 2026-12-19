@@ -8,6 +8,9 @@ import type {
   SkillToolStatus
 } from '../../../../common/skillInstaller'
 import SkillInstallerDialog from './index.vue'
+import { gtagRenderer } from '@renderer/utils/gtag'
+
+vi.mock('@renderer/utils/gtag', () => ({ gtagRenderer: vi.fn() }))
 
 const invoke = vi.fn()
 const send = vi.fn()
@@ -145,6 +148,19 @@ describe('SkillInstallerDialog', () => {
     expect(text).toContain('未安装')
     expect(text).toContain('未识别')
 
+    expect(gtagRenderer).toHaveBeenCalledWith(
+      'skill_installer_scan_finished',
+      expect.objectContaining({
+        scene: 'skill-installer',
+        tool_count: 4,
+        installed_count: 1,
+        outdated_count: 1,
+        not_installed_count: 1,
+        unknown_count: 1,
+        app_outdated_count: 0
+      })
+    )
+
     expect(rowButtons(wrapper, 0).map((b) => b.text())).toEqual([
       '打开Skill目录',
       '升级',
@@ -248,6 +264,24 @@ describe('SkillInstallerDialog', () => {
       forceToolIds: ['qoder-cn'],
       allowDowngradeIds: []
     })
+
+    expect(gtagRenderer).toHaveBeenCalledWith(
+      'skill_installer_action_clicked',
+      expect.objectContaining({
+        scene: 'skill-installer',
+        action: 'install',
+        tool_id: 'trae-cn',
+        status: 'outdated'
+      })
+    )
+    expect(gtagRenderer).toHaveBeenCalledWith(
+      'skill_installer_action_finished',
+      expect.objectContaining({ action: 'install', tool_id: 'trae-cn', ok: true })
+    )
+    expect(gtagRenderer).toHaveBeenCalledWith(
+      'skill_installer_action_clicked',
+      expect.objectContaining({ action: 'reinstall', tool_id: 'qoder-cn' })
+    )
   })
 
   it('未识别工具安装前需要确认', async () => {

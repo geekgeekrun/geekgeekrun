@@ -130,6 +130,12 @@ declare global {
         finishWizard: () => void
         closeWizard: () => void
         setCloseGuard: (active: boolean) => void
+        setCurrentScreen: (snapshot: {
+          screen_key: string
+          step_key?: string
+          step_index?: number
+          sub_view?: string
+        }) => void
         onCloseRequested: (listener: () => void) => () => void
       }
       /** 向导窗口页：取参数、回传结果 */

@@ -7,6 +7,43 @@ import type {
   SkillScanResult,
   SkillToolId
 } from '../../../../common/skillInstaller'
+import { gtagRenderer as baseGtagRenderer } from '@renderer/utils/gtag'
+import { ANALYTICS_SCENES, SKILL_INSTALLER_ANALYTICS_EVENTS } from '../../../../common/analyticsEvents'
+
+function report(name: string, params: Record<string, unknown> = {}): void {
+  baseGtagRenderer(name, { scene: ANALYTICS_SCENES.skillInstaller, ...params })
+}
+
+function summarizeScan(result: SkillScanResult) {
+  const counts = {
+    tool_count: result.tools.length,
+    installed_count: 0,
+    outdated_count: 0,
+    not_installed_count: 0,
+    unknown_count: 0,
+    app_outdated_count: 0
+  }
+  for (const tool of result.tools) {
+    switch (tool.status) {
+      case 'installed':
+        counts.installed_count += 1
+        break
+      case 'outdated':
+        counts.outdated_count += 1
+        break
+      case 'not-installed':
+        counts.not_installed_count += 1
+        break
+      case 'appOutdated':
+        counts.app_outdated_count += 1
+        break
+      default:
+        counts.unknown_count += 1
+        break
+    }
+  }
+  return counts
+}
 
 type BusyKind = 'installing' | 'deleting'
 
@@ -58,9 +95,16 @@ export const useSkillInstallerStore = defineStore('skillInstaller', () => {
     scanning.value = true
     try {
       const result = await ipc()?.invoke('skill-installer:scan')
-      scanResult.value = (result as SkillScanResult | undefined) ?? null
+      const normalized = (result as SkillScanResult | undefined) ?? null
+      scanResult.value = normalized
+      if (normalized && Array.isArray(normalized.tools)) {
+        report(SKILL_INSTALLER_ANALYTICS_EVENTS.scanFinished, summarizeScan(normalized))
+      } else {
+        report(SKILL_INSTALLER_ANALYTICS_EVENTS.scanFailed, { error_code: 'unknown' })
+      }
     } catch {
       scanResult.value = null
+      report(SKILL_INSTALLER_ANALYTICS_EVENTS.scanFailed, { error_code: 'scan_failed' })
     } finally {
       scanning.value = false
     }

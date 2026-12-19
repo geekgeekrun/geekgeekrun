@@ -146,6 +146,7 @@ import {
   syncStaticConditionsFromCities,
   toIpcPlain
 } from '../model'
+import { oobeGtag } from '../analytics'
 const store = useOobeStore()
 const state = store.state!
 const emit = defineEmits<{ advance: [] }>()
@@ -237,6 +238,7 @@ const staticCombineCount = computed(
 function selectYes(): void {
   if (submitting.value) return
   setSearchIntent(state, 'yes')
+  oobeGtag('oobe_search_intent_selected', { intent: 'setup' })
   syncStaticConditionsFromCities(state)
   state.searchView = 'form'
 }
@@ -245,6 +247,7 @@ function selectYes(): void {
 async function selectNo(): Promise<void> {
   if (submitting.value) return
   setSearchIntent(state, 'no')
+  oobeGtag('oobe_search_intent_selected', { intent: 'skip' })
   submitting.value = true
   try {
     await savePreviousSearchHistoryIfChanged()
@@ -266,10 +269,19 @@ async function beforeNext(): Promise<boolean> {
     const payload = toIpcPlain(buildOobeFilterPayload(state))
     await savePreviousSearchHistoryIfChanged()
     await window.api.oobe.saveCompleteConfig(payload)
+    oobeGtag('oobe_config_saved', {
+      screen_key: 'search',
+      match_type: state.matchType,
+      llm_intent: state.llmIntent ?? 'unset'
+    })
     await window.api.oobe.complete()
     ElMessage.success({ message: '配置已保存，祝你求职顺利！', grouping: true })
     return true
   } catch (err) {
+    oobeGtag('oobe_config_save_failed', {
+      screen_key: 'search',
+      error_code: 'write_failed'
+    })
     ElMessage.error({
       message: `保存配置失败：${err instanceof Error ? err.message : String(err)}`,
       grouping: true,

@@ -95,7 +95,7 @@
               size="small"
               :disabled="store.isBusy"
               data-testid="skill-installer-upgrade-app"
-              @click="openReleasePage()"
+              @click="openReleasePage(row)"
             >
               下载新版应用
             </el-button>
@@ -160,6 +160,16 @@ import {
   type ToolSkillState
 } from '../../../../common/skillInstaller'
 import { useSkillInstallerStore } from './store'
+import { gtagRenderer as baseGtagRenderer } from '@renderer/utils/gtag'
+import { ANALYTICS_SCENES, SKILL_INSTALLER_ANALYTICS_EVENTS } from '../../../../common/analyticsEvents'
+
+function report(name: string, params: Record<string, unknown> = {}): void {
+  baseGtagRenderer(name, { scene: ANALYTICS_SCENES.skillInstaller, ...params })
+}
+
+function okOfResult(result: { status?: string } | undefined): boolean {
+  return result?.status === 'success'
+}
 
 const props = defineProps<{ modelValue: boolean }>()
 const emit = defineEmits<{ (e: 'update:modelValue', value: boolean): void }>()
@@ -228,12 +238,17 @@ function canOpenDir(row: ToolSkillState): boolean {
 
 async function handleOpenDir(row: ToolSkillState): Promise<void> {
   const result = await store.openSkillDir(row.id)
+  report(SKILL_INSTALLER_ANALYTICS_EVENTS.openDirClicked, {
+    tool_id: row.id,
+    ok: result.ok === true
+  })
   if (!result.ok) {
     ElMessage.error(`${row.label}：${result.error ?? '打开目录失败'}`)
   }
 }
 
-function openReleasePage(): void {
+function openReleasePage(row: ToolSkillState): void {
+  report(SKILL_INSTALLER_ANALYTICS_EVENTS.releasePageClicked, { tool_id: row.id })
   ;(
     globalThis as unknown as { electron?: { ipcRenderer?: { send: (ch: string, v: string) => void } } }
   ).electron?.ipcRenderer?.send('open-external-link', SKILL_RELEASE_PAGE_URL)
@@ -315,6 +330,29 @@ function reportResults(
   )
 }
 
+async function runSingleInstall(
+  row: ToolSkillState,
+  action: 'install' | 'reinstall' | 'downgrade',
+  label: string,
+  forceIds: SkillToolId[] = [],
+  allowDowngradeIds: SkillToolId[] = []
+): Promise<void> {
+  report(SKILL_INSTALLER_ANALYTICS_EVENTS.actionClicked, {
+    action,
+    tool_id: row.id,
+    status: row.status
+  })
+  uncheck(row.id)
+  const results = await store.installTools([row.id], forceIds, allowDowngradeIds)
+  const result = results.find((it) => it.toolId === row.id)
+  report(SKILL_INSTALLER_ANALYTICS_EVENTS.actionFinished, {
+    action,
+    tool_id: row.id,
+    ok: okOfResult(result)
+  })
+  reportResults(results, label)
+}
+
 async function handleInstall(row: ToolSkillState): Promise<void> {
   if (store.isBusy) {
     return
@@ -322,16 +360,14 @@ async function handleInstall(row: ToolSkillState): Promise<void> {
   if (row.status === 'unknown' && !(await confirmUnknown([row], '安装'))) {
     return
   }
-  uncheck(row.id)
-  reportResults(await store.installTools([row.id]), '安装')
+  await runSingleInstall(row, 'install', '安装')
 }
 
 async function handleReinstall(row: ToolSkillState): Promise<void> {
   if (store.isBusy) {
     return
   }
-  uncheck(row.id)
-  reportResults(await store.installTools([row.id], [row.id]), '重装')
+  await runSingleInstall(row, 'reinstall', '重装', [row.id])
 }
 
 async function handleDowngrade(row: ToolSkillState): Promise<void> {
@@ -355,8 +391,7 @@ async function handleDowngrade(row: ToolSkillState): Promise<void> {
   } catch {
     return
   }
-  uncheck(row.id)
-  reportResults(await store.installTools([row.id], [], [row.id]), '降级覆盖')
+  await runSingleInstall(row, 'downgrade', '降级覆盖', [], [row.id])
 }
 
 async function handleDelete(row: ToolSkillState): Promise<void> {
@@ -366,8 +401,20 @@ async function handleDelete(row: ToolSkillState): Promise<void> {
   if (row.status === 'unknown' && !(await confirmUnknown([row], '删除'))) {
     return
   }
+  report(SKILL_INSTALLER_ANALYTICS_EVENTS.actionClicked, {
+    action: 'delete',
+    tool_id: row.id,
+    status: row.status
+  })
   uncheck(row.id)
-  reportResults(await store.deleteTools([row.id]), '删除')
+  const results = await store.deleteTools([row.id])
+  const result = results.find((it) => it.toolId === row.id)
+  report(SKILL_INSTALLER_ANALYTICS_EVENTS.actionFinished, {
+    action: 'delete',
+    tool_id: row.id,
+    ok: okOfResult(result)
+  })
+  reportResults(results, '删除')
 }
 
 async function handleBatchInstall(): Promise<void> {
@@ -390,8 +437,22 @@ async function handleBatchInstall(): Promise<void> {
   const forceIds = actionable
     .filter((row) => row.status === 'installed')
     .map((row) => row.id)
+  if (!ids.length) return
+  report(SKILL_INSTALLER_ANALYTICS_EVENTS.batchActionClicked, {
+    action: 'install',
+    tool_count: ids.length,
+    tool_ids: ids.join(',')
+  })
   checkedIds.value = []
-  reportResults(await store.installTools(ids, forceIds), '批量安装')
+  const results = await store.installTools(ids, forceIds)
+  const success = results.filter((it) => it.status === 'success').length
+  report(SKILL_INSTALLER_ANALYTICS_EVENTS.batchActionFinished, {
+    action: 'install',
+    total: results.length,
+    success,
+    failed: results.length - success
+  })
+  reportResults(results, '批量安装')
 }
 
 async function handleBatchDelete(): Promise<void> {
@@ -404,8 +465,22 @@ async function handleBatchDelete(): Promise<void> {
     return
   }
   const ids = rows.map((row) => row.id)
+  if (!ids.length) return
+  report(SKILL_INSTALLER_ANALYTICS_EVENTS.batchActionClicked, {
+    action: 'delete',
+    tool_count: ids.length,
+    tool_ids: ids.join(',')
+  })
   checkedIds.value = []
-  reportResults(await store.deleteTools(ids), '批量删除')
+  const results = await store.deleteTools(ids)
+  const success = results.filter((it) => it.status === 'success').length
+  report(SKILL_INSTALLER_ANALYTICS_EVENTS.batchActionFinished, {
+    action: 'delete',
+    total: results.length,
+    success,
+    failed: results.length - success
+  })
+  reportResults(results, '批量删除')
 }
 
 function handleVisibleChange(value: boolean): void {
