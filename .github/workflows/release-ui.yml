@@ -61,13 +61,23 @@ jobs:
       run: |
         $ErrorActionPreference = 'Stop'
         $ProgressPreference = 'SilentlyContinue'
-        $zip = Join-Path $env:RUNNER_TEMP 'nsis-3.13.zip'
+        $nupkg = Join-Path $env:RUNNER_TEMP 'nsis.install.3.13.0.nupkg'
+        $zip = "$nupkg.zip"
+        $extract = Join-Path $env:RUNNER_TEMP 'nsis.install.3.13.0'
         $dir = Join-Path $env:RUNNER_TEMP 'nsis-3.13'
-        New-Item -ItemType Directory -Force $dir | Out-Null
-        Invoke-WebRequest -Uri 'https://downloads.sourceforge.net/project/nsis/NSIS%203/3.13/nsis-3.13.zip' -OutFile $zip -UseBasicParsing
-        Expand-Archive -LiteralPath $zip -DestinationPath $dir -Force
-        $makensis = Get-ChildItem -LiteralPath $dir -Filter 'makensis.exe' -Recurse -File | Select-Object -First 1
-        if (-not $makensis) { throw 'makensis.exe not found after extracting NSIS 3.13' }
+        Invoke-WebRequest -Uri 'https://community.chocolatey.org/api/v2/package/nsis.install/3.13.0' -OutFile $nupkg -UseBasicParsing
+        Copy-Item -LiteralPath $nupkg -Destination $zip -Force
+        Expand-Archive -LiteralPath $zip -DestinationPath $extract -Force
+        $setup = Join-Path $extract 'tools\nsis-3.13-setup.exe'
+        if (-not (Test-Path -LiteralPath $setup)) { throw 'nsis-3.13-setup.exe not found in Chocolatey package' }
+        $p = Start-Process -FilePath $setup -ArgumentList @('/S', "/D=$dir") -PassThru -Wait
+        if ($p.ExitCode -notin @(0, 3010)) { throw "NSIS setup failed with exit code $($p.ExitCode)" }
+        $makensis = Get-ChildItem -LiteralPath $dir -Filter 'makensis.exe' -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 1
+        if (-not $makensis) {
+          $fallback = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
+          if (Test-Path -LiteralPath $fallback) { $makensis = Get-Item -LiteralPath $fallback }
+        }
+        if (-not $makensis) { throw 'makensis.exe not found after installing NSIS 3.13' }
         $nsisVersion = (& $makensis.FullName /VERSION).Trim()
         if ($nsisVersion -ne 'v3.13') { throw "Expected NSIS v3.13, got $nsisVersion" }
         "NSIS_DIR=$($makensis.DirectoryName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
