@@ -3237,6 +3237,14 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
           ],
           staticCombineRecommendJobFilterConditions: [
             {
+              city: null,
+              salary: null,
+              experience: null,
+              degree: null,
+              industry: null,
+              scale: null
+            },
+            {
               city: '杭州',
               salary: 406,
               experience: 105,
@@ -3274,7 +3282,11 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     const keywordInput = searchRow.locator('input.el-input__inner')
     await expect(keywordInput).toHaveValue('前端')
     await expect(page.getByText('使用固定组合条件进行遍历').first()).toBeVisible()
-    await expect(page.getByText('当前组合条件数：1')).toBeVisible()
+    await expect(page.getByText('当前组合条件数：2')).toBeVisible()
+    const staticRows = page.locator('.job-combo-filter .el-table__body tbody tr')
+    await expect(staticRows).toHaveCount(2)
+    await expect(staticRows.nth(0)).toContainText('未选择城市')
+    await expect(staticRows.nth(1)).toContainText('杭州')
 
     // 历史抽屉：展示摘要，可收藏
     await page.getByTestId('open-search-history').click()
@@ -3317,6 +3329,14 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     ])
     expect(saved.combineRecommendJobFilterType).toBe(2)
     expect(saved.staticCombineRecommendJobFilterConditions).toEqual([
+      {
+        city: null,
+        salary: null,
+        experience: null,
+        degree: null,
+        industry: null,
+        scale: null
+      },
       {
         city: '杭州',
         salary: 406,

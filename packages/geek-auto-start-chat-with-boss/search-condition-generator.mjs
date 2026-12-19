@@ -127,7 +127,7 @@ const INDUSTRY_CATALOG_TEXT = industryFilterExemption
 export const SEARCH_CONDITION_GENERATION_SYSTEM_PROMPT = [
   '你是求职搜索条件配置助手。用户已经设置了职位筛选条件，请据此生成 BOSS直聘的「搜索条件」。',
   '只输出一个 JSON 对象，不要输出解释、Markdown 以外的文字。JSON 结构固定为：',
-  '{"jobSourceList":[{"type":"expect","enabled":true},{"type":"search","enabled":true,"children":[{"type":"search-kw","enabled":true,"keyword":"..."}]},{"type":"recommend","enabled":false}],"staticCombineRecommendJobFilterConditions":[{"city":"...","salary":406,"experience":105,"degree":203,"scale":null,"industry":null}],"combineRecommendJobFilterType":2}',
+  '{"jobSourceList":[{"type":"expect","enabled":true},{"type":"search","enabled":true,"children":[{"type":"search-kw","enabled":true,"keyword":"..."}]},{"type":"recommend","enabled":false}],"staticCombineRecommendJobFilterConditions":[{},{"city":"杭州","salary":406,"experience":105,"degree":203,"scale":null,"industry":null}],"combineRecommendJobFilterType":2}',
   '',
   'jobSourceList 规则：',
   '- 只允许 expect（根据设置的求职期望推荐的职位）、recommend（推荐列表中的职位）、search（通过搜索找到的职位）三种 type，各至多一条，不要编造其它 type。',
@@ -136,14 +136,16 @@ export const SEARCH_CONDITION_GENERATION_SYSTEM_PROMPT = [
   '- 数组顺序建议 expect、search、recommend。',
   '',
   'staticCombineRecommendJobFilterConditions 规则：',
+  '- 第一条必须是全空的空条件 {}（city、salary、experience、degree、industry、scale 全为空或省略），表示不额外限制职位；空条件只保留第一条。',
+  '- 第一条之后的条目根据用户设置的其它筛选条件组合生成：把对应的薪资、工作经验、学历、公司规模、行业等 code 填进去；用户没有设置任何可用筛选条件时，只返回第一条空条件。',
   '- 每项只允许 city、salary、experience、degree、industry、scale 六个字段，不需要的字段可省略或写 null。',
-  '- city 必须是城市名（去掉“市”字后缀），并来自用户筛选条件中的城市；用户设置多个城市时，为每个城市各生成一行，并把可对应的薪资/经验/学历等条件带入每一行。',
+  '- city 必须是城市名（去掉“市”字后缀），并来自用户设置的期望城市；用户设置了多个期望城市时，每个城市至少要有一条对应条件，并把可对应的薪资/经验/学历等条件带入每一行，不要遗漏任何一个城市，也不要编造用户没选的城市。',
   `- 薪资 salary 可用 code：${SALARY_CATALOG_TEXT}。根据用户期望薪资区间选择最接近的档位。`,
   `- 工作经验 experience 可用 code：${EXPERIENCE_CATALOG_TEXT}。`,
   `- 学历 degree 可用 code：${DEGREE_CATALOG_TEXT}。`,
   `- 公司规模 scale 可用 code：${SCALE_CATALOG_TEXT}。`,
   `- 公司行业 industry 可用 code（不确定就省略，不要猜）：${INDUSTRY_CATALOG_TEXT}。`,
-  '- 不要输出 cityList / salaryList 这类数组字段；相同条件只保留一条；没有任何可用条件时返回空数组 []。',
+  '- 不要输出 cityList / salaryList 这类数组字段；相同条件只保留一条。',
   '',
   'combineRecommendJobFilterType 固定写 2（使用固定组合条件进行遍历）。'
 ].join('\n')
@@ -237,9 +239,37 @@ function normalizeJobSourceList(value, errors) {
   return result
 }
 
-function normalizeStaticConditions(value, errors) {
-  if (!Array.isArray(value)) return []
-  const result = []
+function createEmptyStaticCondition() {
+  const row = {}
+  for (const field of STATIC_CONDITION_FIELDS) row[field] = null
+  return row
+}
+
+function isEmptyStaticCondition(row) {
+  return STATIC_CONDITION_FIELDS.every((field) => row[field] === null)
+}
+
+function pickExpectedCities(filterForm) {
+  const source = isPlainObject(filterForm) ? filterForm : {}
+  const rawList = Array.isArray(source.expectCityList) ? source.expectCityList : []
+  const cities = []
+  const seen = new Set()
+  for (const item of rawList) {
+    if (typeof item !== 'string') continue
+    const raw = item.trim()
+    if (!raw) continue
+    const city = resolveCityName(raw)
+    if (!city || seen.has(city)) continue
+    seen.add(city)
+    cities.push(city)
+  }
+  return cities
+}
+
+function normalizeStaticConditions(value, errors, expectedCities = []) {
+  if (!Array.isArray(value)) value = []
+  const expectedCitySet = new Set(expectedCities)
+  const nonEmpty = []
   const seen = new Set()
 
   for (let index = 0; index < value.length; index += 1) {
@@ -248,18 +278,22 @@ function normalizeStaticConditions(value, errors) {
       errors.push(`第 ${index + 1} 条组合条件不是对象，已忽略`)
       continue
     }
-    if (result.length >= MAX_STATIC_CONDITIONS) {
+    if (nonEmpty.length >= MAX_STATIC_CONDITIONS - 1) {
       errors.push(`固定组合条件超过 ${MAX_STATIC_CONDITIONS} 条，多余项已忽略`)
       break
     }
-    const normalized = {}
-    for (const field of STATIC_CONDITION_FIELDS) normalized[field] = null
+    const normalized = createEmptyStaticCondition()
 
     if (row.city !== undefined && row.city !== null && String(row.city).trim() !== '') {
       const raw = String(row.city).trim()
       const city = resolveCityName(raw)
-      if (city) normalized.city = city
-      else errors.push(`城市“${raw}”不在 BOSS 城市目录中，已忽略`)
+      if (!city) {
+        errors.push(`城市“${raw}”不在 BOSS 城市目录中，已忽略`)
+      } else if (expectedCitySet.size && !expectedCitySet.has(city)) {
+        errors.push(`城市“${raw}”不在用户设置的期望城市中，已忽略`)
+      } else {
+        normalized.city = city
+      }
     }
 
     for (const field of ['salary', 'experience', 'degree', 'industry', 'scale']) {
@@ -275,25 +309,48 @@ function normalizeStaticConditions(value, errors) {
       }
     }
 
+    // 全部为空的条件行统一收敛到第一条空条件，不重复保留在其它位置。
+    if (isEmptyStaticCondition(normalized)) continue
     const key = JSON.stringify(normalized)
     if (seen.has(key)) continue
     seen.add(key)
-    result.push(normalized)
+    nonEmpty.push(normalized)
   }
-  return result
+
+  // 每个用户设置的期望城市至少对应一条条件；模型漏掉的城市补一条仅含该城市的条件。
+  const presentCities = new Set(nonEmpty.map((row) => row.city).filter(Boolean))
+  for (const city of expectedCities) {
+    if (presentCities.has(city)) continue
+    if (nonEmpty.length >= MAX_STATIC_CONDITIONS - 1) {
+      errors.push(`固定组合条件超过 ${MAX_STATIC_CONDITIONS} 条，城市“${city}”未补齐`)
+      continue
+    }
+    const row = createEmptyStaticCondition()
+    row.city = city
+    const key = JSON.stringify(row)
+    if (seen.has(key)) continue
+    seen.add(key)
+    nonEmpty.push(row)
+    presentCities.add(city)
+  }
+
+  return [createEmptyStaticCondition(), ...nonEmpty]
 }
 
 /**
  * 把模型返回的搜索条件规范化为可回填的结果。
+ * options.filterForm 用于读取用户设置的期望城市（expectCityList），确保每个城市至少一条。
  * 返回的 errors 列出被丢弃/修正的项，便于界面提示；不影响已保留的合法结果。
  */
-export function normalizeSearchConditionsResult(payload) {
+export function normalizeSearchConditionsResult(payload, options = {}) {
   if (!isPlainObject(payload)) throw new Error('SEARCH_CONDITIONS_PAYLOAD_NOT_OBJECT')
   const errors = []
+  const expectedCities = pickExpectedCities(options?.filterForm)
   const jobSourceList = normalizeJobSourceList(payload.jobSourceList, errors)
   const staticCombineRecommendJobFilterConditions = normalizeStaticConditions(
     payload.staticCombineRecommendJobFilterConditions,
-    errors
+    errors,
+    expectedCities
   )
   return {
     jobSourceList,
@@ -303,7 +360,7 @@ export function normalizeSearchConditionsResult(payload) {
   }
 }
 
-export function parseAndNormalizeSearchConditions(content) {
+export function parseAndNormalizeSearchConditions(content, options = {}) {
   if (typeof content !== 'string' || !content.trim()) {
     throw new Error('EMPTY_SEARCH_CONDITION_RESPONSE')
   }
@@ -313,7 +370,7 @@ export function parseAndNormalizeSearchConditions(content) {
   } catch {
     throw new Error('SEARCH_CONDITION_RESPONSE_NOT_JSON')
   }
-  return normalizeSearchConditionsResult(payload)
+  return normalizeSearchConditionsResult(payload, options)
 }
 
 export function describeSearchConditionErrors(errors) {

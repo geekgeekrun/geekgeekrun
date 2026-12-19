@@ -1661,6 +1661,14 @@ test.describe('OOBE 配置向导（非 BOSS 站内）', () => {
           ],
           staticCombineRecommendJobFilterConditions: [
             {
+              city: null,
+              salary: null,
+              experience: null,
+              degree: null,
+              industry: null,
+              scale: null
+            },
+            {
               city: '杭州',
               salary: 406,
               experience: 105,
@@ -1741,10 +1749,11 @@ test.describe('OOBE 配置向导（非 BOSS 站内）', () => {
     await expect(searchRow.locator('.el-switch').first()).toHaveClass(/is-checked/)
     await expect(searchRow.locator('input.el-input__inner')).toHaveValue('前端')
     const staticRows = oobe.locator('.oobe-search__static .el-table__body tbody tr')
-    await expect(staticRows).toHaveCount(1)
-    await expect(staticRows.nth(0)).toContainText('杭州')
-    await expect(staticRows.nth(0)).toContainText('20-50K')
-    await expect(oobe.getByText('当前组合条件数：1')).toBeVisible()
+    await expect(staticRows).toHaveCount(2)
+    await expect(staticRows.nth(0)).toContainText('未选择城市')
+    await expect(staticRows.nth(1)).toContainText('杭州')
+    await expect(staticRows.nth(1)).toContainText('20-50K')
+    await expect(oobe.getByText('当前组合条件数：2')).toBeVisible()
 
     // 后退再进入：生成结果不被按城市自动生成的条件覆盖
     await oobe.getByRole('button', { name: '上一步' }).click()
@@ -1755,7 +1764,8 @@ test.describe('OOBE 配置向导（非 BOSS 站内）', () => {
     ).toBeVisible()
     await oobe.getByTestId('oobe-search-setup').click()
     await expect(searchRow.locator('input.el-input__inner')).toHaveValue('前端')
-    await expect(staticRows.nth(0)).toContainText('20-50K')
+    await expect(staticRows.nth(0)).toContainText('未选择城市')
+    await expect(staticRows.nth(1)).toContainText('20-50K')
 
     // 保存并完成
     await next.click()
@@ -1782,6 +1792,14 @@ test.describe('OOBE 配置向导（非 BOSS 站内）', () => {
     })
     expect(savedBoss.combineRecommendJobFilterType).toBe(2)
     expect(savedBoss.staticCombineRecommendJobFilterConditions).toEqual([
+      {
+        city: null,
+        salary: null,
+        experience: null,
+        degree: null,
+        industry: null,
+        scale: null
+      },
       {
         city: '杭州',
         salary: 406,

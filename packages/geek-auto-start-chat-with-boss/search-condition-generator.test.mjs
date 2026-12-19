@@ -30,6 +30,8 @@ describe('search-condition-generator', () => {
     expect(messages).toHaveLength(2)
     expect(messages[0].role).toBe('system')
     expect(messages[0].content).toContain('jobSourceList')
+    expect(messages[0].content).toContain('第一条必须是全空的空条件')
+    expect(messages[0].content).toContain('每个城市至少要有一条对应条件')
     expect(messages[0].content).toContain('406=20-50K')
     expect(messages[0].content).toContain('105=3-5年')
     expect(messages[0].content).not.toContain('dingtalkRobotAccessToken')
@@ -77,6 +79,14 @@ describe('search-condition-generator', () => {
     ])
     expect(result.staticCombineRecommendJobFilterConditions).toEqual([
       {
+        city: null,
+        salary: null,
+        experience: null,
+        degree: null,
+        industry: null,
+        scale: null
+      },
+      {
         city: '杭州',
         salary: 406,
         experience: 105,
@@ -119,6 +129,14 @@ describe('search-condition-generator', () => {
         city: null,
         salary: null,
         experience: null,
+        degree: null,
+        industry: null,
+        scale: null
+      },
+      {
+        city: null,
+        salary: null,
+        experience: null,
         degree: 203,
         industry: null,
         scale: null
@@ -134,6 +152,75 @@ describe('search-condition-generator', () => {
     ])
     expect(result.errors.some((it) => it.includes('火星'))).toBe(true)
     expect(result.errors.some((it) => it.includes('薪资'))).toBe(true)
+  })
+
+  it('首条为空条件，每个期望城市至少一条，漏掉的城市补齐且非期望城市丢弃', () => {
+    const result = normalizeSearchConditionsResult(
+      {
+        jobSourceList: [{ type: 'expect', enabled: true }],
+        staticCombineRecommendJobFilterConditions: [
+          {},
+          { city: null, salary: null },
+          { city: '杭州', salary: 405, experience: 104 },
+          { city: '上海', salary: 406 },
+          { city: '杭州', salary: 405, experience: 104 }
+        ]
+      },
+      { filterForm: { expectCityList: ['杭州市', '北京'] } }
+    )
+    expect(result.staticCombineRecommendJobFilterConditions).toEqual([
+      {
+        city: null,
+        salary: null,
+        experience: null,
+        degree: null,
+        industry: null,
+        scale: null
+      },
+      {
+        city: '杭州',
+        salary: 405,
+        experience: 104,
+        degree: null,
+        industry: null,
+        scale: null
+      },
+      {
+        city: null,
+        salary: 406,
+        experience: null,
+        degree: null,
+        industry: null,
+        scale: null
+      },
+      {
+        city: '北京',
+        salary: null,
+        experience: null,
+        degree: null,
+        industry: null,
+        scale: null
+      }
+    ])
+    expect(result.errors.some((it) => it.includes('上海'))).toBe(true)
+    expect(result.errors.some((it) => it.includes('期望城市'))).toBe(true)
+  })
+
+  it('没有期望城市且模型未返回条件时只保留一条空条件', () => {
+    const result = normalizeSearchConditionsResult({
+      jobSourceList: [{ type: 'expect', enabled: true }],
+      staticCombineRecommendJobFilterConditions: [{}, { city: null }]
+    })
+    expect(result.staticCombineRecommendJobFilterConditions).toEqual([
+      {
+        city: null,
+        salary: null,
+        experience: null,
+        degree: null,
+        industry: null,
+        scale: null
+      }
+    ])
   })
 
   it('解析裸 JSON / fenced JSON，空响应与非 JSON 抛固定错误', () => {

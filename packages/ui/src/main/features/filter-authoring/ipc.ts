@@ -179,7 +179,8 @@ export function registerFilterAuthoringIpc(): () => void {
   ) => {
     const config = await getLlmConfig()
     if (!config) throw new Error('LLM_CONFIG_MISSING')
-    const messages = buildSearchConditionGenerationMessages(payload.form ?? {})
+    const filterForm = payload.form ?? {}
+    const messages = buildSearchConditionGenerationMessages(filterForm)
     let lastError: unknown = null
     for (let attempt = 0; attempt <= 2; attempt += 1) {
       try {
@@ -189,7 +190,7 @@ export function registerFilterAuthoringIpc(): () => void {
         })
         const content = completion?.choices?.[0]?.message?.content
         return {
-          ...parseAndNormalizeSearchConditions(content),
+          ...parseAndNormalizeSearchConditions(content, { filterForm }),
           reasoning: extractReasoningContent(completion)
         }
       } catch (err) {
