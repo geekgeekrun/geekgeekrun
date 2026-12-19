@@ -77,13 +77,39 @@ jobs:
       shell: pwsh
       env:
         NSIS_PREBUILT_REPO: ${{ vars.NSIS_PREBUILT_REPO || 'geekgeekrun-maintainer/geekgeekrun-ui-modern-installer' }}
-        NSIS_PREBUILT_TAG: ${{ vars.NSIS_PREBUILT_TAG || 'latest' }}
+        NSIS_PREBUILT_TAG: ${{ vars.NSIS_PREBUILT_TAG || 'ggr-installer-latest' }}
       run: |
         $ErrorActionPreference = 'Stop'
         $ProgressPreference = 'SilentlyContinue'
         $repo = $env:NSIS_PREBUILT_REPO
-        $tag = $env:NSIS_PREBUILT_TAG
-        if ([string]::IsNullOrWhiteSpace($tag) -or $tag -eq 'latest') {
+        $marker = $env:NSIS_PREBUILT_TAG
+        if ([string]::IsNullOrWhiteSpace($marker)) { $marker = 'ggr-installer-latest' }
+        if ($marker -eq 'ggr-installer-latest') {
+          $remote = @(& git ls-remote --tags "https://github.com/$repo.git")
+          if ($LASTEXITCODE) { throw "git ls-remote failed for $repo" }
+          $refs = @{}
+          foreach ($line in $remote) {
+            $m = [regex]::Match($line, '^([0-9a-f]{40})\s+refs/tags/(.+?)(\^\{\})?$')
+            if (-not $m.Success) { continue }
+            $sha = $m.Groups[1].Value
+            $name = $m.Groups[2].Value
+            $peeled = $m.Groups[3].Value
+            if ($peeled -or -not $refs.ContainsKey($name)) { $refs[$name] = $sha }
+          }
+          if (-not $refs.ContainsKey($marker)) { throw "Marker tag $marker not found in $repo" }
+          $markerCommit = $refs[$marker]
+          $candidates = @($refs.Keys |
+            Where-Object { $_ -match '^ggr-installer-\d{14}$' -and $refs[$_] -eq $markerCommit } |
+            Sort-Object -Descending)
+          if ($candidates.Count -eq 0) {
+            throw "No versioned ggr-installer-* tag points to $marker ($markerCommit)"
+          }
+          $tag = $candidates[0]
+          Write-Host "Resolved $marker ($markerCommit) -> $tag"
+        } else {
+          $tag = $marker
+        }
+        if ($tag -eq 'latest') {
           $url = "https://github.com/$repo/releases/latest/download/nsis-modern-ui-prebuilt.zip"
         } else {
           $url = "https://github.com/$repo/releases/download/$tag/nsis-modern-ui-prebuilt.zip"

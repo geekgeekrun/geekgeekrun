@@ -31,7 +31,7 @@ param(
     [switch] $SkipBuild,
     # Version to stamp into the installer instead of the one in package.json.
     [string] $Version,
-    # A nsis-modern-ui-demo checkout (branch geekgeekrun) or an extracted self-contained prebuilt
+    # A nsis-modern-ui-demo checkout (branch ggr) or an extracted self-contained prebuilt
     # builder directory. Falls back to $env:NSIS_DEMO_REPO. Optional when -PrebuiltBundle points to
     # a self-contained bundle (zip or directory).
     [string] $DemoRepo = $env:NSIS_DEMO_REPO,
@@ -101,11 +101,11 @@ if ($DemoRepo) {
     if (Test-SelfContainedBuilderDir $resolvedDemo) {
         $builderRoot = $resolvedDemo
     } elseif (Test-Path -LiteralPath (Join-Path $resolvedDemo 'scripts\build.ps1')) {
-        # The product agreement and wording live on the demo checkout's geekgeekrun branch; master
-        # carries the demo skin. Packaging from the wrong branch silently ships the demo terms.
+        # The product agreement and wording live on the demo checkout's ggr branch; master carries the
+        # demo skin. Packaging from the wrong branch silently ships the demo terms.
         $demoBranch = (& git -C $resolvedDemo rev-parse --abbrev-ref HEAD 2>$null)
-        if ($demoBranch -ne 'geekgeekrun') {
-            throw "nsis-modern-ui-demo is on '$demoBranch', not 'geekgeekrun': git -C `"$resolvedDemo`" switch geekgeekrun"
+        if ($demoBranch -notin @('ggr', 'geekgeekrun')) {
+            throw "nsis-modern-ui-demo is on '$demoBranch', not 'ggr': git -C `"$resolvedDemo`" switch ggr"
         }
         $repoRoot = $resolvedDemo
     } else {
