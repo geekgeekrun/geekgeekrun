@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-  Builds the Windows installer for geekgeekrun-ui with the modern NSIS UI from nsismodern-ui-demo.
+  Builds the Windows installer for geekgeekrun-ui with the modern NSIS UI from nsis-modern-ui-demo.
 
 .DESCRIPTION
   Replaces electron-builder's NSIS target: nsis-modern-ui-demo packages the same payload, under the
@@ -10,9 +10,15 @@
   The artifact name follows the release convention the in-app updater expects
   (geekgeekrun-ui_<version>_x64_setup.exe: one .exe asset per GitHub release).
 
+  The preferred CI flow downloads the self-contained prebuilt bundle published on the
+  nsis-modern-ui-demo GitHub Release and passes it with -PrebuiltBundle (or NSIS_PREBUILT_BUNDLE)
+  without -DemoRepo. The bundle is extracted to %TEMP% and its scripts/build.ps1 packages the
+  installer without CMake/MSVC or a template repository checkout.
+
   This script only builds. It does not commit, tag or push, and it does not sign the installer.
 
 .EXAMPLE
+  ./scripts/build-nsis-installer.ps1 -SkipBuild -PrebuiltBundle C:\temp\nsis-modern-ui-prebuilt.zip
   ./scripts/build-nsis-installer.ps1 -BumpVersion -DemoRepo D:\src\nsis-modern-ui-demo
   ./scripts/build-nsis-installer.ps1 -SkipBuild -DemoRepo D:\src\nsis-modern-ui-demo
   # -SkipBuild reuses an existing dist\win-unpacked.
@@ -25,30 +31,94 @@ param(
     [switch] $SkipBuild,
     # Version to stamp into the installer instead of the one in package.json.
     [string] $Version,
-    # Where nsis-modern-ui-demo is checked out. Falls back to $env:NSIS_DEMO_REPO.
-    [string] $DemoRepo = $env:NSIS_DEMO_REPO
+    # A nsis-modern-ui-demo checkout (branch geekgeekrun) or an extracted self-contained prebuilt
+    # builder directory. Falls back to $env:NSIS_DEMO_REPO. Optional when -PrebuiltBundle points to
+    # a self-contained bundle (zip or directory).
+    [string] $DemoRepo = $env:NSIS_DEMO_REPO,
+    # Precompiled bundle (scripts/prebuild.ps1 output; self-contained zip or directory). Defaults to
+    # $env:NSIS_PREBUILT_BUNDLE, then <DemoRepo>\prebuilt\nsis-modern-ui-prebuilt.zip when present.
+    # With a self-contained bundle no template checkout or C++ build is needed.
+    [string] $PrebuiltBundle = $env:NSIS_PREBUILT_BUNDLE
 )
 
 $ErrorActionPreference = 'Stop'
 
-if (-not $DemoRepo) {
-    throw 'nsis-modern-ui-demo path is required: pass -DemoRepo <path> or set NSIS_DEMO_REPO'
-}
+function Step($name) { Write-Host "==> $name" -ForegroundColor Cyan }
 
 $uiRoot = Split-Path -Parent $PSScriptRoot
 $configPath = Join-Path $PSScriptRoot 'nsis-product.json'
-$demoBuild = Join-Path $DemoRepo 'scripts\build.ps1'
-if (-not (Test-Path -LiteralPath $demoBuild)) {
-    throw "nsis-modern-ui-demo build script not found: $demoBuild (pass -DemoRepo)"
-}
-# The product agreement and wording live on the demo checkout's geekgeekrun branch; master carries
-# the demo skin. Packaging from the wrong branch silently ships the demo terms.
-$demoBranch = (& git -C $DemoRepo rev-parse --abbrev-ref HEAD 2>$null)
-if ($demoBranch -ne 'geekgeekrun') {
-    throw "nsis-modern-ui-demo is on '$demoBranch', not 'geekgeekrun': git -C `"$DemoRepo`" switch geekgeekrun"
+
+$tempExtractDirs = New-Object 'System.Collections.Generic.List[string]'
+function Remove-TempBuilderDirs {
+    foreach ($dir in $tempExtractDirs) {
+        if ($dir -and (Test-Path -LiteralPath $dir)) {
+            Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+    $tempExtractDirs.Clear()
 }
 
-function Step($name) { Write-Host "==> $name" -ForegroundColor Cyan }
+function Test-SelfContainedBuilderDir([string] $Dir) {
+    if (-not (Test-Path -LiteralPath $Dir -PathType Container)) { return $false }
+    return ((Test-Path -LiteralPath (Join-Path $Dir 'scripts\build.ps1')) -and
+            (Test-Path -LiteralPath (Join-Path $Dir 'installer\installer.nsi')) -and
+            (Test-Path -LiteralPath (Join-Path $Dir 'ui\skin')) -and
+            (Test-Path -LiteralPath (Join-Path $Dir 'prebuilt\DuiInstaller.dll')))
+}
+
+function Find-SelfContainedBuilderRoot([string] $Dir) {
+    if (Test-SelfContainedBuilderDir $Dir) { return (Resolve-Path -LiteralPath $Dir).Path }
+    $markers = Get-ChildItem -LiteralPath $Dir -Filter 'prebuilt.json' -File -Recurse -ErrorAction SilentlyContinue
+    foreach ($marker in $markers) {
+        $candidate = Split-Path -Parent $marker.FullName
+        if (Test-SelfContainedBuilderDir $candidate) { return $candidate }
+    }
+    return $null
+}
+
+function Expand-BuilderZip([string] $Zip) {
+    $dest = Join-Path ([IO.Path]::GetTempPath()) ("geekgeekrun-nsis-builder-" + [guid]::NewGuid().ToString('N'))
+    [void](New-Item -ItemType Directory -Force -Path $dest)
+    $tempExtractDirs.Add($dest)
+    try {
+        Expand-Archive -LiteralPath $Zip -DestinationPath $dest -Force
+    } catch {
+        Remove-Item -LiteralPath $dest -Recurse -Force -ErrorAction SilentlyContinue
+        throw
+    }
+    return $dest
+}
+
+$builderRoot = $null   # Self-contained prebuilt bundle root used as the build tree.
+$repoRoot = $null      # nsis-modern-ui-demo git checkout used as the build tree.
+$bundleOnly = $null    # Self-contained bundle path when no DemoRepo was given.
+
+if ($DemoRepo) {
+    if (-not (Test-Path -LiteralPath $DemoRepo)) {
+        throw "nsis-modern-ui-demo path not found: $DemoRepo"
+    }
+    $resolvedDemo = (Resolve-Path -LiteralPath $DemoRepo).Path
+    if (Test-SelfContainedBuilderDir $resolvedDemo) {
+        $builderRoot = $resolvedDemo
+    } elseif (Test-Path -LiteralPath (Join-Path $resolvedDemo 'scripts\build.ps1')) {
+        # The product agreement and wording live on the demo checkout's geekgeekrun branch; master
+        # carries the demo skin. Packaging from the wrong branch silently ships the demo terms.
+        $demoBranch = (& git -C $resolvedDemo rev-parse --abbrev-ref HEAD 2>$null)
+        if ($demoBranch -ne 'geekgeekrun') {
+            throw "nsis-modern-ui-demo is on '$demoBranch', not 'geekgeekrun': git -C `"$resolvedDemo`" switch geekgeekrun"
+        }
+        $repoRoot = $resolvedDemo
+    } else {
+        throw "nsis-modern-ui-demo build script not found under: $resolvedDemo (expected scripts\build.ps1)"
+    }
+} elseif ($PrebuiltBundle) {
+    if (-not (Test-Path -LiteralPath $PrebuiltBundle)) {
+        throw "Prebuilt bundle not found: $PrebuiltBundle"
+    }
+    $bundleOnly = (Resolve-Path -LiteralPath $PrebuiltBundle).Path
+} else {
+    throw 'nsis-modern-ui-demo path or prebuilt bundle is required: pass -DemoRepo / -PrebuiltBundle or set NSIS_DEMO_REPO / NSIS_PREBUILT_BUNDLE'
+}
 
 if ($BumpVersion) {
     Step 'Increasing the patch version'
@@ -130,24 +200,77 @@ if ($hasGtagId) {
 $runtimeConfig = Join-Path ([IO.Path]::GetTempPath()) ("geekgeekrun-nsis-" + [guid]::NewGuid().ToString('N') + '.json')
 $productConfig | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $runtimeConfig -Encoding utf8
 
-# CMake looks up CMakePresets.json in the current directory, so the demo build must run from its own
-# checkout rather than from this package.
-Push-Location $DemoRepo
 try {
-    & $demoBuild -Payload $unpacked -ProductConfig $runtimeConfig -ProductVersion $appVersion -OutName $outName -NoBaseline -SkipTests -AgreementPage $agreementPage
-    if ($LASTEXITCODE) { throw 'Installer build failed' }
+    if (-not $builderRoot -and -not $repoRoot) {
+        if (Test-Path -LiteralPath $bundleOnly -PathType Container) {
+            $found = Find-SelfContainedBuilderRoot $bundleOnly
+            if (-not $found) {
+                throw "Prebuilt bundle is not a self-contained builder and no -DemoRepo was provided: $bundleOnly"
+            }
+            $builderRoot = $found
+        } else {
+            $extracted = Expand-BuilderZip $bundleOnly
+            $found = Find-SelfContainedBuilderRoot $extracted
+            if (-not $found) {
+                throw "Prebuilt bundle is not a self-contained builder and no -DemoRepo was provided: $bundleOnly"
+            }
+            $builderRoot = $found
+        }
+    }
+
+    if ($builderRoot) {
+        $demoBuild = Join-Path $builderRoot 'scripts\build.ps1'
+        $prebuiltForBuild = $builderRoot
+        $buildRoot = $builderRoot
+        $artifactRoot = $builderRoot
+    } else {
+        $demoBuild = Join-Path $repoRoot 'scripts\build.ps1'
+        $prebuiltForBuild = $PrebuiltBundle
+        if (-not $prebuiltForBuild) {
+            $defaultBundle = Join-Path $repoRoot 'prebuilt\nsis-modern-ui-prebuilt.zip'
+            if (Test-Path -LiteralPath $defaultBundle) { $prebuiltForBuild = $defaultBundle }
+        }
+        if ($prebuiltForBuild) {
+            if (-not (Test-Path -LiteralPath $prebuiltForBuild)) {
+                throw "Prebuilt bundle not found: $prebuiltForBuild"
+            }
+            $prebuiltForBuild = (Resolve-Path -LiteralPath $prebuiltForBuild).Path
+        }
+        $buildRoot = $repoRoot
+        $artifactRoot = $repoRoot
+    }
+
+    # CMake looks up CMakePresets.json in the current directory, so the demo build must run from its own
+    # checkout (or extracted builder) rather than from this package.
+    Push-Location $buildRoot
+    try {
+        $demoArgs = @{
+            Payload        = $unpacked
+            ProductConfig  = $runtimeConfig
+            ProductVersion = $appVersion
+            OutName        = $outName
+            NoBaseline     = $true
+            SkipTests      = $true
+            AgreementPage  = $agreementPage
+        }
+        if ($prebuiltForBuild) { $demoArgs.PrebuiltBundle = $prebuiltForBuild }
+        & $demoBuild @demoArgs
+        if ($LASTEXITCODE) { throw 'Installer build failed' }
+
+        $artifact = Join-Path $artifactRoot "dist\$outName"
+        if (-not (Test-Path -LiteralPath $artifact)) { throw "Installer not found: $artifact" }
+
+        $outDir = Join-Path $uiRoot 'dist'
+        New-Item -ItemType Directory -Force $outDir | Out-Null
+        $target = Join-Path $outDir $outName
+        Copy-Item -LiteralPath $artifact -Destination $target -Force
+    } finally {
+        Pop-Location
+    }
 } finally {
     Remove-Item -LiteralPath $runtimeConfig -Force -ErrorAction SilentlyContinue
-    Pop-Location
+    Remove-TempBuilderDirs
 }
-
-$artifact = Join-Path $DemoRepo "dist\$outName"
-if (-not (Test-Path -LiteralPath $artifact)) { throw "Installer not found: $artifact" }
-
-$outDir = Join-Path $uiRoot 'dist'
-New-Item -ItemType Directory -Force $outDir | Out-Null
-$target = Join-Path $outDir $outName
-Copy-Item -LiteralPath $artifact -Destination $target -Force
 
 $file = Get-Item -LiteralPath $target
 Write-Host "Built $target ($([math]::Round($file.Length / 1MB, 2)) MB, $appVersion)" -ForegroundColor Green

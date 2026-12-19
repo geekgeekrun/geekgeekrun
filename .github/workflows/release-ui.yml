@@ -51,10 +51,56 @@ jobs:
         cd packages/ui
         pnpm i --force
 
-    - name: Build
+    - name: Build unpacked app
       run: |
         cd packages/ui
-        pnpm run build:make-dist-for-current-platform
+        pnpm run build:unpack
+
+    - name: Download NSIS 3.13
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $ProgressPreference = 'SilentlyContinue'
+        $zip = Join-Path $env:RUNNER_TEMP 'nsis-3.13.zip'
+        $dir = Join-Path $env:RUNNER_TEMP 'nsis-3.13'
+        New-Item -ItemType Directory -Force $dir | Out-Null
+        Invoke-WebRequest -Uri 'https://downloads.sourceforge.net/project/nsis/NSIS%203/3.13/nsis-3.13.zip' -OutFile $zip -UseBasicParsing
+        Expand-Archive -LiteralPath $zip -DestinationPath $dir -Force
+        $makensis = Get-ChildItem -LiteralPath $dir -Filter 'makensis.exe' -Recurse -File | Select-Object -First 1
+        if (-not $makensis) { throw 'makensis.exe not found after extracting NSIS 3.13' }
+        $nsisVersion = (& $makensis.FullName /VERSION).Trim()
+        if ($nsisVersion -ne 'v3.13') { throw "Expected NSIS v3.13, got $nsisVersion" }
+        "NSIS_DIR=$($makensis.DirectoryName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+        Write-Host "NSIS $nsisVersion at $($makensis.DirectoryName)"
+
+    - name: Download NSIS Modern UI prebuilt bundle
+      shell: pwsh
+      env:
+        NSIS_PREBUILT_REPO: ${{ vars.NSIS_PREBUILT_REPO || 'geekgeekrun-maintainer/geekgeekrun-ui-modern-installer' }}
+        NSIS_PREBUILT_TAG: ${{ vars.NSIS_PREBUILT_TAG || 'latest' }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $ProgressPreference = 'SilentlyContinue'
+        $repo = $env:NSIS_PREBUILT_REPO
+        $tag = $env:NSIS_PREBUILT_TAG
+        if ([string]::IsNullOrWhiteSpace($tag) -or $tag -eq 'latest') {
+          $url = "https://github.com/$repo/releases/latest/download/nsis-modern-ui-prebuilt.zip"
+        } else {
+          $url = "https://github.com/$repo/releases/download/$tag/nsis-modern-ui-prebuilt.zip"
+        }
+        $zip = Join-Path $env:RUNNER_TEMP 'nsis-modern-ui-prebuilt.zip'
+        Invoke-WebRequest -Uri $url -OutFile $zip -UseBasicParsing
+        if (-not (Test-Path -LiteralPath $zip)) { throw "Prebuilt bundle download failed: $url" }
+        "NSIS_PREBUILT_BUNDLE=$zip" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+        Write-Host "Downloaded $url ($([math]::Round((Get-Item $zip).Length / 1MB, 2)) MB)"
+
+    - name: Package installer with NSIS Modern UI
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        Set-Location packages/ui
+        & powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-nsis-installer.ps1 -SkipBuild -PrebuiltBundle $env:NSIS_PREBUILT_BUNDLE
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
     - name: Upload artifact
       uses: actions/upload-artifact@v4
