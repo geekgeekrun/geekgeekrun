@@ -3035,9 +3035,13 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await aiToolbar.getByRole('button', { name: '展开' }).click()
     await expect(aiToolbar.locator('.ai-verify-body')).toBeVisible()
 
-    // 预览窗口默认隐藏菜单栏，页头换成本地 Mock 品牌并去掉 BOSS 导航与说明条
-    const previewWindowHandle = await app.browserWindow(previewWindow)
-    expect(await previewWindowHandle.evaluate((win) => win.isMenuBarVisible())).toBe(false)
+    // 预览窗口默认隐藏菜单栏，页头换成本地 Mock 品牌并去掉 BOSS 导航与说明条。
+    // macOS 的菜单栏是全局的、不能按窗口隐藏（autoHideMenuBar 只对 Windows/Linux 生效），
+    // 因此只在 Windows/Linux 断言 isMenuBarVisible。
+    if (process.platform !== 'darwin') {
+      const previewWindowHandle = await app.browserWindow(previewWindow)
+      expect(await previewWindowHandle.evaluate((win) => win.isMenuBarVisible())).toBe(false)
+    }
     await expect(previewWindow.locator('.logo')).toHaveText('Mock BOSS')
     await expect(previewWindow.locator('.main-nav a')).toHaveCount(2)
     await expect(previewWindow.locator('.header-tip')).toHaveCount(0)

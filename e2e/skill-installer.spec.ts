@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createIsolatedRuntimeDir, launchApp, closeApp } from './fixtures/electron-app'
+import { resolveTestChromiumPath, seedLastUsedBrowserRecord } from './fixtures/browser-runtime'
 import { waitForGtagEvent } from './fixtures/analytics-events'
 
 /**
@@ -80,6 +81,8 @@ test.describe('Skill 安装管理', () => {
 
   test.beforeEach(async () => {
     runtimeDir = createIsolatedRuntimeDir()
+    const chromiumPath = resolveTestChromiumPath()
+    if (chromiumPath) seedLastUsedBrowserRecord(runtimeDir, chromiumPath)
     skillHome = prepareSkillHome()
     app = await launchApp(runtimeDir, { GEEKGEEKRUN_SKILL_HOME: skillHome })
     win = await app.firstWindow()

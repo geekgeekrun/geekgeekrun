@@ -3,6 +3,7 @@ import type { ElectronApplication, Page } from '@playwright/test'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createIsolatedRuntimeDir, launchApp, closeApp, findWindow } from './fixtures/electron-app'
+import { resolveTestChromiumPath, seedLastUsedBrowserRecord } from './fixtures/browser-runtime'
 import { waitForGtagEvent } from './fixtures/analytics-events'
 
 /**
@@ -68,6 +69,8 @@ test.describe('简历维护（非 BOSS）', () => {
 
   test.beforeEach(async () => {
     runtimeDir = createIsolatedRuntimeDir()
+    const chromiumPath = resolveTestChromiumPath()
+    if (chromiumPath) seedLastUsedBrowserRecord(runtimeDir, chromiumPath)
     app = await launchApp(runtimeDir)
     main = await app.firstWindow()
     await main.waitForLoadState('domcontentloaded')

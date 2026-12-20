@@ -470,21 +470,59 @@ function collectRuntimePids(runtimeDir: string): Set<number> {
     return pids
   }
 
-  // macOS / Linux：ps -E，环境变量附在命令行之后，包含 GEEKGEEKRUN_HOME
-  try {
-    const result = spawnSync('ps', ['-E', '-A', '-o', 'pid=,command='], {
-      encoding: 'utf8',
-      maxBuffer: 64 * 1024 * 1024
-    })
-    const lines = (result.stdout ?? '').split('\n')
-    for (const line of lines) {
-      if (!line.includes(runtimeDir)) continue
-      const pid = Number(line.trim().split(/\s+/)[0])
-      if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) continue
-      pids.add(pid)
+  if (process.platform === 'linux') {
+    // Linux procps 的 ps 不支持 BSD/macOS 的 -E（会报「不支持的 SysV 选项」），
+    // 直接读 /proc 的命令行与环境变量（同一用户可读）。
+    let entries: string[] = []
+    try {
+      entries = fs.readdirSync('/proc')
+    } catch {
+      /* ignore */
     }
-  } catch {
-    /* ignore */
+    for (const entry of entries) {
+      if (!/^\d+$/.test(entry)) continue
+      const pid = Number(entry)
+      if (pid === process.pid) continue
+      let matched = false
+      try {
+        if (fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes(runtimeDir)) {
+          matched = true
+        }
+      } catch {
+        /* 进程可能已退出或无权限 */
+      }
+      if (!matched) {
+        try {
+          if (
+            fs
+              .readFileSync(`/proc/${pid}/environ`, 'utf8')
+              .includes(`GEEKGEEKRUN_HOME=${runtimeDir}`)
+          ) {
+            matched = true
+          }
+        } catch {
+          /* 进程可能已退出或无权限 */
+        }
+      }
+      if (matched) pids.add(pid)
+    }
+  } else {
+    // macOS：ps -E，环境变量附在命令行之后，包含 GEEKGEEKRUN_HOME
+    try {
+      const result = spawnSync('ps', ['-E', '-A', '-o', 'pid=,command='], {
+        encoding: 'utf8',
+        maxBuffer: 64 * 1024 * 1024
+      })
+      const lines = (result.stdout ?? '').split('\n')
+      for (const line of lines) {
+        if (!line.includes(runtimeDir)) continue
+        const pid = Number(line.trim().split(/\s+/)[0])
+        if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) continue
+        pids.add(pid)
+      }
+    } catch {
+      /* ignore */
+    }
   }
   // 守护进程 pid 可能刚 fork 完，命令行/环境变量 ps 还没刷新——按锁文件补一次
   if (daemonPid && daemonPid !== process.pid) {

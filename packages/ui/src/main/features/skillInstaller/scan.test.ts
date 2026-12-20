@@ -39,7 +39,7 @@ afterEach(() => {
 
 describe('scanSkills', () => {
   it('空主目录：十八种工具都未安装、Skill 未安装', () => {
-    const result = scanSkills({ home: makeHome() })
+    const result = scanSkills({ home: makeHome(), platform: 'win32' })
     expect(result.tools).toHaveLength(18)
     expect(result.tools.map((tool) => tool.id)).toEqual([
       'trae',
@@ -180,14 +180,14 @@ describe('scanSkills', () => {
     }
     for (const [id, dir] of Object.entries(expected)) {
       fs.mkdirSync(path.join(home, dir), { recursive: true })
-      const tool = scanSkills({ home }).tools.find((item) => item.id === id)!
+      const tool = scanSkills({ home, platform: 'win32' }).tools.find((item) => item.id === id)!
       expect(tool.skillDir).toBe(path.join(home, dir, 'skills'))
     }
   })
 
   it('Kimi 桌面版使用 kimi-desktop/daimon-share/daimon/skills', () => {
     const home = makeHome()
-    const tool = scanSkills({ home }).tools.find((item) => item.id === 'kimi')!
+    const tool = scanSkills({ home, platform: 'win32' }).tools.find((item) => item.id === 'kimi')!
     expect(tool.skillDir).toBe(
       path.join(home, 'AppData', 'Roaming', 'kimi-desktop', 'daimon-share', 'daimon', 'skills')
     )
@@ -245,7 +245,7 @@ describe('scanSkills', () => {
     const prev = process.env.DOUBAO_SKILLS_DIR
     process.env.DOUBAO_SKILLS_DIR = dir
     try {
-      const tool = scanSkills({ home }).tools.find((item) => item.id === 'doubao')!
+      const tool = scanSkills({ home, platform: 'win32' }).tools.find((item) => item.id === 'doubao')!
       expect(tool.skillDir).toBe(dir)
     } finally {
       if (prev === undefined) delete process.env.DOUBAO_SKILLS_DIR

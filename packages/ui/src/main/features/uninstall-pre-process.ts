@@ -86,7 +86,7 @@ export function listProcessesByImage(imageName: string): ProcessEntry[] {
     const parsed: unknown = JSON.parse(text)
     const rows = Array.isArray(parsed) ? parsed : [parsed]
     return rows
-      .map((row) => {
+      .map((row): ProcessEntry | null => {
         const value = row as { pid?: unknown; path?: unknown }
         const pid = Number(value.pid)
         return Number.isInteger(pid) ? { pid, path: typeof value.path === 'string' ? value.path : null } : null
