@@ -233,6 +233,7 @@ test.describe('埋点 JSONL 输出与事件覆盖', () => {
           expect_companies_count: expect.any(Number)
         })
       )
+      expect(saveClicked.params.has_custom_search_conditions).toBe(false)
       expect(saveClicked.params).not.toHaveProperty('expect_job_name_reg_exp_str')
       expect(saveClicked.params).not.toHaveProperty('expect_job_type_reg_exp_str')
       expect(saveClicked.params).not.toHaveProperty('expect_job_desc_reg_exp_str')

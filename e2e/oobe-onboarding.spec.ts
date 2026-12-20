@@ -1750,6 +1750,27 @@ test.describe('OOBE 配置向导（非 BOSS 站内）', () => {
     await expect(oobe.locator('.el-message', { hasText: '已生成搜索条件' })).toBeVisible({
       timeout: 10_000
     })
+    await waitForGtagEvent(
+      runtimeDir,
+      'filter_search_conditions_generate_requested',
+      (e) => e.params.surface === 'oobe_search' && e.params.scene === 'filter-authoring'
+    )
+    const oobeSearchGenerated = await waitForGtagEvent(
+      runtimeDir,
+      'filter_search_conditions_generate_finished',
+      (e) => e.params.surface === 'oobe_search'
+    )
+    expect(oobeSearchGenerated.params).toEqual(
+      expect.objectContaining({
+        scene: 'filter-authoring',
+        duration_ms: expect.any(Number),
+        job_source_enabled_count: 2,
+        search_keyword_count: 1,
+        static_condition_count: 2,
+        error_count: 0,
+        has_reasoning: false
+      })
+    )
 
     const payload = await app.evaluate(
       () => (globalThis as any).__oobeSearchPayload as Record<string, any> | null

@@ -74,6 +74,10 @@ describe('FilterAssetDrawer', () => {
     expect(bodyText()).toContain(title)
     expect(bodyText()).toContain(listTitle)
     expect(mocked.listFilterAssets).toHaveBeenCalledWith(scope, kind)
+    expect(gtagRenderer).toHaveBeenCalledWith(
+      'filter_asset_drawer_opened',
+      expect.objectContaining({ scene: 'filter-authoring', scope, kind })
+    )
     wrapper.unmount()
   })
 

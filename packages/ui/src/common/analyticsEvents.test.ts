@@ -2,13 +2,17 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { ANALYTICS_SCENES, NEW_ANALYTICS_EVENTS } from './analyticsEvents'
+import {
+  ANALYTICS_SCENES,
+  NEW_ANALYTICS_EVENTS,
+  SEARCH_AUTHORING_ANALYTICS_EVENTS
+} from './analyticsEvents'
 import { normalizeOobeScreenSnapshot } from './oobe-analytics'
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..')
 const specPath = path.join(
   repoRoot,
-  'openspec/changes/add-feature-analytics/specs/analytics/spec.md'
+  'openspec/changes/archive/2026-12-20-add-feature-analytics/specs/analytics/spec.md'
 )
 
 describe('新增埋点事件常量', () => {
@@ -46,6 +50,25 @@ describe('新增埋点事件常量', () => {
         'gascwb-config',
         'resume-editor',
         'bootstrap-splash'
+      ])
+    )
+  })
+})
+
+describe('搜索条件创作埋点事件常量', () => {
+  it('全部为 snake_case、唯一且不与既有新增事件重名', () => {
+    const searchEvents = Object.values(SEARCH_AUTHORING_ANALYTICS_EVENTS)
+    expect(new Set(searchEvents).size).toBe(searchEvents.length)
+    for (const name of searchEvents) {
+      expect(name).toMatch(/^[a-z][a-z0-9_]*[a-z0-9]$/)
+      expect(NEW_ANALYTICS_EVENTS).not.toContain(name)
+    }
+    expect(searchEvents).toEqual(
+      expect.arrayContaining([
+        'filter_search_conditions_generate_requested',
+        'filter_search_conditions_generate_blocked',
+        'filter_search_conditions_generate_finished',
+        'filter_search_conditions_generate_failed'
       ])
     )
   })

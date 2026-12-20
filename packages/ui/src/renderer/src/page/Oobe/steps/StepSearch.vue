@@ -138,6 +138,13 @@ import { formatStaticCombineFilters } from '@geekgeekrun/geek-auto-start-chat-wi
 import { formatJobSourceConfigToFormValue } from '@renderer/features/JobSourceDragOrderer/job-source-model'
 import { isSameSearchConditions } from '@renderer/features/JobSourceDragOrderer/search-conditions'
 import { saveSearchHistorySnapshot } from '@renderer/features/filter-authoring/filter-assets'
+import { gtagRenderer as baseGtagRenderer } from '@renderer/utils/gtag'
+import { classifySearchConditionsGenerateError } from '@renderer/features/filter-authoring/explanation-error'
+import { summarizeSearchConditionGeneration } from '@renderer/features/filter-authoring/search-condition-analytics'
+import {
+  ANALYTICS_SCENES,
+  SEARCH_AUTHORING_ANALYTICS_EVENTS
+} from '../../../../../common/analyticsEvents'
 import {
   buildOobeFilterPayload,
   buildOobePromptForm,
@@ -154,6 +161,14 @@ const emit = defineEmits<{ advance: [] }>()
 const submitting = ref(false)
 const generatingSearchConditions = ref(false)
 const canUseLlm = computed(() => state.llmIntent === 'yes' && state.llmConfigured)
+
+function reportSearchConditionGeneration(name: string, params: Record<string, unknown> = {}) {
+  return baseGtagRenderer(name, {
+    scene: ANALYTICS_SCENES.filterAuthoring,
+    surface: 'oobe_search',
+    ...params
+  })
+}
 
 type SearchConditionGenerationResult = {
   jobSourceList: Record<string, unknown>[]
@@ -187,11 +202,22 @@ function applyGeneratedSearchConditions(result: SearchConditionGenerationResult)
 
 async function generateSearchConditions(): Promise<void> {
   if (!canUseLlm.value || generatingSearchConditions.value) return
+  reportSearchConditionGeneration(
+    SEARCH_AUTHORING_ANALYTICS_EVENTS.searchConditionsGenerateRequested
+  )
   generatingSearchConditions.value = true
+  const startedAt = Date.now()
   try {
     const form = toIpcPlain(buildOobePromptForm(state))
     const result = await window.api.filterAuthoring.generateSearchConditions({ form })
     applyGeneratedSearchConditions(result)
+    reportSearchConditionGeneration(
+      SEARCH_AUTHORING_ANALYTICS_EVENTS.searchConditionsGenerateFinished,
+      {
+        duration_ms: Math.max(0, Date.now() - startedAt),
+        ...summarizeSearchConditionGeneration(result)
+      }
+    )
     if (result.errors?.length) {
       const detail =
         result.errors.length > 3
@@ -206,6 +232,13 @@ async function generateSearchConditions(): Promise<void> {
       ElMessage.success({ message: '已生成搜索条件', grouping: true })
     }
   } catch (err) {
+    reportSearchConditionGeneration(
+      SEARCH_AUTHORING_ANALYTICS_EVENTS.searchConditionsGenerateFailed,
+      {
+        duration_ms: Math.max(0, Date.now() - startedAt),
+        error_code: classifySearchConditionsGenerateError(err)
+      }
+    )
     ElMessage.error({
       message: `生成搜索条件失败：${err instanceof Error ? err.message : String(err)}`,
       grouping: true,

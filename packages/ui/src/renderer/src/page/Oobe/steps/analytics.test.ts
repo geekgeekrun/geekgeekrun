@@ -29,7 +29,8 @@ const oobe = {
 
 const filterAuthoring = {
   buildPrompt: vi.fn(),
-  cancelBuildPrompt: vi.fn()
+  cancelBuildPrompt: vi.fn(),
+  generateSearchConditions: vi.fn()
 }
 
 function mountStep(
@@ -72,6 +73,21 @@ beforeEach(() => {
   oobe.getPreviousBossConfig.mockResolvedValue({})
   filterAuthoring.buildPrompt.mockResolvedValue({ prompt: '生成好的筛选 Prompt', warning: null })
   filterAuthoring.cancelBuildPrompt.mockResolvedValue(undefined)
+  filterAuthoring.generateSearchConditions.mockResolvedValue({
+    jobSourceList: [
+      { type: 'expect', enabled: true },
+      {
+        type: 'search',
+        enabled: true,
+        children: [{ type: 'search-kw', enabled: true, keyword: '前端' }]
+      },
+      { type: 'recommend', enabled: false }
+    ],
+    staticCombineRecommendJobFilterConditions: [{ city: null }, { city: '杭州' }],
+    combineRecommendJobFilterType: 2,
+    errors: [],
+    reasoning: ''
+  })
   vi.stubGlobal('api', { oobe, filterAuthoring })
   vi.stubGlobal('electron', { ipcRenderer: { invoke: vi.fn().mockResolvedValue(null) } })
 })
@@ -256,6 +272,68 @@ describe('OOBE 步骤埋点', () => {
       expect.objectContaining({ intent: 'skip' })
     )
     expect(wrapper.emitted('advance')).toBeTruthy()
+  })
+
+  it('StepSearch：按筛选条件生成搜索条件成功/失败埋点', async () => {
+    const stubs = {
+      JobSourceDragOrderer: { template: '<div class="job-source-stub" />' },
+      StaticCombineBossRecommendFilter: { template: '<div class="static-filter-stub" />' }
+    }
+    const { wrapper, store } = mountStep(
+      StepSearch,
+      { llmConfigured: true },
+      stubs,
+      (s) => {
+        s.state!.llmIntent = 'yes'
+        s.state!.searchView = 'form'
+      }
+    )
+    await flushPromises()
+    await wrapper.find('[data-testid="oobe-generate-search-conditions"]').trigger('click')
+    await flushPromises()
+    expect(filterAuthoring.generateSearchConditions).toHaveBeenCalled()
+    expect(gtagRenderer).toHaveBeenCalledWith(
+      'filter_search_conditions_generate_requested',
+      expect.objectContaining({
+        scene: 'filter-authoring',
+        surface: 'oobe_search'
+      })
+    )
+    expect(gtagRenderer).toHaveBeenCalledWith(
+      'filter_search_conditions_generate_finished',
+      expect.objectContaining({
+        scene: 'filter-authoring',
+        surface: 'oobe_search',
+        duration_ms: expect.any(Number),
+        job_source_enabled_count: 2,
+        search_keyword_count: 1,
+        static_condition_count: 2,
+        error_count: 0,
+        has_reasoning: false
+      })
+    )
+    expect(store.state!.jobSourceList.find((it) => it.type === 'search')?.enabled).toBe(true)
+    // 生成结果不写入搜索条件历史
+    expect(filterAuthoring.generateSearchConditions).toHaveBeenCalledTimes(1)
+
+    filterAuthoring.generateSearchConditions.mockRejectedValueOnce(
+      new Error('EMPTY_SEARCH_CONDITION_RESPONSE')
+    )
+    await wrapper.find('[data-testid="oobe-generate-search-conditions"]').trigger('click')
+    await flushPromises()
+    expect(gtagRenderer).toHaveBeenCalledWith(
+      'filter_search_conditions_generate_failed',
+      expect.objectContaining({
+        scene: 'filter-authoring',
+        surface: 'oobe_search',
+        duration_ms: expect.any(Number),
+        error_code: 'empty_response'
+      })
+    )
+    const failedCall = vi
+      .mocked(gtagRenderer)
+      .mock.calls.find(([name]) => name === 'filter_search_conditions_generate_failed')
+    expect(failedCall?.[1]).not.toHaveProperty('message')
   })
 
   it('StepReview：自动生成 Prompt 与整体保存成功/失败', async () => {

@@ -3241,6 +3241,28 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
       .filter({ hasText: '通过搜索找到的职位' })
       .first()
     await expect(searchRow.locator('.el-switch').first()).not.toHaveClass(/is-checked/)
+
+    // 埋点：点击被大模型配置校验拦截
+    await waitForGtagEvent(
+      runtimeDir,
+      'filter_search_conditions_generate_requested',
+      (e) => e.params.surface === 'config' && e.params.scene === 'filter-authoring'
+    )
+    await waitForGtagEvent(
+      runtimeDir,
+      'filter_search_conditions_generate_blocked',
+      (e) =>
+        e.params.surface === 'config' &&
+        e.params.scene === 'filter-authoring' &&
+        e.params.reason === 'llm_config_invalid'
+    )
+    const blockedEvents = readGtagEventsForRuntime(runtimeDir)
+    expect(
+      blockedEvents.some((e) => e.name === 'filter_search_conditions_generate_finished')
+    ).toBe(false)
+    expect(blockedEvents.some((e) => e.name === 'filter_search_conditions_generate_failed')).toBe(
+      false
+    )
   })
 
   test('搜索条件：按筛选条件生成、进入历史/收藏并可回填', async () => {
@@ -3310,6 +3332,31 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
       timeout: 10_000
     })
 
+    // 埋点：配置页生成成功，只含计数/耗时/布尔，不含城市、关键词等内容
+    await waitForGtagEvent(
+      runtimeDir,
+      'filter_search_conditions_generate_requested',
+      (e) => e.params.surface === 'config' && e.params.scene === 'filter-authoring'
+    )
+    const searchGenerated = await waitForGtagEvent(
+      runtimeDir,
+      'filter_search_conditions_generate_finished',
+      (e) => e.params.surface === 'config'
+    )
+    expect(searchGenerated.params).toEqual(
+      expect.objectContaining({
+        scene: 'filter-authoring',
+        duration_ms: expect.any(Number),
+        job_source_enabled_count: 2,
+        search_keyword_count: 1,
+        static_condition_count: 2,
+        error_count: 0,
+        has_reasoning: false
+      })
+    )
+    expect(JSON.stringify(searchGenerated.params)).not.toContain('杭州')
+    expect(JSON.stringify(searchGenerated.params)).not.toContain('前端')
+
     // 请求携带当前筛选条件（普通对象，而非 Vue Proxy）
     const payload = await app.evaluate(
       () => (globalThis as any).__searchGeneratePayload as Record<string, any> | null
@@ -3338,14 +3385,29 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     let drawer = page.getByRole('dialog', { name: '历史记录 · 搜索条件' })
     await expect(drawer).toContainText('关键词：前端', { timeout: 10_000 })
     await expect(drawer).toContainText('杭州 / 薪资：20-50K / 经验：3-5年')
+    await waitForGtagEvent(
+      runtimeDir,
+      'filter_asset_drawer_opened',
+      (e) => e.params.kind === 'search' && e.params.scope === 'history'
+    )
     await drawer.getByRole('button', { name: '收藏', exact: true }).click()
     await expect(page.locator('.el-message', { hasText: '已收藏' })).toBeVisible()
+    await waitForGtagEvent(
+      runtimeDir,
+      'filter_asset_favorited',
+      (e) => e.params.kind === 'search' && e.params.scene === 'filter-authoring'
+    )
     await drawer.locator('.el-drawer__close-btn').click()
     await expect(drawer).toBeHidden()
 
     await page.getByTestId('open-search-favorite').click()
     const favoriteDrawer = page.getByRole('dialog', { name: '收藏 · 搜索条件' })
     await expect(favoriteDrawer).toContainText('关键词：前端', { timeout: 10_000 })
+    await waitForGtagEvent(
+      runtimeDir,
+      'filter_asset_drawer_opened',
+      (e) => e.params.kind === 'search' && e.params.scope === 'favorite'
+    )
     await favoriteDrawer.locator('.el-drawer__close-btn').click()
     await expect(favoriteDrawer).toBeHidden()
 
@@ -3356,6 +3418,11 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     drawer = page.getByRole('dialog', { name: '历史记录 · 搜索条件' })
     await drawer.getByRole('button', { name: '回填' }).first().click()
     await expect(page.getByRole('dialog', { name: '历史记录 · 搜索条件' })).toBeHidden()
+    await waitForGtagEvent(
+      runtimeDir,
+      'filter_asset_used',
+      (e) => e.params.kind === 'search' && e.params.scope === 'history'
+    )
     await expect(searchRow.locator('.el-switch').first()).toHaveClass(/is-checked/)
     await expect(searchRow.locator('input.el-input__inner')).toHaveValue('前端')
 
@@ -3364,6 +3431,11 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await expect(page.locator('.el-message', { hasText: '配置保存成功' })).toBeVisible({
       timeout: 10_000
     })
+    await waitForGtagEvent(
+      runtimeDir,
+      'save_config_clicked',
+      (e) => e.params.has_custom_search_conditions === true
+    )
     const saved = readSavedBoss()
     const savedExpect = saved.jobSourceList.find((it: { type: string }) => it.type === 'expect')
     const savedSearch = saved.jobSourceList.find((it: { type: string }) => it.type === 'search')
@@ -3422,5 +3494,52 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
       .filter({ hasText: '通过搜索找到的职位' })
       .first()
     await expect(searchRow.locator('.el-switch').first()).not.toHaveClass(/is-checked/)
+    await waitForGtagEvent(
+      runtimeDir,
+      'filter_search_conditions_generate_requested',
+      (e) => e.params.surface === 'config'
+    )
+    const searchGenerateFailed = await waitForGtagEvent(
+      runtimeDir,
+      'filter_search_conditions_generate_failed',
+      (e) => e.params.surface === 'config'
+    )
+    expect(searchGenerateFailed.params).toEqual(
+      expect.objectContaining({
+        scene: 'filter-authoring',
+        duration_ms: expect.any(Number),
+        error_code: 'llm_error'
+      })
+    )
+    expect(searchGenerateFailed.params).not.toHaveProperty('message')
+  })
+
+  test('搜索条件：大模型配置检查失败时提示并上报 check_failed', async () => {
+    await launchWithBoss({ expectCityList: ['杭州'] })
+    await app.evaluate(({ ipcMain }) => {
+      try {
+        ipcMain.removeHandler('check-if-llm-config-list-valid')
+      } catch {
+        // ignore
+      }
+      ipcMain.handle('check-if-llm-config-list-valid', async () => {
+        throw new Error('BOOM')
+      })
+    })
+
+    await page.getByTestId('generate-search-conditions').click()
+    await expect(page.locator('.el-message', { hasText: '大模型配置检查未通过' })).toBeVisible({
+      timeout: 10_000
+    })
+    await waitForGtagEvent(
+      runtimeDir,
+      'filter_search_conditions_generate_requested',
+      (e) => e.params.surface === 'config'
+    )
+    await waitForGtagEvent(
+      runtimeDir,
+      'filter_search_conditions_generate_blocked',
+      (e) => e.params.surface === 'config' && e.params.reason === 'check_failed'
+    )
   })
 })

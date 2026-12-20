@@ -134,6 +134,18 @@ describe('FilterAssetList', () => {
     await wrapper.findAll('button').find((it) => it.text() === '收藏')!.trigger('click')
     await flushPromises()
     expect(mocked.saveFilterAsset).toHaveBeenCalledWith('favorite', 'search', searchAsset.content)
+    expect(gtagRenderer).toHaveBeenCalledWith(
+      'filter_asset_favorited',
+      expect.objectContaining({ scene: 'filter-authoring', kind: 'search' })
+    )
+
+    await wrapper.findAll('button').find((it) => it.text() === '回填')!.trigger('click')
+    await flushPromises()
+    expect(mocked.useFilterAsset).toHaveBeenCalledWith('history', 's1')
+    expect(gtagRenderer).toHaveBeenCalledWith(
+      'filter_asset_used',
+      expect.objectContaining({ scene: 'filter-authoring', scope: 'history', kind: 'search' })
+    )
   })
 
   it('正则记录按字段摘要展示并可回填', async () => {

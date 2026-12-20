@@ -77,6 +77,13 @@ export const FILTER_AUTHORING_ANALYTICS_EVENTS = {
   jobTypePickerCleared: 'job_type_picker_cleared'
 } as const
 
+export const SEARCH_AUTHORING_ANALYTICS_EVENTS = {
+  searchConditionsGenerateRequested: 'filter_search_conditions_generate_requested',
+  searchConditionsGenerateBlocked: 'filter_search_conditions_generate_blocked',
+  searchConditionsGenerateFinished: 'filter_search_conditions_generate_finished',
+  searchConditionsGenerateFailed: 'filter_search_conditions_generate_failed'
+} as const
+
 export const AI_FILTER_ANALYTICS_EVENTS = {
   mockPreviewOpenClicked: 'mock_preview_open_clicked',
   mockPreviewOpenFailed: 'mock_preview_open_failed',

@@ -1352,8 +1352,16 @@ import {
 } from '@renderer/features/JobSourceDragOrderer/job-source-model'
 import {
   applyGeneratedSearchConditions,
-  applySearchConditions
+  applySearchConditions,
+  hasSearchConditions,
+  pickSearchConditions
 } from '@renderer/features/JobSourceDragOrderer/search-conditions'
+import { classifySearchConditionsGenerateError } from '@renderer/features/filter-authoring/explanation-error'
+import { summarizeSearchConditionGeneration } from '@renderer/features/filter-authoring/search-condition-analytics'
+import {
+  ANALYTICS_SCENES,
+  SEARCH_AUTHORING_ANALYTICS_EVENTS
+} from '../../../../../common/analyticsEvents'
 import expectJobFilterTemplateList from './expectJobFilterTemplateList'
 import RunningOverlay from '@renderer/features/RunningOverlay/index.vue'
 import { RUNNING_STATUS_ENUM } from '../../../../../common/enums/auto-start-chat'
@@ -1385,6 +1393,14 @@ const { ipcRenderer } = window.electron
 const gtagRenderer = (name, params?: object) => {
   return baseGtagRenderer(name, {
     scene: 'gascwb-config',
+    ...params
+  })
+}
+
+function reportSearchConditionGeneration(name: string, params: Record<string, unknown> = {}) {
+  return gtagRenderer(name, {
+    scene: ANALYTICS_SCENES.filterAuthoring,
+    surface: 'config',
     ...params
   })
 }
@@ -2291,18 +2307,36 @@ const generatingSearchConditions = ref(false)
 
 async function handleGenerateSearchConditions() {
   if (generatingSearchConditions.value) return
+  reportSearchConditionGeneration(SEARCH_AUTHORING_ANALYTICS_EVENTS.searchConditionsGenerateRequested)
+  let checkFailed = false
   const llmReady = await checkLlmConfigOrGuide({
     invoke: (channel, ...args) => electron.ipcRenderer.invoke(channel, ...args),
-    showError: (message) => ElMessage.error({ message, grouping: true })
+    showError: (message) => {
+      checkFailed = true
+      ElMessage.error({ message, grouping: true })
+    }
   })
-  if (!llmReady) return
+  if (!llmReady) {
+    reportSearchConditionGeneration(SEARCH_AUTHORING_ANALYTICS_EVENTS.searchConditionsGenerateBlocked, {
+      reason: checkFailed ? 'check_failed' : 'llm_config_invalid'
+    })
+    return
+  }
   generatingSearchConditions.value = true
+  const startedAt = Date.now()
   try {
     const result = await window.api.filterAuthoring.generateSearchConditions({
       form: toIpcPlain(formContent.value) as Record<string, unknown>
     })
     applyGeneratedSearchConditions(formContent.value as unknown as Record<string, unknown>, result)
     await saveSearchHistory(formContent.value as unknown as Record<string, unknown>)
+    reportSearchConditionGeneration(
+      SEARCH_AUTHORING_ANALYTICS_EVENTS.searchConditionsGenerateFinished,
+      {
+        duration_ms: Math.max(0, Date.now() - startedAt),
+        ...summarizeSearchConditionGeneration(result)
+      }
+    )
     if (result.errors?.length) {
       const detail =
         result.errors.length > 3
@@ -2317,6 +2351,13 @@ async function handleGenerateSearchConditions() {
       ElMessage.success({ message: '已生成搜索条件', grouping: true })
     }
   } catch (err) {
+    reportSearchConditionGeneration(
+      SEARCH_AUTHORING_ANALYTICS_EVENTS.searchConditionsGenerateFailed,
+      {
+        duration_ms: Math.max(0, Date.now() - startedAt),
+        error_code: classifySearchConditionsGenerateError(err)
+      }
+    )
     ElMessage.error({
       message: `生成搜索条件失败：${err instanceof Error ? err.message : String(err)}`,
       duration: 8000,
@@ -2361,6 +2402,7 @@ const handleSubmit = async () => {
     has_expect_job_name_regex: Boolean(formContent.value?.expectJobNameRegExpStr?.trim()),
     has_expect_job_type_regex: Boolean(formContent.value?.expectJobTypeRegExpStr?.trim()),
     has_expect_job_desc_regex: Boolean(formContent.value?.expectJobDescRegExpStr?.trim()),
+    has_custom_search_conditions: hasSearchConditions(pickSearchConditions(formContent.value)),
     expect_companies_count: String(formContent.value?.expectCompanies ?? '')
       .split(/[,，\n]/)
       .map((it) => it.trim())
@@ -2445,6 +2487,7 @@ const handleSave = async () => {
     has_expect_job_name_regex: Boolean(formContent.value?.expectJobNameRegExpStr?.trim()),
     has_expect_job_type_regex: Boolean(formContent.value?.expectJobTypeRegExpStr?.trim()),
     has_expect_job_desc_regex: Boolean(formContent.value?.expectJobDescRegExpStr?.trim()),
+    has_custom_search_conditions: hasSearchConditions(pickSearchConditions(formContent.value)),
     expect_companies_count: String(formContent.value?.expectCompanies ?? '')
       .split(/[,，\n]/)
       .map((it) => it.trim())

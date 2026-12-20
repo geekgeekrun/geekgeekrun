@@ -187,7 +187,8 @@ export function registerFilterAuthoringIpc(): () => void {
       try {
         const completion = await completes(config, messages, {
           maxTokens: 2048,
-          temperature: 0.1
+          temperature: 0.1,
+          purpose: 'search_conditions_generate'
         })
         const content = completion?.choices?.[0]?.message?.content
         return {
