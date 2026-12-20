@@ -1,15 +1,9 @@
 import builder from 'electron-builder'
-import yaml from 'js-yaml'
 import url from 'node:url'
 import path from 'node:path'
-import fs from 'node:fs'
 import { buildTargetListMapByPlatform, osPlatformToBuildCommandMap } from './vars/os.mjs'
 
 const __dirname = url.fileURLToPath(new URL('.', import.meta.url))
-
-const getBuilderConfig = () => {
-  return yaml.load(fs.readFileSync(path.join(__dirname, '../electron-builder.yml'), 'utf8'))
-}
 
 export default async function makeDistForCurrentPlatform() {
   const buildTargets = buildTargetListMapByPlatform[process.platform]
@@ -19,7 +13,11 @@ export default async function makeDistForCurrentPlatform() {
     process.exit(1)
   }
   const buildParameter = {
-    config: getBuilderConfig()
+    // 传配置文件路径而不是解析后的对象：electron-builder 在没拿到 configPath 时
+    // 仍会自动加载 electron-builder.yml，再把对象合并上去，数组字段（extraResources）
+    // 因此被重复一遍。CI（CI=true）下非 Windows 平台用硬链接复制资源，第二遍复制
+    // 同一目标会 EEXIST，导致 Linux / macOS 构建失败；Windows 不用硬链接才侥幸通过。
+    config: path.join(__dirname, '../electron-builder.yml')
   }
   buildParameter[platformKeyForBuildParameter] = buildTargets.map((it) => `${it}:${process.arch}`)
 
