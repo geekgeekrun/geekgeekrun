@@ -1,4 +1,5 @@
 import { BrowserWindow } from 'electron'
+import { trackWindowLifecycle } from '../../utils/gtag/window-lifecycle'
 import path from 'path'
 import { registerCookieAssistantIpc, type CookieAssistantWindowOptions } from './ipc'
 
@@ -35,6 +36,7 @@ export function createCookieAssistantWindow(opt?: CookieAssistantWindowOptions):
     },
     ...windowOpts
   })
+  trackWindowLifecycle(cookieAssistantWindow, 'cookie-assistant')
   cookieAssistantWindow!.setAlwaysOnTop(true, 'normal')
   cookieAssistantWindow!.focus()
   cookieAssistantWindow!.setAlwaysOnTop(false)

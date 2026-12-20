@@ -136,6 +136,14 @@ export function ensureSalaryRangeCorrect({ formContent }) {
   ensureSalaryRangeCorrectForFields(formContent.value, 'expectSalaryLow', 'expectSalaryHigh')
 }
 
+function lengthBucket(value: string): string {
+  const length = String(value ?? '').length
+  if (length === 0) return '0'
+  if (length <= 20) return '1-20'
+  if (length <= 100) return '21-100'
+  return '>100'
+}
+
 export function getRuleOfExpectJobNameRegExpStr({ gtagRenderer, jobDetailRegExpSectionEl }) {
   return (_, value, cb) => {
     if (!value) {
@@ -145,12 +153,12 @@ export function getRuleOfExpectJobNameRegExpStr({ gtagRenderer, jobDetailRegExpS
     }
     try {
       new RegExp(value, 'ig')
-      gtagRenderer('valid_reg_exp_for_expect_job_name', { v: value })
+      gtagRenderer('valid_reg_exp_for_expect_job_name', { length_bucket: lengthBucket(value) })
       cb()
     } catch (err) {
       cb(new Error(`正则无效：${err?.message}`))
       jobDetailRegExpSectionEl.value?.scrollIntoViewIfNeeded()
-      gtagRenderer('invalid_reg_exp_for_expect_job_name', { v: value })
+      gtagRenderer('invalid_reg_exp_for_expect_job_name', { length_bucket: lengthBucket(value) })
     }
   }
 }
@@ -164,12 +172,12 @@ export function getRuleOfExpectJobTypeRegExpStr({ gtagRenderer, jobDetailRegExpS
     }
     try {
       new RegExp(value, 'ig')
-      gtagRenderer('valid_reg_exp_for_expect_job_type', { v: value })
+      gtagRenderer('valid_reg_exp_for_expect_job_type', { length_bucket: lengthBucket(value) })
       cb()
     } catch (err) {
       cb(new Error(`正则无效：${err?.message}`))
       jobDetailRegExpSectionEl.value?.scrollIntoViewIfNeeded()
-      gtagRenderer('invalid_reg_exp_for_expect_job_type', { v: value })
+      gtagRenderer('invalid_reg_exp_for_expect_job_type', { length_bucket: lengthBucket(value) })
     }
   }
 }
@@ -183,12 +191,12 @@ export function getRuleOfExpectJobDescRegExpStr({ gtagRenderer, jobDetailRegExpS
     }
     try {
       new RegExp(value, 'ig')
-      gtagRenderer('valid_reg_exp_for_expect_job_desc', { v: value })
+      gtagRenderer('valid_reg_exp_for_expect_job_desc', { length_bucket: lengthBucket(value) })
       cb()
     } catch (err) {
       cb(new Error(`正则无效：${err?.message}`))
       jobDetailRegExpSectionEl.value?.scrollIntoViewIfNeeded()
-      gtagRenderer('invalid_reg_exp_for_expect_job_desc', { v: value })
+      gtagRenderer('invalid_reg_exp_for_expect_job_desc', { length_bucket: lengthBucket(value) })
     }
   }
 }
@@ -205,12 +213,12 @@ export function getRuleOfBlockCompanyNameRegExpStr({
     }
     try {
       new RegExp(value, 'ig')
-      gtagRenderer('valid_reg_exp_for_bcn', { v: value })
+      gtagRenderer('valid_reg_exp_for_bcn', { length_bucket: lengthBucket(value) })
       cb()
     } catch (err) {
       cb(new Error(`正则无效：${err?.message}`))
       blockCompanyNameRegExpSectionEl.value?.scrollIntoViewIfNeeded()
-      gtagRenderer('invalid_reg_exp_for_bcn', { v: value })
+      gtagRenderer('invalid_reg_exp_for_bcn', { length_bucket: lengthBucket(value) })
     }
   }
 }

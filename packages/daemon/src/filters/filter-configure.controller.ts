@@ -95,7 +95,8 @@ async function generateRuleFields(
     try {
       const completion = await completes(llmConfig, buildRuleGenerationMessages(prompt), {
         maxTokens: 2048,
-        temperature: 0.1
+        temperature: 0.1,
+        purpose: 'rules_generate'
       })
       const content = completion?.choices?.[0]?.message?.content
       return parseAndNormalizeRuleGeneration(content, { prompt }) as {

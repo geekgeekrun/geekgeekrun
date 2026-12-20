@@ -408,6 +408,7 @@ export async function requestLlmJsonWithRetry({
   retryDelayMs = 500,
   request = completes,
   logger = console,
+  purpose = 'other',
   validate
 }) {
   let lastError
@@ -415,7 +416,8 @@ export async function requestLlmJsonWithRetry({
     try {
       const completion = await request(llmConfig, messages, {
         maxTokens: pickJobFilterMaxTokens(llmConfig),
-        temperature: 0.1
+        temperature: 0.1,
+        purpose
       })
       // 输出达到 max_tokens 上限被硬截断（推理模型的思考也占这个预算）。
       // 同参重试大概率继续截断，但按既有重试策略先重试，最终错误带排查指引。
@@ -488,6 +490,7 @@ export async function classifyJobListWithLlm({
     retries,
     retryDelayMs,
     logger,
+    purpose: 'filter_list',
     validate: assertListPayloadShape
   })
   const decisions = normalizeListDecision(payload, jobs.length).map((decision) => ({
@@ -517,7 +520,8 @@ export async function classifyJobDetailWithLlm({
     messages: buildDetailFilterMessages({ prompt, job, resumeMarkdown }),
     request,
     retries,
-    retryDelayMs
+    retryDelayMs,
+    purpose: 'filter_detail'
   })
   return { ...normalizeDetailDecision(payload), thinkingContent }
 }

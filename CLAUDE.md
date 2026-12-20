@@ -182,6 +182,8 @@ pnpm verify:typecheck-ratchet  # 类型错误棘轮：不得超过 scripts/typec
 - 配置读写**优先经守护进程的 `/api/config` 端点**（白名单 + 原子写 + `config-updated` 广播）；
   守护进程不可达时界面退化为直接落盘并打日志（见 `ui/src/main/features/config-store.ts`）。
   凭据类 storage 文件（cookie / localStorage）**刻意不在白名单内**
+- **跨进程埋点（analytics）**：共享客户端在 `packages/utils/analytics/`，UI 主进程 / daemon / worker / mcp 共用；会话文件在运行时目录 `run/analytics-session.json`，队列在 `analytics/queue/`。凭证由 `scripts/steps/generate-analytics-credentials.mjs` 从 `VITE_APP_GTAG_MEASUREMENT_ID` / `VITE_APP_GTAG_API_SECRET` 生成到 gitignore 的 `credentials.generated.json`（UI 构建/开发前置步骤自动执行）；运行时可用 `GEEKGEEKRUN_GTAG_MEASUREMENT_ID` / `GEEKGEEKRUN_GTAG_API_SECRET` 覆盖，`GEEKGEEKRUN_GTAG_DISABLE=1` 全局关闭，`GEEKGEEKRUN_ANALYTICS_STRICT=1` 对未登记事件/参数严格断言；事件注册表在 `packages/utils/analytics/events.mjs`。
+- **埋点 JSONL 文件输出（E2E 用）**：设置 `GEEKGEEKRUN_ANALYTICS_OUTPUT_FILE=<绝对路径>` 时，UI 主进程、daemon、worker、MCP 都会把每条事件（含公共参数）逐行追加为 JSONL；没有 GA 凭证时也能只做本地记录、不出网。E2E 夹具默认注入 `test-results/e2e-gtag-events.jsonl` 并设置 `GEEKGEEKRUN_ANALYTICS_LOCAL_ONLY=1`（只写本地文件、不向 GA 上报），可用 `GGR_E2E_ANALYTICS_OUTPUT_FILE` 覆盖输出路径；断言辅助在 `e2e/fixtures/analytics-events.ts`。
 - 环境变量：`MAIN_BOSSGEEKGO_RERUN_INTERVAL`（worker 主流程的重跑间隔，默认 5000ms）；
   `GEEKGEEKRUND_BROWSER_LAUNCH_RETRY_BASE_MS`（**只**用于验收浏览器启动退避，把首次等待
   从 5s 压到任意值；默认不设，因子与封顶不可覆盖）

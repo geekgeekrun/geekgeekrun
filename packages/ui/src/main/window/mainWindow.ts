@@ -1,4 +1,5 @@
 import { BrowserWindow, shell } from 'electron'
+import { trackWindowLifecycle } from '../utils/gtag/window-lifecycle'
 import path from 'path'
 import { openDevTools } from '../commands'
 import { daemonEE } from '../flow/OPEN_SETTING_WINDOW/connect-to-daemon'
@@ -27,6 +28,7 @@ export function createMainWindow(): BrowserWindow {
       sandbox: false
     }
   })
+  trackWindowLifecycle(mainWindow, 'main')
 
   mainWindow.on('ready-to-show', () => {
     mainWindow.show()

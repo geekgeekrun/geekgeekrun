@@ -44,7 +44,9 @@ import {
   RECHAT_CONTENT_SOURCE,
   RECHAT_LLM_FALLBACK
 } from '../../../common/enums/auto-start-chat'
-import gtag from '../../utils/gtag'
+import gtag, { getUiAnalyticsClient } from '../../utils/gtag'
+import { getRunCounters } from '@geekgeekrun/utils/analytics/default-client.mjs'
+import { randomUUID } from 'node:crypto'
 import { JobHireStatus } from '@geekgeekrun/sqlite-plugin/dist/enums'
 import dayjs from 'dayjs'
 import cheerio from 'cheerio'
@@ -305,6 +307,50 @@ let context: BrowserContext | null = null
  * 退避就退化成「每次都是 5 秒」。成功启动一次后 `launchWithBackoff` 自己 reset。
  */
 const browserLaunchBackoff = createBrowserLaunchBackoff(resolveBrowserLaunchRetryOptions())
+const reminderRunSummary = {
+  jobs_scanned: 0,
+  jobs_matched: 0,
+  jobs_mismatched: 0,
+  jobs_unknown: 0,
+  chat_attempted: 0,
+  chat_started: 0,
+  chat_failed: 0,
+  marked_not_suit: 0
+}
+const reminderRunId = process.env.GEEKGEEKRUN_RUN_ID || randomUUID()
+let reminderSummaryReported = false
+function reportReminderRunSummary() {
+  if (reminderSummaryReported) return
+  reminderSummaryReported = true
+  try {
+    const llm = getRunCounters()
+    getUiAnalyticsClient().track('run_summary', {
+      run_id: reminderRunId,
+      worker_mode: 'readNoReplyAutoReminderMain',
+      ...reminderRunSummary,
+      llm_requests: llm.llm_requests,
+      llm_cache_hits: llm.llm_cache_hits
+    })
+  } catch {
+    // 埋点失败不影响任务收尾
+  }
+}
+process.once('exit', () => {
+  try { reportReminderRunSummary() } catch { /* exit 阶段不再抛错 */ }
+})
+const sendReminderMessage = async (targetPage: Page, content: string) => {
+  reminderRunSummary.chat_attempted += 1
+  try {
+    const result = await sendMessage(targetPage, content)
+    reminderRunSummary.chat_started += 1
+    return result
+  } catch (err) {
+    reminderRunSummary.chat_failed += 1
+    throw err
+  }
+}
+
+
 
 /** Playwright 不暴露 browser.process()，关闭靠 browser.close()——context 会一并关闭。 */
 async function closeBrowserPair() {
@@ -688,16 +734,16 @@ const mainLoop = async (executablePath: string) => {
         .slice(-recentMessageQuantityForLlm)
       if (!messageList?.length) {
         if (openContentSource === OPEN_CONTENT_SOURCE.CONSTANT_CONTENT) {
-          await sendMessage(pageMapByName.boss!, constantOpenContent)
+          await sendReminderMessage(pageMapByName.boss!, constantOpenContent)
           gtag('rnrr_llm_content_sent')
         } else {
           try {
             const textToSend = await getGptContent(messageList)
-            await sendMessage(pageMapByName.boss!, textToSend)
+            await sendReminderMessage(pageMapByName.boss!, textToSend)
             gtag('rnrr_llm_content_sent')
           } catch (err) {
             console.log(err)
-            await sendMessage(pageMapByName.boss!, constantOpenContent)
+            await sendReminderMessage(pageMapByName.boss!, constantOpenContent)
             gtag('rnrr_look_forward_reply_emotion_sent', {
               fallback: true
             })
@@ -707,7 +753,7 @@ const mainLoop = async (executablePath: string) => {
         if (rechatContentSource === RECHAT_CONTENT_SOURCE.GEMINI_WITH_CHAT_CONTEXT) {
           try {
             const textToSend = await getGptContent(messageList)
-            await sendMessage(pageMapByName.boss!, textToSend)
+            await sendReminderMessage(pageMapByName.boss!, textToSend)
             gtag('rnrr_llm_content_sent')
           } catch (err) {
             console.log(err)

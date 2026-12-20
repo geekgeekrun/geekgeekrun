@@ -61,14 +61,17 @@ import { ElIcon } from 'element-plus'
 import { MagicStick, SwitchButton } from '@element-plus/icons-vue'
 import OobeChoiceCard from '../components/OobeChoiceCard.vue'
 import { setLlmIntent } from '../model'
+import { oobeGtag } from '../analytics'
 const store = useOobeStore()
 const state = store.state!
 
 function selectNo(): void {
   setLlmIntent(state, 'no')
+  oobeGtag('oobe_llm_intent_selected', { intent: 'no' })
 }
 
 function selectYes(): void {
   setLlmIntent(state, 'yes')
+  oobeGtag('oobe_llm_intent_selected', { intent: 'yes' })
 }
 </script>

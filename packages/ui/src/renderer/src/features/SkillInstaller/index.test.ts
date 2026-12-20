@@ -8,6 +8,9 @@ import type {
   SkillToolStatus
 } from '../../../../common/skillInstaller'
 import SkillInstallerDialog from './index.vue'
+import { gtagRenderer } from '@renderer/utils/gtag'
+
+vi.mock('@renderer/utils/gtag', () => ({ gtagRenderer: vi.fn() }))
 
 const invoke = vi.fn()
 const send = vi.fn()
@@ -145,6 +148,19 @@ describe('SkillInstallerDialog', () => {
     expect(text).toContain('未安装')
     expect(text).toContain('未识别')
 
+    expect(gtagRenderer).toHaveBeenCalledWith(
+      'skill_installer_scan_finished',
+      expect.objectContaining({
+        scene: 'skill-installer',
+        tool_count: 4,
+        installed_count: 1,
+        outdated_count: 1,
+        not_installed_count: 1,
+        unknown_count: 1,
+        app_outdated_count: 0
+      })
+    )
+
     expect(rowButtons(wrapper, 0).map((b) => b.text())).toEqual([
       '打开Skill目录',
       '升级',
@@ -172,6 +188,10 @@ describe('SkillInstallerDialog', () => {
     await rowButtons(wrapper, 0)[0].trigger('click')
     await flushPromises()
     expect(invoke).toHaveBeenCalledWith('skill-installer:open-dir', 'trae-cn')
+    expect(gtagRenderer).toHaveBeenCalledWith(
+      'skill_installer_open_dir_clicked',
+      expect.objectContaining({ scene: 'skill-installer', tool_id: 'trae-cn', ok: true })
+    )
 
     invoke.mockImplementation((channel: string) => {
       if (channel === 'skill-installer:scan') return Promise.resolve(currentScan)
@@ -183,6 +203,21 @@ describe('SkillInstallerDialog', () => {
     await rowButtons(wrapper, 0)[0].trigger('click')
     await flushPromises()
     expect(error).toHaveBeenCalledWith(expect.stringContaining('Skill 目录不存在'))
+    expect(gtagRenderer).toHaveBeenCalledWith(
+      'skill_installer_open_dir_clicked',
+      expect.objectContaining({ tool_id: 'trae-cn', ok: false })
+    )
+  })
+
+  it('扫描失败上报 scan_failed', async () => {
+    invoke.mockRejectedValue(new Error('scan boom'))
+    const wrapper = mountDialog()
+    await wrapper.setProps({ modelValue: true })
+    await flushPromises()
+    expect(gtagRenderer).toHaveBeenCalledWith(
+      'skill_installer_scan_failed',
+      expect.objectContaining({ scene: 'skill-installer', error_code: 'scan_failed' })
+    )
   })
 
   it('未安装但 Skill 目录存在时也显示打开目录', async () => {
@@ -248,6 +283,24 @@ describe('SkillInstallerDialog', () => {
       forceToolIds: ['qoder-cn'],
       allowDowngradeIds: []
     })
+
+    expect(gtagRenderer).toHaveBeenCalledWith(
+      'skill_installer_action_clicked',
+      expect.objectContaining({
+        scene: 'skill-installer',
+        action: 'install',
+        tool_id: 'trae-cn',
+        status: 'outdated'
+      })
+    )
+    expect(gtagRenderer).toHaveBeenCalledWith(
+      'skill_installer_action_finished',
+      expect.objectContaining({ action: 'install', tool_id: 'trae-cn', ok: true })
+    )
+    expect(gtagRenderer).toHaveBeenCalledWith(
+      'skill_installer_action_clicked',
+      expect.objectContaining({ action: 'reinstall', tool_id: 'qoder-cn' })
+    )
   })
 
   it('未识别工具安装前需要确认', async () => {
@@ -400,6 +453,20 @@ describe('SkillInstallerDialog', () => {
       forceToolIds: [],
       allowDowngradeIds: []
     })
+    expect(gtagRenderer).toHaveBeenCalledWith(
+      'skill_installer_batch_action_clicked',
+      expect.objectContaining({ scene: 'skill-installer', action: 'install', tool_count: 2 })
+    )
+    expect(gtagRenderer).toHaveBeenCalledWith(
+      'skill_installer_batch_action_finished',
+      expect.objectContaining({
+        scene: 'skill-installer',
+        action: 'install',
+        total: 2,
+        success: expect.any(Number),
+        failed: expect.any(Number)
+      })
+    )
   })
 
   it('删除已安装工具与未识别工具（未识别需确认）', async () => {
@@ -437,6 +504,10 @@ describe('SkillInstallerDialog', () => {
     expect(send).toHaveBeenCalledWith(
       'open-external-link',
       'https://github.com/geekgeekrun/geekgeekrun/releases/latest'
+    )
+    expect(gtagRenderer).toHaveBeenCalledWith(
+      'skill_installer_release_page_clicked',
+      expect.objectContaining({ scene: 'skill-installer', tool_id: 'trae-cn' })
     )
 
     await rowButtons(wrapper, 0)[2].trigger('click')

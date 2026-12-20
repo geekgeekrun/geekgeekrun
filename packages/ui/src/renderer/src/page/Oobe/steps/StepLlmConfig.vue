@@ -165,6 +165,7 @@ import {
   normalizeLlmConfigForIpc,
   toIpcPlain
 } from '../model'
+import { oobeGtag } from '../analytics'
 const store = useOobeStore()
 const state = store.state!
 const emit = defineEmits<{ advance: [] }>()
@@ -214,6 +215,7 @@ async function openLlmConfigWindow(): Promise<void> {
       state.llmConfigChoiceRequired = state.llmConfigCount > 1
       state.llmConfigView = state.llmConfigChoiceRequired ? 'choice' : 'form'
       state.llmResetChosen = false
+      oobeGtag('oobe_llm_config_saved', { mode: 'save' })
       emit('advance')
     }
     // 取消/直接关窗：不修改 llm.json，也不动当前表单内容，停留在当前页。
@@ -252,7 +254,9 @@ async function testConnection(): Promise<void> {
     testResult.value = await window.api.oobe.testLlmConfig(
       toIpcPlain(normalizeLlmConfigForIpc(state.llmConfig))
     )
+    oobeGtag('oobe_llm_test_result', { ok: testResult.value?.ok === true })
   } catch (err) {
+    oobeGtag('oobe_llm_test_result', { ok: false })
     testResult.value = {
       ok: false,
       message: err instanceof Error ? err.message : String(err)
@@ -272,9 +276,11 @@ async function beforeNext(): Promise<boolean> {
   }
   try {
     const payload = toIpcPlain(normalizeLlmConfigForIpc(state.llmConfig))
+    const mode = state.llmResetChosen ? 'overwrite' : 'save'
     const result = state.llmResetChosen
       ? await window.api.oobe.overwriteLlmConfig(payload)
       : await window.api.oobe.saveLlmConfig(payload)
+    oobeGtag('oobe_llm_config_saved', { mode })
     state.llmConfigured = result.llmConfigured === true
     state.llmConfigCount = countConfiguredLlmConfigs(result.llmConfigList)
     state.llmConfigChoiceRequired = state.llmConfigCount > 1

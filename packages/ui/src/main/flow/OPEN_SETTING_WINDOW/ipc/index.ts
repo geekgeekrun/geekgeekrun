@@ -77,7 +77,11 @@ export default function initIpc() {
 
     promiseArr.push(writeConfig('boss.json', bossConfig))
 
-    return await Promise.all(promiseArr)
+    const result = await Promise.all(promiseArr)
+    // 配置已落盘：按白名单派生快照并仅在字段变化时上报
+    const { emitAppStateSnapshotIfChanged } = await import('../../../features/app-state-snapshot')
+    emitAppStateSnapshotIfChanged()
+    return result
   })
 
   ipcMain.handle('run-geek-auto-start-chat-with-boss', async (ev) => {
@@ -466,7 +470,8 @@ export default function initIpc() {
     if (shouldShowOobe()) {
       const result = await openOobeWindow({
         parent: mainWindow ?? undefined,
-        modal: Boolean(mainWindow)
+        modal: Boolean(mainWindow),
+        source: 'startup'
       })
       if (result.completed) return
       const oobeSkipped = isOobeComplete()

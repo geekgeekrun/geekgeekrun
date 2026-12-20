@@ -177,6 +177,7 @@
       v-model="reviewVisible"
       :form="explanationConfig"
       scope-selection-hidden
+      surface="oobe_review"
     />
   </div>
 </template>
@@ -204,6 +205,7 @@ import {
   getNotSuitStrategyName,
   toIpcPlain
 } from '../model'
+import { oobeGtag } from '../analytics'
 const store = useOobeStore()
 const state = store.state!
 const emit = defineEmits<{ 'busy-change': [value: boolean] }>()
@@ -277,6 +279,8 @@ async function generatePrompt({ force = false } = {}): Promise<void> {
   try {
     const form = toIpcPlain(buildOobePromptForm(state))
     let result: { prompt: string; warning: string | null }
+    let mode: 'llm' | 'local' = 'llm'
+    let fallback = false
     try {
       result = await withTimeout(
         window.api.filterAuthoring.buildPrompt({ form, mode: 'llm', requestId }),
@@ -287,6 +291,8 @@ async function generatePrompt({ force = false } = {}): Promise<void> {
       // 用户已经离开：不要再回落本地草稿，也不要更新已卸载的页面
       if (promptRequestAborted || disposed) return
       // 润色失败/超时/模型不可用时至少保留本地草稿，不让流程卡死。
+      mode = 'local'
+      fallback = true
       result = await window.api.filterAuthoring.buildPrompt({ form, mode: 'local' })
       promptWarning.value = `大模型润色失败，已生成可编辑的本地草稿：${
         err instanceof Error ? err.message : String(err)
@@ -297,6 +303,11 @@ async function generatePrompt({ force = false } = {}): Promise<void> {
     if (result.warning) {
       promptWarning.value = result.warning
     }
+    oobeGtag('oobe_prompt_generated', {
+      mode,
+      fallback,
+      warning: Boolean(promptWarning.value)
+    })
   } catch (err) {
     if (promptRequestAborted || disposed) return
     promptWarning.value = `生成 Prompt 失败：${err instanceof Error ? err.message : String(err)}`
@@ -341,9 +352,18 @@ async function beforeNext(): Promise<boolean> {
     // 整体覆盖：主进程以模板默认值为底，只写向导里出现的字段。
     // 完成标志不在这里写——后面还有「搜索条件」步骤，由该步骤收尾时写入。
     await window.api.oobe.saveCompleteConfig(payload)
+    oobeGtag('oobe_config_saved', {
+      screen_key: 'review',
+      match_type: state.matchType,
+      llm_intent: state.llmIntent ?? 'unset'
+    })
     ElMessage.success({ message: '配置已保存', grouping: true })
     return true
   } catch (err) {
+    oobeGtag('oobe_config_save_failed', {
+      screen_key: 'review',
+      error_code: 'write_failed'
+    })
     ElMessage.error({
       message: `保存配置失败：${err instanceof Error ? err.message : String(err)}`,
       grouping: true,

@@ -19,7 +19,8 @@ import {
   isFirstLaunchNoticeApproveFlagExist
 } from '../first-launch-flag'
 import { hasValidBossCookie, isOobeComplete, markOobeComplete } from './state'
-import { openOobeWindow } from './window'
+import { getOobeLastScreenSnapshot, openOobeWindow } from './window'
+import gtag, { flushUiAnalytics } from '../../utils/gtag'
 
 export const OOBE_CHANNELS = {
   getInitialState: 'oobe:get-initial-state',
@@ -357,14 +358,20 @@ export function registerOobeIpc(): void {
 
   ipcMain.handle(OOBE_CHANNELS.openWizard, async (event) => {
     const parent = BrowserWindow.fromWebContents(event.sender) || undefined
-    return await openOobeWindow({ parent, modal: Boolean(parent) })
+    return await openOobeWindow({ parent, modal: Boolean(parent), source: 'restart' })
   })
 
   ipcMain.handle(OOBE_CHANNELS.complete, () => {
     markOobeComplete({ acceptedAgreement: isFirstLaunchNoticeApproveFlagExist() })
   })
 
-  ipcMain.handle(OOBE_CHANNELS.exitApp, () => {
+  ipcMain.handle(OOBE_CHANNELS.exitApp, async () => {
+    // 协议页「不同意并退出」会立刻结束进程；先入队并做有界 flush（短超时）再退出。
+    await gtag('oobe_close_clicked', {
+      source: 'cancel_button',
+      ...getOobeLastScreenSnapshot()
+    })
+    await flushUiAnalytics(300)
     app.exit(0)
   })
 }

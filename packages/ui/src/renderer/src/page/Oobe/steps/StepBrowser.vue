@@ -91,6 +91,7 @@ import { computed, onMounted, ref } from 'vue'
 import { ElIcon, ElMessage } from 'element-plus'
 import { Download, FolderOpened, Loading, Monitor } from '@element-plus/icons-vue'
 import { toIpcPlain } from '../model'
+import { oobeGtag } from '../analytics'
 const store = useOobeStore()
 const state = store.state!
 
@@ -196,8 +197,10 @@ function guessBrowserName(executablePath: string): string {
 async function downloadBrowser(): Promise<void> {
   if (downloading.value) return
   downloading.value = true
+  oobeGtag('oobe_browser_download_clicked')
   try {
     const info = await window.api.oobe.downloadBrowser()
+    oobeGtag('oobe_browser_download_result', { ok: Boolean(info) })
     if (!info) {
       ElMessage.info({ message: '已取消下载', grouping: true })
       return
@@ -207,6 +210,7 @@ async function downloadBrowser(): Promise<void> {
     state.browser.skipped = false
     ElMessage.success({ message: '浏览器下载完成，可以使用了', grouping: true })
   } catch (err) {
+    oobeGtag('oobe_browser_download_result', { ok: false })
     ElMessage.error({
       message: `下载失败：${err instanceof Error ? err.message : String(err)}`,
       grouping: true
@@ -224,11 +228,13 @@ async function beforeNext(): Promise<boolean> {
   const info = state.browser.info
   if (!info) {
     state.browser.skipped = true
+    oobeGtag('oobe_browser_step_advanced', { has_browser: false })
     return true
   }
   try {
     await window.api.oobe.saveBrowser(toIpcPlain(info))
     state.browser.skipped = false
+    oobeGtag('oobe_browser_step_advanced', { has_browser: true })
     return true
   } catch (err) {
     ElMessage.error({

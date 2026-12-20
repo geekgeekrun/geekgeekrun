@@ -582,6 +582,7 @@ import {
   resumeAliasFromFileName
 } from '../../../../common/utils/resume-import'
 import AiTextField from './AiTextField.vue'
+import { classifyResumeImportError } from './import-error'
 
 interface EditorEntry {
   id: string
@@ -1271,6 +1272,7 @@ async function startImport() {
   if (!importFiles.value.length || parsing.value) return
   parsing.value = true
   importError.value = ''
+  gtagRenderer('resume_import_started', { file_count: importFiles.value.length })
   try {
     const files = await Promise.all(
       importFiles.value.map(async (file) => ({
@@ -1297,6 +1299,7 @@ async function startImport() {
   } catch (err) {
     console.error(err)
     importError.value = mapImportError(err)
+    gtagRenderer('resume_import_failed', { error_code: classifyResumeImportError(err) })
   } finally {
     parsing.value = false
   }

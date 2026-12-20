@@ -10,6 +10,7 @@ import {
   findWindow,
   waitForDaemonReady
 } from './fixtures/electron-app'
+import { waitForGtagEvent, readGtagEventsForRuntime } from './fixtures/analytics-events'
 
 /**
  * 自动开聊配置页（GeekAutoStartChatWithBoss）E2E —— 纯本地，不触发 BOSS 站内交互。
@@ -137,7 +138,9 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
         workerId: 'geekAutoStartWithBossMain',
         command: process.execPath,
         args: ['-e', 'setInterval(() => {}, 1000)'],
-        env: {}
+        // 守护进程默认会按 Electron 运行时拉起 worker；显式要求 Node 模式，
+        // 否则该假 worker 会以 GUI 进程启动并受默认 userData 单实例锁影响。
+        env: { ELECTRON_RUN_AS_NODE: '1' }
       })
     })
     expect(startRes.status).toBe(202)
@@ -175,7 +178,7 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
         workerId: 'geekAutoStartWithBossMain',
         command: process.execPath,
         args: ['-e', 'setInterval(() => {}, 1000)'],
-        env: {}
+        env: { ELECTRON_RUN_AS_NODE: '1' }
       })
     })
     expect(startRes.status).toBe(202)
@@ -279,7 +282,7 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
         workerId: 'geekAutoStartWithBossMain',
         command: process.execPath,
         args: ['-e', 'setTimeout(() => process.exit(1), 2500)'],
-        env: {}
+        env: { ELECTRON_RUN_AS_NODE: '1' }
       })
     })
     expect(startRes.status).toBe(202)
@@ -357,6 +360,16 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     }).toPass({ timeout: 20_000 })
     // boss.json 已写回，遍历方式仍为固定组合（新用户默认）
     expect(readSavedBoss().combineRecommendJobFilterType).toBe(2)
+
+    // 埋点：保存点击（已脱敏）与保存成功/配置快照
+    const saveClicked = await waitForGtagEvent(runtimeDir, 'save_config_clicked')
+    expect(saveClicked.params).not.toHaveProperty('expect_job_name_reg_exp_str')
+    expect(saveClicked.params).not.toHaveProperty('expect_job_type_reg_exp_str')
+    expect(saveClicked.params).not.toHaveProperty('expect_job_desc_reg_exp_str')
+    expect(saveClicked.params).toHaveProperty('has_expect_job_name_regex')
+    expect(saveClicked.params).toHaveProperty('expect_companies_count')
+    await waitForGtagEvent(runtimeDir, 'config_saved')
+    await waitForGtagEvent(runtimeDir, 'app_state_snapshot')
   })
 
   test('遗留公共配置：打开时回填，保存时完成迁移', async () => {
@@ -521,6 +534,17 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     expect(salaryTypeErrorStyle.marginTop).toBe('10px')
     // 保存被拦住，落盘内容仍是上一次成功的 [4]
     expect(readSavedBoss().expectSalaryTypeList).toEqual([4])
+
+    await waitForGtagEvent(
+      runtimeDir,
+      'expect_salary_type_toggled',
+      (e) => e.params.type === 4 && e.params.checked === true
+    )
+    await waitForGtagEvent(
+      runtimeDir,
+      'expect_salary_type_toggled',
+      (e) => e.params.type === 1 && e.params.checked === false
+    )
   })
 
   test('多计薪方式：总包换算表紧跟在月薪输入框下方', async () => {
@@ -775,6 +799,15 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     const plainDialog = page.getByRole('dialog', { name: '筛选条件解读' })
     await expect(plainDialog).toContainText('没有深度思考的解读')
     await expect(plainDialog.locator('.filter-explanation__reasoning')).toHaveCount(0)
+
+    await waitForGtagEvent(runtimeDir, 'filter_explanation_requested', (e) => e.params.surface === 'config')
+    const explainSuccess = readGtagEventsForRuntime(runtimeDir).filter(
+      (e) => e.name === 'filter_explanation_success' && e.params.surface === 'config'
+    )
+    expect(explainSuccess.length).toBeGreaterThanOrEqual(2)
+    expect(explainSuccess[0].params).toEqual(
+      expect.objectContaining({ duration_ms: expect.any(Number), has_reasoning: expect.any(Boolean) })
+    )
   })
 
   test('解读流式正文自动跟随；用户上滚暂停，回到底部附近恢复', async () => {
@@ -926,6 +959,9 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     })
     // 上一次的成功提示可能还没消失，不能只看提示——以读盘轮询为准
     await expect.poll(() => readSavedBoss().jobFilterMatchType, { timeout: 10_000 }).toBe('regex')
+
+    await waitForGtagEvent(runtimeDir, 'job_filter_match_type_changed', (e) => e.params.value === 'ai')
+    await waitForGtagEvent(runtimeDir, 'job_filter_match_type_changed', (e) => e.params.value === 'regex')
   })
 
   test('AI 匹配：勾选使用简历后写回 boss.json，可用简历时不显示提示', async () => {
@@ -975,6 +1011,7 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
       })
     }).toPass({ timeout: 20_000 })
     await expect.poll(() => readSavedBoss().jobFilterUseResume, { timeout: 10_000 }).toBe(true)
+    await waitForGtagEvent(runtimeDir, 'job_filter_use_resume_toggled', (e) => e.params.enabled === true)
   })
 
   test('AI 匹配：每次分析职位数可配置，无效值回落 15', async () => {
@@ -1073,6 +1110,11 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await expect(continueBtn).not.toHaveText(/\(\d+\)/)
     await gate.getByRole('button', { name: '取消' }).click()
     await expect(gate).toBeHidden()
+    await waitForGtagEvent(
+      runtimeDir,
+      'save_config_and_launch_clicked',
+      (e) => e.params.has_custom_search_conditions === false
+    )
   })
 
   test('AI 匹配：简历维护修改后自动刷新可用状态', async () => {
@@ -1361,10 +1403,13 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await option.click()
     await page.keyboard.press('Escape')
 
-    await page.getByRole('button', { name: '仅保存配置' }).click()
-    await expect(page.locator('.el-message', { hasText: '配置保存成功' })).toBeVisible({
-      timeout: 10_000
-    })
+    // 保存按钮存在渲染层竞态：第一次点击偶发不触发 handler，失败后重试点击
+    await expect(async () => {
+      await page.getByRole('button', { name: '仅保存配置' }).click()
+      await expect(page.locator('.el-message', { hasText: '配置保存成功' }).first()).toBeVisible({
+        timeout: 3_000
+      })
+    }).toPass({ timeout: 20_000 })
     expect(readSavedBoss().expectWorkExpList).toContain('在校生')
   })
 
@@ -1918,6 +1963,9 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await preview.getByRole('button', { name: '应用到 Prompt' }).click()
     await expect(preview).toBeHidden()
     await expect(aiPrompt).toHaveValue(/前端/)
+    await waitForGtagEvent(runtimeDir, 'filter_prompt_generate_finished', (e) => e.params.source === 'form')
+    await waitForGtagEvent(runtimeDir, 'filter_prompt_polish_finished')
+    await waitForGtagEvent(runtimeDir, 'filter_prompt_preview_applied', (e) => e.params.source === 'form')
   })
 
   test('使用大模型生成筛选条件：草稿回显并应用', async () => {
@@ -2039,6 +2087,8 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     expect(saved.expectSalaryCalculateWay).toBe(2)
     expect(saved.jobDetailRegExpMatchLogic).toBe(1)
     expect(saved.markAsNotActiveSelectedTimeRange).toBe(7)
+    await waitForGtagEvent(runtimeDir, 'filter_rules_generate_finished')
+    await waitForGtagEvent(runtimeDir, 'filter_rules_applied')
     // 应用规则时一并回填不合适处理配置
     expect(saved.jobNotMatchStrategy).toBe(2)
     expect(saved.jobNotActiveStrategy).toBe(2)
@@ -2663,7 +2713,7 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
   })
 
   test('城市选择器：点击取消不改变已选', async () => {
-    await launchWithBoss()
+    await launchWithBoss({ combineRecommendJobFilterType: 1 })
     await page.getByRole('button', { name: '选择', exact: true }).first().click()
     const dialog = page.locator('.el-dialog', { hasText: '请选择城市' })
     await expect(dialog).toBeVisible()
@@ -3196,6 +3246,28 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
       .filter({ hasText: '通过搜索找到的职位' })
       .first()
     await expect(searchRow.locator('.el-switch').first()).not.toHaveClass(/is-checked/)
+
+    // 埋点：点击被大模型配置校验拦截
+    await waitForGtagEvent(
+      runtimeDir,
+      'filter_search_conditions_generate_requested',
+      (e) => e.params.surface === 'config' && e.params.scene === 'filter-authoring'
+    )
+    await waitForGtagEvent(
+      runtimeDir,
+      'filter_search_conditions_generate_blocked',
+      (e) =>
+        e.params.surface === 'config' &&
+        e.params.scene === 'filter-authoring' &&
+        e.params.reason === 'llm_config_invalid'
+    )
+    const blockedEvents = readGtagEventsForRuntime(runtimeDir)
+    expect(
+      blockedEvents.some((e) => e.name === 'filter_search_conditions_generate_finished')
+    ).toBe(false)
+    expect(blockedEvents.some((e) => e.name === 'filter_search_conditions_generate_failed')).toBe(
+      false
+    )
   })
 
   test('搜索条件：按筛选条件生成、进入历史/收藏并可回填', async () => {
@@ -3265,6 +3337,31 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
       timeout: 10_000
     })
 
+    // 埋点：配置页生成成功，只含计数/耗时/布尔，不含城市、关键词等内容
+    await waitForGtagEvent(
+      runtimeDir,
+      'filter_search_conditions_generate_requested',
+      (e) => e.params.surface === 'config' && e.params.scene === 'filter-authoring'
+    )
+    const searchGenerated = await waitForGtagEvent(
+      runtimeDir,
+      'filter_search_conditions_generate_finished',
+      (e) => e.params.surface === 'config'
+    )
+    expect(searchGenerated.params).toEqual(
+      expect.objectContaining({
+        scene: 'filter-authoring',
+        duration_ms: expect.any(Number),
+        job_source_enabled_count: 2,
+        search_keyword_count: 1,
+        static_condition_count: 2,
+        error_count: 0,
+        has_reasoning: false
+      })
+    )
+    expect(JSON.stringify(searchGenerated.params)).not.toContain('杭州')
+    expect(JSON.stringify(searchGenerated.params)).not.toContain('前端')
+
     // 请求携带当前筛选条件（普通对象，而非 Vue Proxy）
     const payload = await app.evaluate(
       () => (globalThis as any).__searchGeneratePayload as Record<string, any> | null
@@ -3293,14 +3390,43 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     let drawer = page.getByRole('dialog', { name: '历史记录 · 搜索条件' })
     await expect(drawer).toContainText('关键词：前端', { timeout: 10_000 })
     await expect(drawer).toContainText('杭州 / 薪资：20-50K / 经验：3-5年')
+    await waitForGtagEvent(
+      runtimeDir,
+      'filter_asset_drawer_opened',
+      (e) => e.params.kind === 'search' && e.params.scope === 'history'
+    )
     await drawer.getByRole('button', { name: '收藏', exact: true }).click()
     await expect(page.locator('.el-message', { hasText: '已收藏' })).toBeVisible()
+    await waitForGtagEvent(
+      runtimeDir,
+      'filter_asset_favorited',
+      (e) => e.params.kind === 'search' && e.params.scene === 'filter-authoring'
+    )
     await drawer.locator('.el-drawer__close-btn').click()
     await expect(drawer).toBeHidden()
 
     await page.getByTestId('open-search-favorite').click()
     const favoriteDrawer = page.getByRole('dialog', { name: '收藏 · 搜索条件' })
     await expect(favoriteDrawer).toContainText('关键词：前端', { timeout: 10_000 })
+    await waitForGtagEvent(
+      runtimeDir,
+      'filter_asset_drawer_opened',
+      (e) => e.params.kind === 'search' && e.params.scope === 'favorite'
+    )
+    // 取消收藏 → filter_asset_deleted kind=search scope=favorite
+    await favoriteDrawer.getByRole('button', { name: '取消收藏' }).click()
+    await page.locator('.el-message-box').getByRole('button', { name: '确定' }).click()
+    await expect(page.locator('.el-message', { hasText: '已删除' }).first()).toBeVisible({
+      timeout: 10_000
+    })
+    await waitForGtagEvent(
+      runtimeDir,
+      'filter_asset_deleted',
+      (e) =>
+        e.params.kind === 'search' &&
+        e.params.scope === 'favorite' &&
+        e.params.scene === 'filter-authoring'
+    )
     await favoriteDrawer.locator('.el-drawer__close-btn').click()
     await expect(favoriteDrawer).toBeHidden()
 
@@ -3311,14 +3437,40 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     drawer = page.getByRole('dialog', { name: '历史记录 · 搜索条件' })
     await drawer.getByRole('button', { name: '回填' }).first().click()
     await expect(page.getByRole('dialog', { name: '历史记录 · 搜索条件' })).toBeHidden()
+    await waitForGtagEvent(
+      runtimeDir,
+      'filter_asset_used',
+      (e) => e.params.kind === 'search' && e.params.scope === 'history'
+    )
     await expect(searchRow.locator('.el-switch').first()).toHaveClass(/is-checked/)
     await expect(searchRow.locator('input.el-input__inner')).toHaveValue('前端')
+
+    // 删除历史 → filter_asset_deleted kind=search scope=history（保存会重新写入历史）
+    await page.getByTestId('open-search-history').click()
+    drawer = page.getByRole('dialog', { name: '历史记录 · 搜索条件' })
+    await expect(drawer.getByRole('button', { name: '删除历史' }).first()).toBeVisible({
+      timeout: 10_000
+    })
+    await drawer.getByRole('button', { name: '删除历史' }).first().click()
+    await page.locator('.el-message-box').getByRole('button', { name: '确定' }).click()
+    await waitForGtagEvent(
+      runtimeDir,
+      'filter_asset_deleted',
+      (e) => e.params.kind === 'search' && e.params.scope === 'history'
+    )
+    await drawer.locator('.el-drawer__close-btn').click()
+    await expect(drawer).toBeHidden()
 
     // 保存写盘：职位来源、遍历方式与固定组合条件同时落盘
     await page.getByRole('button', { name: '仅保存配置' }).click()
     await expect(page.locator('.el-message', { hasText: '配置保存成功' })).toBeVisible({
       timeout: 10_000
     })
+    await waitForGtagEvent(
+      runtimeDir,
+      'save_config_clicked',
+      (e) => e.params.has_custom_search_conditions === true
+    )
     const saved = readSavedBoss()
     const savedExpect = saved.jobSourceList.find((it: { type: string }) => it.type === 'expect')
     const savedSearch = saved.jobSourceList.find((it: { type: string }) => it.type === 'search')
@@ -3377,5 +3529,194 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
       .filter({ hasText: '通过搜索找到的职位' })
       .first()
     await expect(searchRow.locator('.el-switch').first()).not.toHaveClass(/is-checked/)
+    await waitForGtagEvent(
+      runtimeDir,
+      'filter_search_conditions_generate_requested',
+      (e) => e.params.surface === 'config'
+    )
+    const searchGenerateFailed = await waitForGtagEvent(
+      runtimeDir,
+      'filter_search_conditions_generate_failed',
+      (e) => e.params.surface === 'config'
+    )
+    expect(searchGenerateFailed.params).toEqual(
+      expect.objectContaining({
+        scene: 'filter-authoring',
+        duration_ms: expect.any(Number),
+        error_code: 'llm_error'
+      })
+    )
+    expect(searchGenerateFailed.params).not.toHaveProperty('message')
+  })
+
+  test('搜索条件：大模型配置检查失败时提示并上报 check_failed', async () => {
+    await launchWithBoss({ expectCityList: ['杭州'] })
+    await app.evaluate(({ ipcMain }) => {
+      try {
+        ipcMain.removeHandler('check-if-llm-config-list-valid')
+      } catch {
+        // ignore
+      }
+      ipcMain.handle('check-if-llm-config-list-valid', async () => {
+        throw new Error('BOOM')
+      })
+    })
+
+    await page.getByTestId('generate-search-conditions').click()
+    await expect(page.locator('.el-message', { hasText: '大模型配置检查未通过' })).toBeVisible({
+      timeout: 10_000
+    })
+    await waitForGtagEvent(
+      runtimeDir,
+      'filter_search_conditions_generate_requested',
+      (e) => e.params.surface === 'config'
+    )
+    await waitForGtagEvent(
+      runtimeDir,
+      'filter_search_conditions_generate_blocked',
+      (e) => e.params.surface === 'config' && e.params.reason === 'check_failed'
+    )
+  })
+
+  test('搜索条件：生成结果含规范化错误项时上报计数且不泄露文本', async () => {
+    await launchWithBoss(
+      { expectCityList: ['杭州'] },
+      {
+        'llm.json': [
+          {
+            providerCompleteApiUrl: 'http://127.0.0.1:9/v1/chat/completions',
+            providerApiSecret: 'test-secret',
+            model: 'test-model'
+          }
+        ]
+      }
+    )
+    await app.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler('filter-authoring:generate-search-conditions')
+      ipcMain.handle('filter-authoring:generate-search-conditions', async () => ({
+        jobSourceList: [{ type: 'expect', enabled: true }],
+        staticCombineRecommendJobFilterConditions: [
+          { city: null, salary: null, experience: null, degree: null, industry: null, scale: null }
+        ],
+        combineRecommendJobFilterType: 2,
+        errors: ['未知职位来源类型「foo」，已忽略', '城市「上海」不在用户设置的期望城市中，已忽略'],
+        reasoning: '先解析筛选条件，再生成来源与组合条件'
+      }))
+    })
+
+    await page.getByTestId('generate-search-conditions').click()
+    await expect(
+      page.locator('.el-message', { hasText: '已生成搜索条件，部分内容被忽略' })
+    ).toBeVisible({ timeout: 10_000 })
+    const generatedWithErrors = await waitForGtagEvent(
+      runtimeDir,
+      'filter_search_conditions_generate_finished',
+      (e) => e.params.surface === 'config' && e.params.error_count === 2
+    )
+    expect(generatedWithErrors.params).toEqual(
+      expect.objectContaining({
+        scene: 'filter-authoring',
+        job_source_enabled_count: 1,
+        search_keyword_count: 0,
+        static_condition_count: 1,
+        error_count: 2,
+        has_reasoning: true,
+        duration_ms: expect.any(Number)
+      })
+    )
+    const generatedPayload = JSON.stringify(generatedWithErrors.params)
+    expect(generatedPayload).not.toContain('foo')
+    expect(generatedPayload).not.toContain('上海')
+    expect(generatedPayload).not.toContain('先解析筛选条件')
+  })
+
+  test('搜索条件：生成失败按错误码归类上报且不泄露原始错误', async () => {
+    await launchWithBoss(
+      { expectCityList: ['杭州'] },
+      {
+        'llm.json': [
+          {
+            providerCompleteApiUrl: 'http://127.0.0.1:9/v1/chat/completions',
+            providerApiSecret: 'test-secret',
+            model: 'test-model'
+          }
+        ]
+      }
+    )
+    const failureEvents = () =>
+      readGtagEventsForRuntime(runtimeDir).filter(
+        (e) => e.name === 'filter_search_conditions_generate_failed' && e.params.surface === 'config'
+      )
+    const cases: Array<[string, string]> = [
+      ['LLM_CONFIG_MISSING', 'llm_config_missing'],
+      ['EMPTY_SEARCH_CONDITION_RESPONSE', 'empty_response'],
+      ['SEARCH_CONDITION_RESPONSE_NOT_JSON', 'invalid_response'],
+      ['SEARCH_CONDITIONS_PAYLOAD_NOT_OBJECT', 'invalid_response'],
+      ['upstream network failed with secret-token', 'llm_error']
+    ]
+    for (const [message, expectedCode] of cases) {
+      await app.evaluate(
+        ({ ipcMain }, errorMessage) => {
+          ipcMain.removeHandler('filter-authoring:generate-search-conditions')
+          ipcMain.handle('filter-authoring:generate-search-conditions', async () => {
+            throw new Error(errorMessage)
+          })
+        },
+        message
+      )
+      const before = failureEvents().length
+      await expect(page.getByTestId('generate-search-conditions')).toBeEnabled()
+      await page.getByTestId('generate-search-conditions').click()
+      await expect
+        .poll(() => failureEvents().length, { timeout: 10_000 })
+        .toBe(before + 1)
+      const latest = failureEvents().at(-1)!
+      expect(latest.params).toEqual(
+        expect.objectContaining({
+          scene: 'filter-authoring',
+          surface: 'config',
+          duration_ms: expect.any(Number),
+          error_code: expectedCode
+        })
+      )
+      expect(latest.params).not.toHaveProperty('message')
+      expect(JSON.stringify(latest.params)).not.toContain('secret-token')
+    }
+  })
+
+  test('搜索条件：保存并开始求职上报 has_custom_search_conditions=true', async () => {
+    await launchWithBoss({
+      combineRecommendJobFilterType: 2,
+      jobSourceList: [
+        { type: 'expect', enabled: true },
+        {
+          type: 'search',
+          enabled: true,
+          children: [{ type: 'search-kw', enabled: true, keyword: '前端' }]
+        }
+      ],
+      staticCombineRecommendJobFilterConditions: [
+        { city: null, salary: null, experience: null, degree: null, industry: null, scale: null }
+      ]
+    })
+    await app.evaluate(({ ipcMain }) => {
+      try {
+        ipcMain.removeHandler('run-geek-auto-start-chat-with-boss')
+      } catch {
+        // ignore
+      }
+      ipcMain.handle('run-geek-auto-start-chat-with-boss', async () => ({
+        runRecordId: 0,
+        isAlreadyRunning: true
+      }))
+    })
+    await page.getByRole('button', { name: /保存配置，并开始求职/ }).click()
+    const launchClicked = await waitForGtagEvent(
+      runtimeDir,
+      'save_config_and_launch_clicked',
+      (e) => e.params.has_custom_search_conditions === true
+    )
+    expect(launchClicked.params).not.toHaveProperty('expect_job_name_reg_exp_str')
+    expect(JSON.stringify(launchClicked.params)).not.toContain('前端')
   })
 })

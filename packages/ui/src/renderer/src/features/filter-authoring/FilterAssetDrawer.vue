@@ -24,9 +24,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 import type { FilterAsset, FilterAssetKind, FilterLibraryScope } from '@geekgeekrun/client-sdk'
 import FilterAssetList from './FilterAssetList.vue'
+import { gtagRenderer as baseGtagRenderer } from '@renderer/utils/gtag'
+import {
+  ANALYTICS_SCENES,
+  FILTER_AUTHORING_ANALYTICS_EVENTS
+} from '../../../../common/analyticsEvents'
 
 /**
  * 历史记录 / 收藏的抽屉。
@@ -45,6 +50,19 @@ const emit = defineEmits<{
   'update:modelValue': [value: boolean]
   use: [asset: FilterAsset]
 }>()
+
+watch(
+  () => props.modelValue,
+  (visible) => {
+    if (!visible) return
+    baseGtagRenderer(FILTER_AUTHORING_ANALYTICS_EVENTS.assetDrawerOpened, {
+      scene: ANALYTICS_SCENES.filterAuthoring,
+      scope: props.scope,
+      kind: props.kind
+    })
+  },
+  { immediate: true }
+)
 
 const LIST_TITLES: Record<FilterAssetKind, Record<FilterLibraryScope, string>> = {
   regex: { history: '历史字符串/正则', favorite: '收藏的字符串/正则' },

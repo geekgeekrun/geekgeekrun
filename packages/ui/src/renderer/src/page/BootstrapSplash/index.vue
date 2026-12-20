@@ -80,7 +80,14 @@ const failure = ref<DaemonLaunchFailure | null>(null)
 const busy = ref(false)
 const busyText = ref('')
 const mountedAt = Date.now()
+let waitStartedAt = Date.now()
 let slowTimer: ReturnType<typeof setTimeout> | null = null
+let slowReported = false
+const wasSlow = ref(false)
+
+function startupGtag(name: string, params: Record<string, unknown> = {}): void {
+  return gtagRenderer(name, { scene: 'bootstrap-splash', ...params })
+}
 
 function clearSlowTimer(): void {
   if (slowTimer) {
@@ -94,6 +101,13 @@ function scheduleSlowHint(): void {
   slowTimer = setTimeout(() => {
     if (phase.value === 'loading') {
       phase.value = 'slow'
+      wasSlow.value = true
+      if (!slowReported) {
+        slowReported = true
+        startupGtag('startup_slow_hint_shown', {
+          elapsed_ms: Math.max(0, Date.now() - mountedAt)
+        })
+      }
     }
   }, SLOW_HINT_MS)
 }
@@ -111,10 +125,15 @@ async function enterMainLayout(): Promise<void> {
     if (remaining > 0) {
       await sleep(remaining)
     }
+    startupGtag('startup_ready', {
+      elapsed_ms: Math.max(0, Date.now() - mountedAt),
+      was_slow: wasSlow.value
+    })
     await router.replace('/main-layout')
   } catch (err) {
     // 路由失败也不要把用户留在 loading 里没有任何出口
     clearSlowTimer()
+    startupGtag('startup_enter_main_failed', { error_code: 'enter_main_failed' })
     failure.value = {
       ok: false,
       reason: 'spawn-error',
@@ -130,11 +149,17 @@ function applyResult(result: DaemonLaunchResult): void {
     void enterMainLayout()
     return
   }
+  startupGtag('startup_failed', {
+    reason: result.reason,
+    can_force: Boolean(result.canForce),
+    elapsed_ms: Math.max(0, Date.now() - waitStartedAt)
+  })
   failure.value = result
   phase.value = 'error'
 }
 
 async function startWait(): Promise<void> {
+  waitStartedAt = Date.now()
   busyText.value = ''
   phase.value = 'loading'
   failure.value = null
@@ -156,6 +181,7 @@ async function runStartupAction(
   action: () => Promise<DaemonLaunchResult>
 ): Promise<void> {
   if (busy.value) return
+  waitStartedAt = Date.now()
   busy.value = true
   busyText.value = label
   failure.value = null
@@ -176,6 +202,7 @@ async function runStartupAction(
 }
 
 async function handleRetry(): Promise<void> {
+  startupGtag('startup_retry_clicked', { reason: failure.value?.reason ?? 'spawn-error' })
   await runStartupAction('正在重试…', () => window.api.startup.retry())
 }
 
@@ -195,11 +222,15 @@ async function handleForceRestart(): Promise<void> {
   } catch {
     return
   }
+  startupGtag('startup_force_restart_clicked', {
+    reason: failure.value?.reason ?? 'unresponsive'
+  })
   await runStartupAction('正在强制重启…', () => window.api.startup.forceRestart())
 }
 
 async function handleQuit(): Promise<void> {
   if (busy.value) return
+  startupGtag('startup_quit_clicked', { reason: failure.value?.reason ?? 'spawn-error' })
   busy.value = true
   busyText.value = '正在退出…'
   try {

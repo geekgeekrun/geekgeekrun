@@ -15,6 +15,8 @@ import { KNOWN_WORKER_MODES } from '@geekgeekrun/protocol/worker-modes.mjs'
 import { DaemonClient } from '../daemon-client.js'
 import { redact } from '../redactor.js'
 import type { McpDaemonSession } from '../session.js'
+import { getMcpAnalytics } from '../analytics.js'
+import { classifyError } from '@geekgeekrun/utils/analytics/error-classify.mjs'
 
 // ─── zod params schema ────────────────────────────────────────────────────
 
@@ -194,12 +196,50 @@ function isTaskNotFound(message: string): boolean {
 }
 
 export function registerTools({
-  mcp,
+  mcp: rawMcp,
   client,
   writeEnabled,
   pendingEndpointsReady = false,
   session
 }: RegisterOptions): void {
+  const mcp = new Proxy(rawMcp as McpServer, {
+    get(target, prop, receiver) {
+      if (prop === 'tool') {
+        return (
+          name: string,
+          description: string,
+          paramsSchema: unknown,
+          handler: (...args: any[]) => Promise<any>
+        ) =>
+          (target.tool as any)(name, description, paramsSchema, async (...args: any[]) => {
+            const startedAt = Date.now()
+            try {
+              const result = await handler(...args)
+              const text = result?.content?.[0]?.text
+              const isErrorText = typeof text === 'string' && text.startsWith('Error:')
+              getMcpAnalytics().track('mcp_tool_called', {
+                tool_name: name,
+                ok: !isErrorText,
+                duration_ms: Math.max(0, Date.now() - startedAt),
+                ...(isErrorText ? { error_code: 'tool_error' } : {}),
+                write_enabled: Boolean(writeEnabled)
+              })
+              return result
+            } catch (err) {
+              getMcpAnalytics().track('mcp_tool_called', {
+                tool_name: name,
+                ok: false,
+                duration_ms: Math.max(0, Date.now() - startedAt),
+                error_code: classifyError(err),
+                write_enabled: Boolean(writeEnabled)
+              })
+              throw err
+            }
+          })
+      }
+      return Reflect.get(target, prop, receiver)
+    }
+  })
   // ─── 只读工具（恒注册） ──────────────────────────────────────────────
 
   mcp.tool('list_tasks', '列出所有运行中的 worker 及其状态（uptime、重启次数、最新截图时间）', listTasksSchema.shape, async () => {

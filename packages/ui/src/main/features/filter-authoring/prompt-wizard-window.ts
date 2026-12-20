@@ -1,4 +1,5 @@
 import { BrowserWindow, ipcMain } from 'electron'
+import { trackWindowLifecycle } from '../../utils/gtag/window-lifecycle'
 import path from 'node:path'
 
 export interface PromptWizardWindowParams {
@@ -68,6 +69,7 @@ export function openPromptWizardWindow(
       sandbox: false
     }
   })
+  trackWindowLifecycle(win, 'prompt-wizard')
 
   const session: WizardSession = { window: win, promise, settle }
   currentSession = session

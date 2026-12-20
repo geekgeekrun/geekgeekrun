@@ -14,6 +14,7 @@ import {
   resolveTestChromiumPath,
   seedLastUsedBrowserRecord
 } from './fixtures/browser-runtime'
+import { waitForGtagEvent, readGtagEventsForRuntime } from './fixtures/analytics-events'
 
 /**
  * OOBE 配置向导 E2E（独立窗口版）。
@@ -623,6 +624,15 @@ test.describe('OOBE 配置向导（非 BOSS 站内）', () => {
     }
     await closeOobeWindowWithConfirm(reopened)
     await expect(mainWindow.getByTestId('modal-parent-blocker')).toHaveCount(0)
+
+    // 埋点：向导打开、屏幕浏览、保存与完成均写入 JSONL
+    await waitForGtagEvent(runtimeDir, 'oobe_wizard_opened', (e) => e.params.source === 'startup')
+    await waitForGtagEvent(runtimeDir, 'oobe_wizard_completed', (e) => e.params.match_type === 'regex')
+    await waitForGtagEvent(runtimeDir, 'oobe_config_saved')
+    const oobeEvents = readGtagEventsForRuntime(runtimeDir).filter((e) => e.name === 'oobe_screen_viewed')
+    expect(oobeEvents.length).toBeGreaterThanOrEqual(3)
+    expect(oobeEvents.every((e) => typeof e.params.screen_key === 'string')).toBe(true)
+    await waitForGtagEvent(runtimeDir, 'oobe_wizard_opened', (e) => e.params.source === 'restart')
   })
 
   test('AI 复核携带隐含活跃度与全部不合适策略', async () => {
@@ -1466,6 +1476,10 @@ test.describe('OOBE 配置向导（非 BOSS 站内）', () => {
     await expect
       .poll(() => fs.existsSync(path.join(runtimeDir, 'storage', 'ui-oobe-complete-flag')))
       .toBe(true)
+
+    await waitForGtagEvent(runtimeDir, 'oobe_close_confirm_cancelled', (e) => e.params.source === 'window_close')
+    await waitForGtagEvent(runtimeDir, 'oobe_skipped', (e) => e.params.source === 'window_close')
+    await waitForGtagEvent(runtimeDir, 'oobe_window_closed', (e) => e.params.completed === true)
   })
 
   test('新用户跳过向导后仍需同意协议', async () => {
@@ -1611,6 +1625,14 @@ test.describe('OOBE 配置向导（非 BOSS 站内）', () => {
     await expect(generateButton).toBeVisible()
     await expect(generateButton).toBeDisabled()
     await expect(generateButton).toContainText('通过筛选条件生成搜索条件')
+    await expect
+      .poll(
+        () =>
+          readGtagEventsForRuntime(runtimeDir).filter((e) =>
+            e.name.startsWith('filter_search_conditions_generate_')
+          ).length
+      )
+      .toBe(0)
   })
 
   test('搜索条件：向导生成搜索条件并在完成时保存旧搜索条件历史', async () => {
@@ -1736,6 +1758,27 @@ test.describe('OOBE 配置向导（非 BOSS 站内）', () => {
     await expect(oobe.locator('.el-message', { hasText: '已生成搜索条件' })).toBeVisible({
       timeout: 10_000
     })
+    await waitForGtagEvent(
+      runtimeDir,
+      'filter_search_conditions_generate_requested',
+      (e) => e.params.surface === 'oobe_search' && e.params.scene === 'filter-authoring'
+    )
+    const oobeSearchGenerated = await waitForGtagEvent(
+      runtimeDir,
+      'filter_search_conditions_generate_finished',
+      (e) => e.params.surface === 'oobe_search'
+    )
+    expect(oobeSearchGenerated.params).toEqual(
+      expect.objectContaining({
+        scene: 'filter-authoring',
+        duration_ms: expect.any(Number),
+        job_source_enabled_count: 2,
+        search_keyword_count: 1,
+        static_condition_count: 2,
+        error_count: 0,
+        has_reasoning: false
+      })
+    )
 
     const payload = await app.evaluate(
       () => (globalThis as any).__oobeSearchPayload as Record<string, any> | null
@@ -1754,6 +1797,45 @@ test.describe('OOBE 配置向导（非 BOSS 站内）', () => {
     await expect(staticRows.nth(1)).toContainText('杭州')
     await expect(staticRows.nth(1)).toContainText('20-50K')
     await expect(oobe.getByText('当前组合条件数：2')).toBeVisible()
+
+    // 生成失败：上报归类错误码，保留当前已生成的搜索条件
+    await app.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler('filter-authoring:generate-search-conditions')
+      ipcMain.handle('filter-authoring:generate-search-conditions', async () => {
+        throw new Error('EMPTY_SEARCH_CONDITION_RESPONSE')
+      })
+    })
+    const oobeFailureBefore = readGtagEventsForRuntime(runtimeDir).filter(
+      (e) => e.name === 'filter_search_conditions_generate_failed'
+    ).length
+    await generateButton.click()
+    await expect(oobe.locator('.el-message', { hasText: '生成搜索条件失败' })).toBeVisible({
+      timeout: 10_000
+    })
+    await expect
+      .poll(
+        () =>
+          readGtagEventsForRuntime(runtimeDir).filter(
+            (e) => e.name === 'filter_search_conditions_generate_failed'
+          ).length,
+        { timeout: 10_000 }
+      )
+      .toBe(oobeFailureBefore + 1)
+    const oobeSearchFailed = readGtagEventsForRuntime(runtimeDir)
+      .filter((e) => e.name === 'filter_search_conditions_generate_failed')
+      .at(-1)!
+    expect(oobeSearchFailed.params).toEqual(
+      expect.objectContaining({
+        scene: 'filter-authoring',
+        surface: 'oobe_search',
+        duration_ms: expect.any(Number),
+        error_code: 'empty_response'
+      })
+    )
+    expect(oobeSearchFailed.params).not.toHaveProperty('message')
+    await expect(searchRow.locator('.el-switch').first()).toHaveClass(/is-checked/)
+    await expect(searchRow.locator('input.el-input__inner')).toHaveValue('前端')
+    await expect(staticRows.nth(1)).toContainText('杭州')
 
     // 后退再进入：生成结果不被按城市自动生成的条件覆盖
     await oobe.getByRole('button', { name: '上一步' }).click()

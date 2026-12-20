@@ -1,8 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import ElementPlus from 'element-plus'
+import ElementPlus, { ElMessage } from 'element-plus'
 import PromptAuthoringPanel from './PromptAuthoringPanel.vue'
 import { FILTER_RULE_PROMPT_DRAFT_KEY } from './filter-assets'
+import { gtagRenderer } from '@renderer/utils/gtag'
+
+vi.mock('@renderer/utils/gtag', () => ({ gtagRenderer: vi.fn() }))
 
 const buildPrompt = vi.fn()
 const generateRules = vi.fn()
@@ -61,11 +64,24 @@ describe('PromptAuthoringPanel', () => {
     await flushPromises()
     expect(buildPrompt).toHaveBeenCalledWith(expect.objectContaining({ form, mode: 'local' }))
     expect(form.jobFilterLlmPrompt).toBe('旧 Prompt')
+    expect(gtagRenderer).toHaveBeenCalledWith(
+      'filter_prompt_generate_finished',
+      expect.objectContaining({
+        scene: 'filter-authoring',
+        source: 'form',
+        mode: 'local',
+        warning: false
+      })
+    )
 
     const apply = wrapper.findAll('button').find((it) => it.text() === '应用到 Prompt')!
     await apply.trigger('click')
     await flushPromises()
     expect(form.jobFilterLlmPrompt).toBe('本地生成的 Prompt')
+    expect(gtagRenderer).toHaveBeenCalledWith(
+      'filter_prompt_preview_applied',
+      expect.objectContaining({ scene: 'filter-authoring', source: 'form' })
+    )
   })
 
   it('不再提供生成方式选择；AI 润色在预览弹窗里，润色的是当前草稿', async () => {
@@ -95,6 +111,10 @@ describe('PromptAuthoringPanel', () => {
     )
     expect((wrapper.find('textarea').element as HTMLTextAreaElement).value).toBe('润色后的 Prompt')
     expect(form.jobFilterLlmPrompt).toBeUndefined()
+    expect(gtagRenderer).toHaveBeenCalledWith(
+      'filter_prompt_polish_finished',
+      expect.objectContaining({ scene: 'filter-authoring', ok: true })
+    )
   })
 
   it('使用大模型生成筛选条件：对话框输入后先预览，应用后只写生成字段', async () => {
@@ -117,12 +137,25 @@ describe('PromptAuthoringPanel', () => {
     expect(generateRules).toHaveBeenCalledWith({ prompt: '北京前端' })
     expect(wrapper.text()).toContain('查看深度思考')
     expect((wrapper.vm as any).ruleReasoning).toBe('先解析城市，再生成正则。')
+    expect(gtagRenderer).toHaveBeenCalledWith(
+      'filter_rules_generate_finished',
+      expect.objectContaining({
+        scene: 'filter-authoring',
+        field_count: 2,
+        error_count: 0,
+        has_reasoning: true
+      })
+    )
     const apply = wrapper.findAll('button').find((it) => it.text() === '应用到表单')!
     await apply.trigger('click')
     await flushPromises()
     expect(form.expectJobNameRegExpStr).toBe('前端')
     expect(form.expectCityList).toEqual(['北京'])
     expect(form.expectJobDescRegExpStr).toBe('旧描述')
+    expect(gtagRenderer).toHaveBeenCalledWith(
+      'filter_rules_applied',
+      expect.objectContaining({ scene: 'filter-authoring', field_count: expect.any(Number) })
+    )
     // 应用后输入框一起关闭
     expect((wrapper.vm as any).manualRuleVisible).toBe(false)
   })
@@ -382,6 +415,10 @@ describe('PromptAuthoringPanel', () => {
       initialNotSuitConfig: expect.objectContaining({ jobNotMatchStrategy: 2 }),
       initialActiveRange: 0
     })
+    expect(gtagRenderer).toHaveBeenCalledWith(
+      'filter_prompt_wizard_opened',
+      expect.objectContaining({ scene: 'filter-authoring', purpose: 'prompt' })
+    )
   })
 
   it('取消向导（窗口返回 null）不生成任何草稿', async () => {
@@ -426,5 +463,63 @@ describe('PromptAuthoringPanel', () => {
     )
     // 草稿只进预览，不直接覆盖表单
     expect(form.jobFilterLlmPrompt).toBe('旧 Prompt')
+  })
+
+  it('本地生成 Prompt 失败上报 promptGenerateFailed', async () => {
+    const error = vi.spyOn(ElMessage, 'error').mockImplementation(() => undefined as never)
+    buildPrompt.mockRejectedValueOnce(new Error('BOOM'))
+    const wrapper = mountPanel({})
+    await wrapper
+      .findAll('button')
+      .find((it) => it.text().includes('从当前字符串/正则匹配规则生成 Prompt'))!
+      .trigger('click')
+    await flushPromises()
+    expect(gtagRenderer).toHaveBeenCalledWith(
+      'filter_prompt_generate_failed',
+      expect.objectContaining({ scene: 'filter-authoring', source: 'form', mode: 'local', error_code: 'unknown' })
+    )
+    expect(error).toHaveBeenCalled()
+  })
+
+  it('AI 润色失败上报 polishFinished ok=false', async () => {
+    const error = vi.spyOn(ElMessage, 'error').mockImplementation(() => undefined as never)
+    buildPrompt
+      .mockResolvedValueOnce({ prompt: '本地生成的 Prompt', warning: null })
+      .mockRejectedValueOnce(new Error('FILTER_PROMPT_BUILD_FAILED'))
+    const wrapper = mountPanel({})
+    await wrapper
+      .findAll('button')
+      .find((it) => it.text().includes('从当前字符串/正则匹配规则生成 Prompt'))!
+      .trigger('click')
+    await flushPromises()
+    await wrapper.findAll('button').find((it) => it.text() === 'AI 润色')!.trigger('click')
+    await flushPromises()
+    expect(gtagRenderer).toHaveBeenCalledWith(
+      'filter_prompt_polish_finished',
+      expect.objectContaining({ scene: 'filter-authoring', ok: false })
+    )
+    expect(error).toHaveBeenCalled()
+  })
+
+  it('生成筛选条件失败时上报归类错误码', async () => {
+    const error = vi.spyOn(ElMessage, 'error').mockImplementation(() => undefined as never)
+    generateRules.mockRejectedValueOnce(new Error('REQUEST_FAILED'))
+    const wrapper = mountPanel({})
+    await wrapper
+      .findAll('button')
+      .find((it) => it.text() === '使用大模型生成筛选条件')!
+      .trigger('click')
+    await flushPromises()
+    const textarea = wrapper
+      .findAll('textarea')
+      .find((it) => it.attributes('placeholder')?.includes('这里不知道怎么填'))!
+    await textarea.setValue('北京前端')
+    await wrapper.findAll('button').find((it) => it.text() === '生成规则')!.trigger('click')
+    await flushPromises()
+    expect(gtagRenderer).toHaveBeenCalledWith(
+      'filter_rules_generate_failed',
+      expect.objectContaining({ scene: 'filter-authoring', error_code: 'llm_error' })
+    )
+    expect(error).toHaveBeenCalled()
   })
 })

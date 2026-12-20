@@ -19,6 +19,7 @@
  *   - 进程组级终止（stopWithEscalation → killTree → killProcessesMatching）
  */
 import { Injectable, Logger } from '@nestjs/common'
+import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import os from 'node:os'
 import fs from 'node:fs'
@@ -35,6 +36,8 @@ import {
 } from '../shared/process-group.js'
 import { recordRunOutcome, shouldTripRestartLimit } from './restart-breaker.js'
 import type { TerminalExitInfo } from '../notifications/terminal-notifier.js'
+import { classifyError } from '@geekgeekrun/utils/analytics/error-classify.mjs'
+import { getDaemonAnalytics } from '../analytics.js'
 
 // 类型断言：shared 的形状由 state.js 的 export 决定
 const sharedTyped = shared as unknown as {
@@ -87,6 +90,8 @@ export interface WorkerInfo {
   workerId: string
   taskId: string
   owner: string
+  runId: string
+  workerMode: string
   /** 是否常驻——为 true 时不随 owner 会话退出而停 */
   persistent: boolean
   latestScreenshot?: string | null
@@ -117,6 +122,35 @@ export interface StartTaskRequest {
   owner?: string
   /** 是否常驻——为 true 时不随 owner 会话退出而停；默认 false */
   persistent?: boolean
+  /** 触发来源（用于埋点 run_started.trigger） */
+  trigger?: 'ui' | 'mcp' | 'schedule' | 'restart' | 'other'
+  workerKind?: string
+}
+
+function resolveWorkerMode(args: string[], workerId: string): string {
+  const modeArg = args.find((arg) => arg.startsWith('--mode='))
+  return modeArg ? modeArg.slice('--mode='.length) : workerId
+}
+
+export function classifyRunEnd({
+  code,
+  reasonCode,
+  restartable,
+  isStopped,
+  shouldRestart
+}: {
+  code: number | null
+  reasonCode: string
+  restartable: boolean
+  isStopped: boolean
+  shouldRestart: boolean
+}): 'completed' | 'failed' | 'stopped' | 'restarting' | 'crashed' {
+  if (isStopped || reasonCode === 'USER_STOPPED') return 'stopped'
+  if (shouldRestart) return 'restarting'
+  if (reasonCode === 'NORMAL' || (code === 0 && !restartable)) return 'completed'
+  if (code === null) return 'crashed'
+  if (reasonCode === 'RESTART_LIMIT_EXCEEDED') return 'failed'
+  return restartable ? 'restarting' : 'crashed'
 }
 
 export interface StartTaskResult {
@@ -206,7 +240,7 @@ export class TaskManagerService {
   // ─── 派生 ──────────────────────────────────────────────────────────────
 
   async startTask(req: StartTaskRequest): Promise<StartTaskResult> {
-    const { workerId, command, args, env, owner = 'detached', persistent = false } = req
+    const { workerId, command, args, env, owner = 'detached', persistent = false, trigger, workerKind } = req
 
     // 幂等：同类任务已在运行则返回既有实例
     const existing = sharedTyped.workers.get(workerId)
@@ -240,14 +274,14 @@ export class TaskManagerService {
     // 否则熔断过一次的任务在用户手动重开后会被历史记录立刻再次熔断。
     this.shortRunTimestamps.delete(workerId)
 
-    const taskId = await this._spawnAndRegister({ workerId, command, args, env, owner: effectiveOwner, persistent }, 0)
+    const taskId = await this._spawnAndRegister({ workerId, command, args, env, owner: effectiveOwner, persistent, trigger, workerKind }, 0)
     return { success: true, workerId, taskId }
   }
 
   // startWorker 的核心——spawn + 注册 + exit 处理。与旧 daemon.js 同逻辑，
   // 区别在于 runtime 覆盖复用 daemon 包自己的 resolveRuntimeSync。
   private async _spawnAndRegister(
-    { workerId, command, args, env, owner, persistent }: StartTaskRequest,
+    { workerId, command, args, env, owner, persistent, trigger = 'other', workerKind }: StartTaskRequest,
     restartCount: number,
     /**
      * 自动重启时从上一次 worker 携带过来的摸鱼运行态。
@@ -260,6 +294,9 @@ export class TaskManagerService {
   ): Promise<string> {
     const protocol = await getProtocol()
     const taskId = createTaskId()
+    const runId = randomUUID()
+    const workerMode = resolveWorkerMode(args, workerId)
+    const runTrigger = restartCount > 0 ? 'restart' : trigger
     const resolvedOwner = owner ?? 'detached'
     const resolvedPersistent = persistent ?? false
     this.logger.debug(`spawning worker ${workerId} (task ${taskId})${restartCount > 0 ? ` restart #${restartCount}` : ''}`)
@@ -285,7 +322,8 @@ export class TaskManagerService {
         ...finalEnv,
         GEEKGEEKRUND_WORKER_ID: workerId,
         GEEKGEEKRUND_TASK_ID: taskId,
-        GEEKGEEKRUND_RESTART_COUNT: String(restartCount)
+        GEEKGEEKRUND_RESTART_COUNT: String(restartCount),
+        GEEKGEEKRUN_RUN_ID: runId
       }
     })
 
@@ -385,6 +423,47 @@ export class TaskManagerService {
           sharedTyped.workers.delete(workerId)
         }
 
+        const runStatus = classifyRunEnd({
+          code,
+          reasonCode: effectiveReason.code,
+          restartable: Boolean(effectiveReason.restartable),
+          isStopped,
+          shouldRestart: Boolean(shouldRestart && !isStopped)
+        })
+        const analytics = getDaemonAnalytics()
+        const runDurationMs = Math.max(0, Date.now() - workerInfo.startTime)
+        analytics.track('run_ended', {
+          run_id: workerInfo.runId,
+          worker_id: workerId,
+          worker_mode: workerInfo.workerMode,
+          status: runStatus,
+          exit_reason_code: effectiveReason.code,
+          duration_ms: runDurationMs,
+          restart_count: workerInfo.restartCount
+        })
+        if (runStatus === 'restarting') {
+          analytics.track('worker_restart_scheduled', {
+            run_id: workerInfo.runId,
+            worker_id: workerId,
+            worker_mode: workerInfo.workerMode,
+            restart_count: nextRestartCount,
+            delay_ms: 2000
+          })
+        }
+        if (
+          runStatus === 'crashed' &&
+          (reason.source !== 'reported' || !protocol.EXIT_REASON[effectiveReason.code])
+        ) {
+          analytics.track('client_error', {
+            process_role: 'daemon',
+            error_source: 'worker',
+            error_code: classifyError(signal ? `signal ${signal}` : `exit ${code} ${effectiveReason.code}`),
+            fatal: true,
+            worker_mode: workerInfo.workerMode,
+            run_id: workerInfo.runId
+          })
+        }
+
         this.broadcast({
           type: 'worker-exited',
           workerId,
@@ -434,7 +513,16 @@ export class TaskManagerService {
           setTimeout(() => {
             if (!sharedTyped.workers.has(workerId) && !sharedTyped.stoppedWorkers.has(workerId)) {
               void this._spawnAndRegister(
-                { workerId, command, args, env, owner, persistent: workerInfo.persistent },
+                {
+                  workerId,
+                  command,
+                  args,
+                  env,
+                  owner,
+                  persistent: workerInfo.persistent,
+                  trigger: 'restart',
+                  workerKind
+                },
                 nextRestartCount,
                 // 进程重启不打断摸鱼节奏：新 worker 会来取这份快照续上计数/倒计时
                 workerInfo.runtimeStorage.sageTime
@@ -474,12 +562,22 @@ export class TaskManagerService {
       workerId,
       taskId,
       owner: resolvedOwner,
-      persistent: resolvedPersistent
+      persistent: resolvedPersistent,
+      runId,
+      workerMode
     }
     sharedTyped.workers.set(workerId, workerInfo)
     sharedTyped.pidToProcessInfoMap.set(workerProcess.pid!, workerInfo)
     sharedTyped.ownership.assign(taskId, resolvedOwner)
     this.broadcastStatus()
+    getDaemonAnalytics().track('run_started', {
+      run_id: runId,
+      worker_id: workerId,
+      worker_mode: workerMode,
+      worker_kind: workerKind ?? (runTrigger === 'mcp' ? 'agent' : runTrigger === 'schedule' ? 'scheduled' : 'ui-worker'),
+      trigger: runTrigger,
+      restart_count: restartCount
+    })
 
     return taskId
   }

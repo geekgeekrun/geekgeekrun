@@ -70,6 +70,16 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { pickFilterExplanationConfig } from '@geekgeekrun/geek-auto-start-chat-with-boss/filter-explainer.mjs'
 import { toIpcPlain } from './filter-assets'
+import { gtagRenderer as baseGtagRenderer } from '@renderer/utils/gtag'
+import {
+  ANALYTICS_SCENES,
+  FILTER_AUTHORING_ANALYTICS_EVENTS
+} from '../../../../common/analyticsEvents'
+import { classifyExplanationError } from './explanation-error'
+
+function report(name: string, params: Record<string, unknown> = {}): void {
+  baseGtagRenderer(name, { scene: ANALYTICS_SCENES.filterAuthoring, ...params })
+}
 
 const props = withDefaults(
   defineProps<{
@@ -77,8 +87,10 @@ const props = withDefaults(
     form: Record<string, any>
     /** 向导隐藏了标记范围选择，提示词不应把它描述成可选项 */
     scopeSelectionHidden?: boolean
+    /** 入口来源：配置页 / OOBE 确认页 AI 复核 */
+    surface?: 'config' | 'oobe_review'
   }>(),
-  { scopeSelectionHidden: false }
+  { scopeSelectionHidden: false, surface: 'config' }
 )
 const emit = defineEmits<{ 'update:modelValue': [value: boolean] }>()
 
@@ -278,6 +290,11 @@ function describeExplanationError(message: string) {
 }
 
 async function requestExplanation(retryAfterConfig = true) {
+  const surface = props.surface
+  const startedAt = Date.now()
+  if (retryAfterConfig) {
+    report(FILTER_AUTHORING_ANALYTICS_EVENTS.explanationRequested, { surface })
+  }
   loading.value = true
   error.value = null
   explanation.value = ''
@@ -325,6 +342,11 @@ async function requestExplanation(retryAfterConfig = true) {
     }
     reasoning.value = finalReasoning.display
     reasoningQueue.value = finalReasoning.queue
+    report(FILTER_AUTHORING_ANALYTICS_EVENTS.explanationSuccess, {
+      surface,
+      duration_ms: Math.max(0, Date.now() - startedAt),
+      has_reasoning: hasReasoning.value
+    })
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
     if (message.includes('LLM_CONFIG_MISSING') && retryAfterConfig) {
@@ -334,12 +356,20 @@ async function requestExplanation(retryAfterConfig = true) {
         return
       } catch {
         error.value = '未配置大语言模型，请先完成模型配置后重试'
+        report(FILTER_AUTHORING_ANALYTICS_EVENTS.explanationError, {
+          surface,
+          error_code: 'llm_config_missing'
+        })
         return
       }
     }
     reasoningQueue.value = ''
     explanationQueue.value = ''
     error.value = describeExplanationError(message)
+    report(FILTER_AUTHORING_ANALYTICS_EVENTS.explanationError, {
+      surface,
+      error_code: classifyExplanationError(message)
+    })
   } finally {
     activeStream.value = null
     loading.value = false

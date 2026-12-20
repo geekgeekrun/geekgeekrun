@@ -128,8 +128,14 @@ declare global {
         /** 主面板监听：向导完成并关闭后刷新配置。 */
         onCompleted: (listener: () => void) => () => void
         finishWizard: () => void
-        closeWizard: () => void
+        closeWizard: (options?: { completed?: boolean }) => void
         setCloseGuard: (active: boolean) => void
+        setCurrentScreen: (snapshot: {
+          screen_key: string
+          step_key?: string
+          step_index?: number
+          sub_view?: string
+        }) => void
         onCloseRequested: (listener: () => void) => () => void
       }
       /** 向导窗口页：取参数、回传结果 */

@@ -204,7 +204,7 @@ export const requestNewMessageContent = async (
       requestScene
     })
     try {
-      const completion = await completes(llmConfig, chatList)
+      const completion = await completes(llmConfig, chatList, { purpose: 'rnrr_chat' })
       res = completion?.choices?.[0] ?? null
       Object.assign(llmRequestRecord, {
         completionTokens: completion.usage?.completion_tokens ?? null,

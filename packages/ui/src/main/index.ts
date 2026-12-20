@@ -1,11 +1,12 @@
 // 必须置于所有 import 之前：归一化运行时目录环境变量，早于任何会在加载期
 // 读取/建立运行时目录的模块。
 import './utils/bootstrap-runtime-dir'
-// 无界面的进程不该在 macOS 的 Dock 里冒图标——越早藏闪得越短，所以紧跟在运行时目录之后、
+// 无界面的进程不该在 macOS 的 Dock 里冒图标——越早藏闪得越短，所以紧跟在运行时目录之后
 // 其余一切之前。判据与原因见该模块。
 import './utils/hide-dock-if-headless'
 import overrideConsole from './utils/overrideConsole'
 import minimist from 'minimist'
+import { isKnownWorkerMode } from '@geekgeekrun/protocol/worker-modes.mjs'
 import { runCommon } from './features/run-common'
 import { launchDaemon } from './flow/OPEN_SETTING_WINDOW/launch-daemon'
 import { app } from 'electron'
@@ -13,6 +14,7 @@ import { prepareStandaloneProcess } from './features/standalone-bootstrap'
 import { startWorkerHeartbeat } from './utils/worker-heartbeat'
 import { installUnexpectedQuitGuard } from './utils/unexpected-quit-guard'
 import { isUninstallRequested, runUninstallPreProcess } from './features/uninstall-pre-process'
+import { initUiAnalytics, shutdownUiAnalytics } from './utils/gtag'
 
 const isUiDev = process.env.NODE_ENV === 'development'
 const enableLogToFile = process.env.GEEKGEEKRUN_ENABLE_LOG_TO_FILE === String(1)
@@ -21,7 +23,20 @@ if (isUiDev || enableLogToFile) {
 }
 console.log('NODE_ENV:', process.env.NODE_ENV)
 
-// 捕获未处理的 EPIPE 错误
+console.log('argv:', process.argv)
+const commandlineArgs = minimist(isUiDev ? process.argv.slice(2) : process.argv.slice(1))
+console.log('parsed commandline args:', commandlineArgs)
+
+const runMode = commandlineArgs['mode']
+const isWorkerProcess = isKnownWorkerMode(runMode)
+const analyticsClient = initUiAnalytics({
+  processRole: isWorkerProcess ? 'worker' : 'ui',
+  uiMode: isWorkerProcess ? undefined : runMode || 'default',
+  workerMode: isWorkerProcess ? runMode : undefined,
+  parentRole: isWorkerProcess ? 'daemon' : undefined
+})
+
+// 捕获未处理的 EPIPE 错误（共享遥测客户端已先安装上报监听）
 process.on('uncaughtException', (err) => {
   if (err?.code === 'EPIPE' || err?.code === 'ERR_STREAM_DESTROYED') {
     return
@@ -29,11 +44,16 @@ process.on('uncaughtException', (err) => {
   throw err
 })
 
-console.log('argv:', process.argv)
-const commandlineArgs = minimist(isUiDev ? process.argv.slice(2) : process.argv.slice(1))
-console.log('parsed commandline args:', commandlineArgs)
-
-const runMode = commandlineArgs['mode']
+let analyticsQuitStarted = false
+app.on('before-quit', (event) => {
+  if (analyticsQuitStarted) return
+  analyticsQuitStarted = true
+  event.preventDefault()
+  void shutdownUiAnalytics(isWorkerProcess ? 'normal' : 'user_quit', 1000).finally(() => {
+    app.quit()
+  })
+})
+void analyticsClient
 
 // 独立助手模式的进程级引导：注册公共 IPC + 所有窗口关闭后退出。
 // 模式清单与守护进程**共用同一份**（protocol），避免两侧各写一遍而漂移——

@@ -1,4 +1,5 @@
 import { app, BrowserWindow } from 'electron'
+import { trackWindowLifecycle } from '../../utils/gtag/window-lifecycle'
 import path from 'path'
 import { registerMessageBoxIpc } from './ipc'
 
@@ -57,6 +58,7 @@ export function createMessageBoxWindow(params: MessageBoxParams): BrowserWindow 
       sandbox: false
     }
   })
+  trackWindowLifecycle(messageBoxWindow, 'message-box')
 
   // Register IPC (幂等)
   const unregisterIpc = registerMessageBoxIpc(messageBoxWindow, params)

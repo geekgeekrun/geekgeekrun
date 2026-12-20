@@ -2,7 +2,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
 import FilterAssetDrawer from './FilterAssetDrawer.vue'
+import { gtagRenderer } from '@renderer/utils/gtag'
 import { listFilterAssets, useFilterAsset } from './filter-assets'
+
+vi.mock('@renderer/utils/gtag', () => ({ gtagRenderer: vi.fn() }))
 
 vi.mock('./filter-assets', () => ({
   listFilterAssets: vi.fn(),
@@ -51,6 +54,10 @@ describe('FilterAssetDrawer', () => {
     await wrapper.setProps({ modelValue: true })
     await flushPromises()
     expect(mocked.listFilterAssets).toHaveBeenCalledWith('history', 'regex')
+    expect(gtagRenderer).toHaveBeenCalledWith(
+      'filter_asset_drawer_opened',
+      expect.objectContaining({ scene: 'filter-authoring', scope: 'history', kind: 'regex' })
+    )
     wrapper.unmount()
   })
 
@@ -67,6 +74,10 @@ describe('FilterAssetDrawer', () => {
     expect(bodyText()).toContain(title)
     expect(bodyText()).toContain(listTitle)
     expect(mocked.listFilterAssets).toHaveBeenCalledWith(scope, kind)
+    expect(gtagRenderer).toHaveBeenCalledWith(
+      'filter_asset_drawer_opened',
+      expect.objectContaining({ scene: 'filter-authoring', scope, kind })
+    )
     wrapper.unmount()
   })
 

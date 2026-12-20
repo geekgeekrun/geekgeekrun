@@ -17,6 +17,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { normalizeRuntimeDirEnv } from '@geekgeekrun/utils/runtime-dir.mjs'
 import { DaemonClient } from './daemon-client.js'
+import { getMcpAnalytics } from './analytics.js'
 import { registerTools } from './tools/index.js'
 import { connectDaemonSession, type McpDaemonSession } from './session.js'
 
@@ -183,6 +184,7 @@ export function installExitHandler(client: DaemonClient, session: McpDaemonSessi
 export async function main(): Promise<void> {
   // 把 GEEKGEEKRUN_HOME 解析成绝对路径并写回环境变量，spawn 出的 daemon 继承同一目录
   normalizeRuntimeDirEnv()
+  const analytics = getMcpAnalytics()
 
   const { writeEnabled } = parseArgs()
   const client = new DaemonClient()
@@ -209,7 +211,10 @@ export async function main(): Promise<void> {
       /* 服务端已关 */
     }
     session?.close()
-    process.exit(0)
+    void analytics
+      .shutdown({ exitReason: 'normal', timeoutMs: 500 })
+      .catch(() => undefined)
+      .finally(() => process.exit(0))
   }
 
   process.stderr.write(

@@ -99,7 +99,11 @@ describe('resume-library:parse-files', () => {
     expect(result.warnings).toEqual(['b.pdf 没有可提取的文字'])
     expect(result.fileNames).toEqual(['a.md', 'b.pdf'])
     expect(result.model).toBe('model-x')
-    expect(completes.mock.calls[0][2]).toEqual({ maxTokens: 8192, temperature: 0.1 })
+    expect(completes.mock.calls[0][2]).toEqual({
+      maxTokens: 8192,
+      temperature: 0.1,
+      purpose: 'resume_parse'
+    })
     const messages = completes.mock.calls[0][1]
     expect(messages[1].content).toContain('【文件：a.md】')
     expect(recordGptCompletionRequest).toHaveBeenCalledWith(

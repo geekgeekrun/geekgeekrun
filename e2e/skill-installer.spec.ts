@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createIsolatedRuntimeDir, launchApp, closeApp } from './fixtures/electron-app'
+import { waitForGtagEvent } from './fixtures/analytics-events'
 
 /**
  * 「Skill 安装管理」。
@@ -140,6 +141,22 @@ test.describe('Skill 安装管理', () => {
     )
     expect(traeConfig.keep).toBe(1)
     expect(traeConfig.managedSkills).toEqual({ existing: 'user_upload' })
+
+    const scan = await waitForGtagEvent(runtimeDir, 'skill_installer_scan_finished')
+    expect(scan.params).toEqual(
+      expect.objectContaining({
+        tool_count: expect.any(Number),
+        installed_count: expect.any(Number),
+        outdated_count: expect.any(Number),
+        not_installed_count: expect.any(Number),
+        unknown_count: expect.any(Number),
+        app_outdated_count: expect.any(Number)
+      })
+    )
+    await waitForGtagEvent(runtimeDir, 'skill_installer_open_dir_clicked', (e) => e.params.ok === true)
+    await waitForGtagEvent(runtimeDir, 'skill_installer_action_clicked', (e) => e.params.action === 'install')
+    await waitForGtagEvent(runtimeDir, 'skill_installer_action_finished', (e) => e.params.ok === true)
+    await waitForGtagEvent(runtimeDir, 'skill_installer_action_clicked', (e) => e.params.action === 'delete')
   })
 
   test('全选、中间态与操作 toast', async () => {
@@ -238,5 +255,20 @@ test.describe('Skill 安装管理', () => {
     await expect(rowFor('OpenClaw')).toContainText('已安装 v1.0.0', { timeout: 20_000 })
     expect(readVersion(skillHome, '.openclaw', 'geekgeekrun')).toBe('1.0.0')
     expect(readVersion(skillHome, '.qoder-cn', 'geekgeekrun')).toBe('1.0.0')
+    const batchClicked = await waitForGtagEvent(
+      runtimeDir,
+      'skill_installer_batch_action_clicked',
+      (e) => e.params.action === 'install'
+    )
+    expect(batchClicked.params.tool_count).toBe(2)
+    const batchFinished = await waitForGtagEvent(runtimeDir, 'skill_installer_batch_action_finished')
+    expect(batchFinished.params).toEqual(
+      expect.objectContaining({
+        action: 'install',
+        total: 2,
+        success: expect.any(Number),
+        failed: expect.any(Number)
+      })
+    )
   })
 })

@@ -1,3 +1,4 @@
+import '../../../scripts/steps/generate-analytics-credentials.mjs'
 import buildDaemon from './steps/build-daemon.mjs'
 import buildSqlitePlugin from './steps/build-sqlite-plugin.mjs'
 import buildLandingPage from './steps/build-landing-page.mjs'

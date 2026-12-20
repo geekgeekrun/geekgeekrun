@@ -76,7 +76,7 @@ async function polishPrompt(
       const completion = await completes(
         config,
         buildPromptPolishMessages({ draft: localDraft, conditions }),
-        { maxTokens, temperature: 0.2, signal }
+        { maxTokens, temperature: 0.2, signal, purpose: 'prompt_polish' }
       )
       const choice = completion?.choices?.[0]
       const polished = ensurePromptPremise(choice?.message?.content)
@@ -156,7 +156,8 @@ export function registerFilterAuthoringIpc(): () => void {
       try {
         const completion = await completes(config, buildRuleGenerationMessages(prompt), {
           maxTokens: 2048,
-          temperature: 0.1
+          temperature: 0.1,
+          purpose: 'rules_generate'
         })
         const content = completion?.choices?.[0]?.message?.content
         return {
@@ -186,7 +187,8 @@ export function registerFilterAuthoringIpc(): () => void {
       try {
         const completion = await completes(config, messages, {
           maxTokens: 2048,
-          temperature: 0.1
+          temperature: 0.1,
+          purpose: 'search_conditions_generate'
         })
         const content = completion?.choices?.[0]?.message?.content
         return {
@@ -224,7 +226,7 @@ export function registerFilterAuthoringIpc(): () => void {
       buildFilterExplanationMessages(config, {
         scopeSelectionHidden: payload.scopeSelectionHidden === true
       }),
-      { maxTokens, temperature: 0.3 },
+      { maxTokens, temperature: 0.3, purpose: 'filter_explain' },
       sendChunk
     )
     const explanation = content.trim()

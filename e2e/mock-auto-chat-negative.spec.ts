@@ -11,6 +11,7 @@ import {
   PROVIDED_BOSS_COOKIES
 } from './fixtures/browser-runtime'
 import { startMockBossSite, seedBossConfig, type MockBossSite } from './fixtures/mock-boss-site'
+import { waitForGtagEvent } from './fixtures/analytics-events'
 
 /**
  * 主动开聊主流程的负向/策略场景：
@@ -343,6 +344,14 @@ test.describe('自动开聊：负向与薪资标记策略', () => {
     })
     expect(salaryDesc).toMatch(/元\s*[\/／]\s*天/)
     expect((await mockSite.state()).notSuitRequests).toBe(0)
+    await waitForGtagEvent(
+      runtimeDir,
+      'job_marked_as_not_suit',
+      (e) =>
+        e.params.recruitPlatform === 'boss' &&
+        e.params.markOp === 2 &&
+        e.params.markReason === 6
+    )
 
     const lock = JSON.parse(
       fs.readFileSync(path.join(runtimeDir, 'run', 'daemon.lock'), 'utf8')

@@ -8,6 +8,7 @@ import {
   classifyJobDetailWithLlm,
   classifyJobListWithLlm
 } from './llm-job-filter.mjs'
+import { getDefaultAnalyticsClient, recordLlmRequestStat } from '@geekgeekrun/utils/analytics/default-client.mjs'
 import {
   buildDetailVerificationJobSnapshot,
   buildListVerificationJobSnapshot,
@@ -144,7 +145,9 @@ export async function classifyJobListWithCache({
   }
 
   const entries = jobs.map((job) => buildListEntry({ llmConfig, prompt, resumeHash, job }))
+  const cacheLookupStartedAt = Date.now()
   const cached = skipCacheRead ? new Map() : await readCached(cacheClient, entries, logger)
+  const cacheLookupMs = Date.now() - cacheLookupStartedAt
   const decisions = new Array(jobs.length)
   const sources = new Array(jobs.length)
   const uncached = []
@@ -195,9 +198,24 @@ export async function classifyJobListWithCache({
     }
   }
 
+  const cachedCount = jobs.length - uncached.length
+  if (cachedCount > 0) {
+    try {
+      recordLlmRequestStat({ cacheHit: true })
+      getDefaultAnalyticsClient().track('llm_request_finished', {
+        purpose: 'filter_list',
+        ok: true,
+        duration_ms: Math.max(0, cacheLookupMs),
+        cache_hit: true,
+        stream: false
+      })
+    } catch {
+      // 埋点失败不影响筛选
+    }
+  }
   return {
     decisions,
-    cachedCount: jobs.length - uncached.length,
+    cachedCount,
     requestedCount: uncached.length,
     sources
   }
@@ -238,8 +256,21 @@ export async function classifyJobDetailWithCache({
   }
 
   const entry = buildDetailEntry({ llmConfig, prompt, resumeHash, encryptJobId, job })
+  const cacheLookupStartedAt = Date.now()
   const cached = skipCacheRead ? new Map() : await readCached(cacheClient, [entry], logger)
   if (cached.has(entry.cacheKey)) {
+    try {
+      recordLlmRequestStat({ cacheHit: true })
+      getDefaultAnalyticsClient().track('llm_request_finished', {
+        purpose: 'filter_detail',
+        ok: true,
+        duration_ms: Math.max(0, Date.now() - cacheLookupStartedAt),
+        cache_hit: true,
+        stream: false
+      })
+    } catch {
+      // 埋点失败不影响筛选
+    }
     return { decision: cached.get(entry.cacheKey), cached: true }
   }
 

@@ -22,7 +22,9 @@ import { readEnabledResumes } from '../../features/resumeEditor/library'
 let ownBrowserCloser: (() => void | Promise<void>) | null = null
 import minimist from 'minimist'
 import SqlitePluginModule from '@geekgeekrun/sqlite-plugin'
-import gtag from '../../utils/gtag'
+import gtag, { getUiAnalyticsClient } from '../../utils/gtag'
+import { getRunCounters } from '@geekgeekrun/utils/analytics/default-client.mjs'
+import { randomUUID } from 'node:crypto'
 import GtagPlugin from '../../utils/gtag/GtagPlugin'
 import { connectToDaemon, sendToDaemon } from '../OPEN_SETTING_WINDOW/connect-to-daemon'
 // import { PeriodPushCurrentPageScreenshotPlugin } from '../../utils/screenshot'
@@ -165,13 +167,50 @@ async function ensureSalaryConfigValid(): Promise<boolean> {
   return true
 }
 
+const runSummary = {
+  jobs_scanned: 0,
+  jobs_matched: 0,
+  jobs_mismatched: 0,
+  jobs_unknown: 0,
+  chat_attempted: 0,
+  chat_started: 0,
+  chat_failed: 0,
+  marked_not_suit: 0
+}
+const autoChatRunId = process.env.GEEKGEEKRUN_RUN_ID || randomUUID()
+let autoChatSummaryReported = false
+function reportAutoChatSummary() {
+  if (autoChatSummaryReported) return
+  autoChatSummaryReported = true
+  try {
+    const llm = getRunCounters()
+    getUiAnalyticsClient().track('run_summary', {
+      run_id: autoChatRunId,
+      worker_mode: 'geekAutoStartWithBossMain',
+      ...runSummary,
+      llm_requests: llm.llm_requests,
+      llm_cache_hits: llm.llm_cache_hits
+    })
+  } catch {
+    // 埋点失败不影响任务收尾
+  }
+}
+process.once('exit', () => {
+  try { reportAutoChatSummary() } catch { /* exit 阶段不再抛错 */ }
+})
+
+const finishWithReason = async (reason: string, opts?: Parameters<typeof exitWithReason>[1]) => {
+  reportAutoChatSummary()
+  return exitWithReason(reason, opts)
+}
+
 const runAutoChat = async () => {
   if (!(await ensureSalaryConfigValid())) {
-    await exitWithReason('USER_STOPPED')
+    await finishWithReason('USER_STOPPED')
     return
   }
   if (!(await ensureLlmConfigForPromptFilter())) {
-    await exitWithReason('LLM_UNAVAILABLE')
+    await finishWithReason('LLM_UNAVAILABLE')
     return
   }
   let browserExecutable = await resolveChromiumBrowser()
@@ -205,7 +244,7 @@ const runAutoChat = async () => {
         runRecordId
       }
     })
-    await exitWithReason('BROWSER_NOT_FOUND', { exit: (n) => process.exit(n) })
+    await finishWithReason('BROWSER_NOT_FOUND', { exit: (n) => process.exit(n) })
     return
   }
   sendToDaemon({
@@ -233,6 +272,7 @@ const runAutoChat = async () => {
   ownBrowserCloser = closeBrowserWindow
   process.on('disconnect', async () => {
     await closeBrowserWindow()
+    reportAutoChatSummary()
     process.exit(0)
   })
 
@@ -266,6 +306,24 @@ const runAutoChat = async () => {
     /** 摸鱼等待期间轮询「用户是否点了立即结束」；返回 true 则提前结束本次暂停 */
     sageTimeSkipCheck: new AsyncSeriesBailHook(['args'])
   }
+  hooks.jobDetailIsGetFromRecommendList.tap('AnalyticsRunSummary', () => {
+    runSummary.jobs_scanned += 1
+  })
+  hooks.jobMatchedWithLlm.tap('AnalyticsRunSummary', (ctx: unknown) => {
+    const status = (ctx as { status?: string } | null | undefined)?.status
+    if (status === 'match') runSummary.jobs_matched += 1
+    else if (status === 'mismatch') runSummary.jobs_mismatched += 1
+    else runSummary.jobs_unknown += 1
+  })
+  hooks.newChatWillStartup.tap('AnalyticsRunSummary', () => {
+    runSummary.chat_attempted += 1
+  })
+  hooks.newChatStartup.tap('AnalyticsRunSummary', () => {
+    runSummary.chat_started += 1
+  })
+  hooks.jobMarkedAsNotSuit.tap('AnalyticsRunSummary', () => {
+    runSummary.marked_not_suit += 1
+  })
   hooks.browserInitTestPassed.tap('ReportBrowserInitTestStep', () => {
     sendToDaemon({
       type: 'worker-to-gui-message',
@@ -303,14 +361,14 @@ const runAutoChat = async () => {
         const launchExitCode = (err as Error & { code?: string }).code
         if (launchExitCode === 'BROWSER_LAUNCH_FAILED' || launchExitCode === 'USER_REFUSED_CONTINUE') {
           const detail = (err as Error & { detail?: Record<string, unknown> }).detail
-          await exitWithReason(launchExitCode, { detail })
+          await finishWithReason(launchExitCode, { detail })
           break
         }
         // 额度用尽：当天再试也不会成功，按终态退出（守护进程会发终态通知）。
         // 以前是睡一小时后软重启，一夜每小时重开一次浏览器却没有终止点。
         const terminalReason = resolveMainLoopTerminalReason(err.message)
         if (terminalReason) {
-          await exitWithReason(terminalReason)
+          await finishWithReason(terminalReason)
           break
         }
         if (launchExitCode === 'LLM_UNAVAILABLE') {
@@ -325,7 +383,7 @@ const runAutoChat = async () => {
           } catch {
             // 弹窗不可用时至少把原因写进退出报告
           }
-          await exitWithReason('LLM_UNAVAILABLE', { detail: { message: err.message } })
+          await finishWithReason('LLM_UNAVAILABLE', { detail: { message: err.message } })
           break
         }
         if (err.message.includes('LOGIN_STATUS_INVALID')) {
@@ -338,19 +396,19 @@ const runAutoChat = async () => {
           } catch {
             // daemon 不可用时跳过弹窗
           }
-          await exitWithReason('LOGIN_STATUS_INVALID')
+          await finishWithReason('LOGIN_STATUS_INVALID')
           break
         }
         if (err.message.includes('ERR_INTERNET_DISCONNECTED')) {
-          await exitWithReason('ERR_INTERNET_DISCONNECTED')
+          await finishWithReason('ERR_INTERNET_DISCONNECTED')
           break
         }
         if (err.message.includes('ACCESS_IS_DENIED')) {
-          await exitWithReason('ACCESS_IS_DENIED')
+          await finishWithReason('ACCESS_IS_DENIED')
           break
         }
         if (err.message.includes(`Could not find Chrome`) || err.message.includes(`no executable was found`)) {
-          await exitWithReason('BROWSER_NOT_FOUND')
+          await finishWithReason('BROWSER_NOT_FOUND')
           break
         }
       }
@@ -358,6 +416,7 @@ const runAutoChat = async () => {
       console.error(err)
       const shouldExit = await checkShouldExit()
       if (shouldExit) {
+        reportAutoChatSummary()
         process.exit(0)
         return
       }
@@ -403,7 +462,7 @@ export const waitForProcessHandShakeAndRunAutoChat = async () => {
       },
       { timeout: DAEMON_HANDSHAKE_PING_TIMEOUT_MS }
     )
-    await exitWithReason('DAEMON_HANDSHAKE_FAILED', {
+    await finishWithReason('DAEMON_HANDSHAKE_FAILED', {
       message: '任务无法连接守护进程，请重启应用后再试',
       detail: { error: message },
       exit: (n) => process.exit(n)

@@ -30,6 +30,7 @@ import { ElConfigProvider } from 'element-plus'
 import zhCn from 'element-plus/dist/locale/zh-cn.mjs'
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { gtagRenderer } from './utils/gtag'
+import { classifyError } from '@geekgeekrun/utils/analytics/error-classify.mjs'
 
 const modalParentInputBlocked = ref(false)
 let stopListeningParentInputBlocked: (() => void) | null = null
@@ -38,16 +39,38 @@ function focusModalChildWindow(): void {
   void window.api.modalChild.focus()
 }
 
+function handleWindowError(event: ErrorEvent): void {
+  gtagRenderer('client_error', {
+    process_role: 'ui',
+    error_source: 'renderer',
+    error_code: classifyError(event.error ?? event.message),
+    fatal: false
+  })
+}
+
+function handleUnhandledRejection(event: PromiseRejectionEvent): void {
+  gtagRenderer('client_error', {
+    process_role: 'ui',
+    error_source: 'renderer',
+    error_code: classifyError(event.reason),
+    fatal: false
+  })
+}
+
 gtagRenderer('app_component_before_create')
 onMounted(() => {
   gtagRenderer('app_component_mounted')
   stopListeningParentInputBlocked = window.api.modalChild.onParentInputBlocked((blocked) => {
     modalParentInputBlocked.value = blocked
   })
+  window.addEventListener('error', handleWindowError)
+  window.addEventListener('unhandledrejection', handleUnhandledRejection)
 })
 onBeforeUnmount(() => {
   stopListeningParentInputBlocked?.()
   stopListeningParentInputBlocked = null
+  window.removeEventListener('error', handleWindowError)
+  window.removeEventListener('unhandledrejection', handleUnhandledRejection)
 })
 </script>
 

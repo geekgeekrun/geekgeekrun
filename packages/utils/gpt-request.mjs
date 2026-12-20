@@ -1,4 +1,31 @@
 import OpenAI from "openai";
+import { getDefaultAnalyticsClient, recordLlmRequestStat } from "./analytics/default-client.mjs";
+import { classifyError } from "./analytics/error-classify.mjs";
+
+function trackLlmRequest({ purpose, ok, startedAt, stream, completion, error }) {
+  try {
+    const client = getDefaultAnalyticsClient();
+    if (!client?.enabled) return;
+    recordLlmRequestStat({ cacheHit: false });
+    const params = {
+      purpose: typeof purpose === "string" && purpose ? purpose : "other",
+      ok: Boolean(ok),
+      duration_ms: Math.max(0, Date.now() - startedAt),
+      stream: Boolean(stream),
+      cache_hit: false
+    };
+    const usage = completion?.usage;
+    if (usage && typeof usage === "object") {
+      if (Number.isFinite(Number(usage.prompt_tokens))) params.prompt_tokens = Number(usage.prompt_tokens);
+      if (Number.isFinite(Number(usage.completion_tokens))) params.completion_tokens = Number(usage.completion_tokens);
+      if (Number.isFinite(Number(usage.total_tokens))) params.total_tokens = Number(usage.total_tokens);
+    }
+    if (!ok) params.error_code = classifyError(error);
+    client.track("llm_request_finished", params);
+  } catch {
+    // 埋点失败不影响模型请求
+  }
+}
 
 /** OpenAI 推理模型：o1/o3/o4、GPT-5（也匹配 openai/o3-mini 这类代理写法）。 */
 const OPENAI_REASONING_MODEL_RE =
@@ -76,16 +103,24 @@ function buildChatParams(
  * 唯一的 LLM 出口。
  */
 export async function completes(config, messages, options = {}) {
-  const openai = createClient(config);
-  const params = buildChatParams(config, messages, options);
-  // OpenAI SDK 的请求级取消：只有确实传了 signal 才加第二个参数，
-  // 保持其它调用方的调用形态不变。
-  const completion = options.signal
-    ? await openai.chat.completions.create(params, { signal: options.signal })
-    : await openai.chat.completions.create(params);
+  const startedAt = Date.now();
+  const purpose = options.purpose;
+  try {
+    const openai = createClient(config);
+    const params = buildChatParams(config, messages, options);
+    // OpenAI SDK 的请求级取消：只有确实传了 signal 才加第二个参数，
+    // 保持其它调用方的调用形态不变。
+    const completion = options.signal
+      ? await openai.chat.completions.create(params, { signal: options.signal })
+      : await openai.chat.completions.create(params);
 
-  console.log(completion.choices[0].message.content);
-  return completion;
+    console.log(completion.choices[0].message.content);
+    trackLlmRequest({ purpose, ok: true, startedAt, stream: false, completion });
+    return completion;
+  } catch (err) {
+    trackLlmRequest({ purpose, ok: false, startedAt, stream: false, error: err });
+    throw err;
+  }
 }
 
 /**
@@ -98,38 +133,46 @@ export async function completesStream(
   options = {},
   onDelta = () => {}
 ) {
-  const openai = createClient(config);
-  const stream = await openai.chat.completions.create({
-    ...buildChatParams(config, messages, options),
-    stream: true,
-  });
+  const startedAt = Date.now();
+  const purpose = options.purpose;
+  try {
+    const openai = createClient(config);
+    const stream = await openai.chat.completions.create({
+      ...buildChatParams(config, messages, options),
+      stream: true,
+    });
 
-  let content = "";
-  let reasoning = "";
-  let finishReason = null;
-  for await (const chunk of stream) {
-    const choice = chunk?.choices?.[0];
-    if (!choice) continue;
-    if (choice.finish_reason) finishReason = choice.finish_reason;
-    const delta = choice.delta;
-    if (!delta) continue;
+    let content = "";
+    let reasoning = "";
+    let finishReason = null;
+    for await (const chunk of stream) {
+      const choice = chunk?.choices?.[0];
+      if (!choice) continue;
+      if (choice.finish_reason) finishReason = choice.finish_reason;
+      const delta = choice.delta;
+      if (!delta) continue;
 
-    const reasoningDelta =
-      typeof delta.reasoning_content === "string"
-        ? delta.reasoning_content
-        : typeof delta.reasoning === "string"
-          ? delta.reasoning
-          : "";
-    if (reasoningDelta) {
-      reasoning += reasoningDelta;
-      onDelta({ type: "reasoning", delta: reasoningDelta });
+      const reasoningDelta =
+        typeof delta.reasoning_content === "string"
+          ? delta.reasoning_content
+          : typeof delta.reasoning === "string"
+            ? delta.reasoning
+            : "";
+      if (reasoningDelta) {
+        reasoning += reasoningDelta;
+        onDelta({ type: "reasoning", delta: reasoningDelta });
+      }
+      if (typeof delta.content === "string" && delta.content) {
+        content += delta.content;
+        onDelta({ type: "content", delta: delta.content });
+      }
     }
-    if (typeof delta.content === "string" && delta.content) {
-      content += delta.content;
-      onDelta({ type: "content", delta: delta.content });
-    }
+    trackLlmRequest({ purpose, ok: true, startedAt, stream: true });
+    return { content, reasoning, finishReason };
+  } catch (err) {
+    trackLlmRequest({ purpose, ok: false, startedAt, stream: true, error: err });
+    throw err;
   }
-  return { content, reasoning, finishReason };
 }
 
 /**

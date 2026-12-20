@@ -14,6 +14,7 @@ import {
   resolveTestChromiumPath,
   seedLastUsedBrowserRecord
 } from './browser-runtime'
+import { getE2eAnalyticsEnv } from './analytics-events'
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url))
 const repoRoot = path.resolve(currentDir, '..', '..')
@@ -233,6 +234,8 @@ export async function launchApp(
       // 该变量在主进程入口被归一化为绝对路径并写回 env，故守护/worker/登录子进程继承同一目录。
       GEEKGEEKRUN_HOME: runtimeDir,
       GEEKGEEKRUN_ENABLE_LOG_TO_FILE: '',
+      // E2E 埋点输出：所有进程（UI/daemon/worker）继承同一输出路径
+      ...getE2eAnalyticsEnv(),
       // 允许调用方注入额外 env（如 CHROMIUM_EXECUTABLE_PATH 驱动应用自身的浏览器自动检测）
       ...extraEnv
     }
@@ -288,7 +291,8 @@ export async function launchStandaloneMode(
     env: {
       ...process.env,
       GEEKGEEKRUN_HOME: runtimeDir,
-      GEEKGEEKRUN_ENABLE_LOG_TO_FILE: ''
+      GEEKGEEKRUN_ENABLE_LOG_TO_FILE: '',
+      ...getE2eAnalyticsEnv()
     }
   })
   runtimeDirByApp.set(app, runtimeDir)

@@ -5,6 +5,7 @@ import './app-menu'
 import initIpc from './ipc'
 import gtag from '../../utils/gtag'
 import initPublicIpc from '../../utils/initPublicIpc'
+import { emitAppStateSnapshotIfChanged } from '../../features/app-state-snapshot'
 import { handleSecondInstanceArgv } from '../../features/second-instance'
 import { closeDaemonClient } from './connect-to-daemon'
 import {
@@ -142,6 +143,7 @@ export function openSettingWindow() {
     })
 
     gtag('ui_ready')
+    emitAppStateSnapshotIfChanged()
   })
 
   // Quit when all windows are closed, except on macOS. There, it's common

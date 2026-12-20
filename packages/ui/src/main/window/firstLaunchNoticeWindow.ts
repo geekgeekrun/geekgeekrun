@@ -1,4 +1,5 @@
 import { BrowserWindow } from 'electron'
+import { trackWindowLifecycle } from '../utils/gtag/window-lifecycle'
 import path from 'path'
 
 export let firstLaunchNoticeWindow: BrowserWindow | null = null
@@ -20,6 +21,7 @@ export function createFirstLaunchNoticeWindow(
     },
     ...opt
   })
+  trackWindowLifecycle(firstLaunchNoticeWindow, 'standalone:first-launch-notice')
 
   firstLaunchNoticeWindow.on('ready-to-show', () => {
     firstLaunchNoticeWindow!.show()
