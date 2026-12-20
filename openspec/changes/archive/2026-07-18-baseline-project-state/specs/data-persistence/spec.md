@@ -1,0 +1,103 @@
+## ADDED Requirements
+
+### Requirement: TypeORM DataSource 初始化
+
+`@geekgeekrun/sqlite-plugin` 是本项目唯一的 TypeScript 包，SHALL 通过导出的 `initDb(dbFilePath)` 自由函数创建并初始化一个 TypeORM `DataSource`，返回 `initialize()` 的 Promise。该 DataSource MUST 使用 `type: "better-sqlite3"` 驱动，将数据落入调用方传入的单个数据库文件（如 `<storageFilePath>/public.db`），并注册 19 项实体（14 张表实体 + 5 个 `V*` 视图实体）与 6 项迁移。该 DataSource MUST 设置 `synchronize: false`（关闭实体到表的自动同步，全部 DDL 交由迁移完成）与 `migrationsRun: true`（初始化时按序自动执行未运行的迁移）。本包 MUST 先经 `tsc` 编译到 `dist/`，`main` 指向 `dist/index.js`，其它包一律引用编译产物；`index.ts` 首行 MUST `import "reflect-metadata"`，且 `tsconfig.json` MUST 开启 `experimentalDecorators` 与 `emitDecoratorMetadata`，以支持 TypeORM 装饰器从字段类型反射列类型。
+
+#### Scenario: 首次打开数据库文件时建表并迁移
+
+- **WHEN** 调用方以某个数据库文件路径调用 `initDb(dbFilePath)`，且该文件为全新空库
+- **THEN** DataSource 初始化后 MUST 因 `migrationsRun: true` 依次执行全部未运行的迁移，从而创建全部基础表与视图，而实体类本身不会因 `synchronize: false` 触发建表
+
+#### Scenario: 同一文件被多个 DataSource 并发打开
+
+- **WHEN** CLI 核心、UI 自动开聊主流程、LLM 用量日志、浏览器助手、已读不回提醒、设置窗 DB worker 等入口各自对同一个 `public.db` 独立调用 `initDb`（或经 `new SqlitePlugin(...)` 内部再 `initDb`）
+- **THEN** 该文件 SHALL 被多个 DataSource 同时打开且多数为写入方，其数据一致性 SHALL 依赖 SQLite 的文件级锁，而非单一连接的"单写多读"
+
+### Requirement: 通过 puppeteer hooks 被动持久化核心事件
+
+`SqlitePlugin` SHALL 作为 puppeteer-extra 风格的插件类，在 `apply(hooks)` 中把落库逻辑注册（tap）到自动开聊核心暴露的一组 tapable hook 上，被动地由核心在合适时机触发，而非主动轮询。插件构造时 MUST 立即调用 `initDb` 并把 Promise 存入 `this.initPromise`，用 `minimist` 从进程参数解析 `--run-record-id`（缺省 `0`）存入 `this.runRecordId`；所有 hook 回调 MUST 以 `await this.initPromise` 开头以确保数据源就绪。插件 SHALL 至少挂接 `pageGotten`、`userInfoResponse`、`mainFlowWillLaunch`、`jobDetailIsGetFromRecommendList`（tap 两次，分别写岗位快照与招聘状态）、`newChatStartup`、`jobMarkedAsNotSuit` 这些 hook。`runRecordId` MUST 作为 `autoStartupChatRecordId` 写入 `chat_startup_log` 与 `mark_as_not_suit_log`，但本包 MUST NOT 向 `auto_start_chat_run_record` 表写入（该行由 CLI 核心侧创建并经 `--run-record-id` 回传）。
+
+#### Scenario: 从推荐列表拿到岗位详情
+
+- **WHEN** 核心触发 `jobDetailIsGetFromRecommendList` 并携带岗位详情
+- **THEN** 插件 MUST 先调用 `saveJobInfoFromRecommendPage` 落地 Boss/公司/岗位/活跃状态四类数据，再调用 `saveJobHireStatusRecord` 以 `JobHireStatus.HIRING` upsert 招聘状态记录
+
+#### Scenario: 用户信息响应缓存供后续事件使用
+
+- **WHEN** `userInfoResponse` hook 触发
+- **THEN** 插件 MUST upsert `UserInfo` 并把用户信息缓存到 `this.userInfo`，以便 `newChatStartup` / `jobMarkedAsNotSuit` 落库时解构其中的 `encryptUserId`
+
+### Requirement: 实体与表结构
+
+本包 SHALL 定义 14 张基础表实体，TypeORM 默认命名策略把 PascalCase 类名转为 snake_case 表名（`BossInfo` → `boss_info`）。快照类实体 `BossInfo`/`CompanyInfo`/`JobInfo`/`UserInfo` MUST 以加密 id（`encryptBossId`/`encryptCompanyId`/`encryptJobId`/`encryptUserId`）为非自增主键；`CompanyInfo` 的 `scaleLow`/`scaleHigh` 与 `JobInfo` 的 `salaryLow`/`salaryHigh`/`salaryMonth` MUST 由解析工具从中文文案抽取为整数列。日志/记录类实体（`ChatStartupLog`、`MarkAsNotSuitLog`、`BossActiveStatusRecord`、`JobHireStatusRecord`、`AutoStartChatRunRecord`、`ChatMessageRecord`、`LlmModelUsageRecord`）SHALL 各自记录相应运行痕迹。表间关系 SHALL 全部为"逻辑外键"——各实体以普通 `varchar` 列互相引用，MUST NOT 使用任何 `@ManyToOne`/`@JoinColumn` 关系装饰器或 `FOREIGN KEY` 约束。
+
+#### Scenario: 岗位快照存加工后字段而非原始文案
+
+- **WHEN** `saveJobInfoFromRecommendPage` 落地一条岗位快照
+- **THEN** `job_info` 行 MUST 存储由 `parseSalary` 解析出的 `salaryLow`/`salaryHigh`/`salaryMonth` 整数列，而非原始 `salaryDesc` 文案
+
+#### Scenario: 表间无数据库级引用完整性
+
+- **WHEN** 写入一条引用了某 `encryptBossId` 的 `job_info` 行，而对应 `boss_info` 尚未存在
+- **THEN** 写入 SHALL 成功且不受任何外键约束阻挡，表间关联仅在查询期由 `V*` 视图以 `LEFT JOIN` 显式拼接
+
+### Requirement: 变更日志（ChangeLog）双写与去重
+
+Boss/Company/Job 三类实体 SHALL 采用"快照表 + 变更日志表"双写模式：快照表保存最新一版，`*_change_log` 表（`boss_info_change_log`/`company_info_change_log`/`job_info_change_log`）保存历次快照的完整 JSON 历史。三张变更日志实体结构一致，均含自增 `id`、外键 id、`updateTime`、`dataAsJson`（整个原始抓取对象 `JSON.stringify` 后的字符串）。落库时本包 MUST 先从对应 `*_change_log` 按 `updateTime DESC` 取最近一条（在 `try/catch` 内，查无记录或解析失败均置为 `null`），再用专用比较函数（`getBossInfoIfIsEqual` / `getCompanyInfoIfIsEqual` / `getJobInfoIfIsEqual`）比对"值得追踪"的关键字段子集，仅在不相等时才追加一行完整 JSON 快照；无论是否变更，MUST 都 upsert 一次快照表主记录。
+
+#### Scenario: 首次保存必写一条初始变更日志
+
+- **WHEN** 某实体从未有过变更日志（上一版为 `null`）而当前版非 `null`
+- **THEN** 比较函数 MUST 返回"不相等"，从而必然写入一条初始变更日志行
+
+#### Scenario: 关键字段未变化时不追加变更日志
+
+- **WHEN** 上一版与当前版在被比较的关键字段（`postDescription` 先经空白归一化）上完全相等
+- **THEN** 本包 MUST NOT 追加新的变更日志行，但 MUST 仍 upsert 一次刷新快照表主记录（仅 `boss_info` 快照含 `date` 列会刷新；`job_info`/`company_info` 无 `date` 列，仅重写既有列）
+
+### Requirement: 只读视图实体（V\*）
+
+本包 SHALL 定义 5 个 TypeORM `@ViewEntity` 只读视图实体，把分散在多张基础表的字段用 `LEFT JOIN` 拼成可直接展示的宽表：`VBossLibrary`（`v_boss_library`）、`VCompanyLibrary`（`v_company_library`）、`VJobLibrary`（`v_job_library`）、`VChatStartupLog`（`v_chat_startup_log`）、`VMarkAsNotSuitLog`（`v_mark_as_not_suit_log`）。视图的 SQL MUST 写死在实体的 `expression` 字符串中，由迁移物化为真正的 `CREATE VIEW`。这些视图 SHALL 供 UI 的"岗位库/Boss 库/公司库/开聊记录/标记不合适记录"页面查询消费。
+
+#### Scenario: 岗位库视图拼接 Boss 与公司名
+
+- **WHEN** UI 查询 `v_job_library`
+- **THEN** 该视图 MUST 以 `job_info` 为主表 `LEFT JOIN` `boss_info` 与 `company_info`，附带 `bossName`、`companyName` 等派生列
+
+### Requirement: 共享枚举定义
+
+`enums.ts` SHALL 作为被多包共享的枚举字典，为落库的整数列提供语义。它 MUST 至少定义 `MarkAsNotSuitReason`（`UNKNOWN=0` … `COMPANY_NAME_NOT_SUIT=7`）、`MarkAsNotSuitOp`（`MARK_AS_NOT_SUIT_ON_BOSS=1`/`ON_LOCAL=2`/`NO_OP=3`）、`JobSource`（`expect=1`/`recommend=2`/`search=3`）、`JobHireStatus`（`HIRING=1`/`CLOSED=2`/`DELETED=3`）。`ChatStartupFrom`（定义在 `ChatStartupLog.ts`）SHALL 以 `AutoFromRecommendList = null` 作哨兵表示"自动来源"，`ManuallyFromRecommendList = 1` 表示手动。本枚举模块中部分枚举（如 `StrategyScopeOptionWhenMarkJobNotMatch` 等）SHALL 仅供其它包消费，在本包内部无引用。
+
+#### Scenario: 自动开聊来源以 NULL 落库
+
+- **WHEN** 自动开聊触发 `newChatStartup` 且未显式指定来源
+- **THEN** `chat_startup_log.chatStartupFrom` 列 MUST 落库为 `NULL`（`ChatStartupFrom.AutoFromRecommendList`），手动来源时落库为 `1`
+
+### Requirement: 迁移驱动的 schema 演进
+
+数据库 schema SHALL 以迁移为唯一真相来源。`migrations` 数组 MUST 在 `index.ts` 里按时间戳升序排列，`migrationsRun: true` 使 `initialize()` 时依次执行未运行者。本包 MUST 包含 6 个迁移：`Init`（逐条 `CREATE TABLE IF NOT EXISTS` 建 13 张基础表，不含视图与 `job_hire_status_record`）、首次创建 5 个 `V*` 视图并重命名/放宽若干列的迁移、放宽 `boss_info.encryptCompanyId` 可空的迁移、为 `mark_as_not_suit_log` 加 `markOp` 列的迁移、为 `chat_startup_log`/`mark_as_not_suit_log` 加 `jobSource` 列并回填 `JobSource.expect` 的迁移、创建 `job_hire_status_record` 表的迁移。凡改动被视图引用的表结构的迁移，MUST 遵循"先 `DROP VIEW IF EXISTS` 再改表再从视图实体 `viewMetadata` 重建视图"的固定套路。所有迁移的 `down()` SHALL 为空实现，即不支持回滚。
+
+#### Scenario: 全新库连续跑完全部迁移
+
+- **WHEN** 对一个空库初始化 DataSource
+- **THEN** 因 `migrationsRun: true`，全部 6 个迁移 MUST 按时间戳顺序连续执行，最终得到含全部基础表、视图与 `job_hire_status_record` 的一致 schema
+
+#### Scenario: 改表迁移重建依赖视图
+
+- **WHEN** 某迁移变更了被视图引用的底层表的列
+- **THEN** 该迁移 MUST 先 `DROP VIEW IF EXISTS` 全部视图，改表后再从每个视图实体的 `expression` 重新 `CREATE VIEW`，以重新绑定底层表结构
+
+### Requirement: 持久层作为跨轮次记忆回灌屏蔽集合
+
+`mainFlowWillLaunch` hook SHALL 在主流程启动前，根据配置的"标记不合适"策略把历史数据回灌到核心传入的内存屏蔽集合（`Set`），实现跨轮次去重与避让。仅当 `jobNotMatchStrategy`/`jobNotActiveStrategy`/`expectCityNotMatchStrategy` 中任一为 `MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_LOCAL` 时才进入主体。进入后，本包 MUST 取近 7 天标记记录，按各子策略对应的 `markReason` 把命中的 `encryptJobId` 灌入 `blockJobNotSuit`；并取近 30 天开聊记录的岗位 id，用 `lodash/chunk` 每 200 个一批查其所属 Boss，把这些 Boss id 灌入 `blockBossNotNewChat`。
+
+#### Scenario: 回灌近 30 天已聊 Boss 以避免重复开聊
+
+- **WHEN** 主流程启动且近 30 天存在开聊记录
+- **THEN** 本包 MUST 分批（每 200 个岗位 id 一批）查出这些岗位所属的 Boss id，并全部灌入 `blockBossNotNewChat`，使本轮不再对最近聊过的 Boss 重复开聊
+
+#### Scenario: 无本地标记需求时不回灌标记集
+
+- **WHEN** 三个策略均不为 `MARK_AS_NOT_SUIT_ON_LOCAL`
+- **THEN** 回调 SHALL 不进入回灌主体，`blockJobNotSuit` 不被历史标记记录填充

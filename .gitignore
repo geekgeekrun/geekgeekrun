@@ -1,4 +1,38 @@
 node_modules
+# Windows 下 clean 脚本把 node_modules 移到这里再后台删除（见 scripts/clean-node-modules.mjs）
+.trash
 database.sqlite
 .env.local
+.claude/settings.local.json
 
+coverage
+
+# Playwright E2E 产物
+test-results
+playwright-report
+
+# 真实终端验收脚本（scripts/verify-p2-p4.mjs）的落盘日志
+verify-results
+
+packages/daemon/dist
+# MCP server 的编译产物；由 postinstall / build 生成，不进仓库
+packages/mcp-server/dist
+
+# landing-page 的构建产物（由 scripts/steps/build-landing-page.mjs 生成）
+packages/landing-page/dist
+packages/ui/src/renderer/public/landing-page
+# TRAE IDE local symlink (each dev creates locally)
+.trae/
+
+*.log
+# 临时/备用打包目录（如绕文件锁时的 dist-win2）
+packages/ui/dist-*/
+
+# TypeScript 增量编译缓存
+*.tsbuildinfo
+
+# macOS Finder 元数据（经 SMB 共享工作树时会被写入）
+.DS_Store
+
+# 构建期生成的埋点凭证（由 scripts/steps/generate-analytics-credentials.mjs 生成）
+packages/utils/analytics/credentials.generated.json

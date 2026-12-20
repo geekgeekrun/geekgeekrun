@@ -146,7 +146,12 @@ export function getStaticCombineFilterKey(condition) {
 }
 
 export function formatStaticCombineFilters(rawStaticCombineRecommendJobFilterConditions) {
-  rawStaticCombineRecommendJobFilterConditions = JSON.parse(JSON.stringify(rawStaticCombineRecommendJobFilterConditions))
+  // 先兜底再深拷贝：JSON.stringify(undefined) 得到的是 undefined（不是字符串），
+  // 交给 JSON.parse 会抛 SyntaxError。传 null 反而正常——这种「null 行、undefined 崩」
+  // 的不对称没有道理，统一按空集合处理（KI-8）。
+  rawStaticCombineRecommendJobFilterConditions = JSON.parse(
+    JSON.stringify(rawStaticCombineRecommendJobFilterConditions ?? [])
+  )
   const map = new Map()
   for (const condition of rawStaticCombineRecommendJobFilterConditions ?? []) {    
     const key = getStaticCombineFilterKey(condition)

@@ -22,16 +22,31 @@
             "
           />
           <ElTableColumn prop="experienceName" label="工作经验" />
-          <ElTableColumn
-            label="薪资"
-            :formatter="
-              (row, _col, _val) =>
-                `${row.salaryLow}-${row.salaryHigh}k` +
-                (row.salaryMonth ? `* ${row.salaryMonth}薪` : '')
-            "
-          />
+          <ElTableColumn label="薪资" :formatter="(row) => formatJobSalary(row)" />
           <ElTableColumn prop="bossName" label="BOSS" />
           <ElTableColumn prop="bossTitle" label="BOSS身份" />
+          <ElTableColumn label="AI见解" width="150">
+            <template #default="{ row }">
+              <AiMatchInsight
+                v-if="row.matchMethod === JobMatchMethod.AI"
+                :score="row.aiMatchScore"
+                :explain="row.aiMatchExplain"
+                :reason="row.aiMatchReason"
+              />
+            </template>
+          </ElTableColumn>
+          <ElTableColumn label="筛选条件" width="100">
+            <template #default="{ row }">
+              <ElButton
+                link
+                type="primary"
+                size="small"
+                :disabled="!row.filterConditionContent"
+                @click="openFilterCondition(row)"
+                >查看</ElButton
+              >
+            </template>
+          </ElTableColumn>
           <ElTableColumn label="职位信息" fixed="right" :width="120">
             <template #default="{ row }">
               <ElButton
@@ -80,7 +95,12 @@
       />
       <div class="w100px" />
     </div>
-    <ElDrawer v-model="drawVisibleModelValue" size="400px">
+    <ElDrawer
+      v-model="drawVisibleModelValue"
+      :close-on-click-modal="false"
+      :close-on-press-escape="false"
+      size="400px"
+    >
       <JobInfoSnapshot
         v-if="selectedJobInfoForViewSnapshot"
         :job-info="selectedJobInfoForViewSnapshot"
@@ -93,6 +113,15 @@
         "
       />
     </ElDrawer>
+    <ElDrawer
+      v-model="filterConditionDrawerVisible"
+      :close-on-click-modal="false"
+      :close-on-press-escape="false"
+      title="开聊时的筛选条件"
+      size="560px"
+    >
+      <FilterConditionViewer v-if="selectedFilterCondition" :content="selectedFilterCondition" />
+    </ElDrawer>
   </div>
 </template>
 
@@ -100,9 +129,14 @@
 import { ref, onMounted, onBeforeUnmount } from 'vue'
 import { ElTable, ElTableColumn, ElButton, ElPagination, ElDrawer } from 'element-plus'
 import { type VChatStartupLog } from '@geekgeekrun/sqlite-plugin/src/entity/VChatStartupLog'
+import { JobMatchMethod } from '@geekgeekrun/sqlite-plugin/src/enums'
 import { transformUtcDateToLocalDate } from '@geekgeekrun/utils/date.mjs'
+import { formatJobSalary } from '@geekgeekrun/utils/parser.mjs'
 import { PageReq, PagedRes } from '../../../../common/types/pagination'
 import JobInfoSnapshot from '../../features/JobInfoSnapshot/index.vue'
+import AiMatchInsight from '../../features/AiMatchInsight/index.vue'
+import FilterConditionViewer from '../../features/FilterConditionViewer/index.vue'
+import { getDaemonClient } from '@renderer/features/daemon-client'
 import { gtagRenderer } from '@renderer/utils/gtag'
 
 const tableData = ref<VChatStartupLog[]>([])
@@ -124,10 +158,11 @@ async function getAutoStartChatRecord() {
       page_size: pagination.value.pageSize,
     })
     isTableLoading.value = true
-    const { data: res } = (await electron.ipcRenderer.invoke('get-auto-start-chat-record', {
+    const client = await getDaemonClient()
+    const res = await client.queryRecords<VChatStartupLog>('autoStartChatRecord', {
       pageNo: pagination.value.pageNo,
       pageSize: pagination.value.pageSize
-    })) as { data: PagedRes<VChatStartupLog> }
+    })
     tableData.value = res.data
     pagination.value = {
       totalItemCount: res.totalItemCount,
@@ -179,6 +214,15 @@ const selectedJobInfoForViewSnapshot = ref<VChatStartupLog | null>(null)
 function handleViewJobSnapshotButtonClick(record: VChatStartupLog) {
   selectedJobInfoForViewSnapshot.value = record
   drawVisibleModelValue.value = true
+}
+
+const filterConditionDrawerVisible = ref(false)
+const selectedFilterCondition = ref('')
+
+function openFilterCondition(record: VChatStartupLog) {
+  gtagRenderer('start_chat_record_view_filter_condition_clicked')
+  selectedFilterCondition.value = record.filterConditionContent ?? ''
+  filterConditionDrawerVisible.value = true
 }
 </script>
 

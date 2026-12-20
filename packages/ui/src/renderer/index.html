@@ -4,9 +4,15 @@
     <meta charset="UTF-8" />
     <title>GeekGeekRun 牛人快跑</title>
     <!-- https://developer.mozilla.org/en-US/docs/Web/HTTP/CSP -->
+    <!--
+      connect-src 需放行本机守护进程：P4 起数据页/运行记录经 HTTP/WebSocket
+      直连 127.0.0.1 的动态端口（default-src 'self' 会把 fetch 整个拦掉，
+      页面只会拿到空数据）。token 鉴权在 daemon 侧，CSP 放行不降低安全性。
+      通配端口是刻意的——daemon 每次重启端口都会变。
+    -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src 'self' file:; connect-src 'self' http://127.0.0.1:* http://localhost:* ws://127.0.0.1:* ws://localhost:*"
     />
   </head>
 

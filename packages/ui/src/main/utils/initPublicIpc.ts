@@ -1,5 +1,9 @@
 import { BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import gtag from './gtag'
+import { getAutostart, setAutostart } from './autostart'
+import { registerFilterAuthoringIpc } from '../features/filter-authoring/ipc'
+import { registerSkillInstallerIpc } from '../features/skillInstaller/ipc'
+import { focusActiveModalChildWindow } from '../features/modal-child/block-parent'
 import buildInfo from '../../common/build-info.json'
 import os from 'node:os'
 import fs from 'node:fs'
@@ -8,10 +12,45 @@ import {
   writeStorageFile,
   configFileNameList,
   readConfigFile,
+  readLegacyCommonConfigFile,
+  readLegacyTargetCompanyListFile,
   readStorageFile
 } from '@geekgeekrun/geek-auto-start-chat-with-boss/runtime-file-utils.mjs'
+import {
+  needsTargetCompanyListMigration,
+  resolveBossConfigForDisplay
+} from '@geekgeekrun/geek-auto-start-chat-with-boss/boss-config-migration.mjs'
+import {
+  getEnabledCommonConfigGroups,
+  isCommonConfigCompaniesEnabled
+} from '@geekgeekrun/geek-auto-start-chat-with-boss/common-job-condition-migration.mjs'
+
+/**
+ * 本进程是否已注册过。
+ *
+ * `ipcMain.handle` 对同一通道二次注册会抛「Attempted to register a second handler」，
+ * 而本函数现在有两个调用方（设置窗流程、独立助手引导）。进程内只需一份。
+ */
+let initialized = false
+
+/** 仅供测试重置进程级状态 */
+export function __resetPublicIpcForTest(): void {
+  initialized = false
+}
 
 export default function initPublicIpc() {
+  if (initialized) {
+    return
+  }
+  initialized = true
+
+  registerFilterAuthoringIpc()
+  registerSkillInstallerIpc()
+
+  // 开机自启：读写都返回**实际**状态，由渲染层据此显示可用性与原因
+  ipcMain.handle('get-autostart', () => getAutostart())
+  ipcMain.handle('set-autostart', (_ev, enabled: boolean) => setAutostart(Boolean(enabled)))
+
   ipcMain.on(
     'update-window-size',
     (
@@ -35,6 +74,8 @@ export default function initPublicIpc() {
       activate: true
     })
   })
+  // 父窗口点击遮罩时，把焦点交还当前打开的模态子窗口（配置向导/简历维护等）。
+  ipcMain.handle('modal-child:focus', () => focusActiveModalChildWindow())
   ipcMain.on('gtag', (ev, { name, params } = {}) => {
     gtag(name, {
       ...params,
@@ -124,6 +165,26 @@ export default function initPublicIpc() {
     configFileNameList.forEach((fileName, index) => {
       result.config[fileName] = configFileContentList[index]
     })
+
+    // 配置迁移的 UI 回填：只改返回值，不写盘。版本号与共享开关保留，供保存时
+    // 真正完成迁移。公司名单版本迁移在前，共享值可覆盖旧名单。
+    const bossConfig = result.config['boss.json']
+    if (bossConfig) {
+      const targetMigrationPending = needsTargetCompanyListMigration(bossConfig)
+      const switches = bossConfig.fieldsForUseCommonConfig
+      const commonMigrationPending =
+        getEnabledCommonConfigGroups(switches).length ||
+        isCommonConfigCompaniesEnabled(switches)
+      if (targetMigrationPending || commonMigrationPending) {
+        const resolved = resolveBossConfigForDisplay(bossConfig, {
+          legacyTargetCompanyList: targetMigrationPending
+            ? readLegacyTargetCompanyListFile()
+            : null,
+          sharedCommonConfig: commonMigrationPending ? readLegacyCommonConfigFile() : null
+        })
+        result.config['boss.json'] = resolved.bossConfig
+      }
+    }
 
     return result
   })

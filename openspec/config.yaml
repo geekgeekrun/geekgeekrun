@@ -1,0 +1,33 @@
+schema: spec-driven
+
+context: |
+  项目：牛人快跑 (geekgeekrun) —— 基于 Puppeteer 的 BOSS直聘自动批量开聊工具。
+  架构：pnpm monorepo（packages/*），Node 20 + ESM (type: module)。
+  核心 packages：
+    - run-core-of-geek-auto-start-chat-with-boss：主运行入口 (daemon-main.mjs)
+    - geek-auto-start-chat-with-boss / boss-auto-browse-and-chat：自动化核心逻辑
+    - laodeng：puppeteer-extra 自定义插件
+    - ui：Electron 桌面界面
+    - sqlite-plugin：数据持久化
+    - dingtalk-plugin / pm / utils：通知、进程管理、工具库
+  技术栈：Puppeteer 24 + puppeteer-extra (stealth/anonymize-ua)、cheerio、dayjs、Electron。
+  约定：ESM (.mjs)、pnpm workspace 依赖 (workspace:*)、包管理器锁定 pnpm 8.x。
+
+# Project context (optional)
+# This is shown to AI when creating artifacts.
+# Add your tech stack, conventions, style guides, domain knowledge, etc.
+# Example:
+#   context: |
+#     Tech stack: TypeScript, React, Node.js
+#     We use conventional commits
+#     Domain: e-commerce platform
+
+# Per-artifact rules (optional)
+# Add custom rules for specific artifacts.
+# Example:
+#   rules:
+#     proposal:
+#       - Keep proposals under 500 words
+#       - Always include a "Non-goals" section
+#     tasks:
+#       - Break tasks into chunks of max 2 hours

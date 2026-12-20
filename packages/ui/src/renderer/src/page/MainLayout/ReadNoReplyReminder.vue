@@ -10,7 +10,7 @@
         <el-form-item>
           <div>
             <el-checkbox
-              v-if="!expectJobTypeRegExpStrForRender?.trim()"
+              v-if="!expectJobTypeRegExpStr?.trim()"
               :model-value="false"
               disabled
             >
@@ -21,14 +21,14 @@
                 发送提醒消息前，先按照“自动开聊-职位类型正则”校验正在与BOSS沟通的岗位是否满足期望，校验通过后再提醒
               </el-checkbox>
               <div ml1.5em color-gray>
-                <div>当前职位类型正则：{{ expectJobTypeRegExpStrForRender?.trim() }}</div>
+                <div>当前职位类型正则：{{ expectJobTypeRegExpStr?.trim() }}</div>
                 <template
                   v-if="
                     formContent.autoReminder.rechatContentSource ===
                     RECHAT_CONTENT_SOURCE.GEMINI_WITH_CHAT_CONTEXT
                   "
                 >
-                  <div>当前简历中填写的期望职位：{{ resumeContent?.expectJob ?? '-' }}</div>
+                  <div>当前简历中填写的期望职位：{{ resumeSummary.expectJob || '-' }}</div>
                   <div color-orange>请确保上方二者信息匹配</div>
                 </template>
               </div>
@@ -38,7 +38,7 @@
         <el-form-item>
           <div>
             <el-checkbox
-              v-if="!blockCompanyNameRegExpStrForRender?.trim()"
+              v-if="!blockCompanyNameRegExpStr?.trim()"
               :model-value="false"
               disabled
             >
@@ -49,7 +49,7 @@
                 发送提醒消息前，先按照“自动开聊-不期望投递公司正则”校验正在与BOSS沟通的岗位是否归属于不期望投递的公司，如果是，则不提醒
               </el-checkbox>
               <div ml1.5em color-gray>
-                <div>当前不期望投递公司正则：{{ blockCompanyNameRegExpStrForRender?.trim() }}</div>
+                <div>当前不期望投递公司正则：{{ blockCompanyNameRegExpStr?.trim() }}</div>
               </div>
             </template>
           </div>
@@ -205,11 +205,19 @@
             <div ml-30px>
               <el-form-item class="mb4px">
                 <div>
-                  <el-button size="small" type="primary" @click="handleClickEditResume">
-                    编辑简历
-                  </el-button>
+                  <div class="flex flex-items-center mb6px">
+                    <el-button size="small" type="primary" @click="handleClickEditResume">
+                      编辑简历
+                    </el-button>
+                    <span class="font-size-12px color-#666 ml10px">
+                      当前使用简历：{{
+                        resumeSummary.count ? resumeSummary.aliases.join('、') : '未启用'
+                      }}
+                    </span>
+                  </div>
                   <div class="font-size-12px color-#666">
-                    简历内容将提交给大语言模型，以用于生成已读不回提醒消息；提交内容及生成消息中不会包含期望薪资
+                    简历内容将提交给大语言模型，用于生成已读不回提醒消息；联系方式与个人信息不会提交，期望薪资也不会提交。<br />
+                    多份简历可在左侧「全局设置 → 简历维护」中启用、切换、导入与重命名。
                   </div>
                 </div>
               </el-form-item>
@@ -362,11 +370,16 @@ import {
   RUNNING_STATUS_ENUM
 } from '../../../../common/enums/auto-start-chat'
 import { gtagRenderer as baseGtagRenderer } from '@renderer/utils/gtag'
+import { classifyLaunchError, alreadyRunningMessage } from '@renderer/utils/launch-feedback'
 import mittBus from '../../utils/mitt'
 import { QuestionFilled } from '@element-plus/icons-vue'
 import RunningOverlay from '@renderer/features/RunningOverlay/index.vue'
 import { DEFAULT_CONSTANT_OPEN_CONTENT_SEGS } from '../../../../common/constant'
 import { useTaskManagerStore } from '@renderer/store'
+import {
+  useRunningTaskAdoption,
+  type RunningOverlayExposed
+} from '@renderer/hooks/useRunningTaskAdoption'
 const gtagRenderer = (name, params?: object) => {
   return baseGtagRenderer(name, {
     scene: 'rnrr-config',
@@ -427,13 +440,10 @@ electron.ipcRenderer.invoke('fetch-config-file-content').then((res) => {
 
 const expectJobTypeRegExpStr = ref('')
 const blockCompanyNameRegExpStr = ref('')
-const fieldsForUseCommonConfig = ref({})
 async function fetchAutoStartChatConfig() {
   await electron.ipcRenderer.invoke('fetch-config-file-content').then((res) => {
     expectJobTypeRegExpStr.value = res.config['boss.json']?.expectJobTypeRegExpStr
     blockCompanyNameRegExpStr.value = res.config['boss.json']?.blockCompanyNameRegExpStr
-    fieldsForUseCommonConfig.value = res.config['boss.json']?.fieldsForUseCommonConfig ?? {}
-    commonJobConditionConfig.value = res.config['common-job-condition-config.json']
   })
 }
 fetchAutoStartChatConfig()
@@ -441,39 +451,34 @@ mittBus.on('auto-start-chat-with-boss-config-saved', fetchAutoStartChatConfig)
 onUnmounted(() => {
   mittBus.off('auto-start-chat-with-boss-config-saved', fetchAutoStartChatConfig)
 })
-const commonJobConditionConfig = ref({})
-const unListenCommonJobConditionConfig = electron.ipcRenderer.on(
-  'common-job-condition-config-updated',
-  (_, { config }) => {
-    commonJobConditionConfig.value = {
-      ...config,
-      expectCompanies: config?.expectCompanies?.map((it) => it.trim())?.join(',') ?? ''
-    }
-  }
-)
-onUnmounted(() => {
-  unListenCommonJobConditionConfig()
-})
 
-const expectJobTypeRegExpStrForRender = computed(() => {
-  return !fieldsForUseCommonConfig.value.jobDetail
-    ? expectJobTypeRegExpStr.value
-    : commonJobConditionConfig.value.expectJobTypeRegExpStr
+const resumeSummary = ref({
+  count: 0,
+  aliases: [] as string[],
+  hasValid: false,
+  expectJob: ''
 })
-const blockCompanyNameRegExpStrForRender = computed(() => {
-  return !fieldsForUseCommonConfig.value.blockCompanyNameRegExpStr
-    ? blockCompanyNameRegExpStr.value
-    : commonJobConditionConfig.value.blockCompanyNameRegExpStr
-})
-
-const resumeContent = ref(null)
 async function fetchResumeContent() {
-  await electron.ipcRenderer.invoke('fetch-resume-content').then((res) => {
-    resumeContent.value = res
-  })
+  try {
+    const summary = await electron.ipcRenderer.invoke('resume-library:enabled-summary')
+    resumeSummary.value = {
+      count: summary?.count ?? 0,
+      aliases: summary?.aliases ?? [],
+      hasValid: Boolean(summary?.hasValid),
+      expectJob: summary?.expectJob ?? ''
+    }
+  } catch (err) {
+    // 通道不可用或文件损坏时保持空态（页面显示「-」），不要把 rejection 抛到控制台。
+    console.log(err)
+    resumeSummary.value = { count: 0, aliases: [], hasValid: false, expectJob: '' }
+  }
 }
 
 fetchResumeContent()
+electron.ipcRenderer.on('resume-library:updated', fetchResumeContent)
+onUnmounted(() => {
+  electron.ipcRenderer.removeListener('resume-library:updated', fetchResumeContent)
+})
 
 const formRules = {
   throttleIntervalMinutes: {
@@ -512,10 +517,16 @@ watch(
 async function checkIsCanRun() {
   if (!(await electron.ipcRenderer.invoke('check-is-resume-content-valid'))) {
     gtagRenderer('cannot_launch_for_invalid_rc_dialog_show')
+    const message =
+      resumeSummary.value.count === 0
+        ? '没有启用任何简历；您需要在简历维护中启用至少一份简历'
+        : '简历内容无效；您需要编辑一下您的简历'
     try {
-      await ElMessageBox.confirm(`简历内容无效；您需要编辑一下您的简历`, {
+      await ElMessageBox.confirm(message, {
         cancelButtonText: '取消',
         confirmButtonText: '好的，去编辑我的简历',
+        closeOnClickModal: false,
+        closeOnPressEscape: false,
         dangerouslyUseHTMLString: true
       })
       gtagRenderer('invalid_rc_dialog_click_confirm')
@@ -544,6 +555,7 @@ async function checkIsCanRun() {
           cancelButtonText: '否',
           type: 'warning',
           closeOnClickModal: false,
+          closeOnPressEscape: false,
           dangerouslyUseHTMLString: true
         }
       )
@@ -582,6 +594,7 @@ async function checkIsCanRun() {
           cancelButtonText: '否',
           type: 'warning',
           closeOnClickModal: false,
+          closeOnPressEscape: false,
           dangerouslyUseHTMLString: true
         }
       )
@@ -606,24 +619,20 @@ async function checkIsCanRun() {
 
   return true
 }
-const runRecordId = ref(null)
-const runningOverlayRef = ref(null)
+const runRecordId = ref<number | null>(null)
+const runningOverlayRef = ref<RunningOverlayExposed | null>(null)
 const taskManagerStore = useTaskManagerStore()
 const CURRENT_WORKER_ID = 'readNoReplyAutoReminderMain'
+// 接管不是本页启动的运行中任务（MCP / 定时任务 / 另一个窗口）。
+useRunningTaskAdoption({
+  workerId: CURRENT_WORKER_ID,
+  runRecordId,
+  overlayRef: runningOverlayRef
+})
 
 onMounted(async () => {
+  // 运行浮层的接管由 useRunningTaskAdoption 负责，这里只触发一次即时刷新。
   await taskManagerStore.getRunningTasks()
-  const existingWorker = taskManagerStore.runningTasks?.find(
-    (it) => it.workerId === CURRENT_WORKER_ID
-  )
-  if (existingWorker) {
-    runRecordId.value = existingWorker.runtimeStorage?.stepStatusMapByStepId
-      ? Object.values(existingWorker.runtimeStorage.stepStatusMapByStepId)[0]?.runRecordId
-      : null
-    if (runRecordId.value) {
-      runningOverlayRef.value?.show()
-    }
-  }
 })
 
 const handleSubmit = async () => {
@@ -660,6 +669,8 @@ const handleSubmit = async () => {
           {
             cancelButtonText: '不，我再看看',
             confirmButtonText: '是的，继续运行',
+            closeOnClickModal: false,
+            closeOnPressEscape: false,
             dangerouslyUseHTMLString: true
           }
         )
@@ -674,20 +685,31 @@ const handleSubmit = async () => {
 
   try {
     runningOverlayRef.value?.show()
-    const { runRecordId: rrId } = await electron.ipcRenderer.invoke(
+    const { runRecordId: rrId, isAlreadyRunning } = await electron.ipcRenderer.invoke(
       'run-read-no-reply-auto-reminder'
     )
     runRecordId.value = rrId
-  } catch (err) {
-    if (err instanceof Error && err.message.includes('NEED_TO_CHECK_RUNTIME_DEPENDENCIES')) {
-      gtagRenderer('rnrr_cannot_run_for_corrupt')
-      ElMessage.error({
-        message: `核心组件损坏，正在尝试修复`
+    if (isAlreadyRunning) {
+      // 与自动开聊同理：本次点击什么也没启动，必须说出来
+      gtagRenderer('rnrr_already_running')
+      ElMessage.warning({
+        message: alreadyRunningMessage('催单'),
+        duration: 8000,
+        grouping: true
       })
-      router.replace('/')
     }
+  } catch (err) {
     console.error(err)
+    const failure = classifyLaunchError(err)
+    if (failure.isCorrupt) {
+      gtagRenderer('rnrr_cannot_run_for_corrupt')
+      ElMessage.error({ message: failure.message })
+      router.replace('/')
+      return
+    }
     gtagRenderer('rnrr_cannot_run_for_unknown_error', { err })
+    runningOverlayRef.value?.hide()
+    ElMessage.error({ message: failure.message, duration: 8000 })
   }
 
   // {
@@ -734,10 +756,11 @@ const handleClickEditResume = async () => {
   gtagRenderer('edit_resume_clicked')
   try {
     await electron.ipcRenderer.invoke('resume-edit')
-    await fetchResumeContent()
   } catch (err) {
     console.log(err)
   }
+  // 窗口关闭后重取摘要：`resume-library:updated` 广播可能早于最后一次保存
+  await fetchResumeContent()
 }
 
 const handleClickEditPrompt = async ({ type }) => {

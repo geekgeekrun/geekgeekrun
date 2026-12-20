@@ -1,121 +1,128 @@
 import fs from 'node:fs'
 import fsPromise from 'node:fs/promises'
 import path from 'node:path'
-import os from 'node:os'
+import { getRuntimeFolderPath } from '@geekgeekrun/utils/runtime-dir.mjs'
+import { applyBossConfigMigrations } from './boss-config-migration.mjs'
 
 import defaultDingtalkConf from './default-config-file/dingtalk.json' assert {type: 'json'}
 import defaultBossConf from './default-config-file/boss.json' assert {type: 'json'}
-import defaultTargetCompanyListConf from './default-config-file/target-company-list.json' assert {type: 'json'}
 import defaultLlmConf from './default-config-file/llm.json' assert { type: 'json' }
 
 import defaultBossCookieStorage from './default-storage-file/boss-cookies.json' assert { type: 'json' }
 import defaultBossLocalStorageStorage from './default-storage-file/boss-local-storage.json' assert { type: 'json' }
 import defaultJobNotSuitReasonCodeToTextCacheStorage from './default-storage-file/job-not-suit-reason-code-to-text-cache.json' assert { type: 'json' }
-import defaultCommonJobConditionConfig from './default-config-file/common-job-condition-config.json' assert { type: 'json' }
-export const configFileNameList = ['boss.json', 'dingtalk.json', 'target-company-list.json', 'llm.json', 'common-job-condition-config.json']
+export const configFileNameList = ['boss.json', 'dingtalk.json', 'llm.json']
+
+/**
+ * Node 的 `JSON.parse` 不接受 BOM。配置文件由应用写入时没有 BOM，但用户/外部工具
+ * 用带 BOM 的 UTF-8 保存过之后，读取会失败——`readConfigFile` 还会把它当成损坏文件
+ * 删除并重建（用户配置直接丢失）。所有读入口统一剥掉 BOM。
+ */
+function stripBom(text) {
+  return typeof text === 'string' && text.charCodeAt(0) === 0xfeff ? text.slice(1) : text
+}
 
 const defaultConfigFileContentMap = {
   'boss.json': JSON.stringify(defaultBossConf),
   'dingtalk.json': JSON.stringify(defaultDingtalkConf),
-  'target-company-list.json': JSON.stringify(defaultTargetCompanyListConf),
-  'llm.json': JSON.stringify(defaultLlmConf),
-  'common-job-condition-config.json': JSON.stringify(defaultCommonJobConditionConfig)
+  'llm.json': JSON.stringify(defaultLlmConf)
 }
-const runtimeFolderPath = path.join(os.homedir(), '.geekgeekrun')
+const runtimeFolderPath = getRuntimeFolderPath()
 export const configFolderPath = path.join(
   runtimeFolderPath,
   'config'
 )
-export const writeConfigFile = async (fileName, content, { isSync } = {}) => {
+export const writeConfigFile = (fileName, content, { isSync } = {}) => {
   const filePath = path.join(configFolderPath, fileName)
   const fileContent = JSON.stringify(content)
   if (isSync) {
-    fs.writeFileSync(
-      filePath,
-      fileContent
-    )
+    fs.writeFileSync(filePath, fileContent)
+    return
   }
-  else {
-    return fsPromise.writeFile(
-      filePath,
-      fileContent
-    )
+  return fsPromise.writeFile(filePath, fileContent)
+}
+function readJsonIfExists(filePath) {
+  try {
+    if (!fs.existsSync(filePath)) return { ok: false, value: null }
+    return { ok: true, value: JSON.parse(stripBom(fs.readFileSync(filePath, 'utf8'))) }
+  } catch (err) {
+    console.warn(`[runtime-file-utils] 读取 ${path.basename(filePath)} 失败，跳过迁移：`, err)
+    return { ok: false, value: null }
   }
 }
-if (
-  !fs.existsSync(
+
+/**
+ * 安全读取已退役的公司名单文件。
+ *
+ * 不走 readConfigFile：该文件已从配置清单移除，损坏时 readConfigFile 会删除它；
+ * 这里只读取，保留用户备份。文件缺失或损坏均返回 null。
+ */
+export function readLegacyTargetCompanyListFile() {
+  const result = readJsonIfExists(path.join(configFolderPath, 'target-company-list.json'))
+  return Array.isArray(result.value) ? result.value : null
+}
+
+/**
+ * 安全读取已退役的共享配置文件。
+ *
+ * 不走 readConfigFile：该文件已从模板表移除，损坏时 readConfigFile 会删除它；
+ * 这里只读取，保留用户备份。
+ */
+export function readLegacyCommonConfigFile() {
+  const result = readJsonIfExists(
     path.join(configFolderPath, 'common-job-condition-config.json')
   )
-) {
-  let bossConfig = null
   if (
-    fs.existsSync(
-      path.join(configFolderPath, 'boss.json')
-    )
+    !result.ok ||
+    result.value === null ||
+    typeof result.value !== 'object' ||
+    Array.isArray(result.value)
   ) {
-    fs.existsSync(
-      path.join(configFolderPath, 'boss.json')
-    )
-    try {
-      bossConfig = JSON.parse(
-        fs.readFileSync(
-          path.join(configFolderPath, 'boss.json')
-        )
-      )
-    }
-    catch {}
+    return null
   }
-  if (bossConfig) {
-    Object.keys(defaultCommonJobConditionConfig).forEach(
-      key => {
-        if (Object.hasOwn(bossConfig, key)) {
-          defaultCommonJobConditionConfig[key] = bossConfig[key]
-        }
-      }
-    )
-    let {
-      expectJobRegExpStr,
-      expectJobNameRegExpStr,
-      expectJobTypeRegExpStr,
-      expectJobDescRegExpStr,
-    } = bossConfig
-    if (
-      expectJobRegExpStr &&
-      !expectJobNameRegExpStr &&
-      !expectJobTypeRegExpStr &&
-      !expectJobDescRegExpStr
-    ) {
-      expectJobNameRegExpStr = expectJobRegExpStr
-      expectJobTypeRegExpStr = expectJobRegExpStr
-      expectJobDescRegExpStr = expectJobRegExpStr
-    }
-    Object.assign(defaultCommonJobConditionConfig, {
-      expectJobNameRegExpStr,
-      expectJobTypeRegExpStr,
-      expectJobDescRegExpStr
-    })
+  return result.value
+}
+
+/**
+ * boss.json 启动迁移：公司名单版本迁移 + 共享配置退役合并。
+ *
+ * 只在 worker 启动时显式调用；UI 路径由 fetch-config-file-content 只读回填、
+ * 保存时完成落盘。只写 boss.json，不写旧的 target-company-list.json。
+ * 没有需要迁移的内容时返回 changed=false，不写盘。
+ */
+export function migrateBossConfigFile() {
+  // 模拟运行读的是临时覆盖配置，不需要也不应该迁移真实 boss.json
+  if (process.env.GEEKGEEKRUN_BOSS_CONFIG_OVERRIDE?.trim()) {
+    return { migrated: false, reason: 'override' }
   }
-  let targetCompanyList = null
+  const bossPath = path.join(configFolderPath, 'boss.json')
+  if (!fs.existsSync(bossPath)) return { migrated: false, reason: 'no-boss-config' }
+
+  const bossRead = readJsonIfExists(bossPath)
+  const bossConfig = bossRead.value
   if (
-    fs.existsSync(
-      path.join(configFolderPath, 'target-company-list.json')
-    )
+    !bossRead.ok ||
+    bossConfig === null ||
+    typeof bossConfig !== 'object' ||
+    Array.isArray(bossConfig)
   ) {
-    targetCompanyList = JSON.parse(
-      fs.readFileSync(
-        path.join(configFolderPath, 'target-company-list.json')
-      )
-    )
+    return { migrated: false, reason: 'invalid-boss-config' }
   }
-  if (targetCompanyList) {
-    defaultCommonJobConditionConfig.expectCompanies = targetCompanyList ?? []
-  }
-  writeConfigFile('common-job-condition-config.json', defaultCommonJobConditionConfig, { isSync: true })
-  if (bossConfig) {
-    if (!bossConfig.fieldsForUseCommonConfig) {
-      bossConfig.fieldsForUseCommonConfig = {}
-    }
-    writeConfigFile('boss.json', bossConfig, { isSync: true })
+
+  const resolved = applyBossConfigMigrations(bossConfig, {
+    legacyTargetCompanyList: readLegacyTargetCompanyListFile(),
+    sharedCommonConfig: Object.hasOwn(bossConfig, 'fieldsForUseCommonConfig')
+      ? readLegacyCommonConfigFile()
+      : null
+  })
+  if (!resolved.changed) return { migrated: false, reason: 'up-to-date' }
+
+  writeConfigFile('boss.json', resolved.bossConfig, { isSync: true })
+  return {
+    migrated: true,
+    targetCompanyListMigrated: resolved.targetCompanyListMigrated,
+    commonGroups: resolved.commonGroups,
+    configVersion: resolved.bossConfig.configVersion
   }
 }
 
@@ -150,6 +157,16 @@ export const ensureConfigFileExist = () => {
 }
 
 export const readConfigFile = (fileName) => {
+  if (fileName === 'boss.json') {
+    const overridePath = process.env.GEEKGEEKRUN_BOSS_CONFIG_OVERRIDE?.trim()
+    if (overridePath) {
+      try {
+        return JSON.parse(stripBom(fs.readFileSync(overridePath, 'utf8')))
+      } catch {
+        // 覆盖文件损坏时退回真实配置，避免 worker 直接崩在读取阶段
+      }
+    }
+  }
   const joinedPath = path.join(configFolderPath, fileName)
   if (!fs.existsSync(
     joinedPath
@@ -160,7 +177,7 @@ export const readConfigFile = (fileName) => {
   let o
   try {
     o = JSON.parse(
-      fs.readFileSync(joinedPath)
+      stripBom(fs.readFileSync(joinedPath, 'utf8'))
     )
   } catch {
     fs.existsSync(joinedPath) && fs.unlinkSync(joinedPath)
@@ -214,12 +231,12 @@ export const readStorageFile = (fileName, { isJson } = {}) => {
 
   let o
   try {
-    const content = fs.readFileSync(joinedPath)
+    const content = fs.readFileSync(joinedPath, 'utf8')
     if (isJson) {
-      o = JSON.parse(content)
+      o = JSON.parse(stripBom(content))
     }
     else {
-      o = content.toString()
+      o = content
     }
   } catch {
     fs.existsSync(joinedPath) && fs.unlinkSync(joinedPath)

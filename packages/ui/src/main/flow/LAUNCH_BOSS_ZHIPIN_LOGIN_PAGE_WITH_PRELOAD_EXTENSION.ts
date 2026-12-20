@@ -1,16 +1,21 @@
-import { app, dialog } from 'electron'
 import {
-  main,
+  requestMessageBox,
+  requestBrowserAssistant
+} from '../features/ui-request-client.js'
+import {
+  mainWithPlaywright,
   loginEventBus
 } from '@geekgeekrun/launch-bosszhipin-login-page-with-preload-extension'
+import {
+  ensureEditThisCookie,
+  editThisCookieExtensionPath
+} from '@geekgeekrun/launch-bosszhipin-login-page-with-preload-extension/utils.mjs'
 import { pipeWriteRegardlessError } from './utils/pipe'
 import fs from 'node:fs'
-import { getLastUsedAndAvailableBrowser } from './DOWNLOAD_DEPENDENCIES/utils/browser-history'
-import { configWithBrowserAssistant } from '../features/config-with-browser-assistant'
+import { resolveChromiumBrowser } from './DOWNLOAD_DEPENDENCIES/utils/puppeteer-executable'
 
 export const launchBossZhipinLoginPageWithPreloadExtension = async () => {
-  process.on('disconnect', () => app.exit())
-  app.dock?.hide()
+  process.on('disconnect', () => process.exit())
   let pipe: null | fs.WriteStream = null
   try {
     pipe = fs.createWriteStream(null, { fd: 3 })
@@ -23,29 +28,26 @@ export const launchBossZhipinLoginPageWithPreloadExtension = async () => {
       type: 'INITIALIZE_PUPPETEER'
     }) + '\r\n'
   )
-  let puppeteerExecutable = await getLastUsedAndAvailableBrowser()
-  if (!puppeteerExecutable) {
+  let browserExecutable = await resolveChromiumBrowser()
+  if (!browserExecutable) {
     try {
-      await configWithBrowserAssistant({ autoFind: true })
+      await requestBrowserAssistant({ autoFind: true })
     } catch (error) {
       //
     }
-    puppeteerExecutable = await getLastUsedAndAvailableBrowser()
+    browserExecutable = await resolveChromiumBrowser()
   }
-  if (!puppeteerExecutable) {
-    await dialog.showMessageBox({
-      type: `error`,
-      message: `未找到可用的浏览器`,
-      detail: `请重新运行本程序，按照提示安装、配置浏览器`
-    })
-    app.exit(1)
-  }
-  const { initPuppeteer } = await import('@geekgeekrun/geek-auto-start-chat-with-boss/index.mjs')
-  try {
-    await initPuppeteer()
-  } catch (err) {
-    console.error(err)
-    app.exit(1)
+  if (!browserExecutable) {
+    try {
+      await requestMessageBox({
+        type: 'error',
+        message: '未找到可用的浏览器',
+        detail: '请重新运行本程序，按照提示安装、配置浏览器'
+      })
+    } catch {
+      // daemon 不可用时跳过弹窗，直接退出
+    }
+    process.exit(1)
     return
   }
 
@@ -58,5 +60,22 @@ export const launchBossZhipinLoginPageWithPreloadExtension = async () => {
       }) + '\r\n'
     )
   })
-  main()
+  // 预加载 EditThisCookie 扩展（本包「预加载扩展」的既有 UX；Chromium-only 便利项）。
+  // 失败不致命——自动采集用 context.cookies()，不依赖该扩展。
+  let enableExtensions: string[] = []
+  try {
+    await ensureEditThisCookie()
+    enableExtensions = [editThisCookieExtensionPath]
+  } catch (err) {
+    console.error('EditThisCookie 扩展准备失败，将不加载扩展继续', err)
+  }
+
+  // 仅走 Playwright（Chromium），复用用户已装浏览器（executablePath），不再用 Puppeteer/initPuppeteer。
+  // Firefox 打包内支持留待「浏览器管理」变更。
+  // 注意：getLastUsedAndAvailableBrowser() 返回 BrowserInfo 对象，需取其 executablePath 字符串。
+  mainWithPlaywright({
+    browserType: 'chromium',
+    executablePath: browserExecutable.executablePath,
+    enableExtensions
+  })
 }

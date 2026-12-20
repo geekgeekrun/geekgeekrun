@@ -1,5 +1,7 @@
 {
-  "combineRecommendJobFilterType": 1,
+  "configVersion": 1,
+  "expectCompanies": [],
+  "combineRecommendJobFilterType": 2,
   "anyCombineRecommendJobFilter": {
     "cityList": [],
     "salaryList": [],
@@ -10,6 +12,10 @@
   },
   "staticCombineRecommendJobFilterConditions": [],
   "isSkipEmptyConditionForCombineRecommendJobFilter": false,
+  "jobFilterLlmPrompt": "",
+  "jobFilterMatchType": "regex",
+  "jobFilterUseResume": false,
+  "jobFilterListBatchSize": 15,
   "expectJobRegExpStr": "",
   "expectJobNameRegExpStr": "",
   "expectJobTypeRegExpStr": "",
@@ -20,6 +26,18 @@
   "expectCityList": [],
   "expectCityNotMatchStrategy": 3,
   "strategyScopeOptionWhenMarkJobCityNotMatch": 2,
+  "expectSalaryTypeList": [1],
+  "expectSalaryLow": null,
+  "expectSalaryHigh": null,
+  "expectSalaryCalculateWay": 1,
+  "expectSalaryMonthYuanLow": null,
+  "expectSalaryMonthYuanHigh": null,
+  "expectSalaryWeekYuanLow": null,
+  "expectSalaryWeekYuanHigh": null,
+  "expectSalaryDayYuanLow": null,
+  "expectSalaryDayYuanHigh": null,
+  "expectSalaryHourYuanLow": null,
+  "expectSalaryHourYuanHigh": null,
   "jobDetailRegExpMatchLogic": 1,
   "autoReminder": {
     "throttleIntervalMinutes": 10,
@@ -39,6 +57,5 @@
   "isSageTimeEnabled": true,
   "sageTimeOpTimes": 100,
   "sageTimePauseMinute": 15,
-  "blockCompanyNameRegExpStr": "",
-  "fieldsForUseCommonConfig": {}
+  "blockCompanyNameRegExpStr": ""
 }

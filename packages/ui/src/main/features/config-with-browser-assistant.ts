@@ -2,7 +2,7 @@ import { ipcMain } from 'electron'
 import {
   createBrowserAssistantWindow,
   browserAssistantWindow
-} from '../window/browserAssistantWindow'
+} from './browserAssistant/window'
 
 export async function configWithBrowserAssistant({ windowOption, autoFind } = {}) {
   return new Promise((resolve, reject) => {

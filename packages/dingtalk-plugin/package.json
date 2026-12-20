@@ -5,9 +5,10 @@
   "description": "@geekgeekrun/dingtalk-plugin",
   "module": "./index.mjs",
   "type": "module",
-  "scripts": {
-  },
+  "scripts": {},
   "author": "geekgeekrun",
   "license": "ISC",
-  "dependencies": {}
+  "dependencies": {
+    "dayjs": "^1.11.10"
+  }
 }

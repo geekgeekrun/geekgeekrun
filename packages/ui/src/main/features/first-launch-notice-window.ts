@@ -1,26 +1,21 @@
-import fs from 'fs'
-import os from 'os'
-import path from 'path'
-import buildInfo from '../../common/build-info.json'
-import { ensureStorageFileExist } from '@geekgeekrun/geek-auto-start-chat-with-boss/runtime-file-utils.mjs'
+import { ipcMain } from 'electron'
 import {
   createFirstLaunchNoticeWindow,
   firstLaunchNoticeWindow
 } from '../window/firstLaunchNoticeWindow'
-import { ipcMain } from 'electron'
+import {
+  createFirstLaunchNoticeApproveFlag,
+  firstLaunchNoticeApproveFlagPath,
+  isFirstLaunchNoticeApproveFlagExist
+} from './first-launch-flag'
 
-export const firstLaunchNoticeApproveFlagPath = path.join(
-  os.homedir(),
-  '.geekgeekrun/storage',
-  'ui-first-launch-notice-flag'
-)
-
-export const isFirstLaunchNoticeApproveFlagExist = () =>
-  fs.existsSync(firstLaunchNoticeApproveFlagPath)
-export const createFirstLaunchNoticeApproveFlag = () => {
-  ensureStorageFileExist()
-  fs.writeFileSync(firstLaunchNoticeApproveFlagPath, buildInfo.version)
+// 历史调用方从本模块导入标志读写；实际实现已移到纯模块，避免 OOBE 判定引入 Electron。
+export {
+  createFirstLaunchNoticeApproveFlag,
+  firstLaunchNoticeApproveFlagPath,
+  isFirstLaunchNoticeApproveFlagExist
 }
+
 export async function waitForUserApproveAgreement({ windowOption } = {}) {
   return new Promise((resolve, reject) => {
     createFirstLaunchNoticeWindow({ ...windowOption })

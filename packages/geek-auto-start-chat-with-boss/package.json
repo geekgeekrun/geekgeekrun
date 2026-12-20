@@ -5,11 +5,12 @@
   "description": "geek-auto-start-chat-with-boss",
   "module": "./index.mjs",
   "type": "module",
-  "scripts": {
-  },
+  "scripts": {},
   "author": "geekgeekrun",
   "license": "ISC",
   "dependencies": {
-    "@geekgeekrun/utils": "workspace:*"
+    "@geekgeekrun/sqlite-plugin": "workspace:*",
+    "@geekgeekrun/utils": "workspace:*",
+    "json5": "^2.2.3"
   }
 }

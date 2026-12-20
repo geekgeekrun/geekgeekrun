@@ -27,6 +27,21 @@
               >
             </div>
           </el-form-item>
+          <div v-if="detection" class="w-90% ml-auto mr-auto pb20px">
+            <el-alert
+              :type="detection.compatibility === 'degraded' ? 'warning' : 'success'"
+              :closable="false"
+              show-icon
+            >
+              <template #title>
+                已检测到：{{ detection.browser || detection.executablePath }}
+                <span class="ml10px">{{ compatibilityLabel(detection.compatibility) }}</span>
+              </template>
+              <div v-if="detection.compatibility === 'degraded'">
+                该浏览器内核版本低于推荐值，部分功能可能不正常。建议改用已验证的浏览器。
+              </div>
+            </el-alert>
+          </div>
         </div>
         <div flex-1 of-auto font-size-14px line-height-1.5em>
           <div mt10px ml-auto mr-auto class="w-90%">
@@ -233,6 +248,28 @@ const formData = ref({
   browserPath: ''
 })
 
+interface BrowserDetection {
+  browser: string
+  executablePath: string
+  compatibility?: string
+}
+
+const detection = ref<BrowserDetection | null>(null)
+const compatibilityLabel = (compatibility?: string) => {
+  switch (compatibility) {
+    case 'verified':
+      return '已验证'
+    case 'degraded':
+      return '降级可用'
+    case 'managed':
+      return '程序自管'
+    case 'user-specified':
+      return '手动指定'
+    default:
+      return '未知'
+  }
+}
+
 const rules = {
   browserPath: {
     validator: async (_, value, callback) => {
@@ -277,6 +314,11 @@ async function autoDetectPuppeteerExecutable() {
       executableName: result.executablePath?.split(/\/|\\/).pop() ?? ''
     })
     formData.value.browserPath = result.executablePath
+    detection.value = {
+      browser: result.browser ?? '',
+      executablePath: result.executablePath,
+      compatibility: result.compatibility
+    }
     ElMessage({
       message: '已找到可用浏览器，可执行文件路径已填入输入框',
       type: 'success',
@@ -308,6 +350,11 @@ async function chooseExecutableFile() {
     return
   }
   formData.value.browserPath = chooseResult.filePaths[0]
+  detection.value = {
+    browser: '',
+    executablePath: chooseResult.filePaths[0],
+    compatibility: 'user-specified'
+  }
   gtagRenderer('choose_pptr_exe_done', {
     executableName: chooseResult.filePaths[0]?.split(/\/|\\/).pop() ?? ''
   })
@@ -317,6 +364,13 @@ async function chooseExecutableFile() {
 
 ipcRenderer.invoke('get-last-used-and-available-browser').then((res) => {
   formData.value.browserPath = res?.executablePath ?? ''
+  if (res?.executablePath) {
+    detection.value = {
+      browser: res.browser ?? '',
+      executablePath: res.executablePath,
+      compatibility: res.compatibility
+    }
+  }
 })
 function handleCancel() {
   gtagRenderer('cancel_clicked')
@@ -332,7 +386,8 @@ async function handleSave() {
     await formRef.value.validate()
     await ipcRenderer.invoke('save-last-used-and-available-browser-info', {
       executablePath: formData.value.browserPath,
-      browser: ''
+      browser: detection.value?.browser ?? '',
+      compatibility: detection.value?.compatibility
     })
     await ipcRenderer.send('browser-config-saved')
     gtagRenderer('save_done', {
@@ -341,7 +396,7 @@ async function handleSave() {
     })
   } catch (err) {
     gtagRenderer('save_validate_failed', {
-      error: err?.message ?? '',
+      error: err instanceof Error ? err.message : String(err),
       executablePath: formData.value.browserPath,
       executableName: formData.value.browserPath?.split(/\/|\\/).pop() ?? ''
     })
@@ -358,6 +413,11 @@ const handleClickLaunchBrowserDownloader = async () => {
     downloadedBrowserPath = await electron.ipcRenderer.invoke('download-browser-with-downloader')
     if (downloadedBrowserPath) {
       formData.value.browserPath = downloadedBrowserPath
+      detection.value = {
+        browser: `Google Chrome for Testing ${EXPECT_CHROMIUM_BUILD_ID}`,
+        executablePath: downloadedBrowserPath,
+        compatibility: 'managed'
+      }
       ElMessage({
         message: '浏览器下载成功，可执行文件路径已填入输入框',
         type: 'success',

@@ -21,6 +21,14 @@ jobs:
     - name: Checkout source
       uses: actions/checkout@v2
     
+    - name: Setup Node
+      uses: actions/setup-node@v4
+      with:
+        # 与 package.json 的 volta.node 一致。此前三个构建 job 都不装 Node，
+        # 用的是 runner 自带的版本——构建产物依赖的 Node 版本因此不可复现，
+        # 而 better-sqlite3 是原生模块、对 ABI 敏感。
+        node-version: '20.16.0'
+
     - name: Install pnpm
       run: |
         npm i pnpm@8.15.9 -g
@@ -43,10 +51,92 @@ jobs:
         cd packages/ui
         pnpm i --force
 
-    - name: Build
+    - name: Build unpacked app
       run: |
         cd packages/ui
-        pnpm run build:make-dist-for-current-platform
+        pnpm run build:unpack
+
+    - name: Download NSIS 3.13
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $ProgressPreference = 'SilentlyContinue'
+        $nupkg = Join-Path $env:RUNNER_TEMP 'nsis.install.3.13.0.nupkg'
+        $zip = "$nupkg.zip"
+        $extract = Join-Path $env:RUNNER_TEMP 'nsis.install.3.13.0'
+        $dir = Join-Path $env:RUNNER_TEMP 'nsis-3.13'
+        Invoke-WebRequest -Uri 'https://community.chocolatey.org/api/v2/package/nsis.install/3.13.0' -OutFile $nupkg -UseBasicParsing
+        Copy-Item -LiteralPath $nupkg -Destination $zip -Force
+        Expand-Archive -LiteralPath $zip -DestinationPath $extract -Force
+        $setup = Join-Path $extract 'tools\nsis-3.13-setup.exe'
+        if (-not (Test-Path -LiteralPath $setup)) { throw 'nsis-3.13-setup.exe not found in Chocolatey package' }
+        $p = Start-Process -FilePath $setup -ArgumentList @('/S', "/D=$dir") -PassThru -Wait
+        if ($p.ExitCode -notin @(0, 3010)) { throw "NSIS setup failed with exit code $($p.ExitCode)" }
+        $makensis = Get-ChildItem -LiteralPath $dir -Filter 'makensis.exe' -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 1
+        if (-not $makensis) {
+          $fallback = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
+          if (Test-Path -LiteralPath $fallback) { $makensis = Get-Item -LiteralPath $fallback }
+        }
+        if (-not $makensis) { throw 'makensis.exe not found after installing NSIS 3.13' }
+        $nsisVersion = (& $makensis.FullName /VERSION).Trim()
+        if ($nsisVersion -ne 'v3.13') { throw "Expected NSIS v3.13, got $nsisVersion" }
+        "NSIS_DIR=$($makensis.DirectoryName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+        Write-Host "NSIS $nsisVersion at $($makensis.DirectoryName)"
+
+    - name: Download NSIS Modern UI prebuilt bundle
+      shell: pwsh
+      env:
+        NSIS_PREBUILT_REPO: ${{ vars.NSIS_PREBUILT_REPO || 'geekgeekrun-maintainer/geekgeekrun-ui-modern-installer' }}
+        NSIS_PREBUILT_TAG: ${{ vars.NSIS_PREBUILT_TAG || 'ggr-installer-latest' }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $ProgressPreference = 'SilentlyContinue'
+        $repo = $env:NSIS_PREBUILT_REPO
+        $marker = $env:NSIS_PREBUILT_TAG
+        if ([string]::IsNullOrWhiteSpace($marker)) { $marker = 'ggr-installer-latest' }
+        if ($marker -eq 'ggr-installer-latest') {
+          $remote = @(& git ls-remote --tags "https://github.com/$repo.git")
+          if ($LASTEXITCODE) { throw "git ls-remote failed for $repo" }
+          $refs = @{}
+          foreach ($line in $remote) {
+            $m = [regex]::Match($line, '^([0-9a-f]{40})\s+refs/tags/(.+?)(\^\{\})?$')
+            if (-not $m.Success) { continue }
+            $sha = $m.Groups[1].Value
+            $name = $m.Groups[2].Value
+            $peeled = $m.Groups[3].Value
+            if ($peeled -or -not $refs.ContainsKey($name)) { $refs[$name] = $sha }
+          }
+          if (-not $refs.ContainsKey($marker)) { throw "Marker tag $marker not found in $repo" }
+          $markerCommit = $refs[$marker]
+          $candidates = @($refs.Keys |
+            Where-Object { $_ -match '^ggr-installer-\d{14}$' -and $refs[$_] -eq $markerCommit } |
+            Sort-Object -Descending)
+          if ($candidates.Count -eq 0) {
+            throw "No versioned ggr-installer-* tag points to $marker ($markerCommit)"
+          }
+          $tag = $candidates[0]
+          Write-Host "Resolved $marker ($markerCommit) -> $tag"
+        } else {
+          $tag = $marker
+        }
+        if ($tag -eq 'latest') {
+          $url = "https://github.com/$repo/releases/latest/download/nsis-modern-ui-prebuilt.zip"
+        } else {
+          $url = "https://github.com/$repo/releases/download/$tag/nsis-modern-ui-prebuilt.zip"
+        }
+        $zip = Join-Path $env:RUNNER_TEMP 'nsis-modern-ui-prebuilt.zip'
+        Invoke-WebRequest -Uri $url -OutFile $zip -UseBasicParsing
+        if (-not (Test-Path -LiteralPath $zip)) { throw "Prebuilt bundle download failed: $url" }
+        "NSIS_PREBUILT_BUNDLE=$zip" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+        Write-Host "Downloaded $url ($([math]::Round((Get-Item $zip).Length / 1MB, 2)) MB)"
+
+    - name: Package installer with NSIS Modern UI
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        Set-Location packages/ui
+        & powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-nsis-installer.ps1 -SkipBuild -PrebuiltBundle $env:NSIS_PREBUILT_BUNDLE
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
     - name: Upload artifact
       uses: actions/upload-artifact@v4
@@ -77,6 +167,14 @@ jobs:
     - name: Checkout source
       uses: actions/checkout@v2
     
+    - name: Setup Node
+      uses: actions/setup-node@v4
+      with:
+        # 与 package.json 的 volta.node 一致。此前三个构建 job 都不装 Node，
+        # 用的是 runner 自带的版本——构建产物依赖的 Node 版本因此不可复现，
+        # 而 better-sqlite3 是原生模块、对 ABI 敏感。
+        node-version: '20.16.0'
+
     - name: Install dependencies
       run: |
         npm i pnpm@8.15.9 -g
@@ -110,6 +208,14 @@ jobs:
     - name: Checkout source
       uses: actions/checkout@v2
     
+    - name: Setup Node
+      uses: actions/setup-node@v4
+      with:
+        # 与 package.json 的 volta.node 一致。此前三个构建 job 都不装 Node，
+        # 用的是 runner 自带的版本——构建产物依赖的 Node 版本因此不可复现，
+        # 而 better-sqlite3 是原生模块、对 ABI 敏感。
+        node-version: '20.16.0'
+
     - name: Install dependencies
       run: |
         npm i pnpm@8.15.9 -g

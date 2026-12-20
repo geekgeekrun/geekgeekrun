@@ -1,0 +1,38 @@
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: #ffffff;
+}
+
+html {
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-face-color: #c9cdd2;
+  scrollbar-track-color: #ffffff;
+  scrollbar-arrow-color: #a9aeb4;
+  scrollbar-shadow-color: #c9cdd2;
+  scrollbar-highlight-color: #c9cdd2;
+  scrollbar-3dlight-color: #ffffff;
+  scrollbar-darkshadow-color: #ffffff;
+}
+
+body {
+  font-family: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif;
+  font-size: 14px;
+  line-height: 1.6;
+  color: #303133;
+  -ms-user-select: none;
+  user-select: none;
+  cursor: default;
+  word-wrap: break-word;
+  overflow-wrap: break-word;
+}
+
+#app {
+  min-height: 100vh;
+}

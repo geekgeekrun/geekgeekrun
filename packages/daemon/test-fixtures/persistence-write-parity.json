@@ -1,0 +1,126 @@
+{
+  "job": {
+    "bossInfo": {
+      "name": "王五",
+      "title": "HR",
+      "activeTimeDesc": "今日活跃",
+      "__ggr_encryptBrandId": "parity-brand-1"
+    },
+    "brandComInfo": {
+      "encryptBrandId": "parity-brand-1",
+      "brandName": "一致性测试公司",
+      "customerBrandName": "一致性测试公司",
+      "industryName": "互联网",
+      "stageName": "不需要融资",
+      "scaleName": "100-499人",
+      "labels": []
+    },
+    "jobInfo": {
+      "encryptId": "parity-job-1",
+      "encryptUserId": "parity-boss-1",
+      "jobName": "前端工程师",
+      "positionName": "前端开发",
+      "salaryDesc": "20-35K·14薪",
+      "experienceName": "1-3年",
+      "degreeName": "本科",
+      "address": "杭州",
+      "postDescription": "负责前端开发"
+    }
+  },
+  "chatStartup": {
+    "ctx": { "encryptUserId": "parity-user-1" },
+    "opts": {
+      "autoStartupChatRecordId": 1,
+      "chatStartupFrom": null,
+      "jobSource": 2,
+      "matchMethod": 1
+    }
+  },
+  "notSuit": {
+    "ctx": { "encryptUserId": "parity-user-1" },
+    "opts": {
+      "autoStartupChatRecordId": 1,
+      "markReason": 1,
+      "markOp": 2,
+      "jobSource": 2,
+      "notSuitReasons": [1, 4, 6]
+    }
+  },
+  "chatMessages": [
+    {
+      "encryptFromUserId": "parity-user-1",
+      "encryptToUserId": "parity-boss-1",
+      "time": "2026-11-22T00:00:00.000Z",
+      "type": "text",
+      "style": "sent",
+      "text": "你好"
+    },
+    {
+      "encryptFromUserId": "parity-boss-1",
+      "encryptToUserId": "parity-user-1",
+      "time": "2026-11-22T00:00:01.000Z",
+      "type": "text",
+      "style": "received",
+      "text": "你好！"
+    }
+  ],
+  "llmUsage": [
+    {
+      "providerCompleteApiUrl": "https://api.test.com/v1",
+      "model": "test-model",
+      "requestStartTime": "2026-11-22T00:00:02.000Z",
+      "totalTokens": 150,
+      "hasError": false,
+      "errorMessage": ""
+    }
+  ],
+  "hireStatus": {
+    "encryptJobId": "parity-job-1",
+    "hireStatus": 1,
+    "lastSeenDate": "2026-11-22T00:00:03.000Z"
+  },
+  "expected": {
+    "jobLibrary": {
+      "count": 1,
+      "fields": {
+        "encryptJobId": "parity-job-1",
+        "companyName": "一致性测试公司",
+        "jobName": "前端工程师",
+        "salaryType": 1,
+        "salaryLow": 20,
+        "salaryHigh": 35,
+        "salaryMonth": 14,
+        "salaryDesc": "20-35K·14薪"
+      }
+    },
+    "chatStartup": {
+      "count": 1,
+      "fields": {
+        "encryptJobId": "parity-job-1",
+        "matchMethod": 1,
+        "salaryType": 1,
+        "salaryDesc": "20-35K·14薪",
+        "jobName": "前端工程师",
+        "companyName": "一致性测试公司"
+      }
+    },
+    "notSuit": {
+      "count": 1,
+      "fields": {
+        "encryptJobId": "parity-job-1",
+        "markReason": 1,
+        "salaryType": 1,
+        "salaryDesc": "20-35K·14薪",
+        "jobName": "前端工程师",
+        "companyName": "一致性测试公司"
+      },
+      "notSuitReasons": [1, 4, 6]
+    },
+    "chatMessages": { "count": 2 },
+    "llmUsage": { "count": 1 },
+    "hireStatus": {
+      "count": 1,
+      "fields": { "encryptJobId": "parity-job-1", "hireStatus": 1 }
+    }
+  }
+}

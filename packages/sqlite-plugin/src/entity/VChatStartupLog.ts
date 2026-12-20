@@ -1,67 +1,32 @@
-import * as typeorm from 'typeorm';
-const { ViewEntity, ViewColumn } = typeorm;
-@ViewEntity({
-  expression: `SELECT
-    job_info.*,
-    user_info.name as userName,
-    chat_startup_log.date,
-    boss_info.name AS bossName,
-    boss_info.title AS bossTitle,
-    company_info.name AS companyName
-  FROM
-    chat_startup_log
-    LEFT JOIN job_info ON chat_startup_log.encryptJobId = job_info.encryptJobId
-    LEFT JOIN user_info ON chat_startup_log.encryptCurrentUserId = user_info.encryptUserId
-    LEFT JOIN boss_info ON boss_info.encryptBossId = job_info.encryptBossId
-    LEFT JOIN company_info ON company_info.encryptCompanyId = job_info.encryptCompanyId
-    `,
-})
+import { JobMatchMethod } from "../enums.js";
+
 export class VChatStartupLog {
-  @ViewColumn()
   encryptJobId: number;
-
-  @ViewColumn()
   jobName: string;
-
-  @ViewColumn()
   positionName: string;
-
-  @ViewColumn()
   salaryLow: number | null;
-
-  @ViewColumn()
   salaryHigh: number | null;
-
-  @ViewColumn()
   salaryMonth: number | null;
-
-  @ViewColumn()
+  salaryType: number | null;
+  salaryDesc: string | null;
   experienceName: number | null;
-
-  @ViewColumn()
   publishDate: Date | null;
-
-  @ViewColumn()
   degreeName: string;
-
-  @ViewColumn()
   address?: string;
-
-  @ViewColumn()
   description: string;
-
-  @ViewColumn()
   userName: string;
-
-  @ViewColumn()
   date: string;
-
-  @ViewColumn()
   bossName: string;
-
-  @ViewColumn()
   bossTitle: string;
-
-  @ViewColumn()
   companyName: string;
-}
+  /** 匹配方式：字符串/正则匹配 or AI 匹配；null = 迁移前或手动操作 */
+  matchMethod?: JobMatchMethod;
+  /** 关联的 AI 匹配记录 id */
+  aiMatchRecordId?: number;
+  /** AI 判定详情（非 AI 开聊或未落记录时为 null） */
+  aiMatchScore?: number | null;
+  aiMatchExplain?: string | null;
+  aiMatchReason?: string | null;
+  /** 开聊时筛选条件的规范化 JSON 原文；旧数据/无快照时为 null */
+  filterConditionContent?: string | null;
+}

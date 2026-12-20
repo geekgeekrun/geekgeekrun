@@ -1,13 +1,15 @@
-import { Page } from 'puppeteer'
+import type { Page } from 'playwright'
 import { sleepWithRandomDelay, sleep } from '@geekgeekrun/utils/sleep.mjs'
 import { completes } from '@geekgeekrun/utils/gpt-request.mjs'
+import { parseLlmJson } from '@geekgeekrun/geek-auto-start-chat-with-boss/llm-json.mjs'
 import { recordGptCompletionRequest, RequestSceneEnum } from '../../features/llm-request-log'
 import {
   readConfigFile,
   readStorageFile,
   writeStorageFile
 } from '@geekgeekrun/geek-auto-start-chat-with-boss/runtime-file-utils.mjs'
-import { formatResumeJsonToMarkdown } from '../../../common/utils/resume'
+import { formatResumesForLlm } from '../../../common/utils/resume'
+import { readResumeFileSafe } from '../../features/resumeEditor/library'
 import { SINGLE_ITEM_DEFAULT_SERVE_WEIGHT } from '../../../common/constant'
 import { LlmModelUsageRecord } from '@geekgeekrun/sqlite-plugin/dist/entity/LlmModelUsageRecord'
 import gtag from '../../utils/gtag'
@@ -145,8 +147,8 @@ export const requestNewMessageContent = async (
   } = {}
 ) => {
   const systemMessageTemplate = await getValidTemplate({ type: 'rechat' })
-  const resumeObject = (await readConfigFile('resumes.json'))?.[0]
-  const resumeContent = formatResumeJsonToMarkdown(resumeObject)
+  // 使用所有已启用简历的 LLM 投影（不含联系方式、生日、性别、籍贯、政治面貌与期望薪资）
+  const resumeContent = formatResumesForLlm(readResumeFileSafe())
   const chatList = [
     {
       role: 'system',
@@ -175,8 +177,8 @@ export const requestNewMessageContent = async (
   }
   console.log(chatList)
   let res, llmConfig
-  const llmRequestRecord: Omit<LlmModelUsageRecord, 'id' | 'providerApiSecretMd5'> & {
-    providerApiSecret: string
+  const llmRequestRecord: Partial<LlmModelUsageRecord> & {
+    friendlyName?: string | null
   } = {}
   const blockModelSet = new Set()
   while (!res) {
@@ -195,20 +197,14 @@ export const requestNewMessageContent = async (
       providerCompleteApiUrl: llmConfig.providerCompleteApiUrl,
       model: llmConfig.model,
       providerApiSecret: llmConfig.providerApiSecret,
+      friendlyName: llmConfig.friendlyName ?? null,
       requestStartTime: new Date(),
       hasError: false,
       errorMessage: '',
       requestScene
     })
     try {
-      const completion = await completes(
-        {
-          baseURL: llmConfig.providerCompleteApiUrl,
-          apiKey: llmConfig.providerApiSecret,
-          model: llmConfig.model
-        },
-        chatList
-      )
+      const completion = await completes(llmConfig, chatList, { purpose: 'rnrr_chat' })
       res = completion?.choices?.[0] ?? null
       Object.assign(llmRequestRecord, {
         completionTokens: completion.usage?.completion_tokens ?? null,
@@ -239,9 +235,8 @@ export const requestNewMessageContent = async (
   try {
     const rawMarkdownText = res?.message?.content
     try {
-      textToSend = JSON.parse(
-        rawMarkdownText.replace(/^```json/m, '').replace(/```$/m, '')
-      )?.response
+      const payload = parseLlmJson(rawMarkdownText) as { response?: unknown }
+      textToSend = typeof payload?.response === 'string' ? payload.response : ''
     } catch (err) {
       gtag('encounter_error_when_parse_llm_text', {
         err,

@@ -1,4 +1,8 @@
-import { SalaryCalculateWay, JobDetailRegExpMatchLogic } from '@geekgeekrun/sqlite-plugin/src/enums'
+import {
+  SalaryCalculateWay,
+  JobDetailRegExpMatchLogic,
+  SalaryType
+} from '@geekgeekrun/sqlite-plugin/src/enums'
 import sampleCompanyList from '@geekgeekrun/geek-auto-start-chat-with-boss/default-config-file/sample-company-list.json'
 import { nextTick } from 'vue'
 
@@ -36,36 +40,108 @@ export function getJobDetailRegExpMatchLogicConfig({ formContent }) {
   return result
 }
 
+type SalaryRangeFieldKey =
+  | 'expectSalaryLow'
+  | 'expectSalaryHigh'
+  | 'expectSalaryMonthYuanLow'
+  | 'expectSalaryMonthYuanHigh'
+  | 'expectSalaryWeekYuanLow'
+  | 'expectSalaryWeekYuanHigh'
+  | 'expectSalaryDayYuanLow'
+  | 'expectSalaryDayYuanHigh'
+  | 'expectSalaryHourYuanLow'
+  | 'expectSalaryHourYuanHigh'
+
+export const salaryTypeGroups: Array<{
+  type: SalaryType
+  label: string
+  lowKey: SalaryRangeFieldKey
+  highKey: SalaryRangeFieldKey
+  unit: string
+  step: number
+}> = [
+  {
+    type: SalaryType.MONTH_K,
+    label: '全职 - 月薪（k / 千元）或 总包（万元）',
+    lowKey: 'expectSalaryLow',
+    highKey: 'expectSalaryHigh',
+    unit: 'K',
+    step: 0.25
+  },
+  {
+    type: SalaryType.MONTH_YUAN,
+    label: '兼职 - 按月计薪（元/月）',
+    lowKey: 'expectSalaryMonthYuanLow',
+    highKey: 'expectSalaryMonthYuanHigh',
+    unit: '元/月',
+    step: 1
+  },
+  {
+    type: SalaryType.WEEK_YUAN,
+    label: '兼职 - 按周计薪（元/周）',
+    lowKey: 'expectSalaryWeekYuanLow',
+    highKey: 'expectSalaryWeekYuanHigh',
+    unit: '元/周',
+    step: 1
+  },
+  {
+    type: SalaryType.DAY_YUAN,
+    label: '实习 / 兼职 - 按日计薪（元/天）',
+    lowKey: 'expectSalaryDayYuanLow',
+    highKey: 'expectSalaryDayYuanHigh',
+    unit: '元/天',
+    step: 1
+  },
+  {
+    type: SalaryType.HOUR_YUAN,
+    label: '兼职 - 按小时计薪（元/时）',
+    lowKey: 'expectSalaryHourYuanLow',
+    highKey: 'expectSalaryHourYuanHigh',
+    unit: '元/时',
+    step: 1
+  }
+]
+
 export const expectSalaryCalculateWayOption = [
   {
     name: '月薪（单位为 千元 - 即“k”）',
+    shortName: '月薪（K）',
     value: SalaryCalculateWay.MONTH_SALARY
   },
   {
     name: '总包（单位为 万元 - 即“W”）',
+    shortName: '总包（万元/年）',
     value: SalaryCalculateWay.ANNUAL_PACKAGE
   }
 ]
 
-export function ensureSalaryRangeCorrect({ formContent }) {
-  if (!formContent.expectSalaryHigh || isNaN(parseFloat(formContent.expectSalaryHigh))) {
-    formContent.expectSalaryHigh = null
+export function ensureSalaryRangeCorrectForFields(target, lowKey, highKey) {
+  if (!target[highKey] || isNaN(parseFloat(target[highKey]))) {
+    target[highKey] = null
   } else {
-    formContent.expectSalaryHigh = parseFloat(formContent.expectSalaryHigh.toFixed(2))
+    target[highKey] = parseFloat(Number(target[highKey]).toFixed(2))
   }
-  if (!formContent.expectSalaryLow || isNaN(parseFloat(formContent.expectSalaryLow))) {
-    formContent.expectSalaryLow = null
+  if (!target[lowKey] || isNaN(parseFloat(target[lowKey]))) {
+    target[lowKey] = null
   } else {
-    formContent.expectSalaryLow = parseFloat(formContent.expectSalaryLow.toFixed(2))
+    target[lowKey] = parseFloat(Number(target[lowKey]).toFixed(2))
   }
 
-  if (
-    formContent.expectSalaryLow &&
-    formContent.expectSalaryHigh &&
-    formContent.expectSalaryLow > formContent.expectSalaryHigh
-  ) {
-    formContent.expectSalaryHigh = formContent.expectSalaryLow
+  if (target[lowKey] && target[highKey] && target[lowKey] > target[highKey]) {
+    target[highKey] = target[lowKey]
   }
+}
+
+export function ensureSalaryRangeCorrect({ formContent }) {
+  ensureSalaryRangeCorrectForFields(formContent.value, 'expectSalaryLow', 'expectSalaryHigh')
+}
+
+function lengthBucket(value: string): string {
+  const length = String(value ?? '').length
+  if (length === 0) return '0'
+  if (length <= 20) return '1-20'
+  if (length <= 100) return '21-100'
+  return '>100'
 }
 
 export function getRuleOfExpectJobNameRegExpStr({ gtagRenderer, jobDetailRegExpSectionEl }) {
@@ -77,12 +153,12 @@ export function getRuleOfExpectJobNameRegExpStr({ gtagRenderer, jobDetailRegExpS
     }
     try {
       new RegExp(value, 'ig')
-      gtagRenderer('valid_reg_exp_for_expect_job_name', { v: value })
+      gtagRenderer('valid_reg_exp_for_expect_job_name', { length_bucket: lengthBucket(value) })
       cb()
     } catch (err) {
       cb(new Error(`正则无效：${err?.message}`))
       jobDetailRegExpSectionEl.value?.scrollIntoViewIfNeeded()
-      gtagRenderer('invalid_reg_exp_for_expect_job_name', { v: value })
+      gtagRenderer('invalid_reg_exp_for_expect_job_name', { length_bucket: lengthBucket(value) })
     }
   }
 }
@@ -96,12 +172,12 @@ export function getRuleOfExpectJobTypeRegExpStr({ gtagRenderer, jobDetailRegExpS
     }
     try {
       new RegExp(value, 'ig')
-      gtagRenderer('valid_reg_exp_for_expect_job_type', { v: value })
+      gtagRenderer('valid_reg_exp_for_expect_job_type', { length_bucket: lengthBucket(value) })
       cb()
     } catch (err) {
       cb(new Error(`正则无效：${err?.message}`))
       jobDetailRegExpSectionEl.value?.scrollIntoViewIfNeeded()
-      gtagRenderer('invalid_reg_exp_for_expect_job_type', { v: value })
+      gtagRenderer('invalid_reg_exp_for_expect_job_type', { length_bucket: lengthBucket(value) })
     }
   }
 }
@@ -115,12 +191,12 @@ export function getRuleOfExpectJobDescRegExpStr({ gtagRenderer, jobDetailRegExpS
     }
     try {
       new RegExp(value, 'ig')
-      gtagRenderer('valid_reg_exp_for_expect_job_desc', { v: value })
+      gtagRenderer('valid_reg_exp_for_expect_job_desc', { length_bucket: lengthBucket(value) })
       cb()
     } catch (err) {
       cb(new Error(`正则无效：${err?.message}`))
       jobDetailRegExpSectionEl.value?.scrollIntoViewIfNeeded()
-      gtagRenderer('invalid_reg_exp_for_expect_job_desc', { v: value })
+      gtagRenderer('invalid_reg_exp_for_expect_job_desc', { length_bucket: lengthBucket(value) })
     }
   }
 }
@@ -137,12 +213,12 @@ export function getRuleOfBlockCompanyNameRegExpStr({
     }
     try {
       new RegExp(value, 'ig')
-      gtagRenderer('valid_reg_exp_for_bcn', { v: value })
+      gtagRenderer('valid_reg_exp_for_bcn', { length_bucket: lengthBucket(value) })
       cb()
     } catch (err) {
       cb(new Error(`正则无效：${err?.message}`))
       blockCompanyNameRegExpSectionEl.value?.scrollIntoViewIfNeeded()
-      gtagRenderer('invalid_reg_exp_for_bcn', { v: value })
+      gtagRenderer('invalid_reg_exp_for_bcn', { length_bucket: lengthBucket(value) })
     }
   }
 }

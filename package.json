@@ -6,7 +6,21 @@
   "module": "./main/index.mjs",
   "type": "module",
   "scripts": {
-    "start": "node ./packages/run-core-of-geek-auto-start-chat-with-boss/daemon-main.mjs"
+    "start": "pnpm --filter @geekgeekrun/daemon build && node ./packages/daemon/dist/index.js --keep-alive",
+    "clean": "node scripts/clean-node-modules.mjs",
+    "clean:trash": "node scripts/clean-node-modules.mjs --purge-trash",
+    "verify": "pnpm run verify:modules && pnpm run verify:worker-clean",
+    "verify:modules": "node scripts/verify-module-resolution.mjs",
+    "verify:worker-clean": "node scripts/verify-p5-worker-clean.mjs --strict",
+    "verify:typecheck-ratchet": "node scripts/verify-typecheck-ratchet.mjs",
+    "rebuild:better-sqlite3:node": "node scripts/rebuild-better-sqlite3-node.mjs",
+    "sync:boss-position-types": "node scripts/sync-boss-position-types.mjs",
+    "sync:skill-bundled": "node scripts/sync-skill-bundled-content.mjs",
+    "test": "pnpm run test:unit",
+    "test:unit": "pnpm run rebuild:better-sqlite3:node && vitest run",
+    "test:watch": "pnpm run rebuild:better-sqlite3:node && vitest",
+    "test:coverage": "pnpm run rebuild:better-sqlite3:node && vitest run --coverage",
+    "test:e2e": "playwright test"
   },
   "author": "geekgeekrun",
   "license": "ISC",
@@ -16,15 +30,17 @@
     "dayjs": "^1.11.10",
     "json5": "^2.2.3",
     "minimist": "^1.2.8",
-    "puppeteer": "24.19.0",
-    "puppeteer-extra": "3.3.6",
-    "puppeteer-extra-plugin-anonymize-ua": "2.4.6",
     "puppeteer-extra-plugin-stealth": "2.11.2",
     "rimraf": "^3.0.2",
     "tapable": "^2.2.1"
   },
   "devDependencies": {
-    "semver": "^7.6.0"
+    "@playwright/test": "^1.61.1",
+    "@vitest/coverage-v8": "^4.1.10",
+    "@vue/test-utils": "^2.4.11",
+    "happy-dom": "^20.10.6",
+    "semver": "^7.6.0",
+    "vitest": "^4.1.10"
   },
   "volta": {
     "node": "20.16.0"
@@ -34,8 +50,7 @@
   },
   "pnpm": {
     "patchedDependencies": {
-      "find-chrome-bin@2.0.4": "patches/find-chrome-bin@2.0.4.patch",
-      "puppeteer-extra-plugin-anonymize-ua@2.4.6": "patches/puppeteer-extra-plugin-anonymize-ua@2.4.6.patch"
+      "find-chrome-bin@2.0.4": "patches/find-chrome-bin@2.0.4.patch"
     }
   }
 }

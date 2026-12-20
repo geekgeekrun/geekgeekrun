@@ -4,14 +4,26 @@ import {
 } from '@geekgeekrun/utils/sleep.mjs'
 
 import fs from 'node:fs'
-import os from 'node:os'
 import { get__dirname } from '@geekgeekrun/utils/legacy-path.mjs';
 import path from 'node:path';
 import JSON5 from 'json5'
 import { EventEmitter } from 'node:events'
-import { setDomainLocalStorage } from '@geekgeekrun/utils/puppeteer/local-storage.mjs'
+import { initBrowser } from '@geekgeekrun/utils/playwright/init-browser.mjs'
+import { setDomainLocalStorage } from '@geekgeekrun/utils/playwright/local-storage.mjs'
+import { toAppCookieList, toPlaywrightCookieList } from '@geekgeekrun/utils/playwright/cookie.mjs'
+import {
+  createBrowserLaunchBackoff,
+  launchWithBackoff,
+  markBrowserLaunchInitialized,
+  resolveBrowserLaunchRetryOptions
+} from '@geekgeekrun/utils/browser-launch-backoff.mjs'
+import { launchBrowserWithInitTest } from '@geekgeekrun/utils/browser-init-test.mjs'
+import { getRuntimeFolderPath } from '@geekgeekrun/utils/runtime-dir.mjs'
 
 import { readConfigFile, writeStorageFile, ensureConfigFileExist, readStorageFile, ensureStorageFileExist } from './runtime-file-utils.mjs'
+import { resolveBossSite } from './mock-site.mjs'
+import { matchesWorkExperience } from './work-exp-filter.mjs'
+import { resolveTraversalDelay } from './traversal-delay.mjs'
 import {
   calculateTotalCombinations,
   combineFiltersWithConstraintsGenerator,
@@ -28,6 +40,7 @@ import {
   SalaryCalculateWay,
   JobDetailRegExpMatchLogic,
   JobSource,
+  JobMatchMethod,
   CombineRecommendJobFilterType
 } from '@geekgeekrun/sqlite-plugin/dist/enums'
 import {
@@ -39,7 +52,56 @@ import {
 import { parseSalary } from "@geekgeekrun/sqlite-plugin/dist/utils/parser"
 import { waitForSageTimeOrJustContinue } from './sage-time.mjs'
 import cityGroupData from './cityGroup.mjs'
-import { hasIntersection } from '@geekgeekrun/utils/number.mjs';
+import {
+  isSalarySuit,
+  isSalaryFilterDimensionEnabled,
+  isAnySalaryRangeConfigured,
+  resolveJobSalaryType
+} from './salary-filter.mjs'
+import { isBossNotActive } from './boss-activeness.mjs'
+import { closeChatGreetDialog } from './chat-greet-dialog.mjs'
+import { evaluateJobForRegexFilters } from './filter-evaluator.mjs'
+import { buildFilterConditionSnapshot } from './filter-condition-snapshot.mjs'
+import {
+  LlmJobFilterError,
+  detailReasonTypeToHandlerKey,
+  listReasonTypeToHandlerKey,
+  pickUnanalyzedJobs,
+  pickUsableLlmConfig
+} from './llm-job-filter.mjs'
+import {
+  createAiFilterVerificationCacheClient,
+  isAiFilterVerificationCacheEnabled,
+  sha256Hex
+} from './ai-filter-verification-cache.mjs'
+import { formatResumesForLlm } from './resume-markdown.mjs'
+import {
+  classifyJobDetailWithCache,
+  classifyJobListWithCache
+} from './llm-job-filter-cache.mjs'
+import { normalizeJobFilterListBatchSize } from './job-filter-batch-size.mjs'
+import { createNextJobListPageWaiter } from './job-list-page-waiter.mjs'
+import {
+  JOB_CURRENT_ITEM_FIELDS,
+  JOB_DETAIL_BOSS_INFO_FIELDS,
+  JOB_DETAIL_BRAND_COM_INFO_FIELDS,
+  JOB_DETAIL_JOB_INFO_FIELDS,
+  JOB_LIST_ITEM_FIELDS,
+  readCurrentJobFromPage,
+  readJobDetailFromPage,
+  readJobListFromPage
+} from './job-page-readers.mjs'
+import { createSimulationProgressReporter } from './simulation-progress.mjs'
+import {
+  NOT_SUIT_CONDITION_REASON_MAP,
+  buildNotSuitConditionMap,
+  pickNotSuitMarkCondition,
+  resolveNotSuitReasonCodes
+} from './not-suit-reasons.mjs'
+import {
+  pickCityMismatchJobIds,
+  pickSalaryTypeMismatchJobIds,
+} from './job-prefilter.mjs'
 const flattedCityList = []
 ;(cityGroupData?.zpData?.cityGroup ?? []).forEach(it => {
   const firstChar = it.firstChar
@@ -82,45 +144,72 @@ const isUiDev = process.env.NODE_ENV === 'development'
 export const autoStartChatEventBus = new EventEmitter()
 
 /**
- * @type { import("puppeteer") }
+ * 浏览器会话由 Playwright 基座创建（Chromium）。
+ * `browserContext` 是 cookie/localStorage 与页面生命周期的唯一入口。
  */
-let puppeteer
-let StealthPlugin
-let LaodengPlugin
-let AnonymizeUaPlugin
-export async function initPuppeteer () {
-  // production
-  const importResult = await Promise.all(
-    [
-      import('puppeteer-extra'),
-      import('puppeteer-extra-plugin-stealth'),
-      import('@geekgeekrun/puppeteer-extra-plugin-laodeng'),
-      import('puppeteer-extra-plugin-anonymize-ua')
-    ]
-  )
-  puppeteer = importResult[0].default
-  StealthPlugin = importResult[1].default
-  LaodengPlugin = importResult[2].default
-  AnonymizeUaPlugin = importResult[3].default
-  puppeteer.use(StealthPlugin())
-  puppeteer.use(LaodengPlugin())
-  puppeteer.use(AnonymizeUaPlugin({ makeWindows: false }))
-  return {
-    puppeteer,
-    StealthPlugin,
-    LaodengPlugin,
-    AnonymizeUaPlugin
-  }
+let browser
+let browserContext
+let page
+
+/**
+ * 浏览器**启动**失败的退避计数器 —— 模块级单例。
+ *
+ * 必须是单例：`mainLoop` 每轮都会调用一次，如果每次新建，计数每轮归零，
+ * 退避就退化成「每次都是 5 秒」，与改动前一样。成功启动一次后 `launchWithBackoff`
+ * 会自己 reset，所以「偶发失败一次」不会让后续一直等 60 秒。
+ */
+const browserLaunchBackoff = createBrowserLaunchBackoff(resolveBrowserLaunchRetryOptions())
+
+/**
+ * 退避用尽时的征询回调 —— 由 UI 侧的 worker 入口注册。
+ *
+ * 这个包活在「纯 Node」那一侧（`verify:worker-clean` 不许它 import electron），
+ * 弹窗只能交给上层：worker 入口注册一个 `(info) => Promise<'continue'|'abort'>`，
+ * 内部走 `requestMessageBox` 让守护进程派生独立 UI 进程。
+ * 没注册（例如 CLI 链路）时不做征询，直接按 `BROWSER_LAUNCH_FAILED` 收场。
+ */
+let browserLaunchExhaustedHandler = null
+
+/**
+ * 注册「浏览器启动退避用尽」的征询回调。
+ * @param {(info: { attempts: number, maxAttempts: number, elapsedMs: number, nextDelayMs: number, error: unknown }) => Promise<'continue'|'abort'> | null} handler
+ */
+export function setBrowserLaunchExhaustedHandler (handler) {
+  browserLaunchExhaustedHandler = typeof handler === 'function' ? handler : null
 }
 
-const commonJobConditionConfig = readConfigFile('common-job-condition-config.json')
-const fieldsForUseCommonConfig = readConfigFile('boss.json').fieldsForUseCommonConfig ?? {}
+/**
+ * 起一次 Playwright Chromium 会话。
+ *
+ * 启动 + 初始化测试页是一个整体（15 秒总时限）：任一环节失败都抛出去交给退避。
+ * Playwright 自己管理临时 profile；不再手工 `mkdtemp`，也不需要 `browser.process()`。
+ */
+async function launchBrowserOnce (executablePath) {
+  return await launchBrowserWithInitTest({
+    start: () =>
+      initBrowser({
+        browserType: 'chromium',
+        headless: false,
+        ...(executablePath ? { executablePath } : {}),
+        launchOptions: {
+          args: isUiDev ? ['--auto-open-devtools-for-tabs'] : []
+        },
+        contextOptions: {
+          ignoreHTTPSErrors: true,
+          viewport: { width: 1440, height: 900 - 140 }
+        }
+      }),
+    openPage: ({ context }) => context.pages()[0] ?? context.newPage(),
+    close: async ({ browser: launchedBrowser, context }) => {
+      await context?.close().catch(() => void 0)
+      await launchedBrowser?.close().catch(() => void 0)
+    },
+    onVerified: () => markBrowserLaunchInitialized()
+  })
+}
 
 const targetCompanyList = (
-  !fieldsForUseCommonConfig.expectCompanies ?
-    readConfigFile('target-company-list.json')
-    :
-    commonJobConditionConfig.expectCompanies
+  readConfigFile('boss.json').expectCompanies ?? []
 ).filter(it => !!it.trim());
 const combineRecommendJobFilterType = readConfigFile('boss.json').combineRecommendJobFilterType ?? CombineRecommendJobFilterType.ANY_COMBINE
 
@@ -134,60 +223,60 @@ const expectJobRegExpStr = readConfigFile('boss.json').expectJobRegExpStr
 const jobNotMatchStrategy = readConfigFile('boss.json').jobNotMatchStrategy ?? MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_BOSS
 
 const expectCityNotMatchStrategy = readConfigFile('boss.json').expectCityNotMatchStrategy ?? MarkAsNotSuitOp.NO_OP
-const expectCityList = (
-  !fieldsForUseCommonConfig.city ?
-    readConfigFile('boss.json').expectCityList
-    :
-    commonJobConditionConfig.expectCityList
-) ?? []
+const expectCityList = readConfigFile('boss.json').expectCityList ?? []
 
 const strategyScopeOptionWhenMarkJobCityNotMatch = readConfigFile('boss.json').strategyScopeOptionWhenMarkJobCityNotMatch ?? StrategyScopeOptionWhenMarkJobNotMatch.ONLY_COMPANY_MATCHED_JOB
 
 // salary
-const expectSalaryLow = parseFloat(
-  !fieldsForUseCommonConfig.salary ? 
-    readConfigFile('boss.json').expectSalaryLow
-    :
-    commonJobConditionConfig.expectSalaryLow
-) || null
-const expectSalaryHigh = parseFloat(
-  !fieldsForUseCommonConfig.salary ? 
-    readConfigFile('boss.json').expectSalaryHigh
-    :
-    commonJobConditionConfig.expectSalaryHigh
-) || null
-const expectSalaryCalculateWay = (
-  !fieldsForUseCommonConfig.salary ?
-    readConfigFile('boss.json').expectSalaryCalculateWay
-    :
-    commonJobConditionConfig.expectSalaryCalculateWay
-) ?? SalaryCalculateWay.MONTH_SALARY
-const expectSalaryNotMatchStrategy = readConfigFile('boss.json').expectSalaryNotMatchStrategy ?? MarkAsNotSuitOp.NO_OP
-const isSalaryFilterEnabled = expectSalaryLow || expectSalaryHigh
-const strategyScopeOptionWhenMarkSalaryNotMatch = readConfigFile('boss.json').strategyScopeOptionWhenMarkSalaryNotMatch ?? StrategyScopeOptionWhenMarkJobNotMatch.ONLY_COMPANY_MATCHED_JOB
+const bossConfigForSalary = readConfigFile('boss.json')
+const expectSalaryTypeList = bossConfigForSalary.expectSalaryTypeList
+const expectSalaryLow = parseFloat(bossConfigForSalary.expectSalaryLow) || null
+const expectSalaryHigh = parseFloat(bossConfigForSalary.expectSalaryHigh) || null
+const expectSalaryCalculateWay =
+  bossConfigForSalary.expectSalaryCalculateWay ?? SalaryCalculateWay.MONTH_SALARY
+const expectSalaryMonthYuanLow = parseFloat(bossConfigForSalary.expectSalaryMonthYuanLow) || null
+const expectSalaryMonthYuanHigh = parseFloat(bossConfigForSalary.expectSalaryMonthYuanHigh) || null
+const expectSalaryWeekYuanLow = parseFloat(bossConfigForSalary.expectSalaryWeekYuanLow) || null
+const expectSalaryWeekYuanHigh = parseFloat(bossConfigForSalary.expectSalaryWeekYuanHigh) || null
+const expectSalaryDayYuanLow = parseFloat(bossConfigForSalary.expectSalaryDayYuanLow) || null
+const expectSalaryDayYuanHigh = parseFloat(bossConfigForSalary.expectSalaryDayYuanHigh) || null
+const expectSalaryHourYuanLow = parseFloat(bossConfigForSalary.expectSalaryHourYuanLow) || null
+const expectSalaryHourYuanHigh = parseFloat(bossConfigForSalary.expectSalaryHourYuanHigh) || null
+const expectSalaryNotMatchStrategy = bossConfigForSalary.expectSalaryNotMatchStrategy ?? MarkAsNotSuitOp.NO_OP
+const salaryFilterConfig = {
+  expectSalaryTypeList,
+  expectSalaryLow,
+  expectSalaryHigh,
+  expectSalaryCalculateWay,
+  expectSalaryMonthYuanLow,
+  expectSalaryMonthYuanHigh,
+  expectSalaryWeekYuanLow,
+  expectSalaryWeekYuanHigh,
+  expectSalaryDayYuanLow,
+  expectSalaryDayYuanHigh,
+  expectSalaryHourYuanLow,
+  expectSalaryHourYuanHigh
+}
+const isSalaryFilterEnabled = isSalaryFilterDimensionEnabled({
+  ...salaryFilterConfig,
+  allowedTypes: expectSalaryTypeList
+})
+/** 城市预筛的旧口径：只看「有没有填薪资范围」，不把默认的类型白名单算进来 */
+const isSalaryRangeFilterEnabled = isAnySalaryRangeConfigured({
+  ...salaryFilterConfig,
+  allowedTypes: expectSalaryTypeList
+})
+const strategyScopeOptionWhenMarkSalaryNotMatch = bossConfigForSalary.strategyScopeOptionWhenMarkSalaryNotMatch ?? StrategyScopeOptionWhenMarkJobNotMatch.ONLY_COMPANY_MATCHED_JOB
 
 // work exp
-let expectWorkExpList = readConfigFile('boss.json').expectWorkExpList ?? []
-const expectWorkExpListSet = new Set(expectWorkExpList)
-if (
-  expectWorkExpListSet.has('应届生') ||
-  expectWorkExpListSet.has('在校生')
-) {
-  expectWorkExpListSet.delete('应届生')
-  expectWorkExpListSet.delete('在校生')
-  expectWorkExpListSet.add('在校/应届')
-}
-expectWorkExpList = Array.from(expectWorkExpListSet)
+// 在校生 -> x天/周 x个月，应届生 -> 在校/应届，其余按文案精确匹配。
+const expectWorkExpList = readConfigFile('boss.json').expectWorkExpList ?? []
 
 const expectWorkExpNotMatchStrategy = readConfigFile('boss.json').expectWorkExpNotMatchStrategy ?? MarkAsNotSuitOp.NO_OP
 const strategyScopeOptionWhenMarkJobWorkExpNotMatch = readConfigFile('boss.json').strategyScopeOptionWhenMarkJobWorkExpNotMatch ?? StrategyScopeOptionWhenMarkJobNotMatch.ONLY_COMPANY_MATCHED_JOB
 
-let jobDetailRegExpMatchLogic = (
-  !fieldsForUseCommonConfig.jobDetail ?
-    readConfigFile('boss.json').jobDetailRegExpMatchLogic
-    :
-    commonJobConditionConfig.jobDetailRegExpMatchLogic
-) ?? JobDetailRegExpMatchLogic.EVERY
+let jobDetailRegExpMatchLogic =
+  readConfigFile('boss.json').jobDetailRegExpMatchLogic ?? JobDetailRegExpMatchLogic.EVERY
 
 const markAsNotActiveSelectedTimeRange = (() => {
   let n = readConfigFile('boss.json').markAsNotActiveSelectedTimeRange
@@ -210,9 +299,8 @@ let {
   expectJobNameRegExpStr,
   expectJobTypeRegExpStr,
   expectJobDescRegExpStr,
-} = !fieldsForUseCommonConfig.jobDetail ? readConfigFile('boss.json') : commonJobConditionConfig
+} = readConfigFile('boss.json')
 if (
-  !fieldsForUseCommonConfig.jobDetail &&
   expectJobRegExpStr &&
   !expectJobNameRegExpStr &&
   !expectJobTypeRegExpStr &&
@@ -277,17 +365,18 @@ if (!normalizedJobSource?.length) {
     type: 'expect'
   })
 }
-const localStoragePageUrl = `https://www.zhipin.com/desktop/`
-const recommendJobPageUrl = `https://www.zhipin.com/web/geek/jobs`
+/**
+ * 站点根。默认是真实 BOSS 直聘；`GEEKGEEKRUN_MOCK_BOSS_URL` 指向本仓库
+ * `packages/mock-boss-site` 时，所有页面导航与接口等待都切到本地 mock。
+ */
+const bossSite = resolveBossSite()
+const localStoragePageUrl = bossSite.pageUrl('/desktop/')
+const recommendJobPageUrl = bossSite.pageUrl('/web/geek/jobs')
 
 const expectCompanySet = new Set(targetCompanyList)
 const enableCompanyAllowList = Boolean(expectCompanySet.size)
-const blockCompanyNameRegExpStr = (
-  !fieldsForUseCommonConfig.blockCompanyNameRegExpStr ?
-    readConfigFile('boss.json').blockCompanyNameRegExpStr
-    :
-    commonJobConditionConfig.blockCompanyNameRegExpStr
-) ?? ''
+const blockCompanyNameRegExpStr =
+  readConfigFile('boss.json').blockCompanyNameRegExpStr ?? ''
 const blockCompanyNameRegExp = (() => {
   if (!blockCompanyNameRegExpStr?.trim()) {
     return null
@@ -302,17 +391,282 @@ const blockCompanyNameRegExp = (() => {
 const blockCompanyNameRegMatchStrategy = readConfigFile('boss.json').blockCompanyNameRegMatchStrategy ?? MarkAsNotSuitOp.NO_OP
 
 /**
- * @type { import('puppeteer').Browser }
+ * AI 职位筛选。
+ *
+ * `jobFilterMatchType === 'ai'` 且 Prompt 非空时启用。启用后由大模型全权判定
+ * 列表/详情，现有正则与城市/薪资/经验条件不参与（配置仍保留，切回 regex 即恢复）。
+ * 配置检查在 worker 入口 `GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN` 里做——这里只负责使用。
  */
-let browser
+const bossConfigForLlm = readConfigFile('boss.json') ?? {}
+const jobFilterMatchType =
+  bossConfigForLlm.jobFilterMatchType === 'ai' ? 'ai' : 'regex'
+const jobFilterLlmPrompt = typeof bossConfigForLlm.jobFilterLlmPrompt === 'string'
+  ? bossConfigForLlm.jobFilterLlmPrompt.trim()
+  : ''
+const isLlmJobFilterEnabled =
+  jobFilterMatchType === 'ai' && jobFilterLlmPrompt.length > 0
 /**
- * @type { import('puppeteer').Page }
+ * 列表阶段每次发给模型的职位数。配置页「每次分析职位数」可调；
+ * 缺失/无效（非正整数、0）时回落默认 15（`normalizeJobFilterListBatchSize`）。
  */
-let page
+const jobFilterListBatchSize = normalizeJobFilterListBatchSize(
+  bossConfigForLlm.jobFilterListBatchSize
+)
+
+/**
+ * 勾选「使用简历进行匹配」时，携带所有「已启用」简历（enabled 缺省为 true）。
+ *
+ * 读文件刻意不用 `readConfigFile()`：它在 JSON 损坏时会删除文件。这里读失败
+ * 就当作「没有简历」，真正的启动门槛由 worker 入口 `GEEK_AUTO_START_CHAT_WITH_BOSS_MAIN`
+ * 预检（勾选时至少一份已启用且有效，否则弹窗终止）。
+ */
+const jobFilterUseResumeRequested = bossConfigForLlm.jobFilterUseResume === true
+const jobFilterResumeMarkdown = (() => {
+  if (!jobFilterUseResumeRequested) return ''
+  try {
+    const raw = fs.readFileSync(
+      path.join(getRuntimeFolderPath(), 'config', 'resumes.json'),
+      'utf-8'
+    )
+    const list = JSON.parse(raw)
+    // formatResumesForLlm 会过滤停用与无效简历；没有有效简历时返回 ''
+    return formatResumesForLlm(Array.isArray(list) ? list : [])
+  } catch {
+    return ''
+  }
+})()
+// 勾选但没有任何有效简历时，本次实际按「不带简历」匹配；快照也记录为 false，避免误导
+const jobFilterUseResume =
+  jobFilterUseResumeRequested && jobFilterResumeMarkdown.length > 0
+const jobFilterResumeHash = jobFilterResumeMarkdown
+  ? sha256Hex(jobFilterResumeMarkdown)
+  : ''
+
+const llmJobFilterConfig = isLlmJobFilterEnabled
+  ? pickUsableLlmConfig(readConfigFile('llm.json'))
+  : null
+/**
+ * 验证缓存只在模拟运行时开启（由 UI 主进程注入），真实运行保持现状。
+ * 缓存不是业务数据，客户端自行绕过 dry-run 的业务写入守卫。
+ */
+const isAiFilterVerificationCacheOn = isAiFilterVerificationCacheEnabled()
+const aiFilterVerificationCacheClient = isAiFilterVerificationCacheOn
+  ? createAiFilterVerificationCacheClient()
+  : null
+/**
+ * 模拟运行的只读进度上报。未注入 `GEEKGEEKRUN_SIMULATION_PROGRESS_URL`
+ * （真实运行）时它不会发任何请求。
+ */
+const simulationProgress = createSimulationProgressReporter()
+
+/**
+ * 本次运行的筛选条件快照。配置在 worker 启动时读入后不再变化，所以只构建一次；
+ * 每次标记都把同一个对象随 payload 发给 daemon，由 daemon 规范化 + 按内容去重。
+ */
+const filterConditionSnapshot = buildFilterConditionSnapshot({
+  jobFilterMatchType,
+  jobFilterLlmPrompt,
+  jobFilterUseResume,
+  jobFilterResumeHash,
+  normalizedJobSource,
+  expectJobNameRegExpStr,
+  expectJobTypeRegExpStr,
+  expectJobDescRegExpStr,
+  expectJobRegExpStr,
+  jobDetailRegExpMatchLogic,
+  jobNotMatchStrategy,
+  expectCityList,
+  expectCityNotMatchStrategy,
+  strategyScopeOptionWhenMarkJobCityNotMatch,
+  expectSalaryTypeList,
+  expectSalaryLow,
+  expectSalaryHigh,
+  expectSalaryCalculateWay,
+  expectSalaryMonthYuanLow,
+  expectSalaryMonthYuanHigh,
+  expectSalaryWeekYuanLow,
+  expectSalaryWeekYuanHigh,
+  expectSalaryDayYuanLow,
+  expectSalaryDayYuanHigh,
+  expectSalaryHourYuanLow,
+  expectSalaryHourYuanHigh,
+  isSalaryFilterEnabled,
+  expectSalaryNotMatchStrategy,
+  strategyScopeOptionWhenMarkSalaryNotMatch,
+  expectWorkExpList,
+  expectWorkExpNotMatchStrategy,
+  strategyScopeOptionWhenMarkJobWorkExpNotMatch,
+  targetCompanyList,
+  enableCompanyAllowList,
+  blockCompanyNameRegExpStr,
+  blockCompanyNameRegMatchStrategy,
+  markAsNotActiveSelectedTimeRange,
+  activeTimeRangeText: activeDescList[markAsNotActiveSelectedTimeRange] ?? null,
+  jobNotActiveStrategy,
+  combineRecommendJobFilterType,
+  anyCombineRecommendJobFilter,
+  staticCombineRecommendJobFilterConditions,
+  isSkipEmptyConditionForCombineRecommendJobFilter
+})
 
 const blockBossNotNewChat = new Set()
 const blockBossNotActive = new Set()
 const blockJobNotSuit = new Set()
+
+/** AI 列表判定缓存：jobId -> { status, reasonType, matchScore, explain, reason, shouldMarkNotSuit } */
+const llmListDecisionByJobId = new Map()
+/** 已送给模型做过列表判定的岗位，列表增长时不重复请求 */
+const llmListAnalyzedJobIds = new Set()
+/** 已判定为跳过（unknown / 不标记）的岗位，避免每轮重复判定 */
+const llmListSkippedJobIds = new Set()
+
+/**
+ * 把一次 AI 判定落库，返回记录 id。
+ *
+ * 落库失败只打日志、返回 null——记录缺失不能挡住开聊或标记主流程。
+ */
+async function saveLlmMatchRecord(hooks, encryptJobId, decision) {
+  if (!encryptJobId || !decision || decision.status === 'unknown') return null
+  const matchContext = {
+    encryptJobId,
+    status: decision.status,
+    matchScore: decision.matchScore,
+    explain: decision.explain,
+    reason: decision.reason,
+    thinkingContent: decision.thinkingContent
+  }
+  try {
+    await hooks.jobMatchedWithLlm?.promise(matchContext)
+    return typeof matchContext.aiMatchRecordId === 'number'
+      ? matchContext.aiMatchRecordId
+      : null
+  } catch (err) {
+    console.log('[llm-job-filter] AI 匹配记录保存失败', err)
+    return null
+  }
+}
+
+/**
+ * 列表页评估不落库，但模型响应要留档：按 JSONL 追加到运行时目录的
+ * `log/llm-job-filter.log`。写入失败只打日志，不影响筛选。
+ */
+function logLlmListEvaluation({ payload, rawContent, thinkingContent, decisions }, jobs) {
+  const line = JSON.stringify({
+    time: new Date().toISOString(),
+    stage: 'list',
+    model: llmJobFilterConfig?.model ?? '',
+    jobCount: jobs.length,
+    jobs: jobs.map((job, index) => ({
+      index,
+      encryptJobId: job.encryptJobId ?? '',
+      company: job.brandName ?? job.companyName ?? '',
+      jobName: job.jobName ?? job.positionName ?? ''
+    })),
+    payload,
+    thinkingContent,
+    rawContent,
+    decisions: decisions.map((decision, index) => ({
+      index,
+      status: decision.status,
+      reasonType: decision.reasonType,
+      matchScore: decision.matchScore,
+      explain: decision.explain,
+      reason: decision.reason,
+      shouldMarkNotSuit: decision.shouldMarkNotSuit
+    }))
+  })
+  try {
+    const logDir = path.join(getRuntimeFolderPath(), 'log')
+    fs.mkdirSync(logDir, { recursive: true })
+    fs.appendFileSync(path.join(logDir, 'llm-job-filter.log'), `${line}\n`)
+  } catch (err) {
+    console.log('[llm-job-filter] 列表评估日志写入失败', err)
+  }
+}
+
+function isMarkableNotSuitStrategy(strategy) {
+  return strategy === MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_BOSS ||
+    strategy === MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_LOCAL
+}
+
+/** 列表原因类别 -> 对应字段的现有策略 */
+function getLlmListNotMatchStrategy(reasonType) {
+  switch (reasonType) {
+    case 'company':
+      return blockCompanyNameRegMatchStrategy
+    case 'city':
+      return expectCityNotMatchStrategy
+    case 'experience':
+      return expectWorkExpNotMatchStrategy
+    case 'salary':
+      return expectSalaryNotMatchStrategy
+    case 'education':
+    case 'other':
+    default:
+      return jobNotMatchStrategy
+  }
+}
+
+/**
+ * 给当前列表做一次 AI 判定——只发尚未分析过的职位。
+ *
+ * 列表随下滚不断增长，已判定过的职位结果缓存在 `llmListDecisionByJobId`，
+ * 不再重复送给模型（省 token）。失败会由 `classifyJobListWithLlm` 重试 2 次
+ * 后抛 `LlmJobFilterError`，由 worker 终止任务并弹窗。
+ */
+async function classifyLlmListJobs(jobs, hooks) {
+  if (!isLlmJobFilterEnabled) return
+  simulationProgress.discover(jobs.map((job) => job.encryptJobId))
+  const pendingJobs = pickUnanalyzedJobs(jobs, llmListAnalyzedJobIds)
+  if (pendingJobs.length === 0) return
+  if (!llmJobFilterConfig) {
+    throw new LlmJobFilterError('没有可用的大语言模型配置，无法执行 AI 职位筛选')
+  }
+  const listBatchCount = Math.ceil(pendingJobs.length / jobFilterListBatchSize)
+  console.log(
+    `[llm-job-filter] 列表判定：${pendingJobs.length} 个未分析职位（列表共 ${jobs.length} 个），按每次 ${jobFilterListBatchSize} 个分 ${listBatchCount} 批`
+  )
+  await waitForSageTimeOrJustContinue({ tag: 'beforeLlmListFilter', hooks })
+  const pendingJobIds = pendingJobs.map((job) => job.encryptJobId)
+  simulationProgress.startList(pendingJobIds)
+  let listResult
+  try {
+    listResult = await classifyJobListWithCache({
+      llmConfig: llmJobFilterConfig,
+      prompt: jobFilterLlmPrompt,
+      resumeMarkdown: jobFilterResumeMarkdown,
+      jobs: pendingJobs,
+      batchSize: jobFilterListBatchSize,
+      cacheClient: aiFilterVerificationCacheClient,
+      cacheEnabled: isAiFilterVerificationCacheOn,
+      onResponse: (response) =>
+        logLlmListEvaluation(response, response.jobs ?? pendingJobs)
+    })
+  } catch (err) {
+    simulationProgress.abortList(pendingJobIds)
+    throw err
+  }
+  const { decisions, cachedCount, requestedCount, sources } = listResult
+  simulationProgress.finishList(
+    pendingJobs.map((job, index) => ({
+      jobId: job.encryptJobId,
+      decision: decisions[index],
+      source: sources?.[index]
+    }))
+  )
+  if (isAiFilterVerificationCacheOn) {
+    console.log(
+      `[llm-job-filter] 列表判定完成：缓存命中 ${cachedCount}，请求模型 ${requestedCount}`
+    )
+  }
+  for (let index = 0; index < pendingJobs.length; index += 1) {
+    const job = pendingJobs[index]
+    llmListAnalyzedJobIds.add(job.encryptJobId)
+    llmListDecisionByJobId.set(job.encryptJobId, decisions[index])
+    // 列表页判定只是「要不要进详情」的粗筛，不落库；无论 match 还是 mismatch，
+    // AI 匹配记录都只在详情阶段、由最终判定产生。
+  }
+}
 
 async function markJobAsNotSuitInRecommendPage (reasonCode) {
   /**
@@ -327,17 +681,19 @@ async function markJobAsNotSuitInRecommendPage (reasonCode) {
       })
     })
     await sleep(200)
-    await notSuitableFeedbackButtonProxy.click()
-    const rawReasonResData = (await (await page.waitForResponse(
+    // 监听必须在点击之前挂：mock 站点的响应是 120ms 级，点击后再挂会错过
+    const reasonsResponsePromise = page.waitForResponse(
       response => {
         if (
-          response.url().startsWith('https://www.zhipin.com/wapi/zpgeek/negativefeedback/reasons.json')
+          bossSite.isUrl(response.url(), '/wapi/zpgeek/negativefeedback/reasons.json')
         ) {
           return true
         }
         return false
       }
-    )).json())?.zpData?.result ?? [];
+    )
+    await notSuitableFeedbackButtonProxy.click()
+    const rawReasonResData = (await (await reasonsResponsePromise).json())?.zpData?.result ?? [];
     const reasonCodeToTextMap = await readStorageFile('job-not-suit-reason-code-to-text-cache.json')
     for(const it of rawReasonResData) {
       reasonCodeToTextMap[it.code] = it.text?.content ?? ''
@@ -416,17 +772,18 @@ async function markJobAsNotSuitInRecommendPage (reasonCode) {
       if (isOptionChosen) {
         await sleepWithRandomDelay(1500)
         const confirmButtonProxy = await chooseReasonDialogProxy.$(`.zp-dialog-footer .zp-btn.zp-btn-sure`)
-        await confirmButtonProxy.click()
-        const response = await page.waitForResponse(
+        const saveResponsePromise = page.waitForResponse(
           response => {
             if (
-              response.url().startsWith('https://www.zhipin.com/wapi/zpgeek/negativefeedback/save.json')
+              bossSite.isUrl(response.url(), '/wapi/zpgeek/negativefeedback/save.json')
             ) {
               return true
             }
             return false
           }
         )
+        await confirmButtonProxy.click()
+        const response = await saveResponsePromise
         /**
          * scene=4&code=41&feedbackReason=&securityId=
          */
@@ -447,39 +804,6 @@ async function markJobAsNotSuitInRecommendPage (reasonCode) {
     }
   }
   return result
-}
-
-export function testIfJobTitleOrDescriptionSuit (jobInfo, matchLogic) {
-  let isJobNameSuit = matchLogic === JobDetailRegExpMatchLogic.SOME ? false : true
-  try {
-    if (expectJobNameRegExpStr.trim()) {
-      const regExp = new RegExp(expectJobNameRegExpStr, 'im')
-      isJobNameSuit = regExp.test(jobInfo.jobName?.replace(/\n/g, '') ?? '')
-    }
-  } catch {
-  }
-  let isJobTypeSuit = matchLogic === JobDetailRegExpMatchLogic.SOME ? false : true
-  try {
-    if (expectJobTypeRegExpStr.trim()) {
-      const regExp = new RegExp(expectJobTypeRegExpStr, 'im')
-      isJobTypeSuit = regExp.test(jobInfo.positionName?.replace(/\n/g, '') ?? '')
-    }
-  } catch {
-  }
-  let isJobDescSuit = matchLogic === JobDetailRegExpMatchLogic.SOME ? false : true
-  try {
-    if (expectJobDescRegExpStr.trim()) {
-      const regExp = new RegExp(expectJobDescRegExpStr, 'im')
-      isJobDescSuit = regExp.test(jobInfo.postDescription?.replace(/\n/g, '') ?? '')
-    }
-  } catch {
-  }
-  if (matchLogic === JobDetailRegExpMatchLogic.SOME) {
-    return isJobNameSuit || isJobTypeSuit || isJobDescSuit
-  }
-  else {
-    return isJobNameSuit && isJobTypeSuit && isJobDescSuit
-  }
 }
 
 async function setFilterCondition (selectedFilters) {
@@ -559,7 +883,7 @@ async function setFilterCondition (selectedFilters) {
               continue
             }
             const firstChar = targetCityItem.firstChar
-            const targetCityCharListEntryHandle = await page.$(`xpath///*[contains(@class, "city-select-dialog")]//*[contains(@class, "city-select-wrapper")]//ul[contains(@class, "city-char-list")]//li[contains(text(), '${firstChar.toUpperCase()}')]`)
+            const targetCityCharListEntryHandle = await page.$(`xpath=//*[contains(@class, "city-select-dialog")]//*[contains(@class, "city-select-wrapper")]//ul[contains(@class, "city-char-list")]//li[contains(text(), '${firstChar.toUpperCase()}')]`)
             await targetCityCharListEntryHandle.click()
             targetCityElJsHandle = (await page.evaluateHandle((cityName) => {
               const targetCityEl = [...document.querySelectorAll('.city-select-dialog .city-select-wrapper .list-select-list a')].find(it => it.textContent.trim() === cityName) ?? null
@@ -579,7 +903,7 @@ async function setFilterCondition (selectedFilters) {
       if (!filterDropdownCssList.includes('is-select') && !currentFilterConditions.length) {
         continue
       } else {
-        await filterDropdownProxy.scrollIntoView()
+        await filterDropdownProxy.scrollIntoViewIfNeeded()
         const filterDropdownElBBox = await filterDropdownProxy.boundingBox()
         await page.mouse.move(
           filterDropdownElBBox.x + filterDropdownElBBox.width / 2,
@@ -640,7 +964,7 @@ async function setFilterCondition (selectedFilters) {
               optionValue = conditionToCheck[j]
             }
             await sleepWithRandomDelay(500)
-            await filterDropdownProxy.scrollIntoView()
+            await filterDropdownProxy.scrollIntoViewIfNeeded()
             const filterDropdownElBBox = await filterDropdownProxy.boundingBox()
             await page.mouse.move(
               filterDropdownElBBox.x + filterDropdownElBBox.width / 2,
@@ -673,7 +997,7 @@ async function setFilterCondition (selectedFilters) {
 
 async function toRecommendPage (hooks) {
   let userInfoPromise = page.waitForResponse((response) => {
-      if (response.url().startsWith('https://www.zhipin.com/wapi/zpuser/wap/getUserInfo.json')) {
+      if (bossSite.isUrl(response.url(), '/wapi/zpuser/wap/getUserInfo.json')) {
         return true
       }
       return false
@@ -684,17 +1008,17 @@ async function toRecommendPage (hooks) {
   await sleep(3000)
   await page.waitForFunction(() => {
     return document.readyState === 'complete'
-  }, { timeout: 120 * 1000 })
+  }, null, { timeout: 120 * 1000 })
   if (
-    page.url().startsWith('https://www.zhipin.com/web/common/403.html') ||
-    page.url().startsWith('https://www.zhipin.com/web/common/error.html')
+    bossSite.isSamePage(page.url(), '/web/common/403.html') ||
+    bossSite.isSamePage(page.url(), '/web/common/error.html')
   ) {
     throw new Error("ACCESS_IS_DENIED")
   }
 
   await page.waitForFunction(({ recommendJobPageUrl }) => {
     return location.href.startsWith(recommendJobPageUrl) && document.readyState === 'complete'
-  }, undefined, { recommendJobPageUrl })
+  }, { recommendJobPageUrl })
 
   hooks.pageLoaded?.call()
 
@@ -823,7 +1147,6 @@ async function toRecommendPage (hooks) {
       combineRecommendJobFilterType === CombineRecommendJobFilterType.STATIC_COMBINE
         ? formatStaticCombineFilters(staticCombineRecommendJobFilterConditions)
           : combineFiltersWithConstraintsGenerator(anyCombineRecommendJobFilter)
-    let expectJobList
     let filterConditionIndex = -1
     iterateFilterCondition: for (
       const filterCondition of filterConditions
@@ -868,22 +1191,22 @@ async function toRecommendPage (hooks) {
           sleep(4000)
           continue iterateFilterCondition
         }
-        expectJobList = await page.evaluate(`document.querySelector('.c-expect-select')?.__vue__?.expectList`)
         if (onPageCurrentSourceIndex === currentSourceIndex) {
           // first navigation and can immediately start chat (recommend job)
         } else {
-          await computedSourceList[currentSourceIndex].setToActiveSource()
-          await page.waitForResponse(
+          const sourceResponsePromise = page.waitForResponse(
             response => {
               if (
-                response.url().startsWith('https://www.zhipin.com/wapi/zpgeek/pc/recommend/job/list.json') ||
-                response.url().startsWith('https://www.zhipin.com/wapi/zpgeek/search/joblist.json')
+                bossSite.isUrl(response.url(), '/wapi/zpgeek/pc/recommend/job/list.json') ||
+                bossSite.isUrl(response.url(), '/wapi/zpgeek/search/joblist.json')
               ) {
                 return true
               }
               return false
             }
-          );
+          )
+          await computedSourceList[currentSourceIndex].setToActiveSource()
+          await sourceResponsePromise
           await storeStorage(page).catch(() => void 0)
           await sleepWithRandomDelay(2000)
           await waitForSageTimeOrJustContinue({
@@ -898,38 +1221,11 @@ async function toRecommendPage (hooks) {
           return !document.querySelector('.job-recommend-result .job-rec-loading')
         })
         try {
-          const { targetJobIndex, targetJobData } = await new Promise(async (resolve, reject) => {
+          const { targetJobIndex, targetJobData, currentAiMatchRecordId } = await new Promise(async (resolve, reject) => {
             try {
-              let requestNextPagePromiseWithResolver = null
-              page.on(
-                'request',
-                function reqHandler (request) {
-                  if (
-                    request.url().startsWith('https://www.zhipin.com/wapi/zpgeek/pc/recommend/job/list.json') ||
-                    request.url().startsWith('https://www.zhipin.com/wapi/zpgeek/search/joblist.json')
-                  ) {
-                    requestNextPagePromiseWithResolver = (() => {
-                      const o = {}
-                      o.promise = new Promise((resolve, reject) => {
-                        o.resolve = resolve
-                        o.reject = reject
-                      })
-                      return o
-                    })()
-                    page.off(reqHandler)
-
-                    page.on(
-                      'response',
-                      function resHandler (response) {
-                        if (response.request() === request) {
-                          requestNextPagePromiseWithResolver?.resolve()
-                          page.off(resHandler)
-                        }
-                      }
-                    )
-                  }
-                }
-              )
+              const isJobListRequest = (request) =>
+                bossSite.isUrl(request.url(), '/wapi/zpgeek/pc/recommend/job/list.json') ||
+                bossSite.isUrl(request.url(), '/wapi/zpgeek/search/joblist.json')
               // job list
               let  recommendJobListElProxy
               try {
@@ -943,38 +1239,39 @@ async function toRecommendPage (hooks) {
               }
               let jobListData = []
               async function updateJobListData () {
-                jobListData = await page.evaluate(`document.querySelector('.page-jobs-main')?.__vue__?.jobList`)
+                jobListData = await page.evaluate(readJobListFromPage, JOB_LIST_ITEM_FIELDS)
                 // due to city can get from list immediately
                 // so just set those job which city is not suit to blockJobNotSuit
                 // to skip view detail
 
-                // skip invalid salaryData (兼职、日结、实习 etc)
-                jobListData.forEach(it => {
-                  const salaryData = parseSalary(it.salaryDesc)
-                  if (!salaryData.high || !salaryData.low) {
-                    blockJobNotSuit.add(it.encryptJobId)
-                  }
+                // 正则模式：已知类型不在白名单时按薪资策略处理。
+                // AI 模式：不做任何本地薪资拦截，全部交给模型。
+                const salaryTypeMismatchIds = pickSalaryTypeMismatchJobIds(jobListData, {
+                  ...salaryFilterConfig,
+                  expectSalaryNotMatchStrategy
                 })
-                if (
-                  (
-                    expectCityNotMatchStrategy === MarkAsNotSuitOp.NO_OP && 
-                    Array.isArray(expectCityList) &&
-                    expectCityList.length
-                  ) ||
-                  (
-                    expectWorkExpNotMatchStrategy === MarkAsNotSuitOp.NO_OP && 
-                    Array.isArray(expectWorkExpList) &&
-                    expectWorkExpList.length
-                  ) ||
-                  (
-                    strategyScopeOptionWhenMarkSalaryNotMatch === MarkAsNotSuitOp.NO_OP &&
-                    isSalaryFilterEnabled
-                  )
-                ) {
-                  console.log(`add job city not suit into blockJobNotSuit set`)
-                  for (const it of jobListData) {
-                    if (!expectCityList.includes(it.cityName)) {
-                      blockJobNotSuit.add(it.encryptJobId)
+                if (!isLlmJobFilterEnabled) {
+                  if (expectSalaryNotMatchStrategy === MarkAsNotSuitOp.NO_OP) {
+                    for (const id of salaryTypeMismatchIds) {
+                      blockJobNotSuit.add(id)
+                    }
+                  }
+                }
+                if (isLlmJobFilterEnabled) {
+                  await classifyLlmListJobs(jobListData, hooks)
+                } else {
+                  const cityMismatchIds = pickCityMismatchJobIds(jobListData, {
+                    expectCityList,
+                    expectCityNotMatchStrategy,
+                    expectWorkExpList,
+                    expectWorkExpNotMatchStrategy,
+                    isSalaryFilterEnabled: isSalaryRangeFilterEnabled,
+                    salaryNotMatchStrategyScope: strategyScopeOptionWhenMarkSalaryNotMatch
+                  })
+                  if (cityMismatchIds.length) {
+                    console.log(`add job city not suit into blockJobNotSuit set`)
+                    for (const id of cityMismatchIds) {
+                      blockJobNotSuit.add(id)
                     }
                   }
                 }
@@ -984,31 +1281,50 @@ async function toRecommendPage (hooks) {
               let hasReachLastPage = false
               let targetJobIndex = -1
               let targetJobData, selectedJobData // they show be same; one is from list, another is from detail
+              /** 当前详情这轮 AI 判定落库的记录 id；非 AI 模式恒为 null */
+              let currentAiMatchRecordId = null
+              // 判断逻辑在 `salary-filter.mjs`（纯函数、有单测）——本文件在 coverage
+              // 排除项里，薪资这种「错了会静默少投/多投」的判断不该只长在这里。
               function checkIfSalarySuit(salaryDesc) {
-                const salaryData = parseSalary(salaryDesc)
-                if (expectSalaryCalculateWay === SalaryCalculateWay.MONTH_SALARY) {
-                  let ourSalaryInterval = [expectSalaryLow ?? null, expectSalaryHigh ?? null]
-                  if (ourSalaryInterval.every(it => !isNaN(parseFloat(it)))) {
-                    ourSalaryInterval = ourSalaryInterval.sort((a, b) => a - b)
-                  }
-                  const theirSalaryInterval = [salaryData.low ?? null, salaryData.high ?? null]
-                  return hasIntersection(theirSalaryInterval, ourSalaryInterval)
-                }
-                else if (expectSalaryCalculateWay === SalaryCalculateWay.ANNUAL_PACKAGE) {
-                  const salaryDataMonth = salaryData.month || 12
-                  let ourSalaryInterval = [expectSalaryLow ?? null, expectSalaryHigh ?? null]
-                  if (ourSalaryInterval.every(it => !isNaN(parseFloat(it)))) {
-                    ourSalaryInterval = ourSalaryInterval.sort((a, b) => a - b)
-                  }
-                  const theirSalaryInterval = [salaryData.low ?? null, salaryData.high ?? null].map(
-                    it =>
-                      it === null ? null : (it * salaryDataMonth / 10)
-                  )
-                  return hasIntersection(theirSalaryInterval, ourSalaryInterval)
-                }
-                return true
+                return isSalarySuit({
+                  jobSalary: parseSalary(salaryDesc),
+                  expectLow: expectSalaryLow,
+                  expectHigh: expectSalaryHigh,
+                  calculateWay: expectSalaryCalculateWay,
+                  allowedTypes: expectSalaryTypeList,
+                  typeRangeSource: salaryFilterConfig
+                })
               }
               function getTempTargetJobIndexToCheckDetail () {
+                if (isLlmJobFilterEnabled) {
+                  return jobListData.findIndex(it => {
+                    if (
+                      llmListSkippedJobIds.has(it.encryptJobId) ||
+                      blockBossNotNewChat.has(it.encryptBossId) ||
+                      blockBossNotActive.has(it.encryptBossId) ||
+                      blockJobNotSuit.has(it.encryptJobId)
+                    ) {
+                      return false
+                    }
+                    const decision = llmListDecisionByJobId.get(it.encryptJobId)
+                    if (!decision || decision.status === 'unknown') {
+                      // 没有明确符合/不符合：跳过，不臆测
+                      llmListSkippedJobIds.add(it.encryptJobId)
+                      return false
+                    }
+                    if (decision.status === 'match') return true
+
+                    // 列表阶段明确不符合：只有 Prompt 要求标记、且对应字段策略确实是
+                    // BOSS/本地标记时，才进详情执行标记；否则直接跳过。
+                    const strategy = getLlmListNotMatchStrategy(decision.reasonType)
+                    if (decision.shouldMarkNotSuit && isMarkableNotSuitStrategy(strategy)) {
+                      return true
+                    }
+                    llmListSkippedJobIds.add(it.encryptJobId)
+                    blockJobNotSuit.add(it.encryptJobId)
+                    return false
+                  })
+                }
                 return jobListData.findIndex(it => {
                   return !blockBossNotNewChat.has(it.encryptBossId) &&
                     !blockBossNotActive.has(it.encryptBossId) &&
@@ -1042,7 +1358,7 @@ async function toRecommendPage (hooks) {
                             MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_LOCAL
                           ].includes(expectWorkExpNotMatchStrategy) &&
                           strategyScopeOptionWhenMarkJobWorkExpNotMatch === StrategyScopeOptionWhenMarkJobNotMatch.ALL_JOB
-                        ) ? !expectWorkExpList.includes(it.jobExperience) : false
+                        ) ? !matchesWorkExperience(it.jobExperience, expectWorkExpList) : false
                       ) || (
                         // enter job detail to mark as not suit for salary filter
                         (
@@ -1052,7 +1368,8 @@ async function toRecommendPage (hooks) {
                             MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_LOCAL
                           ].includes(expectSalaryNotMatchStrategy) &&
                           strategyScopeOptionWhenMarkSalaryNotMatch === StrategyScopeOptionWhenMarkJobNotMatch.ALL_JOB
-                        ) ? !checkIfSalarySuit(it.salaryDesc) : false
+                        ) ? resolveJobSalaryType(parseSalary(it.salaryDesc)) !== null &&
+                          !checkIfSalarySuit(it.salaryDesc) : false
                       ) || (
                         // enter job detail to mark as not suit for company name filter
                         !!blockCompanyNameRegExp &&
@@ -1066,6 +1383,7 @@ async function toRecommendPage (hooks) {
                 })
               }
               continueFind: while (targetJobIndex < 0 && !hasReachLastPage) {
+                currentAiMatchRecordId = null
                 // when disable company allow list, we will believe that the first one in the list is your expect job.
                 let tempTargetJobIndexToCheckDetail = getTempTargetJobIndexToCheckDetail()
                 while (tempTargetJobIndexToCheckDetail < 0 && !hasReachLastPage) {
@@ -1078,23 +1396,40 @@ async function toRecommendPage (hooks) {
                   )
                   let scrolledHeight = 0
                   const increase = 40 + Math.floor(30 * Math.random())
-
-                  while (
-                    !requestNextPagePromiseWithResolver &&
-                    !hasReachLastPage
-                  ) {
-                    scrolledHeight += increase
-                    await page.mouse.wheel({deltaY: increase});
-                    await sleep(100)
-                    await requestNextPagePromiseWithResolver?.promise
-                    hasReachLastPage = await page.evaluate(`
-                      !(document.querySelector('.page-jobs-main')?.__vue__?.hasMore)
-                    `)
-                    if (hasReachLastPage) {
-                      console.log(`Arrive the terminal of the job list.`)
+                  // 一次下滚最多等 60 秒（100ms × 600）。没有新页请求却还在
+                  // 继续滚，说明等待链路坏了——报错退出，不能一路滚到列表底部。
+                  const maxScrollTicksWithoutNextPage = 600
+                  let scrollTicksWithoutNextPage = 0
+                  // 一页一个 waiter：拿到该页 request 后只等它对应的 response。
+                  // 旧实现在 Puppeteer 下单参 page.off 是空操作，监听器会一直
+                  // 保留；迁到 Playwright 后 off 真正生效，必须在每页重新注册。
+                  const nextPageWaiter = createNextJobListPageWaiter({
+                    page,
+                    isJobListRequest
+                  })
+                  try {
+                    while (!nextPageWaiter.hasRequest && !hasReachLastPage) {
+                      if (scrollTicksWithoutNextPage >= maxScrollTicksWithoutNextPage) {
+                        throw new Error('JOB_LIST_NEXT_PAGE_TIMEOUT')
+                      }
+                      scrollTicksWithoutNextPage += 1
+                      scrolledHeight += increase
+                      await page.mouse.wheel(0, increase);
+                      await sleep(100)
+                      hasReachLastPage = await page.evaluate(`
+                        !(document.querySelector('.page-jobs-main')?.__vue__?.hasMore)
+                      `)
+                      if (hasReachLastPage) {
+                        console.log(`Arrive the terminal of the job list.`)
+                      }
                     }
+                    if (nextPageWaiter.hasRequest) {
+                      // 等到该页响应再继续，保证 updateJobListData 读到完整一页。
+                      await nextPageWaiter.promise
+                    }
+                  } finally {
+                    nextPageWaiter.dispose()
                   }
-                  requestNextPagePromiseWithResolver = null
                   await waitForSageTimeOrJustContinue({
                     tag: 'afterJobListPageFetched',
                     hooks
@@ -1116,8 +1451,8 @@ async function toRecommendPage (hooks) {
                   await page.evaluate(`
                     targetEl = document.querySelector("ul.rec-job-list").children[${tempTargetJobIndexToCheckDetail}]
                     targetEl.scrollIntoView({
-                      behavior: 'smooth',
-                      block: ${Math.random() > 0.5 ? '\'center\'' : '\'end\''}
+                      behavior: 'auto',
+                      block: 'center'
                     })
                   `)
 
@@ -1125,40 +1460,101 @@ async function toRecommendPage (hooks) {
 
                   if (tempTargetJobIndexToCheckDetail === 0) {
                   } else {
-                    const recommendJobItemList = await recommendJobListElProxy.$$('ul.rec-job-list li.job-card-box')
+                    const recommendJobItemList = await recommendJobListElProxy.$$('li.job-card-box')
                     const targetJobElProxy = recommendJobItemList[tempTargetJobIndexToCheckDetail]
+                    if (!targetJobElProxy) {
+                      throw new Error(`CANNOT_FIND_TARGET_JOB_ELEMENT_AT_${tempTargetJobIndexToCheckDetail}`)
+                    }
                     // click that element
                     await sleep(500)
-                    await targetJobElProxy.click()
-                    await page.waitForResponse(
+                    // 兜底：上一轮开聊的招呼弹窗若还开着，遮罩会吃掉这次点击
+                    const leftoverGreetDialogButton = await page.$('.greet-boss-dialog .greet-boss-footer .cancel-btn')
+                    if (leftoverGreetDialogButton) {
+                      await leftoverGreetDialogButton.click()
+                      await sleep(500)
+                    }
+                    const targetJobId = jobListData[tempTargetJobIndexToCheckDetail]?.encryptJobId
+                    const detailResponsePromise = page.waitForResponse(
                       response => {
-                        if (
-                          response.url().startsWith('https://www.zhipin.com/wapi/zpgeek/job/detail.json')
-                        ) {
-                          return true
+                        if (!bossSite.isUrl(response.url(), '/wapi/zpgeek/job/detail.json')) {
+                          return false
                         }
-                        return false
+                        // 监听提前到点击之前后，必须排除上一个职位仍在途的详情响应
+                        let responseJobId = ''
+                        try {
+                          const responseUrl = new URL(response.url())
+                          responseJobId =
+                            responseUrl.searchParams.get('jobId') ||
+                            responseUrl.searchParams.get('encryptJobId') ||
+                            ''
+                        } catch {
+                          // URL 解析失败就退回宽松匹配
+                        }
+                        return !responseJobId || !targetJobId || responseJobId === targetJobId
                       }
-                    );
+                    )
+                    await targetJobElProxy.click()
+                    await detailResponsePromise
                     await sleepWithRandomDelay(2000)
                   }
                   await waitForSageTimeOrJustContinue({
                     tag: 'afterJobDetailFetched',
                     hooks
                   })
-                  targetJobData = await page.evaluate('document.querySelector(".job-detail-box").__vue__.data')
-                  selectedJobData = await page.evaluate('document.querySelector(".page-jobs-main").__vue__.currentJob')
+                  targetJobData = await page.evaluate(readJobDetailFromPage, {
+                    jobInfo: JOB_DETAIL_JOB_INFO_FIELDS,
+                    bossInfo: JOB_DETAIL_BOSS_INFO_FIELDS,
+                    brandComInfo: JOB_DETAIL_BRAND_COM_INFO_FIELDS
+                  })
+                  selectedJobData = await page.evaluate(
+                    readCurrentJobFromPage,
+                    JOB_CURRENT_ITEM_FIELDS
+                  )
+                  if (!targetJobData?.jobInfo?.encryptId || !selectedJobData) {
+                    // 详情页没加载出可用的白名单数据：按「无候选/信息不足」跳过，
+                    // 不把空对象送进持久化，也不让同一职位无限重试。
+                    const skippedJobId =
+                      jobListData[tempTargetJobIndexToCheckDetail]?.encryptJobId
+                    console.log(
+                      `[job-detail] 详情数据不完整，跳过：${skippedJobId ?? 'unknown'}`
+                    )
+                    if (!skippedJobId) {
+                      throw new Error('CANNOT_READ_JOB_DETAIL')
+                    }
+                    blockJobNotSuit.add(skippedJobId)
+                    llmListSkippedJobIds.add(skippedJobId)
+                    continue continueFind
+                  }
                   // save the job detail info
                   await hooks.jobDetailIsGetFromRecommendList?.promise(targetJobData)
 
                   //#region collect not suit reasons
                   const notSuitReasonIdToStrategyMap = {}
+                  // 本次命中的全部原因（在下面条件判定后填充）；handler 通过闭包读它
+                  const notSuitReasonCodes = []
+                  const notSuitMarkContext = {
+                    notSuitReasons: notSuitReasonCodes,
+                    filterConditions: filterConditionSnapshot,
+                    // 匹配方式在这里统一决定，避免每个 handler 各写一遍
+                    matchMethod: isLlmJobFilterEnabled
+                      ? JobMatchMethod.AI
+                      : JobMatchMethod.STRING_OR_REGEX,
+                    aiMatchRecordId: currentAiMatchRecordId
+                  }
+                  // 所有 handler 都经这里调用，保证「执行标记」和「记录全部原因/条件」
+                  // 不会因为漏改某一处而分裂。
+                  const markAsNotSuit = (jobData, opts) =>
+                    hooks.jobMarkedAsNotSuit.promise(jobData, { ...opts, ...notSuitMarkContext })
                   const notSuitConditionHandleMap = {
                     async companyName() {
                       blockJobNotSuit.add(targetJobData.jobInfo.encryptId)
-                      if (blockCompanyNameRegMatchStrategy === MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_LOCAL && !await page.$('.job-detail-box .job-detail-operate .not-suitable')) {
+                      // 与其它五个 handler 同一口径：本地策略直接本地标记；BOSS 策略在
+                      // 没有「不合适」入口的推荐 / 搜索列表里降级为本地标记。
+                      // 此前这里是 `&&`，导致期望 tab（有入口）下本地策略什么都不做、
+                      // 推荐 / 搜索下 BOSS 策略仍记成 BOSS 标记却没真正标记。
+                      if (blockCompanyNameRegMatchStrategy === MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_LOCAL || !await page.$('.job-detail-box .job-detail-operate .not-suitable')) {
                         try {
-                          await hooks.jobMarkedAsNotSuit.promise(
+                          await markAsNotSuit(
                             targetJobData,
                             {
                               markFrom: ChatStartupFrom.AutoFromRecommendList,
@@ -1178,7 +1574,7 @@ async function toRecommendPage (hooks) {
                             hooks
                           })
                           const { chosenReasonInUi } = await markJobAsNotSuitInRecommendPage(MarkAsNotSuitReason.COMPANY_NAME_NOT_SUIT)
-                          await hooks.jobMarkedAsNotSuit.promise(
+                          await markAsNotSuit(
                             targetJobData,
                             {
                               markFrom: ChatStartupFrom.AutoFromRecommendList,
@@ -1191,7 +1587,7 @@ async function toRecommendPage (hooks) {
                             }
                           )
                         } catch(err) {
-                          console.log(`mark boss inactive failed`, err)
+                          console.error(`mark company name not suit failed`, err)
                         }
                       }
                     },
@@ -1199,7 +1595,7 @@ async function toRecommendPage (hooks) {
                       blockBossNotActive.add(targetJobData.jobInfo.encryptUserId)
                       if (jobNotActiveStrategy === MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_LOCAL || !await page.$('.job-detail-box .job-detail-operate .not-suitable')) {
                         try {
-                          await hooks.jobMarkedAsNotSuit.promise(
+                          await markAsNotSuit(
                             targetJobData,
                             {
                               markFrom: ChatStartupFrom.AutoFromRecommendList,
@@ -1219,7 +1615,7 @@ async function toRecommendPage (hooks) {
                             hooks
                           })
                           const { chosenReasonInUi } = await markJobAsNotSuitInRecommendPage(MarkAsNotSuitReason.BOSS_INACTIVE)
-                          await hooks.jobMarkedAsNotSuit.promise(
+                          await markAsNotSuit(
                             targetJobData,
                             {
                               markFrom: ChatStartupFrom.AutoFromRecommendList,
@@ -1233,7 +1629,7 @@ async function toRecommendPage (hooks) {
                             }
                           )
                         } catch(err) {
-                          console.log(`mark boss inactive failed`, err)
+                          console.error(`mark boss inactive failed`, err)
                         }
                       }
                     },
@@ -1241,7 +1637,7 @@ async function toRecommendPage (hooks) {
                       blockJobNotSuit.add(targetJobData.jobInfo.encryptId)
                       if (expectCityNotMatchStrategy === MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_LOCAL || !await page.$('.job-detail-box .job-detail-operate .not-suitable')) {
                         try {
-                          await hooks.jobMarkedAsNotSuit.promise(
+                          await markAsNotSuit(
                             targetJobData,
                             {
                               markFrom: ChatStartupFrom.AutoFromRecommendList,
@@ -1261,7 +1657,7 @@ async function toRecommendPage (hooks) {
                             hooks
                           })
                           const { chosenReasonInUi } = await markJobAsNotSuitInRecommendPage(MarkAsNotSuitReason.JOB_CITY_NOT_SUIT)
-                          await hooks.jobMarkedAsNotSuit.promise(
+                          await markAsNotSuit(
                             targetJobData,
                             {
                               markFrom: ChatStartupFrom.AutoFromRecommendList,
@@ -1274,7 +1670,7 @@ async function toRecommendPage (hooks) {
                             }
                           )
                         } catch(err) {
-                          console.log(`mark job city not suit failed`, err)
+                          console.error(`mark job city not suit failed`, err)
                         }
                       }
                     },
@@ -1282,7 +1678,7 @@ async function toRecommendPage (hooks) {
                       blockJobNotSuit.add(targetJobData.jobInfo.encryptId)
                       if (expectWorkExpNotMatchStrategy === MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_LOCAL || !await page.$('.job-detail-box .job-detail-operate .not-suitable')) {
                         try {
-                          await hooks.jobMarkedAsNotSuit.promise(
+                          await markAsNotSuit(
                             targetJobData,
                             {
                               markFrom: ChatStartupFrom.AutoFromRecommendList,
@@ -1302,7 +1698,7 @@ async function toRecommendPage (hooks) {
                             hooks
                           })
                           const { chosenReasonInUi } = await markJobAsNotSuitInRecommendPage(MarkAsNotSuitReason.JOB_WORK_EXP_NOT_SUIT)
-                          await hooks.jobMarkedAsNotSuit.promise(
+                          await markAsNotSuit(
                             targetJobData,
                             {
                               markFrom: ChatStartupFrom.AutoFromRecommendList,
@@ -1315,7 +1711,7 @@ async function toRecommendPage (hooks) {
                             }
                           )
                         } catch(err) {
-                          console.log(`mark job work exp not suit failed`, err)
+                          console.error(`mark job work exp not suit failed`, err)
                         }
                       }
                     },
@@ -1323,7 +1719,7 @@ async function toRecommendPage (hooks) {
                       blockJobNotSuit.add(targetJobData.jobInfo.encryptId)
                       if (jobNotMatchStrategy === MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_LOCAL || !await page.$('.job-detail-box .job-detail-operate .not-suitable')) {
                         try {
-                          await hooks.jobMarkedAsNotSuit.promise(
+                          await markAsNotSuit(
                             targetJobData,
                             {
                               markFrom: ChatStartupFrom.AutoFromRecommendList,
@@ -1343,7 +1739,7 @@ async function toRecommendPage (hooks) {
                             hooks
                           })
                           const { chosenReasonInUi } = await markJobAsNotSuitInRecommendPage(MarkAsNotSuitReason.JOB_NOT_SUIT)
-                          await hooks.jobMarkedAsNotSuit.promise(
+                          await markAsNotSuit(
                             targetJobData,
                             {
                               markFrom: ChatStartupFrom.AutoFromRecommendList,
@@ -1357,7 +1753,7 @@ async function toRecommendPage (hooks) {
                             }
                           )
                         } catch(err) {
-                          console.log(`mark job detail not suit failed`, err)
+                          console.error(`mark job detail not suit failed`, err)
                         }
                       }
                     },
@@ -1365,7 +1761,7 @@ async function toRecommendPage (hooks) {
                       blockJobNotSuit.add(targetJobData.jobInfo.encryptId)
                       if (expectSalaryNotMatchStrategy === MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_LOCAL || !await page.$('.job-detail-box .job-detail-operate .not-suitable')) {
                         try {
-                          await hooks.jobMarkedAsNotSuit.promise(
+                          await markAsNotSuit(
                             targetJobData,
                             {
                               markFrom: ChatStartupFrom.AutoFromRecommendList,
@@ -1387,7 +1783,7 @@ async function toRecommendPage (hooks) {
                             hooks
                           })
                           const { chosenReasonInUi } = await markJobAsNotSuitInRecommendPage(MarkAsNotSuitReason.JOB_SALARY_NOT_SUIT)
-                          await hooks.jobMarkedAsNotSuit.promise(
+                          await markAsNotSuit(
                             targetJobData,
                             {
                               markFrom: ChatStartupFrom.AutoFromRecommendList,
@@ -1401,88 +1797,177 @@ async function toRecommendPage (hooks) {
                             }
                           )
                         } catch(err) {
-                          console.log(`mark job salary not suit failed`, err)
+                          console.error(`mark job salary not suit failed`, err)
                         }
                       }
                     }
                   }
 
-                  if (
-                    !!blockCompanyNameRegExp && blockCompanyNameRegExp.test(selectedJobData.brandName ?? '')
-                  ) {
-                    notSuitReasonIdToStrategyMap.companyName = blockCompanyNameRegMatchStrategy
-                  }
-                  //#region
-                  // null
-                  // 刚刚活跃 // 今日活跃 // 昨日活跃 // 3日内活跃 // 本周活跃 // 2周内活跃
-                  // 本月活跃 // 2月内活跃 // 3月内活跃 // 4月内活跃 // 5月内活跃 // 近半年活跃 // 半年前活跃
-                  //#endregion
-                  let activeTimeDescForCompare = targetJobData.bossInfo.activeTimeDesc
-                  // handle empty string case
-                  if (activeTimeDescForCompare === '') {
-                    activeTimeDescForCompare = '半年前活跃'
-                  }
-                  const indexOfActiveText = activeDescList.indexOf(activeTimeDescForCompare)
-                  if (
-                    markAsNotActiveSelectedTimeRange > 0 &&
-                    indexOfActiveText > 0 && indexOfActiveText <= markAsNotActiveSelectedTimeRange
-                  ) {
-                    // click prevent recommend button
-                    notSuitReasonIdToStrategyMap.active = jobNotActiveStrategy
-                  }
-                  if (
-                    (Array.isArray(expectCityList) && expectCityList.length) && !expectCityList.includes(selectedJobData.cityName)
-                  ) {
-                    notSuitReasonIdToStrategyMap.city = expectCityNotMatchStrategy
-                  }
-                  if (
-                    (Array.isArray(expectWorkExpList) && expectWorkExpList.length) && !expectWorkExpList.includes(selectedJobData.jobExperience)
-                  ) {
-                    notSuitReasonIdToStrategyMap.workExp = expectWorkExpNotMatchStrategy
-                  }
-                  if (
-                    !testIfJobTitleOrDescriptionSuit(targetJobData.jobInfo, jobDetailRegExpMatchLogic)
-                  ) {
-                    notSuitReasonIdToStrategyMap.jobDetail = jobNotMatchStrategy
-                  }
-                  if (
-                    !checkIfSalarySuit(selectedJobData.salaryDesc)
-                  ) {
-                    notSuitReasonIdToStrategyMap.salary = expectSalaryNotMatchStrategy
-                  }
-                  // #endregion
-                  console.log('not suit reason and related strategy: ', notSuitReasonIdToStrategyMap)
+                  if (isLlmJobFilterEnabled) {
+                    const llmListDecision = llmListDecisionByJobId.get(
+                      targetJobData.jobInfo.encryptId
+                    )
 
-                  // #region execute mark logic
-                  // 1. find the one mark on Boss
-                  const markOnBossCondition = Object.keys(notSuitReasonIdToStrategyMap).find(k => notSuitReasonIdToStrategyMap[k] === MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_BOSS)
-                  if (markOnBossCondition) {
-                    await notSuitConditionHandleMap[markOnBossCondition]()
-                    continue continueFind
-                  }
-                  // 2. if there is no condition to mark Boss, then find the one mark on local db
-                  const markOnLocalDbCondition = Object.keys(notSuitReasonIdToStrategyMap).find(k => notSuitReasonIdToStrategyMap[k] === MarkAsNotSuitOp.MARK_AS_NOT_SUIT_ON_LOCAL)
-                  if (markOnLocalDbCondition) {
-                    await notSuitConditionHandleMap[markOnLocalDbCondition]()
-                    continue continueFind
-                  }
-                  // 3.
-                  const noOpCondition = Object.keys(notSuitReasonIdToStrategyMap).find(k => notSuitReasonIdToStrategyMap[k] === MarkAsNotSuitOp.NO_OP)
-                  if (noOpCondition) {
-                    await notSuitConditionHandleMap[noOpCondition]()
+                    // 列表阶段已判定「不符合但要求标记」：详情已经打开，直接按对应字段策略标记。
+                    // 这里不再跑详情判定，但列表判定本身也要落一条 AI 匹配记录——标记记录靠
+                    // aiMatchRecordId 关联它，「AI见解」才有匹配度/见解/理由可展示。
+                    // 列表阶段没有逐职位的思考内容，thinkingContent 留空。
+                    if (llmListDecision?.status === 'mismatch') {
+                      currentAiMatchRecordId = await saveLlmMatchRecord(
+                        hooks,
+                        targetJobData.jobInfo.encryptId,
+                        llmListDecision
+                      )
+                      notSuitMarkContext.aiMatchRecordId = currentAiMatchRecordId
+                      const handlerKey = listReasonTypeToHandlerKey(llmListDecision.reasonType)
+                      const reason = NOT_SUIT_CONDITION_REASON_MAP[handlerKey]
+                      if (reason !== undefined) notSuitReasonCodes.push(reason)
+                      await notSuitConditionHandleMap[handlerKey]?.()
+                      // 无论 BOSS 标记是否成功都别再重复进这个详情——否则会死循环
+                      blockJobNotSuit.add(targetJobData.jobInfo.encryptId)
+                      continue continueFind
+                    }
+
+                    if (!llmJobFilterConfig) {
+                      throw new LlmJobFilterError('没有可用的大语言模型配置，无法执行 AI 职位筛选')
+                    }
+                    await waitForSageTimeOrJustContinue({ tag: 'beforeLlmDetailFilter', hooks })
+                    const detailJobId = targetJobData.jobInfo?.encryptId ?? ''
+                    simulationProgress.startDetail(detailJobId)
+                    let detailResult
+                    try {
+                      detailResult = await classifyJobDetailWithCache({
+                        encryptJobId: detailJobId,
+                        llmConfig: llmJobFilterConfig,
+                        prompt: jobFilterLlmPrompt,
+                        resumeMarkdown: jobFilterResumeMarkdown,
+                        job: {
+                          company: selectedJobData?.brandName ?? '',
+                          jobName: targetJobData.jobInfo?.jobName ?? '',
+                          positionName: targetJobData.jobInfo?.positionName ?? '',
+                          postDescription: targetJobData.jobInfo?.postDescription ?? '',
+                          activeTimeDesc: targetJobData.bossInfo?.activeTimeDesc ?? '',
+                          experience: selectedJobData?.jobExperience ?? '',
+                          degree: selectedJobData?.degreeName ?? '',
+                          salary: selectedJobData?.salaryDesc ?? '',
+                          city: selectedJobData?.cityName ?? ''
+                        },
+                        cacheClient: aiFilterVerificationCacheClient,
+                        cacheEnabled: isAiFilterVerificationCacheOn
+                      })
+                    } catch (err) {
+                      simulationProgress.abortDetail(detailJobId)
+                      throw err
+                    }
+                    const { decision: detailDecision } = detailResult
+                    simulationProgress.finishDetail(detailJobId, {
+                      cached: detailResult.cached === true
+                    })
+                    // 详情阶段的 match / mismatch 是最终判定，落一条 AI 匹配记录；
+                    // unknown 只是「信息不足」，不构成判定，不落库。
+                    if (detailDecision.status !== 'unknown') {
+                      currentAiMatchRecordId = await saveLlmMatchRecord(
+                        hooks,
+                        targetJobData.jobInfo.encryptId,
+                        detailDecision
+                      )
+                      notSuitMarkContext.aiMatchRecordId = currentAiMatchRecordId
+                    }
+
+                    if (detailDecision.status !== 'match') {
+                      if (detailDecision.status === 'mismatch' && detailDecision.shouldMarkNotSuit) {
+                        const reason = detailDecision.reasonType === 'active'
+                          ? MarkAsNotSuitReason.BOSS_INACTIVE
+                          : MarkAsNotSuitReason.JOB_NOT_SUIT
+                        notSuitReasonCodes.push(reason)
+                        await notSuitConditionHandleMap[
+                          detailReasonTypeToHandlerKey(detailDecision.reasonType)
+                        ]?.()
+                        blockJobNotSuit.add(targetJobData.jobInfo.encryptId)
+                      } else {
+                        blockJobNotSuit.add(targetJobData.jobInfo.encryptId)
+                      }
+                      continue continueFind
+                    }
+                    // match：跳过下面所有旧正则/城市/经验/薪资判定，直接进入开聊
+                  } else {
+                  const evaluation = evaluateJobForRegexFilters({
+                    job: {
+                      companyName: selectedJobData.brandName,
+                      jobName: targetJobData.jobInfo.jobName,
+                      positionName: targetJobData.jobInfo.positionName,
+                      postDescription: targetJobData.jobInfo.postDescription,
+                      cityName: selectedJobData.cityName,
+                      jobExperience: selectedJobData.jobExperience,
+                      degreeName: selectedJobData.degreeName,
+                      salaryDesc: selectedJobData.salaryDesc,
+                      activeTimeDesc: targetJobData.bossInfo.activeTimeDesc
+                    },
+                    config: {
+                      enableCompanyAllowList,
+                      expectCompanies: [...expectCompanySet],
+                      blockCompanyNameRegExpStr,
+                      expectCityList,
+                      expectWorkExpList,
+                      expectSalaryTypeList,
+                      expectSalaryLow,
+                      expectSalaryHigh,
+                      expectSalaryCalculateWay,
+                      expectSalaryMonthYuanLow,
+                      expectSalaryMonthYuanHigh,
+                      expectSalaryWeekYuanLow,
+                      expectSalaryWeekYuanHigh,
+                      expectSalaryDayYuanLow,
+                      expectSalaryDayYuanHigh,
+                      expectSalaryHourYuanLow,
+                      expectSalaryHourYuanHigh,
+                      expectJobNameRegExpStr,
+                      expectJobTypeRegExpStr,
+                      expectJobDescRegExpStr,
+                      jobDetailRegExpMatchLogic,
+                      markAsNotActiveSelectedTimeRange
+                    }
+                  })
+                  Object.assign(
+                    notSuitReasonIdToStrategyMap,
+                    buildNotSuitConditionMap(
+                      evaluation.reasons.map(reason => reason.code),
+                      {
+                        companyName: blockCompanyNameRegMatchStrategy,
+                        active: jobNotActiveStrategy,
+                        city: expectCityNotMatchStrategy,
+                        workExp: expectWorkExpNotMatchStrategy,
+                        jobDetail: jobNotMatchStrategy,
+                        salary: expectSalaryNotMatchStrategy
+                      }
+                    )
+                  )
+                  notSuitReasonCodes.push(...resolveNotSuitReasonCodes(notSuitReasonIdToStrategyMap))
+                  const markCondition = pickNotSuitMarkCondition(notSuitReasonIdToStrategyMap)
+                  if (markCondition) {
+                    await notSuitConditionHandleMap[markCondition]()
                     continue continueFind
                   }
                   // #endregion
+                  }
                   if (
                     // test company again - when allow list not include target company, just skip
-                    enableCompanyAllowList && ![...expectCompanySet].find(
-                      name => selectedJobData.brandName?.toLowerCase?.()?.includes(name.toLowerCase())
+                    (
+                      !isLlmJobFilterEnabled &&
+                      enableCompanyAllowList &&
+                      ![...expectCompanySet].find(
+                        name => selectedJobData.brandName?.toLowerCase?.()?.includes(name.toLowerCase())
+                      )
                     ) ||
-                    // check if job has been marked as not suit or not active
-                    [
-                      ...blockJobNotSuit,
-                      ...blockBossNotActive
-                    ].includes(targetJobData.jobInfo.encryptId)
+                    // check if job has been marked as not suit, or its boss is inactive
+                    //
+                    // 这两个集合**键域不同**：blockJobNotSuit 存岗位 id，
+                    // blockBossNotActive 存 boss id。原实现把两者摊平进一个数组，
+                    // 统一拿岗位 id 去 .includes —— boss 那半边永远不可能命中，
+                    // 「该 boss 不活跃」这条判定实际上从来没生效过（KI-2）。
+                    // 各自用各自的键分开判。
+                    blockJobNotSuit.has(targetJobData.jobInfo.encryptId) ||
+                    blockBossNotActive.has(targetJobData.jobInfo.encryptUserId)
                   ) {
                     // just skip
                     continue continueFind
@@ -1506,7 +1991,8 @@ async function toRecommendPage (hooks) {
               resolve(
                 {
                   targetJobIndex,
-                  targetJobData
+                  targetJobData,
+                  currentAiMatchRecordId
                 }
               )
             } catch(err) {
@@ -1523,20 +2009,28 @@ async function toRecommendPage (hooks) {
           await hooks.newChatWillStartup?.promise(targetJobData)
           const startChatButtonProxy = await page.$('.job-detail-box .op-btn.op-btn-chat')
           await sleep(500)
-          //#region click the chat button
-          await startChatButtonProxy.click()
-
-          const waitAddFriendResponse = async () => {
-            const addFriendResponse = await page.waitForResponse(
-              response => {
-                if (
-                  response.url().startsWith('https://www.zhipin.com/wapi/zpgeek/friend/add.json') && response.url().includes(`jobId=${targetJobData.jobInfo.encryptId}`)
-                ) {
-                  return true
-                }
-                return false
+          if (!startChatButtonProxy) {
+            throw new Error('CANNOT_FIND_START_CHAT_BUTTON')
+          }
+          // 兜底：上一轮的招呼弹窗若还开着，会挡住开聊按钮
+          await closeChatGreetDialog(page)
+          /**
+           * 必须在点击之前创建 waitForResponse：mock 站点的响应是 120ms 级，
+           * 点击后再挂监听会错过响应，最终以 30s 超时收场。
+           */
+          const createAddFriendResponsePromise = () => page.waitForResponse(
+            response => {
+              if (
+                bossSite.isUrl(response.url(), '/wapi/zpgeek/friend/add.json') &&
+                response.url().includes(`jobId=${targetJobData.jobInfo.encryptId}`)
+              ) {
+                return true
               }
-            );
+              return false
+            }
+          )
+          const waitAddFriendResponse = async (responsePromise = createAddFriendResponsePromise()) => {
+            const addFriendResponse = await responsePromise
             await sleepWithRandomDelay(3000)
             let res
             try {
@@ -1545,7 +2039,7 @@ async function toRecommendPage (hooks) {
             }
             catch(err) {
               await sleep(2000)
-              if (page.url().startsWith('https://www.zhipin.com/web/geek/chat')) {
+              if (bossSite.isSamePage(page.url(), '/web/geek/chat')) {
                 throw new Error('PAGE_JUMPED_TO_CHAT_PAGE')
               }
               else {
@@ -1553,12 +2047,29 @@ async function toRecommendPage (hooks) {
               }
             }
           }
+          //#region click the chat button（监听已在上面创建）
+          const addFriendResponsePromise = createAddFriendResponsePromise()
+          // 详情面板是吸顶内部滚动区：显式滚到顶部并让开聊按钮进入视口，
+          // 避免 puppeteer 默认滚动把点击落到职位卡片上（模拟运行偶发 30s 超时）
+          await startChatButtonProxy.evaluate((el) => {
+            const container = el.closest('.job-detail-container')
+            if (container instanceof HTMLElement) container.scrollTop = 0
+            el.scrollIntoView({ block: 'center' })
+          })
+          await sleep(300)
+          await startChatButtonProxy.click()
           const waitAndHandleChatSuccess = async ({ hasGoToChatPage = false } = {}) => {
             await hooks.newChatStartup?.promise(
               targetJobData,
               {
                 chatStartupFrom: ChatStartupFrom.AutoFromRecommendList,
-                jobSource: JobSource[computedSourceList[currentSourceIndex]?.type]
+                jobSource: JobSource[computedSourceList[currentSourceIndex]?.type],
+                matchMethod: isLlmJobFilterEnabled
+                  ? JobMatchMethod.AI
+                  : JobMatchMethod.STRING_OR_REGEX,
+                aiMatchRecordId: currentAiMatchRecordId,
+                // 开聊记录也要能回看当时生效的筛选条件（与标记记录同一份快照）
+                filterConditions: filterConditionSnapshot
               }
             )
             blockBossNotNewChat.add(targetJobData.jobInfo.encryptUserId)
@@ -1567,14 +2078,18 @@ async function toRecommendPage (hooks) {
             await sleepWithRandomDelay(1500)
             if (hasGoToChatPage) {
               await page.goBack()
-              await page.waitForFunction(() => {
-                return location.href.startsWith(`https://www.zhipin.com/web/geek/jobs`) && document.readyState === 'complete'
-              })
+              await page.waitForFunction((pageUrl) => {
+                return location.href.startsWith(pageUrl) && document.readyState === 'complete'
+              }, recommendJobPageUrl)
               await sleepWithRandomDelay(2000)
             }
-            const closeDialogButtonProxy = await page.$('.greet-boss-dialog .greet-boss-footer .cancel-btn')
-            if (closeDialogButtonProxy) {
-              await closeDialogButtonProxy.click()
+            // 弹窗在响应之后由页面渲染，等它出现再关；只查一次 page.$ 会漏掉。
+            // 跳去聊天页再 goBack 的路径上通常没有这个弹窗，就不必等满超时。
+            await closeChatGreetDialog(page, {
+              wait: !hasGoToChatPage,
+              timeout: 5000
+            })
+            if (!hasGoToChatPage) {
               await sleepWithRandomDelay(2000)
             }
           }
@@ -1592,8 +2107,9 @@ async function toRecommendPage (hooks) {
                 hooks
               })
               const confirmButton = await page.waitForSelector('.chat-block-dialog .chat-block-footer .sure-btn')
+              const nextResponsePromise = createAddFriendResponsePromise()
               await confirmButton.click()
-              const nextRes = await waitAddFriendResponse()
+              const nextRes = await waitAddFriendResponse(nextResponsePromise)
               await handleAddFriendResponse(nextRes)
             }
             else if (
@@ -1604,9 +2120,10 @@ async function toRecommendPage (hooks) {
                 tag: 'beforeJobChatStartupAfterTwiceConfirm',
                 hooks
               })
-              const confirmButton = await page.waitForSelector(`xpath///*[contains(@class, "chat-block-dialog")]//*[contains(@class, "chat-block-footer")]//*[contains(text(), "继续")]`)
+              const confirmButton = await page.waitForSelector(`xpath=//*[contains(@class, "chat-block-dialog")]//*[contains(@class, "chat-block-footer")]//*[contains(text(), "继续")]`)
+              const nextResponsePromise = createAddFriendResponsePromise()
               await confirmButton.click()
-              const nextRes = await waitAddFriendResponse()
+              const nextRes = await waitAddFriendResponse(nextResponsePromise)
               await handleAddFriendResponse(nextRes)
             }
             else if (
@@ -1630,7 +2147,7 @@ async function toRecommendPage (hooks) {
           }
           let res
           try {
-            res = await waitAddFriendResponse()
+            res = await waitAddFriendResponse(addFriendResponsePromise)
             await handleAddFriendResponse(res)
           }
           catch (err) {
@@ -1651,11 +2168,11 @@ async function toRecommendPage (hooks) {
                 continue iterateFilterCondition;
               }
               case 'STARTUP_CHAT_ERROR_DUE_TO_TODAY_CHANCE_HAS_USED_OUT': {
-                let nextTrySeconds = 60 * 60
-                const msg = `Today chance has used out. Just explore positions you\'ve chatted. New chat will be tried to start after ${nextTrySeconds} seconds.`
-                hooks.errorEncounter?.call(msg)
-                console.error(msg)
-                await sleep(nextTrySeconds * 1000)
+                // 额度用尽是**当天的终态**：不再睡一小时重试——那会让守护进程每小时重开
+                // 一次浏览器，一夜下来没有终止点。直接抛给 worker，由它上报
+                // DAILY_QUOTA_EXHAUSTED 后退出，守护进程按不可重启终态发通知。
+                // 这里也不再调 errorEncounter：否则同一次结束会既发错误通知又发终态通知。
+                console.error('Today chance has used out; exiting with DAILY_QUOTA_EXHAUSTED.')
                 throw err
               }
               case 'STARTUP_CHAT_ERROR_WITH_UNKNOWN_ERROR': {
@@ -1680,11 +2197,12 @@ async function toRecommendPage (hooks) {
     ) {
       hooks.noPositionFoundForCurrentJob?.call()
       hooks.noPositionFoundAfterTraverseAllJob?.call()
-      await sleep((20 + 30 * Math.random()) * 1000)
-      await Promise.all([
-        page.goto(`https://www.zhipin.com/web/geek/jobs`),
-        page.waitForNavigation()
-      ])
+      // 宿主的「整轮结束」钩子：返回数字即作为本轮等待时长。
+      // 无人值守时宿主会把连续空转后的重扫放慢（见 worker 的 idle-tracker），
+      // 未定义该钩子或未返回数字时保持原来的 20–50 秒随机。
+      await sleep(resolveTraversalDelay(hooks.traversalCompleted?.call()))
+      await page.goto(recommendJobPageUrl)
+      await page.waitForLoadState('load')
       currentSourceIndex = 0
     } else {
       hooks.noPositionFoundForCurrentJob?.call()
@@ -1694,33 +2212,39 @@ async function toRecommendPage (hooks) {
   }
 }
 
-export async function mainLoop (hooks) {
-  if (!puppeteer) {
-    await initPuppeteer()
-  }
+export async function mainLoop (hooks, options = {}) {
+  const executablePath =
+    options.executablePath ?? process.env.CHROMIUM_EXECUTABLE_PATH ?? null
   try {
-    browser = await puppeteer.launch({
-      headless: false,
-      ignoreHTTPSErrors: true,
-      defaultViewport: {
-        width: 1440,
-        height: 900 - 140,
+    // 浏览器启动这一层有退避（见 @geekgeekrun/utils/browser-launch-backoff.mjs）：
+    // 一次尝试 = 启动 + 打开初始化测试页；起不来时 5s → 10s 重试，3 次仍失败就抛 BrowserLaunchFailedError，
+    // 由 worker 的 catch 上报 BROWSER_LAUNCH_FAILED 后退出——不再每 5 秒无限重来。
+    const session = await launchWithBackoff({
+      backoff: browserLaunchBackoff,
+      sleep,
+      onExhausted: browserLaunchExhaustedHandler ?? undefined,
+      launch: () => launchBrowserOnce(executablePath),
+      onRetry: ({ attempt, maxAttempts, delayMs, error }) => {
+        console.error(
+          `[browser-init] 第 ${attempt}/${maxAttempts} 次初始化失败（启动或测试页访问），${delayMs}ms 后重试：${
+            error instanceof Error ? error.message : String(error)
+          }`
+        )
       }
     })
-    hooks.puppeteerLaunched?.call(browser)
-    page = (await browser.pages())[0]
+    browser = session.browser
+    browserContext = session.context
+    // 首次初始化完成（测试页已通过）——通知上层把「浏览器初始化测试页面访问」点亮
+    hooks.browserInitTestPassed?.call()
+    hooks.browserLaunched?.call(browser)
+    page = browserContext.pages()[0] ?? (await browserContext.newPage())
     hooks.pageGotten?.call(page)
     //set cookies
-    const bossCookies = readStorageFile('boss-cookies.json')
-    const bossLocalStorage = readStorageFile('boss-local-storage.json')
+    const bossCookies = readStorageFile('boss-cookies.json') ?? []
+    const bossLocalStorage = readStorageFile('boss-local-storage.json') ?? {}
     await hooks.cookieWillSet?.promise({ cookies: bossCookies, browser })
-    for(let i = 0; i < bossCookies.length; i++){
-      if (Object.hasOwn(bossCookies[i], 'sameSite')) {
-        bossCookies[i].sameSite = 'unspecified'
-      }
-      await page.setCookie(bossCookies[i]);
-    }
-    await setDomainLocalStorage(browser, localStoragePageUrl, bossLocalStorage)
+    await browserContext.addCookies(toPlaywrightCookieList(bossCookies))
+    await setDomainLocalStorage(browserContext, localStoragePageUrl, bossLocalStorage)
     await page.bringToFront()
     // __GGR_INJECT_ANTI_ANTI_DEBUGGER__
     await hooks.mainFlowWillLaunch?.promise({
@@ -1736,29 +2260,28 @@ export async function mainLoop (hooks) {
 
     // ;await browser.close()
   } catch (err) {
-    closeBrowserWindow()
+    await closeBrowserWindow()
     throw err
   }
 }
 
 export async function closeBrowserWindow () {
-  browser?.close()
-  const browserProcess = browser?.process()
-  if (browserProcess) {
-    try {
-      process.kill(browserProcess.pid)
-    }
-    catch {}
-  }
+  const context = browserContext
+  const currentBrowser = browser
+  browserContext = null
   browser = null
   page = null
+  await context?.close().catch(() => void 0)
+  await currentBrowser?.close().catch(() => void 0)
 }
 
 async function storeStorage (page) {
+  // mock 页面的 cookie/localStorage 没有价值，更不能拿它覆盖真实登录态
+  if (bossSite.isMock) return
   const [
     cookies, localStorage
   ] = await Promise.all([
-    page.cookies(),
+    page.context().cookies().then(toAppCookieList),
     page.evaluate(() => {
       return JSON.stringify(window.localStorage)
     }).then(res => JSON.parse(res))

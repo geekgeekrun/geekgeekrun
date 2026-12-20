@@ -22,49 +22,44 @@
             "
           />
           <ElTableColumn prop="bossName" label="BOSS" width="64" />
-          <ElTableColumn prop="markReason" label="标记原因" width="250">
+          <ElTableColumn prop="notSuitReasons" label="不合适原因" width="260">
             <template #default="{ row }">
-              <template
-                v-if="
-                  [
-                    MarkAsNotSuitReason.BOSS_INACTIVE,
-                    MarkAsNotSuitReason.USER_MANUAL_OPERATION_WITH_UNKNOWN_REASON
-                  ].includes(row.markReason)
-                "
+              <div class="reason-list">
+                <AiMatchInsight
+                  v-if="row.matchMethod === JobMatchMethod.AI"
+                  :score="row.aiMatchScore"
+                  :explain="row.aiMatchExplain"
+                  :reason="row.aiMatchReason"
+                />
+                <ElTag
+                  v-for="reason in getRowReasons(row)"
+                  :key="reason"
+                  size="small"
+                  :type="reason === row.markReason ? 'primary' : 'info'"
+                  class="reason-tag"
+                >
+                  {{ markReasonTopicMap[reason] ?? `未知原因(${reason})` }}
+                </ElTag>
+              </div>
+              <pre v-if="formatMarkReason(row)" class="m-0 of-auto reason-detail">{{
+                formatMarkReason(row)
+              }}</pre>
+            </template>
+          </ElTableColumn>
+          <ElTableColumn label="筛选条件" width="100">
+            <template #default="{ row }">
+              <ElButton
+                link
+                type="primary"
+                size="small"
+                :disabled="!row.filterConditionContent"
+                @click="openFilterCondition(row)"
+                >查看</ElButton
               >
-                <strong>{{ markReasonTopicMap[row.markReason] }}</strong>
-                <pre class="m-0 of-auto">{{ formatMarkReason(row) }}</pre>
-              </template>
-              <template v-else-if="row.markReason === MarkAsNotSuitReason.JOB_NOT_SUIT">
-                <strong>{{ markReasonTopicMap[row.markReason] }}</strong>
-              </template>
-              <template v-if="row.markReason === MarkAsNotSuitReason.JOB_CITY_NOT_SUIT">
-                <strong>{{ markReasonTopicMap[row.markReason] }}</strong>
-                <pre class="m-0 of-auto">{{ formatMarkReason(row) }}</pre>
-              </template>
-              <template v-if="row.markReason === MarkAsNotSuitReason.JOB_WORK_EXP_NOT_SUIT">
-                <strong>{{ markReasonTopicMap[row.markReason] }}</strong>
-                <pre class="m-0 of-auto">{{ formatMarkReason(row) }}</pre>
-              </template>
-              <template v-if="row.markReason === MarkAsNotSuitReason.JOB_SALARY_NOT_SUIT">
-                <strong>{{ markReasonTopicMap[row.markReason] }}</strong>
-                <pre class="m-0 of-auto">{{ formatMarkReason(row) }}</pre>
-              </template>
-              <template v-if="row.markReason === MarkAsNotSuitReason.COMPANY_NAME_NOT_SUIT">
-                <strong>{{ markReasonTopicMap[row.markReason] }}</strong>
-                <pre class="m-0 of-auto">{{ formatMarkReason(row) }}</pre>
-              </template>
             </template>
           </ElTableColumn>
           <ElTableColumn prop="experienceName" label="工作经验" />
-          <ElTableColumn
-            label="薪资"
-            :formatter="
-              (row, _col, _val) =>
-                `${row.salaryLow}-${row.salaryHigh}k` +
-                (row.salaryMonth ? `* ${row.salaryMonth}薪` : '')
-            "
-          />
+          <ElTableColumn label="薪资" :formatter="(row) => formatJobSalary(row)" />
           <ElTableColumn label="职位信息" fixed="right" :width="120">
             <template #default="{ row }">
               <ElButton
@@ -113,7 +108,12 @@
       />
       <div class="w100px" />
     </div>
-    <ElDrawer v-model="drawVisibleModelValue" size="400px">
+    <ElDrawer
+      v-model="drawVisibleModelValue"
+      :close-on-click-modal="false"
+      :close-on-press-escape="false"
+      size="400px"
+    >
       <JobInfoSnapshot
         v-if="selectedJobInfoForViewSnapshot"
         :job-info="selectedJobInfoForViewSnapshot"
@@ -126,17 +126,30 @@
         "
       />
     </ElDrawer>
+    <ElDrawer
+      v-model="filterConditionDrawerVisible"
+      :close-on-click-modal="false"
+      :close-on-press-escape="false"
+      title="标记时的筛选条件"
+      size="560px"
+    >
+      <FilterConditionViewer v-if="selectedFilterCondition" :content="selectedFilterCondition" />
+    </ElDrawer>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onBeforeUnmount, h } from 'vue'
-import { ElTable, ElTableColumn, ElButton, ElPagination, ElDrawer } from 'element-plus'
+import { ref, onMounted, onBeforeUnmount } from 'vue'
+import { ElTable, ElTableColumn, ElButton, ElPagination, ElDrawer, ElTag } from 'element-plus'
 import { type VMarkAsNotSuitLog } from '@geekgeekrun/sqlite-plugin/src/entity/VMarkAsNotSuitLog'
 import { PageReq, PagedRes } from '../../../../common/types/pagination'
 import JobInfoSnapshot from '../../features/JobInfoSnapshot/index.vue'
-import { MarkAsNotSuitReason } from '@geekgeekrun/sqlite-plugin/src/enums'
+import FilterConditionViewer from '../../features/FilterConditionViewer/index.vue'
+import { JobMatchMethod, MarkAsNotSuitReason } from '@geekgeekrun/sqlite-plugin/src/enums'
+import AiMatchInsight from '../../features/AiMatchInsight/index.vue'
 import { transformUtcDateToLocalDate } from '@geekgeekrun/utils/date.mjs'
+import { formatJobSalary } from '@geekgeekrun/utils/parser.mjs'
+import { getDaemonClient } from '@renderer/features/daemon-client'
 import { gtagRenderer } from '@renderer/utils/gtag'
 
 const tableData = ref<VMarkAsNotSuitLog[]>([])
@@ -158,10 +171,11 @@ async function getMarkAsNotSuitRecord() {
       page_size: pagination.value.pageSize
     })
     isTableLoading.value = true
-    const { data: res } = (await electron.ipcRenderer.invoke('get-mark-as-not-suit-record', {
+    const client = await getDaemonClient()
+    const res = await client.queryRecords<VMarkAsNotSuitLog>('markAsNotSuitRecord', {
       pageNo: pagination.value.pageNo,
       pageSize: pagination.value.pageSize
-    })) as { data: PagedRes<VMarkAsNotSuitLog> }
+    })
     tableData.value = res.data
     pagination.value = {
       totalItemCount: res.totalItemCount,
@@ -217,7 +231,39 @@ function handleViewJobSnapshotButtonClick(record: VMarkAsNotSuitLog) {
   drawVisibleModelValue.value = true
 }
 
+const filterConditionDrawerVisible = ref(false)
+const selectedFilterCondition = ref('')
+
+function openFilterCondition(record: VMarkAsNotSuitLog) {
+  gtagRenderer('view_filter_condition_button_clicked')
+  selectedFilterCondition.value = record.filterConditionContent ?? ''
+  filterConditionDrawerVisible.value = true
+}
+
+/**
+ * 一次标记可能有多个不合适原因；旧数据只有单个 markReason。
+ * 优先读 notSuitReasons（JSON 数组），解析失败/为空时回退到主原因。
+ */
+function getRowReasons(row: VMarkAsNotSuitLog): number[] {
+  const raw = row.notSuitReasons
+  if (raw) {
+    try {
+      const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw
+      if (Array.isArray(parsed)) {
+        const reasons = [
+          ...new Set(parsed.filter((it): it is number => typeof it === 'number'))
+        ]
+        if (reasons.length) return reasons
+      }
+    } catch {
+      // 旧数据/脏数据：回退
+    }
+  }
+  return typeof row.markReason === 'number' ? [row.markReason] : []
+}
+
 const markReasonTopicMap = {
+  [MarkAsNotSuitReason.UNKNOWN]: '未知原因',
   [MarkAsNotSuitReason.BOSS_INACTIVE]: 'BOSS不活跃',
   [MarkAsNotSuitReason.USER_MANUAL_OPERATION_WITH_UNKNOWN_REASON]: '手动标记不合适',
   [MarkAsNotSuitReason.JOB_NOT_SUIT]: '职位不合适',
@@ -311,6 +357,25 @@ function formatMarkReason(row: VMarkAsNotSuitLog) {
   overflow: hidden;
   padding-left: 20px;
   padding-top: 20px;
+
+  .reason-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .reason-tag {
+    margin: 0;
+  }
+
+  .reason-detail {
+    margin-top: 4px;
+    max-height: 72px;
+    font-size: 12px;
+    line-height: 1.4;
+    color: #666;
+  }
+
   :deep(.el-drawer) {
     .el-drawer__header {
       padding: 16px 20px;

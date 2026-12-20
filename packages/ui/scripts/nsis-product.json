@@ -1,0 +1,30 @@
+{
+  "name": "GeekGeekRun",
+  "dir": "geekgeekrun-ui",
+  "exe": "geekgeekrun.exe",
+  "publisher": "geekgeekrun",
+  "guid": "6e77d8c4-a51d-50a2-8d0d-bc2b82019990",
+  "description": "GeekGeekRun",
+  "copyright": "Copyright (c) geekgeekrun",
+  "branding": "GeekGeekRun",
+  "brandName": "牛人快跑",
+  "icon": "../build/installer.ico",
+  "uninstallerIcon": "../build/uninstaller.ico",
+  "finishWebsiteUrl": "https://github.com/geekgeekrun",
+  "uninstallDoneUrl": "https://github.com/geekgeekrun/geekgeekrun/discussions/new?category=uninstall-survey",
+  "preUninstallArgs": "--uninstall",
+  "preUninstallTimeoutMs": 60000,
+  "legacy": {
+    "uninstallKey": "6e77d8c4-a51d-50a2-8d0d-bc2b82019990",
+    "exe": "geekgeekrun.exe",
+    "oldUninstaller": "Uninstall geekgeekrun.exe"
+  },
+  "dataDirs": [
+    "$APPDATA\\GeekGeekRun",
+    "$APPDATA\\geekgeekrun-ui",
+    "$LOCALAPPDATA\\GeekGeekRun",
+    "$LOCALAPPDATA\\geekgeekrun-ui",
+    "$LOCALAPPDATA\\geekgeekrun-ui-updater",
+    "$PROFILE\\.geekgeekrun"
+  ]
+}

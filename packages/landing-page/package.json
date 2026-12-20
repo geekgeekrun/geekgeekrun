@@ -1,0 +1,24 @@
+{
+  "name": "@geekgeekrun/landing-page",
+  "version": "1.0.0",
+  "private": true,
+  "description": "GeekGeekRun 用户协议页：Vite + Vue 2.7 构建，供安装器与首次运行界面共用",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && node ./scripts/fix-file-protocol.mjs && node ./scripts/check-build.mjs",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "core-js": "^3.39.0",
+    "element-ui": "2.15.14",
+    "vue": "2.7.16",
+    "vue-router": "^3.6.5"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-legacy": "5.4.3",
+    "@vitejs/plugin-vue2": "2.3.4",
+    "terser": "^5.37.0",
+    "vite": "^5.4.11"
+  }
+}

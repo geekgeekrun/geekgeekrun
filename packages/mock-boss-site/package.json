@@ -1,0 +1,30 @@
+{
+  "name": "mock-boss-site",
+  "private": true,
+  "version": "0.0.1",
+  "description": "本地 Mock 的 BOSS直聘职位列表页，供自动开聊脚本调试",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "build:server": "node scripts/build-production-bundle.mjs",
+    "build:prod": "pnpm run build && pnpm run build:server",
+    "preview": "vite preview",
+    "smoke": "node scripts/smoke-contract.mjs",
+    "verify:automation": "node scripts/verify-automation-entry.mjs",
+    "generate:initial-jobs": "node scripts/generate-initial-jobs.mjs",
+    "preview:check": "node scripts/preview-contract.mjs",
+    "verify:ai-verification-ui": "node scripts/verify-ai-verification-ui.mjs",
+    "verify:ai-cache-page-ops": "node scripts/verify-ai-cache-page-ops.mjs",
+    "verify:parity": "node scripts/verify-dev-prod-parity.mjs"
+  },
+  "dependencies": {
+    "@geekgeekrun/sqlite-plugin": "workspace:*",
+    "@geekgeekrun/utils": "workspace:*",
+    "vue": "2.7.16"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue2": "2.3.3",
+    "vite": "5.1.1"
+  }
+}

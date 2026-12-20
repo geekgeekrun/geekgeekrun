@@ -15,14 +15,7 @@
           <ElTableColumn prop="jobName" label="职位名称" />
           <ElTableColumn prop="positionName" label="职位分类" />
           <ElTableColumn prop="experienceName" label="工作经验" />
-          <ElTableColumn
-            label="薪资"
-            :formatter="
-              (row, _col, _val) =>
-                `${row.salaryLow}-${row.salaryHigh}k` +
-                (row.salaryMonth ? `* ${row.salaryMonth}薪` : '')
-            "
-          />
+          <ElTableColumn label="薪资" :formatter="(row) => formatJobSalary(row)" />
           <ElTableColumn prop="bossName" label="BOSS" />
           <ElTableColumn prop="bossTitle" label="BOSS身份" />
           <ElTableColumn label="职位信息" fixed="right" :width="200">
@@ -80,7 +73,12 @@
       />
       <div class="w100px" />
     </div>
-    <ElDrawer v-model="drawVisibleModelValue" size="400px">
+    <ElDrawer
+      v-model="drawVisibleModelValue"
+      :close-on-click-modal="false"
+      :close-on-press-escape="false"
+      size="400px"
+    >
       <JobInfoSnapshot
         v-if="selectedJobInfoForViewSnapshot"
         :job-info="selectedJobInfoForViewSnapshot"
@@ -95,6 +93,8 @@
     </ElDrawer>
     <ElDialog
       v-model="historyDialogVisibleModelValue"
+      :close-on-click-modal="false"
+      :close-on-press-escape="false"
       width="100%"
       :style="{
         margin: 0,
@@ -126,7 +126,9 @@ import { type JobInfoChangeLog } from '@geekgeekrun/sqlite-plugin/src/entity/Job
 import { PageReq, PagedRes } from '../../../../common/types/pagination'
 import JobInfoSnapshot from '../../features/JobInfoSnapshot/index.vue'
 import JobInfoHistoryList from '../../features/JobInfoHistoryList/index.vue'
+import { getDaemonClient } from '@renderer/features/daemon-client'
 import { gtagRenderer } from '@renderer/utils/gtag'
+import { formatJobSalary } from '@geekgeekrun/utils/parser.mjs'
 
 const tableData = ref<VChatStartupLog[]>([])
 const pageSizeList = ref<number[]>([100, 200, 300, 400])
@@ -144,10 +146,11 @@ async function getJobLibrary() {
       page_size: pagination.value.pageSize,
     })
     isTableLoading.value = true
-    const { data: res } = (await electron.ipcRenderer.invoke('get-job-library', {
+    const client = await getDaemonClient()
+    const res = await client.queryRecords<VChatStartupLog>('jobLibrary', {
       pageNo: pagination.value.pageNo,
       pageSize: pagination.value.pageSize
-    })) as { data: PagedRes<VChatStartupLog> }
+    })
     tableData.value = res.data
     pagination.value = {
       totalItemCount: res.totalItemCount,
@@ -207,12 +210,10 @@ const selectedJobInfoForViewHistory = ref<VChatStartupLog | null>(null)
 const selectedJobHistory = ref<null | JobInfoChangeLog[]>(null)
 async function handleViewJobHistoryButtonClick(record: VChatStartupLog) {
   gtagRenderer('view_job_history_button_clicked')
-  let { data: historyList } = await electron.ipcRenderer.invoke(
-    'get-job-history-by-encrypt-id',
+  const client = await getDaemonClient()
+  const historyList = (await client.getJobHistoryByEncryptId<JobInfoChangeLog>(
     record.encryptJobId
-  )
-
-  historyList = historyList.map((it) => ({
+  )).map((it) => ({
     ...it,
     ...(() => {
       try {

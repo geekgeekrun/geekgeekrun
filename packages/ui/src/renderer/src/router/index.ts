@@ -4,6 +4,13 @@ import { gtagRenderer } from '@renderer/utils/gtag'
 
 const routes: Array<RouteRecordRaw> = [
   {
+    path: '/messageBox',
+    component: () => import('@renderer/page/MessageBox/index.vue'),
+    meta: {
+      title: '提示'
+    }
+  },
+  {
     path: '/first-run-readme',
     component: () => import('@renderer/page/FirstRunReadme/index.vue'),
     meta: {
@@ -49,7 +56,7 @@ const routes: Array<RouteRecordRaw> = [
     path: '/resumeEditor',
     component: () => import('@renderer/page/ResumeEditor/index.vue'),
     meta: {
-      title: '简历编辑'
+      title: '简历维护'
     }
   },
   {
@@ -60,10 +67,17 @@ const routes: Array<RouteRecordRaw> = [
     }
   },
   {
-    path: '/commonJobConditionConfig',
-    component: () => import('@renderer/page/CommonJobConditionConfig/index.vue'),
+    path: '/promptWizard',
+    component: () => import('@renderer/page/PromptWizard/index.vue'),
     meta: {
-      title: '公共职位筛选条件'
+      title: 'Prompt 生成向导'
+    }
+  },
+  {
+    path: '/oobe',
+    component: () => import('@renderer/page/Oobe/index.vue'),
+    meta: {
+      title: '配置向导'
     }
   },
   {

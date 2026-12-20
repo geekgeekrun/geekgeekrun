@@ -1,4 +1,5 @@
 import gtag from '.'
+import { RECRUIT_PLATFORMS } from '@geekgeekrun/utils/analytics/recruit-platform.mjs'
 
 export default class GtagPlugin {
   apply(hooks) {
@@ -6,7 +7,8 @@ export default class GtagPlugin {
       gtag('new_chat_startup', {
         chatStartupFrom,
         encryptJobId: jobData.jobInfo.encryptId,
-        jobSource
+        jobSource,
+        recruitPlatform: RECRUIT_PLATFORMS.BOSS
       })
     })
     hooks.jobMarkedAsNotSuit.tap(
@@ -18,7 +20,8 @@ export default class GtagPlugin {
           markReason,
           bossActiveTimeDesc: jobData.bossInfo.activeTimeDesc,
           encryptJobId: jobData.jobInfo.encryptId,
-          jobSource
+          jobSource,
+          recruitPlatform: RECRUIT_PLATFORMS.BOSS
         })
       }
     )

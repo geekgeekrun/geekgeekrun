@@ -1,12 +1,11 @@
-export enum AUTO_CHAT_ERROR_EXIT_CODE {
-  NORMAL = 0,
-  COOKIE_INVALID = 81,
-  LOGIN_STATUS_INVALID = 82,
-  ERR_INTERNET_DISCONNECTED = 83,
-  ACCESS_IS_DENIED = 84,
-  PUPPETEER_IS_NOT_EXECUTABLE = 85,
-  LLM_UNAVAILABLE = 86,
-}
+/**
+ * UI 层运行状态 / 内容来源等枚举。
+ *
+ * 曾经这里还有一个 `AUTO_CHAT_ERROR_EXIT_CODE`（先是数字码双向映射，P8 后改成字符串
+ * 常量）。它已被删除：全仓**零消费方**——退出原因现在一律走
+ * `@geekgeekrun/protocol` 的 `EXIT_REASON`，界面侧直接读 `reason.code`
+ * （见 RunningOverlay）。
+ */
 
 export enum RECHAT_CONTENT_SOURCE {
   LOOK_FORWARD_EMOTION = 1,

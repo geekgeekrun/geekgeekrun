@@ -4,11 +4,8 @@
   "description": "",
   "main": "dist/index.js",
   "dependencies": {
-    "better-sqlite3": "12.6.2",
-    "cli-highlight": "^2.1.11",
-    "lodash": "^4.17.21",
-    "reflect-metadata": "^0.2.1",
-    "typeorm": "0.3.28"
+    "@geekgeekrun/utils": "workspace:^",
+    "minimist": "^1.2.8"
   },
   "devDependencies": {
     "@types/lodash": "^4.17.23",
@@ -20,5 +17,6 @@
     "dev": "rimraf dist && tsc --outDir dist --watch true",
     "build": "rimraf dist && tsc --outDir dist",
     "postinstall": "npm run build || exit 0;"
-  }
+  },
+  "type": "module"
 }

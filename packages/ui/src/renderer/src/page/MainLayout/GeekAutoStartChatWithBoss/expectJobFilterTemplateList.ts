@@ -1,4 +1,15 @@
 import { JobDetailRegExpMatchLogic } from '@geekgeekrun/sqlite-plugin/src/enums'
+import { buildExcludeKeywordsLookahead } from '@geekgeekrun/geek-auto-start-chat-with-boss/exclude-keyword-regexp.mjs'
+
+// 「不考虑外包、兼职」：排除词写成会识别「非外包 / 不是外包 / 不接受外包」这类否定说法的断言，
+// 避免把明确说自己不是外包的职位也误拦掉。
+const EXCLUDE_OUTSOURCE_AND_PART_TIME = buildExcludeKeywordsLookahead([
+  '外包',
+  '驻场',
+  '外派',
+  '兼职',
+  '短期'
+])
 
 const expectJobFilterTemplateList = [
   {
@@ -47,10 +58,9 @@ const expectJobFilterTemplateList = [
     type: '互联网/AI',
     name: '前端开发工程师（不考虑外包、兼职）',
     config: {
-      expectJobNameRegExpStr: '^(?=.*(前端|H5|\\bFE\\b))(?!.*(?:外包|驻场|外派|兼职|短期))',
+      expectJobNameRegExpStr: `^(?=.*(前端|H5|\\bFE\\b))${EXCLUDE_OUTSOURCE_AND_PART_TIME}`,
       expectJobTypeRegExpStr: '前端开发|javascript',
-      expectJobDescRegExpStr:
-        '^(?=.*(前端|vue|react|node|\\bjs\\b|javascript|H5))(?!.*(?:外包|驻场|外派|兼职|短期))',
+      expectJobDescRegExpStr: `^(?=.*(前端|vue|react|node|\\bjs\\b|javascript|H5))${EXCLUDE_OUTSOURCE_AND_PART_TIME}`,
       jobDetailRegExpMatchLogic: JobDetailRegExpMatchLogic.EVERY
     }
   },

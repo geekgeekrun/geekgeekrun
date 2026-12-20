@@ -1,22 +1,23 @@
 import { ipcMain } from 'electron'
-import {
-  createBrowserDownloadProgressWindow,
-  browserDownloadProgressWindow
-} from '../window/browserDownloadProgressWindow'
+import { createBrowserDownloadProgressWindow } from '../window/browserDownloadProgressWindow'
 
-export async function openBrowserDownloadWindow({ windowOption } = {}) {
+export async function openBrowserDownloadWindow({
+  windowOption
+}: {
+  windowOption?: Electron.BrowserWindowConstructorOptions
+} = {}) {
   return new Promise((resolve, reject) => {
-    createBrowserDownloadProgressWindow({ ...windowOption })
+    const win = createBrowserDownloadProgressWindow({ ...windowOption })
 
     let processDone = false
     let pathOfDownloadedBrowser = null
     function handler(_, executablePath) {
       pathOfDownloadedBrowser = executablePath
       processDone = true
-      browserDownloadProgressWindow.close()
+      win.close()
     }
     ipcMain.once('browser-download-done', handler)
-    browserDownloadProgressWindow.once('closed', () => {
+    win.once('closed', () => {
       ipcMain.off('browser-download-done', handler)
       if (processDone) {
         resolve(pathOfDownloadedBrowser)
