@@ -2,12 +2,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import ElementPlus, { ElMessageBox } from 'element-plus'
 import FilterAssetList from './FilterAssetList.vue'
+import { gtagRenderer } from '@renderer/utils/gtag'
 import {
   deleteFilterAsset,
   listFilterAssets,
   saveFilterAsset,
   useFilterAsset
 } from './filter-assets'
+
+vi.mock('@renderer/utils/gtag', () => ({ gtagRenderer: vi.fn() }))
 
 vi.mock('./filter-assets', () => ({
   listFilterAssets: vi.fn(),
@@ -62,6 +65,10 @@ describe('FilterAssetList', () => {
     await flushPromises()
     expect(mocked.useFilterAsset).toHaveBeenCalledWith('history', 'p1')
     expect(wrapper.emitted('use')?.[0]?.[0]).toMatchObject({ id: 'p1' })
+    expect(gtagRenderer).toHaveBeenCalledWith(
+      'filter_asset_used',
+      expect.objectContaining({ scene: 'filter-authoring', scope: 'history', kind: 'prompt' })
+    )
   })
 
   it('历史记录可收藏到收藏表', async () => {
@@ -71,6 +78,10 @@ describe('FilterAssetList', () => {
     await favoriteButton.trigger('click')
     await flushPromises()
     expect(mocked.saveFilterAsset).toHaveBeenCalledWith('favorite', 'prompt', '只看北京的前端')
+    expect(gtagRenderer).toHaveBeenCalledWith(
+      'filter_asset_favorited',
+      expect.objectContaining({ scene: 'filter-authoring', kind: 'prompt' })
+    )
   })
 
   it('删除历史前确认，并刷新列表', async () => {
@@ -82,6 +93,10 @@ describe('FilterAssetList', () => {
     await flushPromises()
     expect(mocked.deleteFilterAsset).toHaveBeenCalledWith('history', 'p1')
     expect(mocked.listFilterAssets).toHaveBeenCalledTimes(2)
+    expect(gtagRenderer).toHaveBeenCalledWith(
+      'filter_asset_deleted',
+      expect.objectContaining({ scene: 'filter-authoring', scope: 'history', kind: 'prompt' })
+    )
   })
 
   it('收藏视图不显示“收藏”按钮，显示取消收藏', async () => {

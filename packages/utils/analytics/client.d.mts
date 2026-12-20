@@ -24,6 +24,8 @@ export interface AnalyticsClientOptions {
   clientId?: string
   transport?: AnalyticsTransport
   credentials?: { measurementId: string; apiSecret: string } | null
+  outputFile?: string
+  localOnly?: boolean
   disable?: boolean
   strict?: boolean
   batchSize?: number
@@ -46,6 +48,8 @@ export interface AnalyticsClient {
   readonly sessionId: string
   readonly queueLength: number
   readonly droppedCount: number
+  readonly outputFile: string
+  readonly networkEnabled: boolean
   readonly queueFilePath: string
   track(name: string, params?: Record<string, unknown>): boolean
   flush(options?: { timeoutMs?: number }): Promise<boolean>
@@ -76,6 +80,8 @@ export function installNodeErrorHandlers(
     onError?: (kind: string, error: unknown) => void
   }
 ): () => void
+export const ANALYTICS_OUTPUT_FILE_ENV: string
+export const ANALYTICS_LOCAL_ONLY_ENV: string
 export const GA_ENDPOINT: string
 export const GA_DEBUG_ENDPOINT: string
 export const ANALYTICS_SCHEMA_VERSION: string

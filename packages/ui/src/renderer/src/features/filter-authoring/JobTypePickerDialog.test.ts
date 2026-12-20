@@ -1,8 +1,15 @@
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import ElementPlus, { ElTree } from 'element-plus'
 import JobTypePickerDialog from './JobTypePickerDialog.vue'
+import { gtagRenderer } from '@renderer/utils/gtag'
 import { BOSS_POSITION_TYPES } from '@geekgeekrun/geek-auto-start-chat-with-boss/boss-position-types.mjs'
+
+vi.mock('@renderer/utils/gtag', () => ({ gtagRenderer: vi.fn() }))
+
+beforeEach(() => {
+  vi.clearAllMocks()
+})
 
 function mountPicker() {
   return mount(JobTypePickerDialog, {
@@ -71,6 +78,14 @@ describe('JobTypePickerDialog', () => {
     await apply.trigger('click')
     expect(wrapper.emitted('apply')?.[0]?.[0]).toBe(pattern)
     expect(wrapper.emitted('update:modelValue')?.at(-1)?.[0]).toBe(false)
+    expect(gtagRenderer).toHaveBeenCalledWith(
+      'job_type_picker_opened',
+      expect.objectContaining({ scene: 'filter-authoring', surface: 'config' })
+    )
+    expect(gtagRenderer).toHaveBeenCalledWith(
+      'job_type_picker_applied',
+      expect.objectContaining({ scene: 'filter-authoring', surface: 'config', selected_count: expect.any(Number) })
+    )
   })
 
   it('清空选择后不可应用；搜索只保留名称命中的节点', async () => {
@@ -98,6 +113,10 @@ describe('JobTypePickerDialog', () => {
     expect(filterNode('后端', { name: '后端开发' })).toBe(true)
     expect(filterNode('前端', { name: 'Java' })).toBe(false)
     expect(filterNode('', { name: 'Java' })).toBe(true)
+    expect(gtagRenderer).toHaveBeenCalledWith(
+      'job_type_picker_cleared',
+      expect.objectContaining({ scene: 'filter-authoring', surface: 'config' })
+    )
   })
 
   it('顶层数据来自 BOSS 枚举且包含三级叶子', () => {

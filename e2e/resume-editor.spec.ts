@@ -3,6 +3,7 @@ import type { ElectronApplication, Page } from '@playwright/test'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createIsolatedRuntimeDir, launchApp, closeApp, findWindow } from './fixtures/electron-app'
+import { waitForGtagEvent } from './fixtures/analytics-events'
 
 /**
  * 简历维护（ResumeEditor）E2E —— 纯本地，不触 BOSS、不出网。
@@ -609,5 +610,8 @@ test.describe('简历维护（非 BOSS）', () => {
     })
     await expect(fieldByLabel(editor, '姓名')).toHaveValue('导入的人')
     await expect(editor.locator('.resume-sidebar__item.is-active .resume-sidebar__dot')).toBeVisible()
+    const started = await waitForGtagEvent(runtimeDir, 'resume_import_started')
+    expect(started.params.file_count).toBe(1)
+    await waitForGtagEvent(runtimeDir, 'resume_imported')
   })
 })

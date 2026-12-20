@@ -14,6 +14,7 @@ import {
   resolveTestChromiumPath,
   seedLastUsedBrowserRecord
 } from './fixtures/browser-runtime'
+import { waitForGtagEvent, readGtagEventsForRuntime } from './fixtures/analytics-events'
 
 /**
  * OOBE 配置向导 E2E（独立窗口版）。
@@ -623,6 +624,15 @@ test.describe('OOBE 配置向导（非 BOSS 站内）', () => {
     }
     await closeOobeWindowWithConfirm(reopened)
     await expect(mainWindow.getByTestId('modal-parent-blocker')).toHaveCount(0)
+
+    // 埋点：向导打开、屏幕浏览、保存与完成均写入 JSONL
+    await waitForGtagEvent(runtimeDir, 'oobe_wizard_opened', (e) => e.params.source === 'startup')
+    await waitForGtagEvent(runtimeDir, 'oobe_wizard_completed', (e) => e.params.match_type === 'regex')
+    await waitForGtagEvent(runtimeDir, 'oobe_config_saved')
+    const oobeEvents = readGtagEventsForRuntime(runtimeDir).filter((e) => e.name === 'oobe_screen_viewed')
+    expect(oobeEvents.length).toBeGreaterThanOrEqual(3)
+    expect(oobeEvents.every((e) => typeof e.params.screen_key === 'string')).toBe(true)
+    await waitForGtagEvent(runtimeDir, 'oobe_wizard_opened', (e) => e.params.source === 'restart')
   })
 
   test('AI 复核携带隐含活跃度与全部不合适策略', async () => {
@@ -1466,6 +1476,10 @@ test.describe('OOBE 配置向导（非 BOSS 站内）', () => {
     await expect
       .poll(() => fs.existsSync(path.join(runtimeDir, 'storage', 'ui-oobe-complete-flag')))
       .toBe(true)
+
+    await waitForGtagEvent(runtimeDir, 'oobe_close_confirm_cancelled', (e) => e.params.source === 'window_close')
+    await waitForGtagEvent(runtimeDir, 'oobe_skipped', (e) => e.params.source === 'window_close')
+    await waitForGtagEvent(runtimeDir, 'oobe_window_closed', (e) => e.params.completed === true)
   })
 
   test('新用户跳过向导后仍需同意协议', async () => {

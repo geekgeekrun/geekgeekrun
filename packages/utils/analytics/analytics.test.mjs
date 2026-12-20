@@ -294,6 +294,99 @@ describe('客户端生命周期、批量与时间戳', () => {
   })
 })
 
+
+describe('JSONL 文件输出', () => {
+  it('设置 outputFile 时即使无凭证也把所有事件写入 JSONL 且不出网', async () => {
+    const outputFile = path.join(runtimeDir, 'out', 'gtag.jsonl')
+    const client = createAnalyticsClient({
+      runtimeDir,
+      env: { GEEKGEEKRUN_ANALYTICS_OUTPUT_FILE: outputFile },
+      clientId: 'client-file',
+      appVersion: '1.0.0',
+      processRole: 'ui'
+    })
+    expect(client.enabled).toBe(true)
+    expect(client.networkEnabled).toBe(false)
+    client.track('run_summary', { worker_mode: 'w', jobs_scanned: 2, extra: 'dropped' })
+    await client.shutdown({ exitReason: 'user_quit', timeoutMs: 50 })
+    const lines = fs
+      .readFileSync(outputFile, 'utf-8')
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line))
+    expect(lines.map((e) => e.name)).toEqual([
+      'app_session_started',
+      'process_started',
+      'run_summary',
+      'process_exited'
+    ])
+    expect(lines[2].params).toEqual(
+      expect.objectContaining({
+        process_role: 'ui',
+        session_id: client.sessionId,
+        worker_mode: 'w',
+        jobs_scanned: 2
+      })
+    )
+    expect(lines[2].params).not.toHaveProperty('extra')
+    expect(lines[0].timestamp_micros).toEqual(expect.any(Number))
+    expect(client.queueLength).toBe(0)
+    expect(fs.existsSync(path.join(runtimeDir, 'analytics', 'queue'))).toBe(false)
+  })
+
+  it('同时提供 transport 时既写 JSONL 又批量上报', async () => {
+    const outputFile = path.join(runtimeDir, 'both.jsonl')
+    const transport = createTransport()
+    const client = createAnalyticsClient({
+      runtimeDir,
+      outputFile,
+      transport,
+      clientId: 'client-both',
+      batchSize: 100,
+      flushIntervalMs: 100000
+    })
+    client.track('run_summary', { worker_mode: 'w' })
+    await client.flush({ timeoutMs: 500 })
+    expect(transport.send).toHaveBeenCalled()
+    const lines = fs.readFileSync(outputFile, 'utf-8').trim().split('\n')
+    expect(lines.length).toBeGreaterThanOrEqual(3)
+    await client.shutdown({ timeoutMs: 100 })
+  })
+
+  it('LOCAL_ONLY=1 时即使有凭证也不出网，只写 JSONL', async () => {
+    const outputFile = path.join(runtimeDir, 'local-only.jsonl')
+    const client = createAnalyticsClient({
+      runtimeDir,
+      env: {
+        GEEKGEEKRUN_ANALYTICS_OUTPUT_FILE: outputFile,
+        GEEKGEEKRUN_ANALYTICS_LOCAL_ONLY: '1',
+        GEEKGEEKRUN_GTAG_MEASUREMENT_ID: 'G-TEST',
+        GEEKGEEKRUN_GTAG_API_SECRET: 'secret'
+      },
+      clientId: 'client-local'
+    })
+    expect(client.enabled).toBe(true)
+    expect(client.networkEnabled).toBe(false)
+    client.track('run_summary', { worker_mode: 'w' })
+    expect(fs.readFileSync(outputFile, 'utf-8')).toContain('run_summary')
+    await client.shutdown({ timeoutMs: 50 })
+    expect(fs.existsSync(path.join(runtimeDir, 'analytics', 'queue'))).toBe(false)
+  })
+
+  it('GEEKGEEKRUN_GTAG_DISABLE=1 时不写 JSONL', () => {
+    const outputFile = path.join(runtimeDir, 'disabled.jsonl')
+    const client = createAnalyticsClient({
+      runtimeDir,
+      env: { GEEKGEEKRUN_GTAG_DISABLE: '1' },
+      outputFile,
+      clientId: 'c'
+    })
+    expect(client.enabled).toBe(false)
+    client.track('run_summary', { worker_mode: 'w' })
+    expect(fs.existsSync(outputFile)).toBe(false)
+  })
+})
+
 describe('错误归类与防递归', () => {
   it('分类常见错误并回落 unknown', () => {
     expect(classifyError(new Error('fetch failed'))).toBe('network')

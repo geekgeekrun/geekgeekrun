@@ -482,7 +482,7 @@ async function skipOnboarding(source: OobeCloseSource): Promise<void> {
       step_key: 'welcome',
       step_index: getStepIndex('welcome')
     })
-    closeWizard()
+    closeWizard({ completed: true })
   } catch (err) {
     skipping.value = false
     ElMessage.error({
@@ -543,8 +543,8 @@ function handleLoadErrorClose(): void {
   closeWizard()
 }
 
-function closeWizard(): void {
-  window.api.oobe.closeWizard()
+function closeWizard(options?: { completed?: boolean }): void {
+  window.api.oobe.closeWizard(options)
 }
 
 /** 步骤内部完成动作后主动前进（例如从向导打开配置窗口，保存/取消后继续）。 */

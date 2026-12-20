@@ -104,6 +104,9 @@ function parseQueueFileName(name) {
   return { role: matched[1], pid: Number(matched[2]), startTs: Number(matched[3]) }
 }
 
+export const ANALYTICS_OUTPUT_FILE_ENV = 'GEEKGEEKRUN_ANALYTICS_OUTPUT_FILE'
+export const ANALYTICS_LOCAL_ONLY_ENV = 'GEEKGEEKRUN_ANALYTICS_LOCAL_ONLY'
+
 export function createAnalyticsClient({
   runtimeDir = getRuntimeFolderPath(),
   env = process.env,
@@ -116,6 +119,8 @@ export function createAnalyticsClient({
   clientId: providedClientId,
   transport: providedTransport,
   credentials,
+  outputFile: providedOutputFile,
+  localOnly = env[ANALYTICS_LOCAL_ONLY_ENV] === '1',
   disable = env.GEEKGEEKRUN_GTAG_DISABLE === '1',
   strict = false,
   batchSize = 25,
@@ -133,22 +138,32 @@ export function createAnalyticsClient({
   let enabled = !disable
   let transport = providedTransport
   let debug = env.GEEKGEEKRUN_GTAG_DEBUG === '1'
-  if (enabled && !transport && env.NODE_ENV === 'test') {
-    enabled = false
-  }
+  const rawOutputFile = providedOutputFile ?? env[ANALYTICS_OUTPUT_FILE_ENV]
+  const outputFile =
+    typeof rawOutputFile === 'string' && rawOutputFile.trim()
+      ? path.resolve(rawOutputFile.trim())
+      : ''
+  const recordingEnabled = Boolean(outputFile)
 
   if (enabled && !transport) {
-    const resolved = credentials !== undefined ? credentials : resolveCredentials({ env })
-    if (!resolved) {
-      enabled = false
+    if (localOnly || env.NODE_ENV === 'test') {
+      // 测试/本地记录模式默认不出网；只有显式传入 transport 才走网络路径
+      transport = null
     } else {
-      transport = createGaTransport({
-        measurementId: resolved.measurementId,
-        apiSecret: resolved.apiSecret,
-        endpoint: debug ? GA_DEBUG_ENDPOINT : GA_ENDPOINT,
-        debug
-      })
+      const resolved = credentials !== undefined ? credentials : resolveCredentials({ env })
+      if (resolved) {
+        transport = createGaTransport({
+          measurementId: resolved.measurementId,
+          apiSecret: resolved.apiSecret,
+          endpoint: debug ? GA_DEBUG_ENDPOINT : GA_ENDPOINT,
+          debug
+        })
+      }
     }
+  }
+  const networkEnabled = Boolean(transport)
+  if (!networkEnabled && !recordingEnabled) {
+    enabled = false
   }
 
   const startTs = now()
@@ -219,6 +234,16 @@ export function createAnalyticsClient({
     return props
   }
 
+  function appendOutputFile(event) {
+    if (!outputFile) return
+    try {
+      fs.mkdirSync(path.dirname(outputFile), { recursive: true })
+      fs.appendFileSync(outputFile, `${JSON.stringify(event)}\n`)
+    } catch (err) {
+      logWarnOnce(`[analytics] 写入埋点输出文件失败：${err?.message ?? err}`)
+    }
+  }
+
   function ensureQueueFile() {
     if (!queueFile) return
     try {
@@ -279,6 +304,8 @@ export function createAnalyticsClient({
       params: { ...validation.params, ...commonParams() },
       timestamp_micros: Math.floor(now() * 1000)
     }
+    appendOutputFile(event)
+    if (!networkEnabled) return true
     memoryQueue.push(event)
     appendQueueFile(event)
     if (memoryQueue.length > maxQueueSize) {
@@ -332,7 +359,7 @@ export function createAnalyticsClient({
   }
 
   async function drain() {
-    if (!enabled || stopped) return
+    if (!enabled || !networkEnabled || stopped) return
     if (draining) return draining
     if (retryTimer) {
       clearTimeout(retryTimer)
@@ -355,6 +382,7 @@ export function createAnalyticsClient({
 
   async function flush({ timeoutMs = 1000 } = {}) {
     if (!enabled) return true
+    if (!networkEnabled) return true
     if (timeoutMs <= 0) return memoryQueue.length === 0
     let timer
     const timeout = new Promise((resolve) => {
@@ -373,7 +401,7 @@ export function createAnalyticsClient({
   }
 
   async function claimOrphanQueues() {
-    if (!enabled) return
+    if (!enabled || !networkEnabled) return
     if (orphanPromise) return orphanPromise
     orphanPromise = (async () => {
       const queueDir = path.join(runtimeDir || getRuntimeFolderPath(), 'analytics', 'queue')
@@ -473,14 +501,16 @@ export function createAnalyticsClient({
       ...(workerMode ? { worker_mode: workerMode } : {}),
       ...(parentRole ? { parent_role: parentRole } : {})
     })
-    ensureQueueFile()
-    if (!intervalTimer) {
-      intervalTimer = setInterval(() => {
-        void drain()
-      }, flushIntervalMs)
-      intervalTimer.unref?.()
+    if (networkEnabled) {
+      ensureQueueFile()
+      if (!intervalTimer) {
+        intervalTimer = setInterval(() => {
+          void drain()
+        }, flushIntervalMs)
+        intervalTimer.unref?.()
+      }
+      void claimOrphanQueues()
     }
-    void claimOrphanQueues()
   }
 
   function recordProcessExit(exitReason = 'normal') {
@@ -547,6 +577,12 @@ export function createAnalyticsClient({
     },
     get droppedCount() {
       return droppedCount
+    },
+    get outputFile() {
+      return outputFile
+    },
+    get networkEnabled() {
+      return networkEnabled
     },
     get queueFilePath() {
       return queueFile

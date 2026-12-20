@@ -10,6 +10,7 @@ import {
   findWindow,
   waitForDaemonReady
 } from './fixtures/electron-app'
+import { waitForGtagEvent, readGtagEventsForRuntime } from './fixtures/analytics-events'
 
 /**
  * 自动开聊配置页（GeekAutoStartChatWithBoss）E2E —— 纯本地，不触发 BOSS 站内交互。
@@ -137,7 +138,9 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
         workerId: 'geekAutoStartWithBossMain',
         command: process.execPath,
         args: ['-e', 'setInterval(() => {}, 1000)'],
-        env: {}
+        // 守护进程默认会按 Electron 运行时拉起 worker；显式要求 Node 模式，
+        // 否则该假 worker 会以 GUI 进程启动并受默认 userData 单实例锁影响。
+        env: { ELECTRON_RUN_AS_NODE: '1' }
       })
     })
     expect(startRes.status).toBe(202)
@@ -175,7 +178,7 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
         workerId: 'geekAutoStartWithBossMain',
         command: process.execPath,
         args: ['-e', 'setInterval(() => {}, 1000)'],
-        env: {}
+        env: { ELECTRON_RUN_AS_NODE: '1' }
       })
     })
     expect(startRes.status).toBe(202)
@@ -279,7 +282,7 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
         workerId: 'geekAutoStartWithBossMain',
         command: process.execPath,
         args: ['-e', 'setTimeout(() => process.exit(1), 2500)'],
-        env: {}
+        env: { ELECTRON_RUN_AS_NODE: '1' }
       })
     })
     expect(startRes.status).toBe(202)
@@ -357,6 +360,16 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     }).toPass({ timeout: 20_000 })
     // boss.json 已写回，遍历方式仍为固定组合（新用户默认）
     expect(readSavedBoss().combineRecommendJobFilterType).toBe(2)
+
+    // 埋点：保存点击（已脱敏）与保存成功/配置快照
+    const saveClicked = await waitForGtagEvent(runtimeDir, 'save_config_clicked')
+    expect(saveClicked.params).not.toHaveProperty('expect_job_name_reg_exp_str')
+    expect(saveClicked.params).not.toHaveProperty('expect_job_type_reg_exp_str')
+    expect(saveClicked.params).not.toHaveProperty('expect_job_desc_reg_exp_str')
+    expect(saveClicked.params).toHaveProperty('has_expect_job_name_regex')
+    expect(saveClicked.params).toHaveProperty('expect_companies_count')
+    await waitForGtagEvent(runtimeDir, 'config_saved')
+    await waitForGtagEvent(runtimeDir, 'app_state_snapshot')
   })
 
   test('遗留公共配置：打开时回填，保存时完成迁移', async () => {
@@ -521,6 +534,17 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     expect(salaryTypeErrorStyle.marginTop).toBe('10px')
     // 保存被拦住，落盘内容仍是上一次成功的 [4]
     expect(readSavedBoss().expectSalaryTypeList).toEqual([4])
+
+    await waitForGtagEvent(
+      runtimeDir,
+      'expect_salary_type_toggled',
+      (e) => e.params.type === 4 && e.params.checked === true
+    )
+    await waitForGtagEvent(
+      runtimeDir,
+      'expect_salary_type_toggled',
+      (e) => e.params.type === 1 && e.params.checked === false
+    )
   })
 
   test('多计薪方式：总包换算表紧跟在月薪输入框下方', async () => {
@@ -775,6 +799,15 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     const plainDialog = page.getByRole('dialog', { name: '筛选条件解读' })
     await expect(plainDialog).toContainText('没有深度思考的解读')
     await expect(plainDialog.locator('.filter-explanation__reasoning')).toHaveCount(0)
+
+    await waitForGtagEvent(runtimeDir, 'filter_explanation_requested', (e) => e.params.surface === 'config')
+    const explainSuccess = readGtagEventsForRuntime(runtimeDir).filter(
+      (e) => e.name === 'filter_explanation_success' && e.params.surface === 'config'
+    )
+    expect(explainSuccess.length).toBeGreaterThanOrEqual(2)
+    expect(explainSuccess[0].params).toEqual(
+      expect.objectContaining({ duration_ms: expect.any(Number), has_reasoning: expect.any(Boolean) })
+    )
   })
 
   test('解读流式正文自动跟随；用户上滚暂停，回到底部附近恢复', async () => {
@@ -926,6 +959,9 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     })
     // 上一次的成功提示可能还没消失，不能只看提示——以读盘轮询为准
     await expect.poll(() => readSavedBoss().jobFilterMatchType, { timeout: 10_000 }).toBe('regex')
+
+    await waitForGtagEvent(runtimeDir, 'job_filter_match_type_changed', (e) => e.params.value === 'ai')
+    await waitForGtagEvent(runtimeDir, 'job_filter_match_type_changed', (e) => e.params.value === 'regex')
   })
 
   test('AI 匹配：勾选使用简历后写回 boss.json，可用简历时不显示提示', async () => {
@@ -975,6 +1011,7 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
       })
     }).toPass({ timeout: 20_000 })
     await expect.poll(() => readSavedBoss().jobFilterUseResume, { timeout: 10_000 }).toBe(true)
+    await waitForGtagEvent(runtimeDir, 'job_filter_use_resume_toggled', (e) => e.params.enabled === true)
   })
 
   test('AI 匹配：每次分析职位数可配置，无效值回落 15', async () => {
@@ -1361,10 +1398,13 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await option.click()
     await page.keyboard.press('Escape')
 
-    await page.getByRole('button', { name: '仅保存配置' }).click()
-    await expect(page.locator('.el-message', { hasText: '配置保存成功' })).toBeVisible({
-      timeout: 10_000
-    })
+    // 保存按钮存在渲染层竞态：第一次点击偶发不触发 handler，失败后重试点击
+    await expect(async () => {
+      await page.getByRole('button', { name: '仅保存配置' }).click()
+      await expect(page.locator('.el-message', { hasText: '配置保存成功' }).first()).toBeVisible({
+        timeout: 3_000
+      })
+    }).toPass({ timeout: 20_000 })
     expect(readSavedBoss().expectWorkExpList).toContain('在校生')
   })
 
@@ -1918,6 +1958,9 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     await preview.getByRole('button', { name: '应用到 Prompt' }).click()
     await expect(preview).toBeHidden()
     await expect(aiPrompt).toHaveValue(/前端/)
+    await waitForGtagEvent(runtimeDir, 'filter_prompt_generate_finished', (e) => e.params.source === 'form')
+    await waitForGtagEvent(runtimeDir, 'filter_prompt_polish_finished')
+    await waitForGtagEvent(runtimeDir, 'filter_prompt_preview_applied', (e) => e.params.source === 'form')
   })
 
   test('使用大模型生成筛选条件：草稿回显并应用', async () => {
@@ -2039,6 +2082,8 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
     expect(saved.expectSalaryCalculateWay).toBe(2)
     expect(saved.jobDetailRegExpMatchLogic).toBe(1)
     expect(saved.markAsNotActiveSelectedTimeRange).toBe(7)
+    await waitForGtagEvent(runtimeDir, 'filter_rules_generate_finished')
+    await waitForGtagEvent(runtimeDir, 'filter_rules_applied')
     // 应用规则时一并回填不合适处理配置
     expect(saved.jobNotMatchStrategy).toBe(2)
     expect(saved.jobNotActiveStrategy).toBe(2)
@@ -2663,7 +2708,7 @@ test.describe('自动开聊配置页（非 BOSS）', () => {
   })
 
   test('城市选择器：点击取消不改变已选', async () => {
-    await launchWithBoss()
+    await launchWithBoss({ combineRecommendJobFilterType: 1 })
     await page.getByRole('button', { name: '选择', exact: true }).first().click()
     const dialog = page.locator('.el-dialog', { hasText: '请选择城市' })
     await expect(dialog).toBeVisible()

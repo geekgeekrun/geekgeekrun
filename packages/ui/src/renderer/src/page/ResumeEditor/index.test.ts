@@ -2,6 +2,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import ResumeEditor from './index.vue'
+import { gtagRenderer } from '@renderer/utils/gtag'
+
+vi.mock('@renderer/utils/gtag', () => ({ gtagRenderer: vi.fn() }))
 
 vi.mock('element-plus', () => {
   return {
@@ -431,6 +434,14 @@ describe('ResumeEditor 多简历', () => {
     expect(vm.formContent.name).toBe('导入的人')
     expect(vm.isDirty(vm.entries[1])).toBe(true)
     expect(vm.importDialogVisible).toBe(false)
+    expect(gtagRenderer).toHaveBeenCalledWith(
+      'resume_import_started',
+      expect.objectContaining({ scene: 'resume-editor', file_count: 1 })
+    )
+    expect(gtagRenderer).toHaveBeenCalledWith(
+      'resume_imported',
+      expect.objectContaining({ scene: 'resume-editor' })
+    )
   })
 
   it('一次只能选择一个文件：多个文件只保留第一个并提示', async () => {
@@ -466,6 +477,10 @@ describe('ResumeEditor 多简历', () => {
     expect(vm.importError).toContain('配置大语言模型')
     expect(vm.importFiles).toHaveLength(1)
     expect(vm.entries).toHaveLength(1)
+    expect(gtagRenderer).toHaveBeenCalledWith(
+      'resume_import_failed',
+      expect.objectContaining({ scene: 'resume-editor', error_code: expect.any(String) })
+    )
   })
 
   it('教育经历可增/移/删', async () => {

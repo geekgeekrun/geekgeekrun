@@ -211,8 +211,9 @@ const api = {
     },
     /** 向导窗口专用：通知主进程“配置已完成”，随后关闭窗口。 */
     finishWizard: (): void => ipcRenderer.send('oobe:window-complete'),
-    /** 向导窗口专用：直接关闭窗口（不做完成标记）。 */
-    closeWizard: (): void => ipcRenderer.send('oobe:window-close'),
+    /** 向导窗口专用：关闭窗口；跳过向导时带 completed 标记（只写完成标志，不发配置更新通知）。 */
+    closeWizard: (options?: { completed?: boolean }): void =>
+      ipcRenderer.send('oobe:window-close', options),
     /** 欢迎页拦截系统关闭按钮：开启后主进程会先请渲染层确认。 */
     setCloseGuard: (active: boolean): void => {
       ipcRenderer.send('oobe:set-close-guard', active)

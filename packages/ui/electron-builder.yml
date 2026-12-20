@@ -37,6 +37,13 @@ asarUnpack:
   # playwright-core 在启动浏览器时读取自身运行期文件；从 asar 内运行可能失败，解包到真实磁盘。
   - 'node_modules/playwright-core/**'
   - 'node_modules/playwright/**'
+  # 原生 .node 模块放在 asar 内时，Electron 每次 dlopen 都要把它解包成 TEMP 下的
+  # <uuid>.tmp.node（本仓库里是约 26MB 的 skia 二进制），进程退出后残留；解包到
+  # app.asar.unpacked 后可直接加载，避免每次启动写临时文件。
+  - 'node_modules/@napi-rs/canvas*/**'
+  # 其余原生 .node（如 better-sqlite3）同样直接解包，避免 Electron/Node 每次加载时
+  # 在 TEMP 下生成 <uuid>.tmp.node 副本。
+  - '**/*.node'
 win:
   executableName: geekgeekrun
 nsis:

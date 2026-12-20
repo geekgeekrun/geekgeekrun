@@ -187,4 +187,29 @@ describe('启动状态页', () => {
     await flushPromises()
     expect(replace).toHaveBeenCalledWith('/main-layout')
   })
+
+  it('进入主界面失败上报 startup_enter_main_failed 并落到失败态', async () => {
+    replace.mockRejectedValueOnce(new Error('route boom'))
+    const wrapper = mountSplash()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="startup-error"]').exists()).toBe(true)
+    expect(gtagRenderer).toHaveBeenCalledWith(
+      'startup_enter_main_failed',
+      expect.objectContaining({ scene: 'bootstrap-splash', error_code: 'enter_main_failed' })
+    )
+  })
+
+  it('失败态点击退出上报 startup_quit_clicked 并调用退出', async () => {
+    wait.mockResolvedValue({ ok: false, reason: 'timeout', message: '超时' })
+    quit.mockResolvedValue(undefined)
+    const wrapper = mountSplash()
+    await flushPromises()
+    await wrapper.find('[data-testid="startup-quit"]').trigger('click')
+    await flushPromises()
+    expect(quit).toHaveBeenCalledTimes(1)
+    expect(gtagRenderer).toHaveBeenCalledWith(
+      'startup_quit_clicked',
+      expect.objectContaining({ scene: 'bootstrap-splash', reason: 'timeout' })
+    )
+  })
 })

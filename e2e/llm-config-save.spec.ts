@@ -99,7 +99,7 @@ test.describe('LLM 配置窗口·保存/校验（非 BOSS）', () => {
     ).toHaveValue('4096')
   })
 
-  test('DeepSeek 官网预设把解读预算设为 8192', async () => {
+  test('DeepSeek-R1 官网预设把解读预算设为 32768', async () => {
     const win = await openLlmConfig(app, main)
     await win
       .getByRole('button', { name: /配置模板/ })
@@ -108,7 +108,7 @@ test.describe('LLM 配置窗口·保存/校验（非 BOSS）', () => {
     await win.locator('.el-dropdown-menu__item', { hasText: 'DeepSeek-R1' }).click()
     await expect(
       win.locator('.el-form-item', { hasText: '解读最大输出 token' }).locator('input')
-    ).toHaveValue('8192')
+    ).toHaveValue('32768')
   })
 
   test('每条配置的测试按钮调用测试通道并展示结果（不联网）', async () => {

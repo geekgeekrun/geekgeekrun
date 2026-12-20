@@ -7,6 +7,7 @@ import {
   launchApp,
   closeApp
 } from './fixtures/electron-app'
+import { waitForGtagEvent } from './fixtures/analytics-events'
 import {
   resolveTestChromiumPath,
   seedLastUsedBrowserRecord
@@ -59,6 +60,12 @@ test.describe('启动加载态与失败处理', () => {
       await expect(win.getByText('愿你薪想事成')).toBeVisible()
       await expect(win.locator('[data-testid="startup-loading"]')).toBeVisible()
       await win.waitForURL(/#\/main-layout/, { timeout: 30_000 })
+      const ready = await waitForGtagEvent(runtimeDir, 'startup_ready')
+      expect(ready.params).toEqual(
+        expect.objectContaining({ elapsed_ms: expect.any(Number), was_slow: false })
+      )
+      await waitForGtagEvent(runtimeDir, 'process_started', (e) => e.params.process_role === 'ui')
+      await waitForGtagEvent(runtimeDir, 'window_opened', (e) => e.params.window_type === 'main')
     } finally {
       await cleanup(app, runtimeDir)
     }
@@ -91,6 +98,18 @@ test.describe('启动加载态与失败处理', () => {
       })
       await win.locator('[data-testid="startup-retry"]').click()
       await win.waitForURL(/#\/main-layout/, { timeout: 30_000 })
+      const failed = await waitForGtagEvent(runtimeDir, 'startup_failed')
+      expect(failed.params).toEqual(
+        expect.objectContaining({
+          reason: 'spawn-error',
+          can_force: false,
+          elapsed_ms: expect.any(Number)
+        })
+      )
+      expect(failed.params).not.toHaveProperty('message')
+      expect(failed.params).not.toHaveProperty('detail')
+      await waitForGtagEvent(runtimeDir, 'startup_retry_clicked', (e) => e.params.reason === 'spawn-error')
+      await waitForGtagEvent(runtimeDir, 'startup_ready')
     } finally {
       await cleanup(app, runtimeDir)
     }

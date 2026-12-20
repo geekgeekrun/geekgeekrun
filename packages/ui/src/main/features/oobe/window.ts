@@ -92,6 +92,8 @@ export function openOobeWindow({
   activeWindow = win
   lastScreenSnapshot = { ...OOBE_BOOT_SCREEN }
   let completed = false
+  /** 埋点口径：完成/跳过都算正常结束；不能复用 completed，后者决定是否通知父窗口刷新。 */
+  let analyticsCompleted = false
   /** 欢迎页需要确认；离开欢迎页后由渲染层关闭该开关。 */
   let closeGuard = false
   /** 向导完成、跳过或渲染层主动关闭时放行，不触发确认。 */
@@ -106,12 +108,14 @@ export function openOobeWindow({
   const onComplete = (event: Electron.IpcMainEvent) => {
     if (event.sender !== win.webContents) return
     completed = true
+    analyticsCompleted = true
     allowClose = true
     win.close()
   }
   ipcMain.on(COMPLETE_CHANNEL, onComplete)
-  const onClose = (event: Electron.IpcMainEvent) => {
+  const onClose = (event: Electron.IpcMainEvent, payload?: { completed?: boolean }) => {
     if (event.sender !== win.webContents) return
+    if (payload?.completed === true) analyticsCompleted = true
     allowClose = true
     win.close()
   }
@@ -147,7 +151,7 @@ export function openOobeWindow({
       ipcMain.off(CLOSE_CHANNEL, onClose)
       ipcMain.off(SET_CLOSE_GUARD_CHANNEL, onSetCloseGuard)
       ipcMain.off(SET_CURRENT_SCREEN_CHANNEL, onSetCurrentScreen)
-      gtag('oobe_window_closed', { completed })
+      gtag('oobe_window_closed', { completed: analyticsCompleted })
       unblockParent?.()
       if (completed && parent && !parent.isDestroyed() && !parent.webContents.isDestroyed()) {
         parent.webContents.send(COMPLETED_CHANNEL)

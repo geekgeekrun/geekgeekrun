@@ -142,6 +142,14 @@ describe('OOBE 窗口埋点', () => {
     expect(closeCall?.[1]).not.toHaveProperty('prompt')
   })
 
+  it('跳过向导关闭时埋点记为已完成，但不通知父窗口（不改写 completed 语义）', async () => {
+    const promise = openOobeWindow({ modal: false, source: 'startup' })
+    const win = mocks.FakeWindow.instances[0]
+    fireRenderer('oobe:window-close', win, { completed: true })
+    await expect(promise).resolves.toEqual({ completed: false })
+    expect(mocks.gtag).toHaveBeenCalledWith('oobe_window_closed', { completed: true })
+  })
+
   it('欢迎页拦截关闭按钮先请渲染层确认；正常完成后不重复上报 close_clicked', async () => {
     const promise = openOobeWindow({ modal: false, source: 'restart' })
     const win = mocks.FakeWindow.instances[0]
