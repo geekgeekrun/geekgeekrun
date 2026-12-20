@@ -1625,6 +1625,14 @@ test.describe('OOBE 配置向导（非 BOSS 站内）', () => {
     await expect(generateButton).toBeVisible()
     await expect(generateButton).toBeDisabled()
     await expect(generateButton).toContainText('通过筛选条件生成搜索条件')
+    await expect
+      .poll(
+        () =>
+          readGtagEventsForRuntime(runtimeDir).filter((e) =>
+            e.name.startsWith('filter_search_conditions_generate_')
+          ).length
+      )
+      .toBe(0)
   })
 
   test('搜索条件：向导生成搜索条件并在完成时保存旧搜索条件历史', async () => {
@@ -1789,6 +1797,45 @@ test.describe('OOBE 配置向导（非 BOSS 站内）', () => {
     await expect(staticRows.nth(1)).toContainText('杭州')
     await expect(staticRows.nth(1)).toContainText('20-50K')
     await expect(oobe.getByText('当前组合条件数：2')).toBeVisible()
+
+    // 生成失败：上报归类错误码，保留当前已生成的搜索条件
+    await app.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler('filter-authoring:generate-search-conditions')
+      ipcMain.handle('filter-authoring:generate-search-conditions', async () => {
+        throw new Error('EMPTY_SEARCH_CONDITION_RESPONSE')
+      })
+    })
+    const oobeFailureBefore = readGtagEventsForRuntime(runtimeDir).filter(
+      (e) => e.name === 'filter_search_conditions_generate_failed'
+    ).length
+    await generateButton.click()
+    await expect(oobe.locator('.el-message', { hasText: '生成搜索条件失败' })).toBeVisible({
+      timeout: 10_000
+    })
+    await expect
+      .poll(
+        () =>
+          readGtagEventsForRuntime(runtimeDir).filter(
+            (e) => e.name === 'filter_search_conditions_generate_failed'
+          ).length,
+        { timeout: 10_000 }
+      )
+      .toBe(oobeFailureBefore + 1)
+    const oobeSearchFailed = readGtagEventsForRuntime(runtimeDir)
+      .filter((e) => e.name === 'filter_search_conditions_generate_failed')
+      .at(-1)!
+    expect(oobeSearchFailed.params).toEqual(
+      expect.objectContaining({
+        scene: 'filter-authoring',
+        surface: 'oobe_search',
+        duration_ms: expect.any(Number),
+        error_code: 'empty_response'
+      })
+    )
+    expect(oobeSearchFailed.params).not.toHaveProperty('message')
+    await expect(searchRow.locator('.el-switch').first()).toHaveClass(/is-checked/)
+    await expect(searchRow.locator('input.el-input__inner')).toHaveValue('前端')
+    await expect(staticRows.nth(1)).toContainText('杭州')
 
     // 后退再进入：生成结果不被按城市自动生成的条件覆盖
     await oobe.getByRole('button', { name: '上一步' }).click()
