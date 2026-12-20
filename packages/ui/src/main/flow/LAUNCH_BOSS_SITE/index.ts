@@ -33,6 +33,7 @@ import { pipeWriteRegardlessError } from '../utils/pipe'
 import * as JSONStream from 'JSONStream'
 import { ChatStartupFrom } from '@geekgeekrun/sqlite-plugin/dist/entity/ChatStartupLog'
 import gtag from '../../utils/gtag'
+import { RECRUIT_PLATFORMS } from '@geekgeekrun/utils/analytics/recruit-platform.mjs'
 import attachListenerForKillSelfOnParentExited from '../../utils/attachListenerForKillSelfOnParentExited'
 import { type ChatMessageRecord } from '@geekgeekrun/sqlite-plugin/src/entity/ChatMessageRecord'
 import { BossInfo } from '@geekgeekrun/sqlite-plugin/dist/entity/BossInfo'
@@ -232,7 +233,8 @@ const attachRequestsListener = async (page: Page) => {
         markFrom: markDetail.markFrom,
         bossActiveTimeDesc: currentJobData?.bossInfo?.activeTimeDesc,
         encryptJobId: currentJobData?.jobInfo?.encryptId,
-        jobSource: JobSource[jobSource]
+        jobSource: JobSource[jobSource],
+        recruitPlatform: RECRUIT_PLATFORMS.BOSS
       })
       if (reasonCodeToTextMap[chosenCode]?.includes('活跃度低')) {
         markDetail.markReason = MarkAsNotSuitReason.BOSS_INACTIVE
@@ -272,7 +274,8 @@ const attachRequestsListener = async (page: Page) => {
       gtag('new_chat_startup', {
         chatStartupFrom: ChatStartupFrom.ManuallyFromRecommendList,
         encryptJobId: currentJobData?.jobInfo?.encryptId,
-        jobSource: JobSource[jobSource]
+        jobSource: JobSource[jobSource],
+        recruitPlatform: RECRUIT_PLATFORMS.BOSS
       })
       await saveChatStartupRecord(
         null,

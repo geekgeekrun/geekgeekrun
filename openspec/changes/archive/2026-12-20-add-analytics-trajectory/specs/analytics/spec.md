@@ -157,7 +157,7 @@ UI MUST 在配置加载完成进入就绪态后，以及用户成功保存配置
 
 项目 MUST 提供共享事件注册表（`packages/utils/analytics/events.mjs` 或其等价模块），登记本变更新增的全部跨进程事件以及既有桌面端事件的名称、参数白名单、必填字段与 schema 版本；共享客户端发送前 MUST 按注册表校验并剔除未登记参数（开发/测试环境对未登记参数发出断言失败，生产环境剔除并记本地日志）。所有事件名 MUST 为 `snake_case`，`gtag` 与共享客户端 MUST NOT 接受未登记的任意新事件名（测试中用注册表扫描源码断言）。
 
-既有事件 MUST 保留事件名与触发语义，但以下敏感/不稳定参数 MUST 清理并按安全替代参数替换：
+既有事件 MUST 保留事件名与触发语义；后续规范可按需为既有事件追加非敏感标量/枚举字段（例如求职平台标识 `recruitPlatform`），此类字段不涉及敏感内容清理且 MUST 为有限枚举。以下敏感/不稳定参数 MUST 清理并按安全替代参数替换：
 
 - `save_config_clicked` / `save_config_and_launch_clicked`：移除 `expect_job_name_reg_exp_str`、`expect_job_type_reg_exp_str`、`expect_job_desc_reg_exp_str` 原文，改为布尔字段 `has_expect_job_name_regex` / `has_expect_job_type_regex` / `has_expect_job_desc_regex` 与 `expect_companies_count` 等计数；
 - `valid_reg_exp_for_*` / `invalid_reg_exp_for_*`（expect_job_name / expect_job_type / expect_job_desc / bcn）：移除 `v` 中的正则原文，仅保留事件名表达的有效/无效结果，可附加 `length_bucket`（如 `'0' \| '1-20' \| '21-100' \| '>100'`）而不上报内容；

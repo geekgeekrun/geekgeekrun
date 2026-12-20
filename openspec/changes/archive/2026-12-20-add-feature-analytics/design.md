@@ -5,6 +5,7 @@
 - 唯一上报通道是 `packages/ui/src/main/utils/gtag/index.ts` 的 `gtag(name, params)`：合并 `app_version` / `app_build_hash` / `os_info` / `t`，事件名 `-` → `_`，动态加载 `Analytics.ts` 向 GA4 Measurement Protocol POST；`Analytics.fireEvent` 用 `try/catch` 吞掉网络异常（fire-and-forget）。
 - 渲染层 `packages/ui/src/renderer/src/utils/gtag.ts` 的 `gtagRenderer` 经 `ipcRenderer.send('gtag', ...)` 转发，主进程 `initPublicIpc` 的 `ipcMain.on('gtag')` 接住并附加 `electron_log_source: 'renderer'`；渲染层附加 `screen_w` / `screen_h` / `screen_dpr`。多数页面模块各自包一层 `gtagRenderer` 附加 `scene`（如 `gascwb-config`、`resume-editor`、`rnrr-config`），但 `features/**` 组件没有包装，需按场景补。
 - 既有事件约 250 个，集中在：主流程/自动开聊（`new_chat_startup`、`job_marked_as_not_suit`、`launch_boss_site_ready`、`GtagPlugin` 钩子等）、已读不回提醒（`rnrr_*`）、浏览器助手/下载、大模型配置、配置页筛选条件、历史记录页（`job_library_*`、`mansr_*`、`start_chat_record_*`）、简历编辑（`resume_*`）、Cookie 助手、首次运行协议与更新检查。
+- 后续多平台扩展：`new_chat_startup` 与 `job_marked_as_not_suit` 追加非敏感枚举字段 `recruitPlatform`（`boss` / `liepin` / `linkedin`），用于区分职位来源平台；不改变事件名、触发语义与其它既有参数，详见主 spec「求职平台标识参数」。
 - `c4ebdb08` 之后新增、目前几乎无埋点的界面：`page/Oobe/**`（除旧有 `oobe_restart_clicked` 与 CookieAssistant 的 `oobe_auto_launch_login`）、`features/SkillInstaller/**`（除 `open_skill_installer_clicked`）、`features/filter-authoring/**`、`page/PromptWizard/**`、`page/MainLayout/GeekAutoStartChatWithBoss` 的模拟运行/mock 预览/简历匹配与薪资类型新控件、`page/BootstrapSplash`（仅 `bootstrap_mounted`）；`ResumeEditor` 已有多简历事件，缺导入失败与简历拦截。
 - 约束：不新增依赖；不引入 daemon/MCP/worker 上报通道；不得改变现有业务流程、保存语义或用户可见行为；现有事件中部分参数携带正则文本（如 `save_config_clicked`），属既有行为，本变更不追溯修改。
 

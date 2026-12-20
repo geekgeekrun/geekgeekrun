@@ -9,7 +9,7 @@
 
 所有桌面端埋点 SHALL 复用现有 GA4 通道：主进程直接调用 `packages/ui/src/main/utils/gtag` 的 `gtag(name, params)`；渲染进程 SHALL 通过 `gtagRenderer(name, params)` 经 `gtag` IPC 转发，并由主进程附加 `electron_log_source: 'renderer'`。本能力下的新增事件 MUST NOT 引入其他上报通道、SDK 或网络依赖，且上报 MUST 为 fire-and-forget：上报失败或被网络拒绝 MUST NOT 阻塞 UI、改变业务流程返回值或抛出到未捕获异常。
 
-事件名 MUST 为 `snake_case`，只含小写字母、数字、下划线（`gtag` 会把 `-` 转为 `_`）。既有事件的事件名与参数 MUST 保持不变，MUST NOT 在本变更中重命名、删除或改写其业务分流。新增事件 MUST NOT 与既有事件重名。
+事件名 MUST 为 `snake_case`，只含小写字母、数字、下划线（`gtag` 会把 `-` 转为 `_`）。既有事件的事件名、触发语义与既有参数 MUST 保持不变，MUST NOT 在本变更中重命名、删除或改写其业务分流；后续变更可按独立规范为既有事件追加非敏感字段（如求职平台标识 `recruitPlatform`）。新增事件 MUST NOT 与既有事件重名。
 
 渲染进程新增事件 MUST 通过所在模块的局部 `gtagRenderer` 包装携带 `scene` 参数，取值为以下之一：`oobe`、`skill-installer`、`filter-authoring`、`prompt-wizard`、`gascwb-config`、`resume-editor`、`bootstrap-splash`。主进程新增事件以事件名前缀表明来源，可选携带 `scene`。
 
@@ -35,6 +35,23 @@
 
 - **WHEN** 本变更实现完成
 - **THEN** 既有事件（如 `new_chat_startup`、`job_marked_as_not_suit`、`save_config_clicked`、`config_saved`、`resume_switched`、`oobe_restart_clicked`、`open_skill_installer_clicked`、`bootstrap_mounted`、`update_found` 等）的名称与触发语义与变更前一致
+- **AND** 后续追加的非敏感字段（如 `recruitPlatform`）按独立规范登记，不视为改写既有事件
+
+### Requirement: 求职平台标识参数
+
+`new_chat_startup` 与 `job_marked_as_not_suit` SHALL 携带 `recruitPlatform` 参数，用于标识职位来源的求职平台。取值 MUST 限定为 `'boss' | 'liepin' | 'linkedin'`：`boss` 表示 BOSS 直聘，`liepin` 表示猎聘，`linkedin` 表示领英。当前 BOSS 直聘的自动开聊 worker（`GtagPlugin`）与手动逛页面（`LAUNCH_BOSS_SITE`）两条路径 MUST 上报 `'boss'`。该参数是既有事件的追加字段，MUST NOT 修改事件名、既有参数或触发语义；新增平台接入时 MUST 使用共享常量 `packages/utils/analytics/recruit-platform.mjs` 中的对应取值，不得自造字符串。
+
+#### Scenario: 自动开聊与手动浏览上报平台标识
+
+- **WHEN** 用户在 BOSS 直聘自动开聊或手动逛页面完成一次开聊或标记不合适
+- **THEN** 对应的 `new_chat_startup` / `job_marked_as_not_suit` 事件携带 `recruitPlatform: 'boss'`
+- **AND** 事件名称、触发时机与其它既有参数保持不变
+
+#### Scenario: 其它平台取值约束
+
+- **WHEN** 后续接入猎聘或领英平台
+- **THEN** 对应开聊/标记不合适事件的 `recruitPlatform` 分别上报 `'liepin'` / `'linkedin'`
+- **AND** 不得上报枚举之外的平台标识
 
 ### Requirement: OOBE 配置向导埋点
 

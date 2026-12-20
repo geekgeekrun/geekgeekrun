@@ -124,7 +124,7 @@ test.describe('自动开聊：mock BOSS 站点投递', () => {
     const salaryDesc = detail.zpData.jobInfo.salaryDesc as string
 
     await waitForGtagEvent(runtimeDir, 'run_started', (e) => e.params.worker_mode === 'geekAutoStartWithBossMain')
-    await waitForGtagEvent(runtimeDir, 'new_chat_startup', () => true, { timeout: 20_000 })
+    await waitForGtagEvent(runtimeDir, 'new_chat_startup', (e) => e.params.recruitPlatform === 'boss', { timeout: 20_000 })
     await page.getByRole('button', { name: STOP_BUTTON, exact: false }).click()
     await expect(page.getByRole('button', { name: STOP_BUTTON, exact: false })).toBeHidden({
       timeout: 20_000
