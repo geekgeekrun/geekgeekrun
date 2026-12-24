@@ -14,7 +14,7 @@
             return {
               backgroundColor:
                 duplicatedMap.get(getStaticCombineFilterKey(row))?.length > 1
-                  ? 'var(--el-color-warning-light-8)'
+                  ? 'var(--app-highlight-warning-bg)'
                   : 'transparent'
             }
           }

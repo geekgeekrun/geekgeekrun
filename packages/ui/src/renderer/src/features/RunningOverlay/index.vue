@@ -15,7 +15,7 @@
           w-full
           :style="{
             backgroundImage:
-              'linear-gradient(var(--el-fill-color-darker), var(--el-fill-color-darker))'
+              'linear-gradient(var(--app-skeleton-color), var(--app-skeleton-color))'
           }"
         ></div>
       </div>

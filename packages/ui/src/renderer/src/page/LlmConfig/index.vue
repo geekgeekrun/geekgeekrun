@@ -267,7 +267,7 @@
               <div
                 v-if="index !== formContent.length - 1"
                 class="mt6px mb20px h1px"
-                style="background-color: var(--el-border-color-light)"
+                style="background-color: var(--app-border-divider)"
               />
             </div>
           </div>
@@ -576,7 +576,7 @@ const openExternalLink = (url) => {
     }
   }
   footer {
-    background-color: var(--el-fill-color-light);
+    background-color: var(--app-fill-subtle);
   }
 }
 

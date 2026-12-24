@@ -1638,7 +1638,7 @@ onUnmounted(() => {
 
   .resume-sep {
     height: 1px;
-    background-color: var(--el-border-color-light);
+    background-color: var(--app-border-divider);
     margin: 20px 0;
   }
 
@@ -1652,7 +1652,7 @@ onUnmounted(() => {
   }
 
   footer {
-    background-color: var(--el-fill-color-light);
+    background-color: var(--app-fill-subtle);
     flex-shrink: 0;
     margin-left: 0;
   }

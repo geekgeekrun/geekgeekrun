@@ -467,7 +467,7 @@ a:active {
       padding: 4px 0;
     }
     .faq-answer {
-      color: var(--el-text-color-secondary);
+      color: var(--app-text-secondary);
       margin-left: 12px;
       ul {
         margin-top: 0;

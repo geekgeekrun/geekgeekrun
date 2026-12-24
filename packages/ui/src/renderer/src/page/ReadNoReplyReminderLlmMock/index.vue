@@ -61,7 +61,7 @@
                   whiteSpace: 'nowrap',
                   textOverflow: 'ellipsis',
                   alignSelf: 'flex-end',
-                  color: 'var(--el-text-color-disabled)'
+                  color: 'var(--app-text-disabled)'
                 }"
                 font-size-10px
                 w-fit-content
@@ -111,7 +111,7 @@
         height: `fit-content`,
         paddingTop: `10px`,
         paddingBottom: `10px`,
-        backgroundColor: `var(--el-fill-color-light)`
+        backgroundColor: `var(--app-fill-subtle)`
       }"
     >
       <el-select v-model="selectedLlmConfig" ml10px w160px placeholder="随机使用一个模型">
@@ -142,7 +142,7 @@
           <div
             v-if="it?.providerCompleteApiUrl?.trim?.()"
             :style="{
-              color: 'var(--el-text-color-disabled)',
+              color: 'var(--app-text-disabled)',
               width: '35em',
               fontSize: '12px',
               overflow: 'hidden',

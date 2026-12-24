@@ -83,7 +83,7 @@ const stopTask = async (workerId: string) => {
     display: flex;
     padding-top: 4px;
     padding-bottom: 4px;
-    border-bottom: 1px solid var(--el-border-color-light);
+    border-bottom: 1px solid var(--app-border-hairline);
     dt {
       width: 6em;
       flex: 0 0 6em;

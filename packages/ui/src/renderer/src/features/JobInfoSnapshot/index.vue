@@ -50,7 +50,7 @@ defineProps({
 <style lang="scss" scoped>
 .form {
   :deep(.el-form-item__label) {
-    color: var(--el-text-color-secondary);
+    color: var(--app-text-muted);
   }
 }
 </style>

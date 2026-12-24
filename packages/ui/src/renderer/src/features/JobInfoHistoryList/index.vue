@@ -126,7 +126,7 @@ function getRowStyle({ row }) {
   for (let i = 0; i < propsToCompare.length - 1; i++) {
     if (row[propsToCompare[i]]?.trim() !== row[propsToCompare[i + 1]]?.trim()) {
       return {
-        backgroundColor: 'var(--el-color-warning-light-9)'
+        backgroundColor: 'var(--app-highlight-row-bg)'
       }
     }
   }
@@ -137,7 +137,7 @@ function getRowStyle({ row }) {
 <style lang="scss" scoped>
 .form {
   :deep(.el-form-item__label) {
-    color: var(--el-text-color-secondary);
+    color: var(--app-text-muted);
   }
 }
 .diff-table {

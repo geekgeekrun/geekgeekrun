@@ -205,7 +205,7 @@
                   flex: `0 0 auto`,
                   ...(formContent.blockCompanyNameRegExpStr?.length
                     ? {
-                        borderLeft: '1px solid var(--el-border-color-light)'
+                        borderLeft: '1px solid var(--app-border-subtle)'
                       }
                     : {
                         borderLeft: '1px solid transparent',
@@ -446,7 +446,7 @@
                                     v-for="(text, i) in ['月薪下限', '月薪上限', '']"
                                     :key="i"
                                     :style="{
-                                      borderBottom: '2px solid var(--el-border-color-light)'
+                                      borderBottom: '2px solid var(--app-border-subtle)'
                                     }"
                                   >
                                     {{ text }}
@@ -634,7 +634,7 @@
                     :style="{
                       width: '100%',
                       height: '1px',
-                      backgroundColor: 'var(--el-border-color-light)',
+                      backgroundColor: 'var(--app-border-subtle)',
                       marginTop: '0.5lh'
                     }"
                   />
