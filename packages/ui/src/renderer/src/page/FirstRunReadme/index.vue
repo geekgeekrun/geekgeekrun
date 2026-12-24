@@ -127,7 +127,7 @@ onBeforeUnmount(() => {
   }
   .first-run-readme__footer {
     flex: 0;
-    background-color: #f0f0f0;
+    background-color: var(--el-fill-color-light);
     padding-top: 10px;
     padding-bottom: 10px;
   }
