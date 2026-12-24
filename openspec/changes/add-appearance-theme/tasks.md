@@ -23,8 +23,8 @@
 
 ## 4. 自动化测试与验收
 
-- [ ] 4.1 为 `hooks/useColorScheme.ts` 补单元测试：无存储默认 `system`、手动选择持久化、非法值回退、`matchMedia` 变化仅影响 `system`、`storage` 事件跨窗口同步。
-      —— 验证：对应 vitest 用例全部通过，新增文件纳入覆盖率统计。
+- [x] 4.1 为 `hooks/useColorScheme.ts` 补单元测试：无存储默认 `system`、手动选择持久化、非法值回退、`matchMedia` 变化仅影响 `system`、`storage` 事件跨窗口同步。
+      —— `hooks/useColorScheme.test.ts` 10 例通过（含 `initColorScheme` 幂等）；验证：`pnpm exec vitest run --project web packages/ui/src/renderer/src/hooks/useColorScheme.test.ts`。
 - [ ] 4.2 补 E2E：从左侧导航进入「其他设置」并渲染、三选一切换后 `html.dark` 与 Element Plus 外观变化、重载后保持选择、多窗口同步。
       —— 验证：`pnpm --filter geekgeekrun-ui build:unpack` 后按 `-g` 精确运行新增用例通过。
 - [ ] 4.3 在相同窗口尺寸与滚动位置留存浅色/暗色改动前后截图并记录差异。
