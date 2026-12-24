@@ -57,3 +57,40 @@ export function getWindowBackgroundColor(): string {
   const dark = scheme === 'dark' || (scheme === 'system' && systemDark)
   return dark ? DARK_WINDOW_BACKGROUND : LIGHT_WINDOW_BACKGROUND
 }
+
+export interface AppearanceApplyResult {
+  scheme: AppearanceScheme
+  /** 应用 themeSource 后 Electron 实际解析出的深浅色结果 */
+  isDark: boolean
+}
+
+/**
+ * 把主题同步到 Electron nativeTheme（原生标题栏/菜单/系统配色）。
+ * 返回应用后的解析结果：scheme=system 时即系统真实主题（themeSource 已切回 system）。
+ */
+export function applyNativeThemeScheme(value: unknown): AppearanceApplyResult {
+  const scheme = normalizeAppearanceScheme(value)
+  try {
+    if (nativeTheme) nativeTheme.themeSource = scheme
+  } catch {
+    // 非 Electron 测试替身下忽略
+  }
+  let isDark = false
+  try {
+    isDark = nativeTheme?.shouldUseDarkColors === true
+  } catch {
+    isDark = scheme === 'dark'
+  }
+  return { scheme, isDark }
+}
+
+/** 进程启动（app ready 后）按已持久化镜像初始化 nativeTheme。 */
+export function applyNativeThemeFromAppearance(): AppearanceScheme {
+  const scheme = readAppearanceScheme()
+  try {
+    if (nativeTheme) nativeTheme.themeSource = scheme
+  } catch {
+    // 忽略
+  }
+  return scheme
+}

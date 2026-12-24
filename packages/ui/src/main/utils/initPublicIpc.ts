@@ -1,7 +1,11 @@
 import { BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import gtag from './gtag'
 import { getAutostart, setAutostart } from './autostart'
-import { writeAppearanceScheme, getWindowBackgroundColor } from './appearance-theme'
+import {
+  applyNativeThemeScheme,
+  writeAppearanceScheme,
+  getWindowBackgroundColor
+} from './appearance-theme'
 import { registerFilterAuthoringIpc } from '../features/filter-authoring/ipc'
 import { registerSkillInstallerIpc } from '../features/skillInstaller/ipc'
 import { focusActiveModalChildWindow } from '../features/modal-child/block-parent'
@@ -52,9 +56,11 @@ export default function initPublicIpc() {
   ipcMain.handle('get-autostart', () => getAutostart())
   ipcMain.handle('set-autostart', (_ev, enabled: boolean) => setAutostart(Boolean(enabled)))
 
-  // 外观主题镜像：渲染层写入 localStorage 的同时通知主进程，供后续窗口创建时设置背景色
-  ipcMain.on('appearance-theme:set', (_ev, scheme: unknown) => {
+  // 外观主题镜像 + nativeTheme 同步：渲染层写入 localStorage 时通知主进程，
+  // 用于后续窗口背景色、现有窗口背景色以及原生标题栏/菜单。
+  ipcMain.handle('appearance-theme:set', (_ev, scheme: unknown) => {
     writeAppearanceScheme(scheme)
+    const result = applyNativeThemeScheme(scheme)
     const backgroundColor = getWindowBackgroundColor()
     try {
       if (typeof BrowserWindow.getAllWindows === 'function') {
@@ -65,6 +71,7 @@ export default function initPublicIpc() {
     } catch {
       // 测试替身或窗口销毁竞态下忽略
     }
+    return result
   })
 
   ipcMain.on(

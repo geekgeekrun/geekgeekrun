@@ -9,16 +9,31 @@ const scheme = ref<ColorScheme>('system')
 const systemDark = ref(mediaQuery.matches)
 let initialized = false
 
+interface AppearanceThemeApplyResult {
+  scheme?: string
+  isDark?: boolean
+}
+
 /**
- * 把主题镜像给主进程，供窗口创建时设置 backgroundColor。
+ * 把主题镜像给主进程，同时让主进程更新 nativeTheme（原生标题栏/菜单）与窗口背景色。
+ * 主进程返回应用后的实际深浅色结果，供「跟随系统」切回时拿到真实系统主题。
  * 单元测试/非 Electron 环境下 window.electron 不存在，跳过即可。
  */
-function syncSchemeToMain(value: ColorScheme) {
+async function syncSchemeToMain(value: ColorScheme): Promise<AppearanceThemeApplyResult | null> {
   try {
-    window.electron?.ipcRenderer?.send(APPEARANCE_THEME_CHANNEL, value)
+    const ipcRenderer = window.electron?.ipcRenderer
+    if (!ipcRenderer) return null
+    if (typeof ipcRenderer.invoke === 'function') {
+      return ((await ipcRenderer.invoke(APPEARANCE_THEME_CHANNEL, value)) ??
+        null) as AppearanceThemeApplyResult | null
+    }
+    if (typeof ipcRenderer.send === 'function') {
+      ipcRenderer.send(APPEARANCE_THEME_CHANNEL, value)
+    }
   } catch {
     // 主进程不可用时不影响渲染层主题
   }
+  return null
 }
 
 function getStoredScheme(): ColorScheme | null {
@@ -41,7 +56,7 @@ export function initColorScheme() {
   initialized = true
   scheme.value = getStoredScheme() ?? 'system'
   applyScheme()
-  syncSchemeToMain(scheme.value)
+  void syncSchemeToMain(scheme.value)
   mediaQuery.addEventListener('change', (event) => {
     systemDark.value = event.matches
     if (scheme.value === 'system') {
@@ -61,11 +76,17 @@ export function useColorScheme() {
 
   const isDark = computed(() => resolveDark(scheme.value))
 
-  function setScheme(value: ColorScheme) {
+  async function setScheme(value: ColorScheme) {
     scheme.value = value
     localStorage.setItem(STORAGE_KEY, value)
+    if (value !== 'system') {
+      applyScheme()
+    }
+    const result = await syncSchemeToMain(value)
+    if (value === 'system' && result && typeof result.isDark === 'boolean') {
+      systemDark.value = result.isDark
+    }
     applyScheme()
-    syncSchemeToMain(value)
   }
 
   return { scheme, isDark, setScheme }

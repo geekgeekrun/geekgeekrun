@@ -177,7 +177,7 @@ describe('useColorScheme', () => {
     expect(isDark.value).toBe(false)
     expect(rootIsDark()).toBe(false)
 
-    setScheme('system')
+    await setScheme('system')
     expect(isDark.value).toBe(true)
     expect(rootIsDark()).toBe(true)
   })
@@ -223,14 +223,30 @@ describe('useColorScheme', () => {
     expect(storageListeners).toHaveLength(1)
   })
 
-  it('初始化与切换主题时把当前模式同步给主进程（用于窗口背景色）', async () => {
-    const send = vi.fn()
-    vi.stubGlobal('electron', { ipcRenderer: { send } })
+  it('初始化与切换主题时把当前模式同步给主进程（用于窗口背景色与 nativeTheme）', async () => {
+    const invoke = vi.fn(async (_channel: string, scheme: string) => ({
+      scheme,
+      isDark: scheme === 'dark'
+    }))
+    vi.stubGlobal('electron', { ipcRenderer: { invoke } })
     const { mod } = await loadModule({ stored: 'light', systemDark: false })
     const { setScheme } = mod.useColorScheme()
-    expect(send).toHaveBeenCalledWith('appearance-theme:set', 'light')
+    await Promise.resolve()
+    expect(invoke).toHaveBeenCalledWith('appearance-theme:set', 'light')
 
-    setScheme('dark')
-    expect(send).toHaveBeenLastCalledWith('appearance-theme:set', 'dark')
+    await setScheme('dark')
+    expect(invoke).toHaveBeenLastCalledWith('appearance-theme:set', 'dark')
+  })
+
+  it('切回跟随系统时采用主进程返回的真实系统主题', async () => {
+    const invoke = vi.fn(async () => ({ scheme: 'system', isDark: false }))
+    vi.stubGlobal('electron', { ipcRenderer: { invoke } })
+    const { mod } = await loadModule({ stored: 'dark', systemDark: true })
+    const { setScheme, isDark } = mod.useColorScheme()
+
+    await setScheme('system')
+    expect(isDark.value).toBe(false)
+    expect(rootIsDark()).toBe(false)
+    expect(document.documentElement.style.colorScheme).toBe('light')
   })
 })

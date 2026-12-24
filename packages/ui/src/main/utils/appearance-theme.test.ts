@@ -5,7 +5,8 @@ import path from 'node:path'
 
 const electronMock = vi.hoisted(() => ({
   userDataPath: '',
-  systemDark: false
+  systemDark: false,
+  themeSource: 'system' as 'system' | 'light' | 'dark'
 }))
 
 vi.mock('electron', () => ({
@@ -13,13 +14,24 @@ vi.mock('electron', () => ({
     getPath: vi.fn(() => electronMock.userDataPath)
   },
   nativeTheme: {
+    get themeSource() {
+      return electronMock.themeSource
+    },
+    set themeSource(value: 'system' | 'light' | 'dark') {
+      electronMock.themeSource = value
+    },
     get shouldUseDarkColors() {
-      return electronMock.systemDark
+      return (
+        electronMock.themeSource === 'dark' ||
+        (electronMock.themeSource === 'system' && electronMock.systemDark)
+      )
     }
   }
 }))
 
 import {
+  applyNativeThemeFromAppearance,
+  applyNativeThemeScheme,
   getWindowBackgroundColor,
   normalizeAppearanceScheme,
   readAppearanceScheme,
@@ -29,6 +41,7 @@ import {
 beforeEach(() => {
   electronMock.userDataPath = fs.mkdtempSync(path.join(os.tmpdir(), 'ggr-appearance-theme-'))
   electronMock.systemDark = false
+  electronMock.themeSource = 'system'
 })
 
 afterEach(() => {
@@ -68,5 +81,30 @@ describe('appearance-theme', () => {
     electronMock.systemDark = true
     writeAppearanceScheme('light')
     expect(getWindowBackgroundColor()).toBe('#ffffff')
+  })
+
+  it('applyNativeThemeScheme 同步 nativeTheme.themeSource 并返回解析后的深浅色', () => {
+    electronMock.systemDark = false
+    expect(applyNativeThemeScheme('dark')).toEqual({ scheme: 'dark', isDark: true })
+    expect(electronMock.themeSource).toBe('dark')
+
+    expect(applyNativeThemeScheme('light')).toEqual({ scheme: 'light', isDark: false })
+    expect(electronMock.themeSource).toBe('light')
+
+    // 跟随系统：themeSource 切回 system，返回真实系统主题
+    electronMock.systemDark = true
+    expect(applyNativeThemeScheme('system')).toEqual({ scheme: 'system', isDark: true })
+    expect(electronMock.themeSource).toBe('system')
+  })
+
+  it('applyNativeThemeFromAppearance 启动时按镜像恢复 nativeTheme', () => {
+    writeAppearanceScheme('dark')
+    expect(applyNativeThemeFromAppearance()).toBe('dark')
+    expect(electronMock.themeSource).toBe('dark')
+
+    writeAppearanceScheme('system')
+    electronMock.systemDark = true
+    expect(applyNativeThemeFromAppearance()).toBe('system')
+    expect(electronMock.themeSource).toBe('system')
   })
 })
