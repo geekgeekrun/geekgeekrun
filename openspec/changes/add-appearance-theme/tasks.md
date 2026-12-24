@@ -24,17 +24,21 @@
 ## 4. 自动化测试与验收
 
 - [x] 4.1 为 `hooks/useColorScheme.ts` 补单元测试：无存储默认 `system`、手动选择持久化、非法值回退、`matchMedia` 变化仅影响 `system`、`storage` 事件跨窗口同步。
-      —— `hooks/useColorScheme.test.ts` 10 例通过（含 `initColorScheme` 幂等）；验证：`pnpm exec vitest run --project web packages/ui/src/renderer/src/hooks/useColorScheme.test.ts`。
-- [ ] 4.2 补 E2E：从左侧导航进入「其他设置」并渲染、三选一切换后 `html.dark` 与 Element Plus 外观变化、重载后保持选择、多窗口同步。
-      —— 验证：`pnpm --filter geekgeekrun-ui build:unpack` 后按 `-g` 精确运行新增用例通过。
-- [ ] 4.3 在相同窗口尺寸与滚动位置留存浅色/暗色改动前后截图并记录差异。
-      —— 验证：截图存于 `test-results/` 或临时目录，不提交进仓库。
-- [ ] 4.4 完成 `pnpm --filter geekgeekrun-ui build` 与相关验收命令，确认无新增构建/类型错误。
-      —— 验证：构建成功，`pnpm verify:typecheck-ratchet` 不超过基线。
+      —— `hooks/useColorScheme.test.ts` 11 例通过（含 `initColorScheme` 幂等与 `appearance-theme:set` IPC 同步）；验证：`pnpm exec vitest run --project web packages/ui/src/renderer/src/hooks/useColorScheme.test.ts`。
+- [x] 4.2 补 E2E：从左侧导航进入「其他设置」并渲染、三选一切换后 `html.dark` 与 Element Plus 外观变化、重载后保持选择、多窗口同步。
+      —— 新增 `e2e/appearance-theme.spec.ts`：从导航进入设置页、明亮/暗色/跟随系统切换、localStorage 与主进程镜像、窗口背景色、正常退出重启后恢复暗色；验证：devbox 定向运行 1 例通过（多窗口同步由 `useColorScheme.test.ts` 的 storage 事件用例覆盖）。
+- [x] 4.3 在相同窗口尺寸与滚动位置留存浅色/暗色改动前后截图并记录差异。
+      —— devbox 走查截图留档于本机 `test-results/theme-audit`（修复前）、`theme-audit-after` / `theme-audit-standalone-after` / `theme-resume-populated-after`（修复后），不提交进仓库。
+- [x] 4.4 完成 `pnpm --filter geekgeekrun-ui build` 与相关验收命令，确认无新增构建/类型错误。
+      —— devbox `pnpm --filter geekgeekrun-ui build:unpack` 成功；`pnpm run verify:modules` 通过；`pnpm run verify:typecheck-ratchet` 92（基线 93）。
 
 ## 5. 后续渐进适配
 
-- [ ] 5.1 为暗色功能基线之后新增的页面（如 Oobe、PromptWizardPanel、SkillInstaller 等）逐页完成暗色走查并补齐 token。
-      —— 验证：每个页面切到暗色无不可读文字/不可见控件，浅色模式不回归。
+- [x] 5.1 为暗色功能基线之后新增的页面与弹窗（Oobe、PromptWizard/PromptWizardPanel、MessageBox、SkillInstaller）完成暗色适配，消除暗色下大块白色/浅色区域。
+      —— 已加 Oobe 暗色变量与背景覆盖、PromptWizard 页面/面板 token、MessageBox 暗色局部变量、SkillInstaller 表头/文本 token；验证：devbox 复测 `theme-audit-after` 所有页面 suspicious=0，SkillInstaller 弹窗表头/对话框均为暗色。
 - [ ] 5.2 评估并另行提出 Electron 原生标题栏/菜单/窗口背景的 `nativeTheme.themeSource` 同步变更（含主进程可读的持久化与系统主题判定）。
       —— 验证：手动切换暗色时原生标题栏与内容配色一致。
+- [x] 5.3 修复暗色模式启动/开窗闪亮白屏（KI-51）：在 `index.html` 首帧前同步应用主题，并为所有 BrowserWindow 设置与当前主题一致的背景色（及主进程可读的主题镜像）。
+      —— 新增 `public/theme-init.js`（阻塞式脚本）、主进程 `appearance-theme.ts` 镜像与全部窗口 `backgroundColor`；验证：devbox `theme-verify` 通过（镜像写入 `{"scheme":"dark"}`、切换后当前窗口背景 `#141414`、重载后首屏 `html.dark=true` 且窗口背景 `#141414`）。
+- [x] 5.4 修复暗色走查发现的既有页面与隐藏区域大块白：ResumeEditor 侧栏、FirstRunReadme 协议 iframe（landing-page 主题协议）、FilterConditionViewer 原始内容区、RunningOverlay 进度条轨道。
+      —— ResumeEditor 使用 `--app-resume-*` token；landing-page 支持 `?theme=dark` 与 `MESSAGE_THEME` 消息，首启/Oobe 协议 iframe 跟随主题；FilterConditionViewer/RunningOverlay 改用 token；验证：devbox 复测截图中上述区域不再出现大块白/浅色底。

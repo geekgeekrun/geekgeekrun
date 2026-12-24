@@ -3,10 +3,23 @@ import { computed, ref } from 'vue'
 export type ColorScheme = 'light' | 'dark' | 'system'
 
 const STORAGE_KEY = 'geekgeekrun-color-scheme'
+const APPEARANCE_THEME_CHANNEL = 'appearance-theme:set'
 const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)')
 const scheme = ref<ColorScheme>('system')
 const systemDark = ref(mediaQuery.matches)
 let initialized = false
+
+/**
+ * 把主题镜像给主进程，供窗口创建时设置 backgroundColor。
+ * 单元测试/非 Electron 环境下 window.electron 不存在，跳过即可。
+ */
+function syncSchemeToMain(value: ColorScheme) {
+  try {
+    window.electron?.ipcRenderer?.send(APPEARANCE_THEME_CHANNEL, value)
+  } catch {
+    // 主进程不可用时不影响渲染层主题
+  }
+}
 
 function getStoredScheme(): ColorScheme | null {
   const stored = localStorage.getItem(STORAGE_KEY)
@@ -28,6 +41,7 @@ export function initColorScheme() {
   initialized = true
   scheme.value = getStoredScheme() ?? 'system'
   applyScheme()
+  syncSchemeToMain(scheme.value)
   mediaQuery.addEventListener('change', (event) => {
     systemDark.value = event.matches
     if (scheme.value === 'system') {
@@ -51,6 +65,7 @@ export function useColorScheme() {
     scheme.value = value
     localStorage.setItem(STORAGE_KEY, value)
     applyScheme()
+    syncSchemeToMain(value)
   }
 
   return { scheme, isDark, setScheme }

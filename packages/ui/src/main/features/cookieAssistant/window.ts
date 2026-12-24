@@ -1,4 +1,5 @@
 import { BrowserWindow } from 'electron'
+import { getWindowBackgroundColor } from '../../utils/appearance-theme'
 import { trackWindowLifecycle } from '../../utils/gtag/window-lifecycle'
 import path from 'path'
 import { registerCookieAssistantIpc, type CookieAssistantWindowOptions } from './ipc'
@@ -28,6 +29,7 @@ export function createCookieAssistantWindow(opt?: CookieAssistantWindowOptions):
     height: 720,
     resizable: true,
     show: false,
+    backgroundColor: getWindowBackgroundColor(),
     autoHideMenuBar: true,
     frame: true,
     webPreferences: {

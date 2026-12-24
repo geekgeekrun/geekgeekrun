@@ -22,6 +22,12 @@
   --app-highlight-warning-bg: #fcd4b7;
   --app-highlight-row-bg: #fffeef;
   --app-skeleton-color: #666;
+  --app-resume-sidebar-bg: #fafafa;
+  --app-resume-sidebar-border: #e4e4e4;
+  --app-resume-item-hover-bg: #f0f4ff;
+  --app-resume-item-active-bg: #e6efff;
+  --app-resume-import-file-bg: #f7f7f7;
+  --app-progress-track-color: #d0d0d0;
 }
 html.dark {
   --app-aside-bg-from: #1d2927;
@@ -47,6 +53,12 @@ html.dark {
   --app-highlight-warning-bg: var(--el-color-warning-light-8);
   --app-highlight-row-bg: var(--el-color-warning-light-9);
   --app-skeleton-color: var(--el-fill-color-darker);
+  --app-resume-sidebar-bg: var(--el-bg-color-overlay);
+  --app-resume-sidebar-border: var(--el-border-color);
+  --app-resume-item-hover-bg: var(--el-fill-color-light);
+  --app-resume-item-active-bg: var(--el-color-primary-light-8);
+  --app-resume-import-file-bg: var(--el-fill-color-light);
+  --app-progress-track-color: var(--el-fill-color-darker);
 }
 html,
 body {

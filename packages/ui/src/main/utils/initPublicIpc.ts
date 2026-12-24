@@ -1,6 +1,7 @@
 import { BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import gtag from './gtag'
 import { getAutostart, setAutostart } from './autostart'
+import { writeAppearanceScheme, getWindowBackgroundColor } from './appearance-theme'
 import { registerFilterAuthoringIpc } from '../features/filter-authoring/ipc'
 import { registerSkillInstallerIpc } from '../features/skillInstaller/ipc'
 import { focusActiveModalChildWindow } from '../features/modal-child/block-parent'
@@ -50,6 +51,21 @@ export default function initPublicIpc() {
   // 开机自启：读写都返回**实际**状态，由渲染层据此显示可用性与原因
   ipcMain.handle('get-autostart', () => getAutostart())
   ipcMain.handle('set-autostart', (_ev, enabled: boolean) => setAutostart(Boolean(enabled)))
+
+  // 外观主题镜像：渲染层写入 localStorage 的同时通知主进程，供后续窗口创建时设置背景色
+  ipcMain.on('appearance-theme:set', (_ev, scheme: unknown) => {
+    writeAppearanceScheme(scheme)
+    const backgroundColor = getWindowBackgroundColor()
+    try {
+      if (typeof BrowserWindow.getAllWindows === 'function') {
+        for (const win of BrowserWindow.getAllWindows()) {
+          if (!win.isDestroyed()) win.setBackgroundColor(backgroundColor)
+        }
+      }
+    } catch {
+      // 测试替身或窗口销毁竞态下忽略
+    }
+  })
 
   ipcMain.on(
     'update-window-size',
@@ -173,8 +189,7 @@ export default function initPublicIpc() {
       const targetMigrationPending = needsTargetCompanyListMigration(bossConfig)
       const switches = bossConfig.fieldsForUseCommonConfig
       const commonMigrationPending =
-        getEnabledCommonConfigGroups(switches).length ||
-        isCommonConfigCompaniesEnabled(switches)
+        getEnabledCommonConfigGroups(switches).length || isCommonConfigCompaniesEnabled(switches)
       if (targetMigrationPending || commonMigrationPending) {
         const resolved = resolveBossConfigForDisplay(bossConfig, {
           legacyTargetCompanyList: targetMigrationPending

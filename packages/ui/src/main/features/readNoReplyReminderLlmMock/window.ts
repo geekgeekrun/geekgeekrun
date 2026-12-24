@@ -1,4 +1,5 @@
 import { app, BrowserWindow } from 'electron'
+import { getWindowBackgroundColor } from '../../utils/appearance-theme'
 import { trackWindowLifecycle } from '../../utils/gtag/window-lifecycle'
 import path from 'path'
 import { URL } from 'node:url'
@@ -41,6 +42,7 @@ export function createReadNoReplyReminderLlmMockWindow(
     height: 800,
     resizable: false,
     show: false,
+    backgroundColor: getWindowBackgroundColor(),
     autoHideMenuBar: true,
     frame: true,
     webPreferences: {

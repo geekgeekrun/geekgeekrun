@@ -104,7 +104,7 @@ onBeforeUnmount(() => {
   padding: 16px 24px 20px;
   display: flex;
   flex-direction: column;
-  background: #fff;
+  background: var(--el-bg-color);
 }
 .prompt-wizard-page__loading {
   margin: auto;

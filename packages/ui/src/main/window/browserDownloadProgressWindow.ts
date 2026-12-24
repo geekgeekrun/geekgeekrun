@@ -1,6 +1,7 @@
 import { ChildProcess } from 'child_process'
 import { trackWindowLifecycle } from '../utils/gtag/window-lifecycle'
 import { BrowserWindow, ipcMain } from 'electron'
+import { getWindowBackgroundColor } from '../utils/appearance-theme'
 import { getReLaunchEntryArgs } from '../utils/relaunch-args'
 import path from 'path'
 import * as childProcess from 'node:child_process'
@@ -37,6 +38,7 @@ export function createBrowserDownloadProgressWindow(
     height: 200,
     resizable: false,
     show: false,
+    backgroundColor: getWindowBackgroundColor(),
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),

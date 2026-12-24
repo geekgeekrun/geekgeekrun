@@ -1,4 +1,5 @@
 import { app, BrowserWindow } from 'electron'
+import { getWindowBackgroundColor } from '../../utils/appearance-theme'
 import { trackWindowLifecycle } from '../../utils/gtag/window-lifecycle'
 import path from 'path'
 import { registerMessageBoxIpc } from './ipc'
@@ -43,6 +44,7 @@ export function createMessageBoxWindow(params: MessageBoxParams): BrowserWindow 
     height: params.detail ? 300 : 220,
     resizable: false,
     show: false,
+    backgroundColor: getWindowBackgroundColor(),
     autoHideMenuBar: true,
     frame: true,
     alwaysOnTop: true,

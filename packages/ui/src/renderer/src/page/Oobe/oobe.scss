@@ -2092,3 +2092,177 @@
     color: #c98321;
   }
 }
+
+/* ---- dark mode overrides ---- */
+html.dark .oobe {
+  --oobe-primary: #2bbfa9;
+  --oobe-primary-strong: #7be3d3;
+  --oobe-primary-soft: #173733;
+  --oobe-ink: #e6f4f2;
+  --oobe-muted: #9cb4b0;
+  --oobe-line: #2a423e;
+  --oobe-line-strong: #3a5a54;
+  --oobe-danger: #f08b84;
+  --oobe-warning: #e5b25c;
+  --el-color-primary: var(--oobe-primary);
+  --el-color-primary-light-3: #2b8f85;
+  --el-color-primary-light-5: #236f68;
+  --el-color-primary-light-7: #1d514c;
+  --el-color-primary-light-8: #1a403c;
+  --el-color-primary-light-9: #162f2d;
+  --el-color-primary-dark-2: var(--oobe-primary-strong);
+  --el-card-border-color: var(--oobe-line);
+  color-scheme: dark;
+  color: var(--oobe-ink);
+  background: radial-gradient(1100px 640px at 6% -4%, #123833 0%, rgba(18, 56, 51, 0) 62%),
+    radial-gradient(900px 680px at 102% 104%, #112f2c 0%, rgba(17, 47, 44, 0) 58%),
+    linear-gradient(135deg, #0e1918 0%, #112523 48%, #0d1f1e 100%);
+}
+
+html.dark .oobe .oobe__boot-card,
+html.dark .oobe .oobe-shell,
+html.dark .oobe .oobe-panel,
+html.dark .oobe .oobe-card,
+html.dark .oobe .oobe-agreement__frame-wrap,
+html.dark .oobe .oobe-agreement__frame,
+html.dark .oobe .oobe-choice,
+html.dark .oobe .oobe-salary__row,
+html.dark .oobe .oobe-not-suit__form .not-suit-strategy-section,
+html.dark .oobe .oobe-not-suit__form .not-suit-strategy-item,
+html.dark .oobe .oobe-search__choice-button,
+html.dark .oobe .oobe-choice__check,
+html.dark .oobe .el-input__wrapper,
+html.dark .oobe .el-textarea__inner,
+html.dark .oobe .el-select__wrapper {
+  background: #172120;
+}
+
+html.dark .oobe .oobe-panel__progress {
+  background: #24302e;
+}
+
+html.dark .oobe .oobe-body {
+  scrollbar-color: #334a46 transparent;
+}
+html.dark .oobe .oobe-body::-webkit-scrollbar-thumb {
+  background: #334a46;
+}
+
+html.dark .oobe .oobe-footer {
+  background: linear-gradient(#172120, #182321);
+  border-top-color: var(--oobe-line);
+}
+
+html.dark .oobe .oobe-btn--soft.el-button {
+  color: var(--oobe-primary-strong);
+  background: #1b2f2c;
+  border-color: #2f5751;
+}
+html.dark .oobe .oobe-btn--soft.el-button:hover:not(.is-disabled) {
+  background: #203a36;
+  border-color: #3c6a62;
+}
+
+html.dark .oobe .oobe-field__hint code {
+  background: #1f2d2a;
+  color: #cfe5e1;
+}
+html.dark .oobe .el-input-number__decrease,
+html.dark .oobe .el-input-number__increase {
+  background: #1b2725;
+  border-color: var(--oobe-line);
+  color: var(--el-text-color-regular);
+}
+
+html.dark .oobe .oobe-inline-error {
+  background: #32201f;
+  color: var(--oobe-danger);
+}
+html.dark .oobe .oobe-inline-warning,
+html.dark .oobe .oobe-job-type__warning {
+  background: #33291a;
+  color: var(--oobe-warning);
+}
+
+html.dark .oobe .oobe-empty {
+  background: linear-gradient(180deg, #1a2423, #172120);
+  border-color: var(--oobe-line-strong);
+}
+html.dark .oobe .oobe-empty__icon {
+  background: #173733;
+}
+
+html.dark .oobe .oobe-welcome__feature {
+  background: #172120;
+}
+
+html.dark .oobe .oobe-agreement__accepted {
+  background: #16312d;
+  color: #8fd8cc;
+}
+html.dark .oobe .oobe-agreement__accepted .el-icon {
+  color: var(--oobe-primary);
+}
+
+html.dark .oobe .oobe-browser__loading,
+html.dark .oobe .oobe-browser__card {
+  background: #1a2423;
+}
+html.dark .oobe .oobe-login__success {
+  background: #16312d;
+  border-color: #2d524c;
+}
+
+html.dark .oobe .oobe-choice:hover:not(.is-disabled) {
+  border-color: #3b6a63;
+}
+html.dark .oobe .oobe-choice.is-selected {
+  border-color: var(--oobe-primary);
+  background: linear-gradient(135deg, #173f3a, #142f2c);
+}
+html.dark .oobe .oobe-choice__badge {
+  background: #173733;
+  color: var(--oobe-primary-strong);
+}
+
+html.dark .oobe .oobe-exp-item.el-checkbox {
+  background: #1a2423;
+}
+html.dark .oobe .oobe-exp-item.el-checkbox:hover {
+  border-color: #3a635c;
+}
+html.dark .oobe .oobe-exp-item.el-checkbox.is-checked {
+  border-color: var(--oobe-primary);
+  background: #163a35;
+}
+
+html.dark .oobe .oobe-salary__row.is-selected {
+  border-color: #3f8f84;
+  background: #163a35;
+}
+html.dark .oobe .oobe-job-type__regex {
+  background: #1a2927;
+  color: #cfe5e1;
+}
+html.dark .oobe .oobe-search__choice-button:hover:not(:disabled) {
+  border-color: #3f8f84;
+  background: #1b3532;
+}
+
+html.dark .oobe .oobe-review__table-head {
+  background: #1c2b29;
+}
+html.dark .oobe .oobe-review__ai {
+  background: #173330;
+  border-color: #2b4b46;
+}
+
+html.dark .oobe .oobe-llm-intent__benefit b,
+html.dark .oobe .oobe-exp-item__label,
+html.dark .oobe .oobe-salary__label,
+html.dark .oobe .oobe-not-suit__legend-grid b,
+html.dark .oobe .oobe-review__table-value,
+html.dark .oobe .oobe-review__table-strategy,
+html.dark .oobe .oobe-login__step {
+  color: #d3e6e2;
+}

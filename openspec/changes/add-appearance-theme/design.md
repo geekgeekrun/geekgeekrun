@@ -20,9 +20,9 @@ PR #129 将 Element Plus 暗色模式引入渲染层，当前 `feature/dark-mode
 **Non-Goals:**
 
 - 不把主题写入 daemon 配置、数据库或 `/api/config` 白名单。
-- 不在本变更内补齐 PR 合入之后新增页面（如 Oobe、PromptWizardPanel、SkillInstaller 等）的完整暗色走查，只要求其使用 token 并逐步补齐。
+- 不在本变更内处理暗色走查中发现的文字对比度问题（如 `color-orange`、滑块刻度 `#1989FA`），另批处理。
 - 不改变业务数据、筛选逻辑或自动化流程。
-- Electron 原生标题栏/菜单/窗口背景的 `nativeTheme` 同步需要主进程可读的持久化与 IPC，列为后续独立变更。
+- Electron 原生标题栏/菜单的 `nativeTheme.themeSource` 同步列为后续独立变更；窗口创建前的背景色已通过主进程主题镜像解决。
 
 ## Decisions
 
@@ -32,7 +32,8 @@ PR #129 将 Element Plus 暗色模式引入渲染层，当前 `feature/dark-mode
 
 - 理由：主题纯粹是界面偏好，读取发生在 Vue 挂载之前；`localStorage` 在同 session、同 origin 的多窗口间天然共享，并能用 `storage` 事件无 IPC 完成同步。
 - 备选：写入 `~/.geekgeekrun/config/*.json` 或 daemon 配置端点——需要异步读取，无法在首次挂载前同步应用，并会让纯 UI 偏好耦合到配置广播链路。
-- 代价：主进程读不到该值，原生标题栏无法在窗口创建前同步；且开发环境 URL 与打包后的 `file://` origin 偏好互不共享。后续做原生同步时再决定是否迁移/镜像到主进程可读存储。
+- 代价：原生标题栏无法跟随；且开发环境 URL 与打包后的 `file://` origin 偏好互不共享。
+- 主进程镜像：渲染层在初始化/切换时经 `appearance-theme:set` IPC 把模式写入 `userData/appearance-theme.json`，仅用于创建窗口时选择 `backgroundColor`；`localStorage` 仍是渲染层的事实来源。镜像文件缺失/损坏时回退 `system`。
 
 ### D2：主题状态用模块级单例 + `ref` 管理
 
@@ -68,19 +69,27 @@ PR #129 将 Element Plus 暗色模式引入渲染层，当前 `feature/dark-mode
 
 ### D6：旧页面优先，新页面渐进补齐
 
-PR 以 `ui-v0.17.4` 为基线适配了当时存在的页面；合入 `dev` 时冲突按「保留当前页面实现，只重新套用仍适用的颜色替换」处理，已删除/已重写的页面不强搬旧样式。此后新增页面按 token 规范逐步补暗色走查，不阻塞本次能力落地。
+PR 以 `ui-v0.17.4` 为基线适配了当时存在的页面；合入 `dev` 时冲突按「保留当前页面实现，只重新套用仍适用的颜色替换」处理，已删除/已重写的页面不强搬旧样式。暗色走查发现的新页面/弹窗（Oobe、PromptWizard、MessageBox、SkillInstaller）与既有页面残留（ResumeEditor、协议 iframe 等）在 2026-12-25 同一轮修复。
+
+### D7：首帧前主题初始化与主进程窗口背景
+
+- `packages/ui/src/renderer/public/theme-init.js` 作为 `<head>` 中的阻塞式经典脚本（满足 CSP `script-src 'self'`），在模块脚本/CSS 应用前同步读取 `localStorage` 与 `matchMedia` 并设置 `html.dark` / `color-scheme`，消除暗色启动白闪。
+- 主进程通过 `utils/appearance-theme.ts` 读取 `userData/appearance-theme.json` 镜像；所有 `BrowserWindow` 工厂传入 `backgroundColor: getWindowBackgroundColor()`，IPC 收到切换后同步更新现存窗口背景色。
+- 协议页 iframe 通过 `?theme=dark` 传初始主题并监听 `geekgeekrun:theme` postMessage；landing-page 只用 class 选择器做暗色覆盖（不破坏 IE11 安装器兼容）。
 
 ## Risks / Trade-offs
 
 - **[浅色配色再次回归]** → 所有浅色特定值集中在 `--app-*` 的 `:root`，暗色只改 `html.dark`；新增样式禁止直接写死单模式色值；通过截图留档与测试校验。
 - **[多窗口不同步]** → 依赖同 session 同 origin；如果未来某窗口改用独立 partition 或不同 origin，`storage` 事件不会跨窗口触发，届时需要改走主进程广播；目前所有窗口加载同一渲染入口，风险可控。
-- **[原生标题栏与内容割裂]** → 手动暗色时 Electron 原生标题栏仍为亮色；本变更不解决，记录为后续独立变更（主进程 `nativeTheme.themeSource` + 可读持久化），避免以后误以为已覆盖。
+- **[原生标题栏与内容割裂]** → 手动暗色时 Electron 原生标题栏仍为亮色；本变更只同步窗口背景色，原生标题栏/菜单留给任务 5.2（`nativeTheme.themeSource`）。
 - **[跟随系统与未来 nativeTheme 冲突]** → 若主进程设置 `nativeTheme.themeSource = 'dark'`，渲染层 `prefers-color-scheme` 会跟随应用选择而非真实系统；后续实现原生同步时需由主进程区分系统值与手动值，或调整 `systemDark` 判定来源。
-- **[缺少自动化验证]** → 当前仅靠定向单测与人工走查；任务中保留 hook 单测、设置页 E2E 与视觉截图待补项。
+- **[镜像与 localStorage 双写漂移]** → 渲染层以 localStorage 为准，镜像只用于窗口背景；每次初始化/切换都覆盖写入镜像，镜像读取失败退回 `system`，不会影响渲染层主题。
+- **[IE11 安装器兼容]** → landing-page 暗色样式只用 `html.dark` class 选择器，不使用 CSS 自定义属性/Grid/gap；安装器不传 `?theme=dark`，保持原有浅色外观。
 
 ## Migration Plan
 
 - 无数据迁移：未保存过主题的用户自动落到 `system`；非法存储值回退 `system`。
+- 旧版本升级后首次启动若只有 `localStorage` 没有 `appearance-theme.json`，主进程按 `system` 设窗口背景，渲染层初始化后会立即补写镜像，后续窗口/下次启动即生效。
 - 回滚：移除 `useColorScheme` 初始化与 dark CSS 引入、删除 `OtherSettings` 路由/入口与 `--app-*` token 即可恢复到纯浅色界面；不涉及持久化 schema 或 daemon。
 - 本变更的代码主体已在当前分支合入；任务清单用勾选项记录已完成项与待补验证/后续适配项。
 

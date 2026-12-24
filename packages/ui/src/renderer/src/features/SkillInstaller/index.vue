@@ -520,7 +520,7 @@ watch(
 .skill-installer-dialog {
   .scanning {
     font-size: 13px;
-    color: #909399;
+    color: var(--el-text-color-secondary);
     padding: 16px 0;
   }
   .skill-table-wrap {
@@ -537,16 +537,16 @@ watch(
     td {
       padding: 8px 10px;
       text-align: left;
-      border-bottom: 1px solid #ebeef5;
+      border-bottom: 1px solid var(--el-border-color-lighter);
     }
     th {
-      color: #909399;
+      color: var(--el-text-color-secondary);
       font-weight: 500;
       font-size: 12px;
       position: sticky;
       top: 0;
       z-index: 2;
-      background: #fff;
+      background: var(--el-bg-color);
     }
     .col-check {
       width: 40px;
@@ -563,7 +563,7 @@ watch(
     }
   }
   .is-error {
-    color: #e6a23c;
+    color: var(--el-color-warning);
   }
   .footer-actions {
     display: flex;

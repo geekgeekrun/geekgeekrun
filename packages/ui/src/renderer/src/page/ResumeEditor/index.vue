@@ -1414,8 +1414,8 @@ onUnmounted(() => {
     flex-direction: column;
     width: 300px;
     flex-shrink: 0;
-    border-right: 1px solid #e4e4e4;
-    background-color: #fafafa;
+    border-right: 1px solid var(--app-resume-sidebar-border);
+    background-color: var(--app-resume-sidebar-bg);
     padding: 12px 8px;
     gap: 8px;
   }
@@ -1471,11 +1471,11 @@ onUnmounted(() => {
     }
 
     &:hover {
-      background-color: #f0f4ff;
+      background-color: var(--app-resume-item-hover-bg);
     }
 
     &.is-active {
-      background-color: #e6efff;
+      background-color: var(--app-resume-item-active-bg);
     }
   }
 
@@ -1486,12 +1486,12 @@ onUnmounted(() => {
     justify-content: center;
     gap: 8px;
     min-height: 320px;
-    color: #909399;
+    color: var(--el-text-color-secondary);
   }
 
   .resume-empty__title {
     font-size: 16px;
-    color: #606266;
+    color: var(--el-text-color-regular);
   }
 
   .resume-empty__hint {
@@ -1514,7 +1514,7 @@ onUnmounted(() => {
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background-color: #409eff;
+    background-color: var(--el-color-primary);
     flex-shrink: 0;
   }
 
@@ -1626,7 +1626,7 @@ onUnmounted(() => {
     margin-bottom: 8px;
     font-size: 14px;
     line-height: 22px;
-    color: #606266;
+    color: var(--el-text-color-regular);
 
     /* 没有条目时，新增按钮放到标签下方 */
     &.is-empty {
@@ -1688,10 +1688,10 @@ onUnmounted(() => {
     padding: 24px;
     text-align: center;
     cursor: pointer;
-    color: #606266;
+    color: var(--el-text-color-regular);
 
     &:hover {
-      border-color: #409eff;
+      border-color: var(--el-color-primary);
     }
 
     &.is-disabled {
@@ -1703,7 +1703,7 @@ onUnmounted(() => {
   .import-dropzone__hint {
     margin-top: 8px;
     font-size: 12px;
-    color: #909399;
+    color: var(--el-text-color-secondary);
     line-height: 1.5;
   }
 
@@ -1723,7 +1723,7 @@ onUnmounted(() => {
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    background-color: #f7f7f7;
+    background-color: var(--app-resume-import-file-bg);
     border-radius: 4px;
     padding: 4px 8px;
   }
@@ -1737,7 +1737,7 @@ onUnmounted(() => {
   .import-progress {
     margin-top: 12px;
     text-align: center;
-    color: #409eff;
+    color: var(--el-color-primary);
   }
 }
 

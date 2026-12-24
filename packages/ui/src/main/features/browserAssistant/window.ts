@@ -1,4 +1,5 @@
 import { BrowserWindow } from 'electron'
+import { getWindowBackgroundColor } from '../../utils/appearance-theme'
 import { trackWindowLifecycle } from '../../utils/gtag/window-lifecycle'
 import path from 'path'
 import { registerBrowserAssistantIpc } from './ipc'
@@ -36,6 +37,7 @@ export function createBrowserAssistantWindow(
     resizable: true,
     frame: true,
     show: false,
+    backgroundColor: getWindowBackgroundColor(),
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),

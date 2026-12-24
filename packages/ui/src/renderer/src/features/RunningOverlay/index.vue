@@ -491,7 +491,7 @@ ipcRenderer.on('worker-exited', (ev, payload) => {
 
 /* el-progress 默认的轨道偏浅，按设计稿用中性灰 */
 .sage-time-progress .el-progress-bar__outer {
-  background-color: #d0d0d0;
+  background-color: var(--app-progress-track-color);
 }
 
 .el-overlay.running-overlay__modal {

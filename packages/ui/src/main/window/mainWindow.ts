@@ -1,4 +1,5 @@
 import { BrowserWindow, shell } from 'electron'
+import { getWindowBackgroundColor } from '../utils/appearance-theme'
 import { trackWindowLifecycle } from '../utils/gtag/window-lifecycle'
 import path from 'path'
 import { openDevTools } from '../commands'
@@ -16,6 +17,7 @@ export function createMainWindow(): BrowserWindow {
     height: 720,
     minWidth: 1280,
     show: false,
+    backgroundColor: getWindowBackgroundColor(),
     autoHideMenuBar: true,
     frame: true,
     ...(process.platform === 'linux'

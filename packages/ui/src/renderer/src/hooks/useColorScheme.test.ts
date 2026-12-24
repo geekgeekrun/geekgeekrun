@@ -89,6 +89,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
   vi.resetModules()
   localStorage.clear()
   document.documentElement.removeAttribute('class')
@@ -220,5 +221,16 @@ describe('useColorScheme', () => {
 
     expect(media.addEventListener).toHaveBeenCalledTimes(1)
     expect(storageListeners).toHaveLength(1)
+  })
+
+  it('初始化与切换主题时把当前模式同步给主进程（用于窗口背景色）', async () => {
+    const send = vi.fn()
+    vi.stubGlobal('electron', { ipcRenderer: { send } })
+    const { mod } = await loadModule({ stored: 'light', systemDark: false })
+    const { setScheme } = mod.useColorScheme()
+    expect(send).toHaveBeenCalledWith('appearance-theme:set', 'light')
+
+    setScheme('dark')
+    expect(send).toHaveBeenLastCalledWith('appearance-theme:set', 'dark')
   })
 })

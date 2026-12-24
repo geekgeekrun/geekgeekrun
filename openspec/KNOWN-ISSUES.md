@@ -67,6 +67,7 @@
 | KI-48 | 🟡 低 | MCP 读不到任务结束后的退出原因：`worker-exited` 只经 WS 广播且随即从 daemon 内存删除，`get_task_status` 在任务退出后返回 404 | FIXED（2026-11-22） | `harden-mcp-boundary-and-exit-visibility` |
 | KI-49 | 🟠 中高 | BOSS 线上「已向BOSS发送消息」弹窗类名与 mock 不同，开聊后弹窗不关闭，下一轮点击被遮罩拦住 | FIXED（2026-12-13） | 见正文 |
 | KI-50 | 🟠 中高 | 运行浮层可无限停在「启动子进程」：worker 与守护进程握手单次失败不重试，启动链路的 HTTP 请求也无超时 | FIXED（2026-12-13） | 见正文 |
+| KI-51 | 🟠 中高 | 暗色模式启动/开窗时先闪过几帧亮白屏幕：首帧渲染早于 `useColorScheme` 应用且 BrowserWindow 默认白色背景 | FIXED（2026-12-25） | `add-appearance-theme`（任务 5.3） |
 
 > KI-6 ~ KI-8 由 `add-testing-infrastructure` 变更编写单测时发现，当时**用测试锁定现状**（断言当前行为，未改产品源码）。KI-5 亦在该变更中被单测复现确认。
 > 2026-09-27 修复这几条时，那些「锁定现状」的断言已一并改为断言修复后的行为——否则它们会把缺陷永久钉住。
@@ -1036,3 +1037,37 @@
 - **验证**：`daemon-handshake.test.ts` 覆盖一次成功、重试成功、超时三种路径；
   `run-common.test.ts` 覆盖创建运行记录超时；协议退出原因单测更新；
   mock 开聊 E2E 通过。
+
+### KI-51 · 暗色模式启动/开窗闪亮白屏 🟠 · ✅ FIXED（2026-12-25）
+
+- **位置**：`packages/ui/src/renderer/index.html`、`packages/ui/src/renderer/src/main.ts`、
+  `packages/ui/src/renderer/src/hooks/useColorScheme.ts`、`packages/ui/src/main/window/mainWindow.ts`
+  以及 `packages/ui/src/main/features/*/window.ts` 等所有 `BrowserWindow` 工厂。
+- **现象**：用户已选择暗色模式（手动 `dark`，或 `system` 且系统为暗色）时，Electron
+  渲染进程启动/首次展示窗口（含主窗口及各独立助手窗口）会先露出几帧亮白色画面，随后
+  才切换为暗色界面。
+- **根因**：
+  1. 所有 `BrowserWindow` 均未传 `backgroundColor`，Electron 默认使用 `#FFFFFF`。
+  2. 主题只在渲染层 `main.ts` 的 `initColorScheme()` 执行后才给 `<html>` 加 `dark`
+     并设置 `color-scheme`；首帧绘制可能早于这段模块脚本执行。此时打包后的 CSS 已加载，
+     `html, body` 的 `background-color: var(--el-bg-color)` 取的是 Element Plus 默认浅色
+     `#ffffff`，`ready-to-show` 等到的正是这一帧白底画面，显示后才切暗，形成白闪。
+  3. 主题偏好仅存在渲染层 `localStorage`，主进程创建窗口前读不到，无法提前设置窗口
+     背景色或 `nativeTheme.themeSource`。
+  4. 主窗口与各独立窗口（`llmConfig`、`resumeEditor`、`browserAssistant`、
+     `cookieAssistant`、`readNoReplyReminderLlmMock`、`oobe`、`messageBox`、
+     `browserDownloadProgress`、`promptWizard` 等）各自创建 `BrowserWindow`，没有统一的
+     主题初始化入口，修复时必须覆盖全部窗口而非只改主窗口。
+- **修复（2026-12-25）**：
+  1. 新增 `packages/ui/src/renderer/public/theme-init.js` 并在 `index.html` `<head>` 中作为
+     阻塞式经典脚本引入（满足 CSP `script-src 'self'`）；在首帧前同步读取 `localStorage`
+     与 `matchMedia` 给 `html` 加 `dark` 类并设置 `color-scheme`。
+  2. 新增 `main/utils/appearance-theme.ts` 读写 `userData/appearance-theme.json` 主题镜像；
+     `useColorScheme` 在初始化与切换时通过 `appearance-theme:set` IPC 同步主进程；
+     `initPublicIpc` 注册该通道并同步更新所有现存窗口背景。
+  3. 全部 `BrowserWindow` 工厂统一传入 `backgroundColor: getWindowBackgroundColor()`。
+- **验证**：devbox 打包产物 `theme-verify` 通过——设置页切暗后镜像写入 `{"scheme":"dark"}`、
+  当前窗口背景变为 `#141414`；正常退出重启后首屏 `html.dark === true`、窗口背景 `#141414`；
+  `theme-audit-after` 主窗口/独立窗口暗色截图无白屏，浅色模式不回归。原生标题栏同步
+  （`nativeTheme.themeSource`）仍留给任务 5.2。
+- **关联**：`openspec/changes/add-appearance-theme`（`tasks.md` 5.3）。
