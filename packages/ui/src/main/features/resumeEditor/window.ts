@@ -1,4 +1,5 @@
 import { app, BrowserWindow } from 'electron'
+import { getWindowBackgroundColor } from '../../utils/appearance-theme'
 import { trackWindowLifecycle } from '../../utils/gtag/window-lifecycle'
 import path from 'path'
 import { registerResumeEditorIpc } from './ipc'
@@ -49,6 +50,7 @@ export function createResumeEditorWindow(opt?: ResumeEditorWindowOptions): Brows
     title: '简历维护',
     resizable: true,
     show: false,
+    backgroundColor: getWindowBackgroundColor(),
     autoHideMenuBar: true,
     frame: true,
     webPreferences: {

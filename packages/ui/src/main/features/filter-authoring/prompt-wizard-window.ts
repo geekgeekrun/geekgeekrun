@@ -1,4 +1,5 @@
 import { BrowserWindow, ipcMain } from 'electron'
+import { getWindowBackgroundColor } from '../../utils/appearance-theme'
 import { trackWindowLifecycle } from '../../utils/gtag/window-lifecycle'
 import path from 'node:path'
 
@@ -62,6 +63,7 @@ export function openPromptWizardWindow(
     parent: parent ?? undefined,
     modal: Boolean(parent),
     show: false,
+    backgroundColor: getWindowBackgroundColor(),
     autoHideMenuBar: true,
     title: 'Prompt 生成向导',
     webPreferences: {

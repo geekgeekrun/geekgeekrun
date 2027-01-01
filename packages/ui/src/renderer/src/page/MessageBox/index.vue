@@ -115,13 +115,30 @@ function buttonLabel(label: string, index: number): string {
 
 <style scoped>
 .messagebox {
+  --messagebox-bg: #fff;
+  --messagebox-text: #333;
+  --messagebox-detail: #888;
+  --messagebox-divider: #eee;
+  --messagebox-btn-bg: #e0e0e0;
+  --messagebox-btn-hover-bg: #d0d0d0;
+  --messagebox-btn-text: #333;
+  --messagebox-error-bg: #fee;
+  --messagebox-error-color: #c33;
+  --messagebox-warning-bg: #fff8e1;
+  --messagebox-warning-color: #f57c00;
+  --messagebox-info-bg: #e3f2fd;
+  --messagebox-info-color: #1976d2;
+  --messagebox-question-bg: #ede7f6;
+  --messagebox-question-color: #7b1fa2;
+  --messagebox-none-bg: #eee;
+  --messagebox-none-color: #666;
   width: 100%;
   height: 100%;
   display: block;
   overflow: auto;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB',
     'Microsoft YaHei', sans-serif;
-  background: #fff;
+  background: var(--messagebox-bg);
 }
 
 /*
@@ -136,7 +153,7 @@ function buttonLabel(label: string, index: number): string {
   min-height: 100%;
   box-sizing: border-box;
   padding: 24px 20px 16px;
-  background: #fff;
+  background: var(--messagebox-bg);
   display: flex;
   flex-direction: column;
 }
@@ -162,28 +179,28 @@ function buttonLabel(label: string, index: number): string {
 }
 
 .messagebox__icon--error {
-  background: #fee;
-  color: #c33;
+  background: var(--messagebox-error-bg);
+  color: var(--messagebox-error-color);
 }
 
 .messagebox__icon--warning {
-  background: #fff8e1;
-  color: #f57c00;
+  background: var(--messagebox-warning-bg);
+  color: var(--messagebox-warning-color);
 }
 
 .messagebox__icon--info {
-  background: #e3f2fd;
-  color: #1976d2;
+  background: var(--messagebox-info-bg);
+  color: var(--messagebox-info-color);
 }
 
 .messagebox__icon--question {
-  background: #ede7f6;
-  color: #7b1fa2;
+  background: var(--messagebox-question-bg);
+  color: var(--messagebox-question-color);
 }
 
 .messagebox__icon--none {
-  background: #eee;
-  color: #666;
+  background: var(--messagebox-none-bg);
+  color: var(--messagebox-none-color);
 }
 
 .icon-cross {
@@ -203,14 +220,14 @@ function buttonLabel(label: string, index: number): string {
 .messagebox__message {
   font-size: 14px;
   font-weight: 500;
-  color: #333;
+  color: var(--messagebox-text);
   line-height: 1.5;
   margin-bottom: 6px;
 }
 
 .messagebox__detail {
   font-size: 12px;
-  color: #888;
+  color: var(--messagebox-detail);
   line-height: 1.5;
   white-space: pre-wrap;
   word-break: break-word;
@@ -223,7 +240,7 @@ function buttonLabel(label: string, index: number): string {
   gap: 8px;
   padding-top: 12px;
   margin-top: auto;
-  border-top: 1px solid #eee;
+  border-top: 1px solid var(--messagebox-divider);
 }
 
 .messagebox__btn {
@@ -234,13 +251,13 @@ function buttonLabel(label: string, index: number): string {
   border-radius: 4px;
   font-size: 13px;
   cursor: pointer;
-  background: #e0e0e0;
-  color: #333;
+  background: var(--messagebox-btn-bg);
+  color: var(--messagebox-btn-text);
   transition: background 0.15s;
 }
 
 .messagebox__btn:hover {
-  background: #d0d0d0;
+  background: var(--messagebox-btn-hover-bg);
 }
 
 .messagebox__btn--primary {
@@ -250,5 +267,28 @@ function buttonLabel(label: string, index: number): string {
 
 .messagebox__btn--primary:hover {
   background: #40a9ff;
+}
+</style>
+
+<style>
+/* 页面样式是 scoped 的，这里用全局选择器覆盖 MessageBox 的局部变量 */
+html.dark .messagebox {
+  --messagebox-bg: var(--el-bg-color);
+  --messagebox-text: var(--el-text-color-primary);
+  --messagebox-detail: var(--el-text-color-secondary);
+  --messagebox-divider: var(--el-border-color-lighter);
+  --messagebox-btn-bg: var(--el-fill-color-dark);
+  --messagebox-btn-hover-bg: var(--el-fill-color-darker);
+  --messagebox-btn-text: var(--el-text-color-primary);
+  --messagebox-error-bg: var(--el-color-danger-light-9);
+  --messagebox-error-color: var(--el-color-danger);
+  --messagebox-warning-bg: var(--el-color-warning-light-9);
+  --messagebox-warning-color: var(--el-color-warning);
+  --messagebox-info-bg: var(--el-color-primary-light-9);
+  --messagebox-info-color: var(--el-color-primary);
+  --messagebox-question-bg: var(--el-color-primary-light-9);
+  --messagebox-question-color: var(--el-color-primary);
+  --messagebox-none-bg: var(--el-fill-color);
+  --messagebox-none-color: var(--el-text-color-secondary);
 }
 </style>

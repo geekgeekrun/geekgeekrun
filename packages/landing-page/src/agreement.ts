@@ -10,6 +10,8 @@ export const AGREEMENT_PAGE_RELATIVE_PATH = 'landing-page/page.html#/term-of-use
 export const MESSAGE_CHECK_AGREEMENT = 'geekgeekrun:check-agreement'
 export const MESSAGE_AGREEMENT_RESULT = 'geekgeekrun:agreement-result'
 export const MESSAGE_OPEN_EXTERNAL = 'geekgeekrun:open-external'
+/** 宿主 -> iframe：主题切换（{ type, scheme: 'light' | 'dark' }）。 */
+export const MESSAGE_THEME = 'geekgeekrun:theme'
 
 /** index -> true：需要高亮的未勾选条款。 */
 export type UnreadMap = Record<number, true>

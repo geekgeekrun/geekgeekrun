@@ -9,6 +9,12 @@ body {
   background: #ffffff;
 }
 
+html.dark,
+html.dark body {
+  background: #141414;
+  color: #cfd3dc;
+}
+
 html {
   overflow-x: hidden;
   overflow-y: auto;

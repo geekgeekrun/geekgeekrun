@@ -1,4 +1,5 @@
 import { BrowserWindow, ipcMain } from 'electron'
+import { getWindowBackgroundColor } from '../../utils/appearance-theme'
 import { trackWindowLifecycle } from '../../utils/gtag/window-lifecycle'
 import path from 'path'
 import { blockParentForModalChild } from '../modal-child/block-parent'
@@ -74,6 +75,7 @@ export function openOobeWindow({
     minHeight: 640,
     resizable: true,
     show: false,
+    backgroundColor: getWindowBackgroundColor(),
     autoHideMenuBar: true,
     frame: true,
     title: '配置向导',

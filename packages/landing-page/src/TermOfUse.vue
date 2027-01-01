@@ -42,6 +42,7 @@ import {
   MESSAGE_CHECK_AGREEMENT,
   MESSAGE_AGREEMENT_RESULT,
   MESSAGE_OPEN_EXTERNAL,
+  MESSAGE_THEME,
   agreementToastText,
   clearUnread,
   evaluateAgreement,
@@ -155,10 +156,22 @@ export default {
     handleWindowMessage(event) {
       const data = event.data
       if (!data || typeof data !== 'object') return
+      if (data.type === MESSAGE_THEME) {
+        this.applyTheme(data.scheme === 'dark')
+        return
+      }
       if (data.type !== MESSAGE_CHECK_AGREEMENT) return
       const ok = this.checkAgreement()
       if (event.source && typeof event.source.postMessage === 'function') {
         event.source.postMessage({ type: MESSAGE_AGREEMENT_RESULT, ok: !!ok }, '*')
+      }
+    },
+    applyTheme(dark) {
+      const root = document.documentElement
+      if (dark) {
+        root.classList.add('dark')
+      } else {
+        root.classList.remove('dark')
       }
     },
     scrollClauseIntoView(index) {
@@ -237,5 +250,48 @@ export default {
   b {
     font-weight: 700;
   }
+}
+</style>
+
+<style>
+/* 应用内 iframe 的暗色主题：宿主通过 ?theme=dark 与 MESSAGE_THEME 切换 html.dark */
+html.dark .term-of-use .readme-title {
+  color: #e5eaf3;
+}
+html.dark .term-of-use .readme-desc {
+  color: #a3a6ad;
+}
+html.dark .term-of-use .el-checkbox__label {
+  color: #cfd3dc;
+}
+html.dark .term-of-use .el-checkbox.is-checked .el-checkbox__label {
+  color: #cfd3dc;
+  opacity: 0.6;
+}
+html.dark .term-of-use .el-checkbox .el-checkbox__inner {
+  background-color: #141414;
+  border-color: #4c4d4f;
+}
+html.dark .term-of-use .el-checkbox .el-checkbox__input.is-checked .el-checkbox__inner,
+html.dark .term-of-use .el-checkbox .el-checkbox__input.is-indeterminate .el-checkbox__inner {
+  background-color: #409eff;
+  border-color: #409eff;
+}
+html.dark .term-of-use .el-checkbox .color-red {
+  color: #f89898;
+}
+html.dark .term-of-use .el-checkbox.unread {
+  border-left-color: #e6a23c;
+  background-color: #2b2418;
+}
+html.dark .term-of-use .el-link.el-link--primary {
+  color: #66b1ff;
+}
+html.dark .term-of-use .el-message {
+  background-color: #2b2418;
+  border-color: #3e301c;
+}
+html.dark .term-of-use .el-message .el-message__content {
+  color: #e6a23c;
 }
 </style>

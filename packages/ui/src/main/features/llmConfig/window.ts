@@ -1,4 +1,5 @@
 import { app, BrowserWindow } from 'electron'
+import { getWindowBackgroundColor } from '../../utils/appearance-theme'
 import { trackWindowLifecycle } from '../../utils/gtag/window-lifecycle'
 import path from 'path'
 import { registerLlmConfigIpc } from './ipc'
@@ -35,6 +36,7 @@ export function createLlmConfigWindow(opt?: LlmConfigWindowOptions): BrowserWind
     height: 410,
     resizable: false,
     show: false,
+    backgroundColor: getWindowBackgroundColor(),
     autoHideMenuBar: true,
     frame: true,
     webPreferences: {

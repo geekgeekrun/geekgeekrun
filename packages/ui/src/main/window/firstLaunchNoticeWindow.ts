@@ -1,4 +1,5 @@
 import { BrowserWindow } from 'electron'
+import { getWindowBackgroundColor } from '../utils/appearance-theme'
 import { trackWindowLifecycle } from '../utils/gtag/window-lifecycle'
 import path from 'path'
 
@@ -13,6 +14,7 @@ export function createFirstLaunchNoticeWindow(
     minHeight: 320,
     resizable: true,
     show: false,
+    backgroundColor: getWindowBackgroundColor(),
     autoHideMenuBar: true,
     frame: true,
     webPreferences: {

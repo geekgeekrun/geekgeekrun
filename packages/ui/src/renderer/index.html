@@ -14,6 +14,8 @@
       http-equiv="Content-Security-Policy"
       content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src 'self' file:; connect-src 'self' http://127.0.0.1:* http://localhost:* ws://127.0.0.1:* ws://localhost:*"
     />
+    <!-- 阻塞式首帧主题初始化：早于 CSS/模块脚本执行，避免暗色模式启动白闪 -->
+    <script src="./theme-init.js"></script>
   </head>
 
   <body>

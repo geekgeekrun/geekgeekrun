@@ -15,6 +15,7 @@ GeekGeekRun 的用户协议页，单独成包，供两处消费：
 - `window.checkAgreement()`：全部勾选返回 `true`；否则高亮未勾选项、显示提示并返回 `false`。
   组件挂载时赋值，卸载时置空。
 - iframe 消息：`geekgeekrun:check-agreement` → `geekgeekrun:agreement-result { ok }`。
+- 主题（仅应用内 iframe）：宿主在地址上加 `?theme=dark` 传初始主题，之后用 `geekgeekrun:theme { scheme: 'light' | 'dark' }` 实时切换 `html.dark`；安装器不传参数保持浅色。暗色样式只用 class 选择器，不依赖 CSS 自定义属性（兼容 IE11）。
 - 外链：iframe 内发 `geekgeekrun:open-external { url }` 给父窗口；顶层（安装器）导航到
   `ggr-open-external:<encodeURI(url)>`，由宿主拦截并用系统浏览器打开。只转发 http(s)。
 

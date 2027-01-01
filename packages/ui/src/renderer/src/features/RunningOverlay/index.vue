@@ -14,7 +14,8 @@
           h160px
           w-full
           :style="{
-            backgroundImage: 'linear-gradient(#666, #666)'
+            backgroundImage:
+              'linear-gradient(var(--app-skeleton-color), var(--app-skeleton-color))'
           }"
         ></div>
       </div>
@@ -490,7 +491,7 @@ ipcRenderer.on('worker-exited', (ev, payload) => {
 
 /* el-progress 默认的轨道偏浅，按设计稿用中性灰 */
 .sage-time-progress .el-progress-bar__outer {
-  background-color: #d0d0d0;
+  background-color: var(--app-progress-track-color);
 }
 
 .el-overlay.running-overlay__modal {
@@ -500,7 +501,7 @@ ipcRenderer.on('worker-exited', (ev, payload) => {
   backdrop-filter: blur(3px);
 
   background-color: transparent;
-  background-image: radial-gradient(transparent 1px, #fff 1px);
+  background-image: radial-gradient(transparent 1px, var(--el-bg-color) 1px);
   background-size: 4px 4px;
 
   .el-overlay-dialog {

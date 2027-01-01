@@ -945,19 +945,19 @@ defineExpose({ state, step, next, finish, reviewPrompt })
   &__hint {
     font-size: 12px;
     line-height: 1.6;
-    color: #999;
+    color: var(--el-text-color-secondary);
     margin-bottom: 8px;
   }
   &__empty {
     font-size: 12px;
-    color: #999;
+    color: var(--el-text-color-secondary);
     margin-top: 6px;
   }
   &__summary {
     margin-top: 8px;
     font-size: 12px;
-    color: #606266;
-    background: #f5f7fa;
+    color: var(--el-text-color-regular);
+    background: var(--el-fill-color-light);
     border-radius: 4px;
     padding: 6px 10px;
   }

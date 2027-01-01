@@ -29,8 +29,8 @@
                   >DeepSeek-V3</span
                 >
                 <span
-                  class="ml4px pl6px pr6px pt4px pb2px color-black border-rd-full font-size-0.8em"
-                  style="background-color: #fff"
+                  class="ml4px pl6px pr6px pt4px pb2px border-rd-full font-size-0.8em"
+                  style="background-color: var(--el-bg-color); color: var(--el-text-color-primary)"
                   >GPT-4o mini</span
                 >
                 <span
@@ -77,6 +77,7 @@
           />
         </a>
       </el-tooltip>
+      <RouterLink to="./OtherSettings">其他设置</RouterLink>
     </div>
     <SkillInstallerDialog v-model="skillInstallerVisible" />
   </div>

@@ -15,6 +15,7 @@ import { startWorkerHeartbeat } from './utils/worker-heartbeat'
 import { installUnexpectedQuitGuard } from './utils/unexpected-quit-guard'
 import { isUninstallRequested, runUninstallPreProcess } from './features/uninstall-pre-process'
 import { initUiAnalytics, shutdownUiAnalytics } from './utils/gtag'
+import { applyNativeThemeFromAppearance } from './utils/appearance-theme'
 
 const isUiDev = process.env.NODE_ENV === 'development'
 const enableLogToFile = process.env.GEEKGEEKRUN_ENABLE_LOG_TO_FILE === String(1)
@@ -60,6 +61,13 @@ void analyticsClient
 // 守护进程据同一份校验界面请求的 mode 入参。
 prepareStandaloneProcess(runMode)
 
+// 应用启动即按持久化镜像恢复原生深浅色（标题栏/菜单/系统配色），须早于第一个窗口创建。
+if (!isWorkerProcess) {
+  void app.whenReady().then(() => {
+    applyNativeThemeFromAppearance()
+  })
+}
+
 // 若本进程是守护进程派生的任务，开始上报心跳。靠环境变量自选，不枚举 mode——
 // 新增任务类型时不必记得再加一条。非任务进程这里什么也不做。
 startWorkerHeartbeat()
@@ -67,7 +75,6 @@ startWorkerHeartbeat()
 // 若本进程是守护进程派生的任务：不是自己决定的退出（信号、关机……）不能以 0 退出，
 // 否则会被记成「正常退出」且不重启。**不认具体信号**，原因见该模块头注释。
 installUnexpectedQuitGuard(app)
-
 ;(async () => {
   // 安装器预卸载：必须在任何窗口、单实例锁、守护进程与 --mode 分发之前处理。
   if (isUninstallRequested(process.argv, isUiDev)) {
@@ -118,7 +125,9 @@ installUnexpectedQuitGuard(app)
     }
     // --- P5 standalone-assistant-modes: 五个助手独立模式 ---
     case 'browserAssistant': {
-      const { runBrowserAssistantStandalone } = await import('./features/browserAssistant/standalone')
+      const { runBrowserAssistantStandalone } = await import(
+        './features/browserAssistant/standalone'
+      )
       runBrowserAssistantStandalone()
       break
     }

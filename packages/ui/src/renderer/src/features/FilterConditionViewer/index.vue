@@ -272,7 +272,7 @@ const sections = computed(() => {
       margin: 0;
 
       dt {
-        color: #999;
+        color: var(--el-text-color-secondary);
       }
 
       dd {
@@ -294,7 +294,7 @@ const sections = computed(() => {
       max-height: 320px;
       overflow: auto;
       padding: 8px;
-      background: #f5f7fa;
+      background: var(--el-fill-color-light);
       font-size: 12px;
     }
   }
@@ -303,7 +303,7 @@ const sections = computed(() => {
     max-height: 320px;
     overflow: auto;
     padding: 8px;
-    background: #f5f7fa;
+    background: var(--el-fill-color-light);
   }
 }
 </style>

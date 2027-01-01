@@ -13,7 +13,7 @@
         class="oobe-agreement__frame"
         :src="agreementSrc"
         title="用户协议"
-        @load="iframeReady = true"
+        @load="handleFrameLoad"
       ></iframe>
     </div>
     <div v-if="!state.agreementAccepted" class="oobe-agreement__hint">
@@ -24,26 +24,44 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useOobeStore } from '../store'
+import { useColorScheme } from '@renderer/hooks/useColorScheme'
 import { ElIcon, ElMessage } from 'element-plus'
 import { CircleCheckFilled, InfoFilled } from '@element-plus/icons-vue'
 const store = useOobeStore()
 const state = store.state!
+const { isDark } = useColorScheme()
 
 // 与 @geekgeekrun/landing-page 的消息契约同源（见该包 README / 首启页实现）：
 //   宿主 -> iframe：geekgeekrun:check-agreement
 //   iframe -> 宿主：geekgeekrun:agreement-result { ok }
 //   iframe -> 宿主：geekgeekrun:open-external { url }
+//   宿主 -> iframe：geekgeekrun:theme { scheme: 'light' | 'dark' }
 const MESSAGE_CHECK_AGREEMENT = 'geekgeekrun:check-agreement'
 const MESSAGE_AGREEMENT_RESULT = 'geekgeekrun:agreement-result'
 const MESSAGE_OPEN_EXTERNAL = 'geekgeekrun:open-external'
-const AGREEMENT_SRC = 'landing-page/page.html#/term-of-use'
+const MESSAGE_THEME = 'geekgeekrun:theme'
+const AGREEMENT_PAGE = 'landing-page/page.html'
+const AGREEMENT_HASH = '#/term-of-use'
 const CHECK_TIMEOUT_MS = 3000
 
-const agreementSrc = AGREEMENT_SRC
+// 初始主题走查询参数，保证 iframe 首帧就是正确配色；后续切换走 postMessage
+const agreementSrc = `${AGREEMENT_PAGE}${isDark.value ? '?theme=dark' : ''}${AGREEMENT_HASH}`
 const agreementFrame = ref<HTMLIFrameElement | null>(null)
 const iframeReady = ref(false)
+
+const postTheme = () => {
+  agreementFrame.value?.contentWindow?.postMessage(
+    { type: MESSAGE_THEME, scheme: isDark.value ? 'dark' : 'light' },
+    '*'
+  )
+}
+const handleFrameLoad = () => {
+  iframeReady.value = true
+  postTheme()
+}
+watch(isDark, postTheme)
 const showFrame = ref(false)
 const checking = ref(false)
 let pendingResolve: ((ok: boolean) => void) | null = null
