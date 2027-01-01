@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 /**
- * 发布组件注册表：本地发布命令、release-ci 的 validate/bump 与构建脚本共用这一份定义。
+ * 发布组件注册表：本地发布命令、Release Bump / Release Publish 工作流与构建脚本共用这一份定义。
  * 组件名允许 kebab-case（含连字符，如 lib-a-b-c）。
  * 注意：本模块会被未安装依赖的 validate job 直接用 node 执行，不能 import 第三方包。
  */

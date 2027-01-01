@@ -1,34 +1,34 @@
 # ui-release Specification
 
 ## Purpose
-定义 geekgeekrun 的发布流程（当前注册组件为 UI）：本地命令从 `dev` 准备 `releasing/<component>-v<X.Y.Z>` 发布分支，`release-ci` 在远端完成版本号升级、四平台测试与构建，全部通过后自动把发布提交快进到 `master`、打 `<component>-v<X.Y.Z>` tag 并发布正式 GitHub Release。
+定义 geekgeekrun 的发布流程（当前注册组件为 UI）：本地命令从 `dev` 准备 `releasing/<component>-v<X.Y.Z>` 发布分支；`Release Bump` 工作流（`release-bump.yml`）在远端完成版本号升级并触发 `Release Publish` 工作流（`release-publish.yml`）完成四平台测试与构建，全部通过后自动把发布提交快进到 `master`、打 `<component>-v<X.Y.Z>` tag 并发布正式 GitHub Release。
 
 ## Requirements
 
 ### Requirement: 发布分支命名与触发隔离
 
-发布分支名 MUST 使用统一语法 `releasing/<component>-v<X.Y.Z>`：`<component>` 为 kebab-case 组件名（允许连字符，如 `ui`、`lib-a-b-c`），`<X>`、`<Y>`、`<Z>` 为非负整数；对应 tag 名 MUST 为 `<component>-v<X.Y.Z>`。本地命令与 `release-ci` MUST 共用同一份发布组件注册表（组件名 → 版本源 `package.json`，可选 `build-info.json`），当前只注册 `ui`（版本源 `packages/ui/package.json`、`packages/ui/src/common/build-info.json`）。
+发布分支名 MUST 使用统一语法 `releasing/<component>-v<X.Y.Z>`：`<component>` 为 kebab-case 组件名（允许连字符，如 `ui`、`lib-a-b-c`），`<X>`、`<Y>`、`<Z>` 为非负整数；对应 tag 名 MUST 为 `<component>-v<X.Y.Z>`。本地命令、`Release Bump` 与 `Release Publish` MUST 共用同一份发布组件注册表（组件名 → 版本源 `package.json`，可选 `build-info.json`），当前只注册 `ui`（版本源 `packages/ui/package.json`、`packages/ui/src/common/build-info.json`）。
 
-`release-ci` MUST 由推送到 `releasing/*` 分支触发，并 MAY 由内部 `workflow_dispatch` 触发。日常 CI（`ci.yml`）的 push 触发范围 MUST 只包含 `master` 与 `dev`，因此推送 `releasing/*` 分支 MUST NOT 触发 `ci.yml`。版本 tag（`ui-v*` / `<component>-v*`）推送 MUST NOT 触发任何构建/发布工作流。
+发布流程由两个独立工作流组成：`.github/workflows/release-bump.yml`（名称 `Release Bump`）MUST 由推送到 `releasing/*` 分支触发；`.github/workflows/release-publish.yml`（名称 `Release Publish`）MUST 仅由 `workflow_dispatch` 触发（由 Release Bump 调用）。日常 CI（`ci.yml`）的 push 触发范围 MUST 只包含 `master` 与 `dev`，因此推送 `releasing/*` 分支 MUST NOT 触发 `ci.yml`。版本 tag（`ui-v*` / `<component>-v*`）推送 MUST NOT 触发任何构建/发布工作流。
 
-`release-ci` 的 `validate` MUST 在测试与构建之前：用正则 ^releasing/([a-z0-9]+(?:-[a-z0-9]+)*)-v(\d+\.\d+\.\d+)$ 解析分支名得到 component 与 version；断言 component 在发布组件注册表中；读取该组件注册的 `package.json` 版本并比较——分支版本大于 `package.json` 版本时状态为 `needs-bump`，两者相等时状态为 `bumped`，分支版本小于 `package.json` 版本、版本格式非法、组件未注册或分支名不匹配时 MUST 立即失败，不得进入 bump、测试、构建或发布。
+Release Bump 与 Release Publish 的 `validate` MUST 在后续步骤之前：用正则 ^releasing/([a-z0-9]+(?:-[a-z0-9]+)*)-v(\d+\.\d+\.\d+)$ 解析分支名得到 component 与 version；断言 component 在发布组件注册表中；读取该组件注册的 `package.json` 版本并比较——分支版本大于 `package.json` 版本时状态为 `needs-bump`，两者相等时状态为 `bumped`，分支版本小于 `package.json` 版本、版本格式非法、组件未注册或分支名不匹配时 MUST 立即失败。Release Publish 的 `validate` MUST 额外要求 state=`bumped`，否则失败并提示由推送发布分支触发 Release Bump 完成升版本。
 
 #### Scenario: 合法发布分支触发 release-ci
 
 - **WHEN** 用户把提交推送到 `releasing/ui-v0.19.0`，且该提交上 `packages/ui/package.json` 的版本为 `0.18.1`（分支版本更大）
-- **THEN** 仅 `release-ci` 被触发，`ci.yml` 不被触发
+- **THEN** 仅 `Release Bump` 工作流被触发，`ci.yml` 不被触发
 - **AND** `validate` 通过并输出 component=`ui`、version=`0.19.0`、tag=`ui-v0.19.0`、state=`needs-bump`
 
 #### Scenario: 分支名与 package.json 版本不一致
 
 - **WHEN** 推送 `releasing/ui-v0.19.0` 但该提交上 `packages/ui/package.json` 的版本是 `0.18.1`
-- **THEN** `validate` 通过并输出 state=`needs-bump`（分支版本大于 `package.json` 版本，由远端 bump 升级）
+- **THEN** Release Bump 的 `validate` 通过并输出 state=`needs-bump`（分支版本大于 `package.json` 版本，由远端 bump 升级）
 - **AND** 若分支版本小于 `package.json` 版本（版本回退），`validate` 在 bump、测试与构建之前失败
 
 #### Scenario: 已升级版本的分支进入后续流水线
 
-- **WHEN** `workflow_dispatch` 在 `releasing/ui-v0.19.0` 上触发 `release-ci`，且该提交上 `packages/ui/package.json` 的版本为 `0.19.0`
-- **THEN** `validate` 通过并输出 state=`bumped`
+- **WHEN** `workflow_dispatch` 在 `releasing/ui-v0.19.0` 上触发 `Release Publish`，且该提交上 `packages/ui/package.json` 的版本为 `0.19.0`
+- **THEN** Release Publish 的 `validate` 通过并输出 state=`bumped`
 - **AND** 测试、构建与 publish 正常执行
 
 #### Scenario: 含连字符的组件名被正确解析
@@ -40,17 +40,22 @@
 #### Scenario: 未注册组件被拒绝
 
 - **WHEN** 向 `releasing/foo-v1.0.0` 推送，且 `foo` 不在组件注册表中
-- **THEN** `release-ci` 在 bump、测试与构建之前失败并提示未注册组件
+- **THEN** Release Bump 在 bump、测试与构建之前失败并提示未注册组件
 
 #### Scenario: 非法发布分支名被拒绝
 
 - **WHEN** 向 `releasing/ui-vtest` 或 `releasing/ui-v0.19` 推送
-- **THEN** `release-ci` 在 bump、测试与构建之前失败并给出分支名校验错误
+- **THEN** Release Bump 在 bump、测试与构建之前失败并给出分支名校验错误
 
 #### Scenario: 推送版本 tag 不再触发旧发布流程
 
 - **WHEN** 推送 `ui-v0.19.0` 或其他 `<component>-v<X.Y.Z>` tag
 - **THEN** 不触发任何发布构建工作流
+
+#### Scenario: Release Publish 拒绝未升版本的分支
+
+- **WHEN** `workflow_dispatch` 在 `releasing/ui-v0.19.0` 上触发 `Release Publish`，但该提交 `packages/ui/package.json` 版本仍为 `0.18.1`
+- **THEN** Release Publish 的 `validate` 失败（state=`needs-bump`，不等于 `bumped`），测试、构建与 publish 均不运行
 
 ### Requirement: 本地发布命令准备发布分支
 
@@ -61,9 +66,9 @@
 3. 以**只读**方式确定目标版本：以 `dev` 与 `origin/master` 中较新的该组件 `package.json` 版本为基准，按 `patch` / `minor` / `major` 或显式 `X.Y.Z` 计算；目标版本 MUST 是严格三段数字且大于基准版本；若本地或远端已存在同名发布分支或 `<component>-v<X.Y.Z>` tag，命令 MUST 在创建分支前失败；
 4. 创建 `releasing/<component>-v<X.Y.Z>` 分支；
 5. 合入最新 `origin/master`：若已是最新则跳过合并；若无冲突则生成合并（或直接快进）；若发生冲突 MUST 中止合并、切回 `dev`、删除刚创建的发布分支并报错退出；
-6. 推送 `releasing/<component>-v<X.Y.Z>` 到 `origin` 以触发 `release-ci`。
+6. 推送 `releasing/<component>-v<X.Y.Z>` 到 `origin` 以触发 `Release Bump` 工作流。
 
-该命令 MUST NOT 修改任何版本文件、MUST NOT 在本地产生提交、MUST NOT 向 `master` 推送、MUST NOT 创建 tag 或 GitHub Release；版本号升级与提交由远端 `release-ci` 完成。目标版本 MAY 由命令行参数指定（`patch` / `minor` / `major` 或显式 `X.Y.Z`），未指定时 MUST 交互选择。
+该命令 MUST NOT 修改任何版本文件、MUST NOT 在本地产生提交、MUST NOT 向 `master` 推送、MUST NOT 创建 tag 或 GitHub Release；版本号升级与提交由远端 `Release Bump` 完成。目标版本 MAY 由命令行参数指定（`patch` / `minor` / `major` 或显式 `X.Y.Z`），未指定时 MUST 交互选择。
 
 #### Scenario: 从最新 dev 成功准备并推送发布分支
 
@@ -94,13 +99,13 @@
 
 ### Requirement: release-ci 测试门禁与 verify 状态检查
 
-`release-ci` MUST 在 state=`bumped` 时于三个平台、四种架构组合上并行执行静态校验与单元测试：`windows-2022`（x64）、`ubuntu-22.04`（x64）、`macos-15-intel`（x64）、`macos-15`（arm64）。每个组合 MUST 运行 `verify:modules`、`verify:worker-clean`、`verify:typecheck-ratchet` 与单元测试；覆盖率门槛（`test:coverage`）MUST 至少在 ubuntu 组合上判定。
+`Release Publish` MUST 在其 `validate` 通过（state=`bumped`）后，于三个平台、四种架构组合上并行执行静态校验与单元测试：`windows-2022`（x64）、`ubuntu-22.04`（x64）、`macos-15-intel`（x64）、`macos-15`（arm64）。每个组合 MUST 运行 `verify:modules`、`verify:worker-clean`、`verify:typecheck-ratchet` 与单元测试；覆盖率门槛（`test:coverage`）MUST 至少在 ubuntu 组合上判定。
 
-所有测试组合通过后，工作流 MUST 产生一个名为 `verify` 的非矩阵汇总检查并使其在发布提交（即远端 bump 提交）上成功（供 `master` 规则集的必填状态检查识别）。任一静态校验或测试组合失败时 MUST NOT 进入构建与发布阶段。state=`needs-bump` 的 bump 轮次 MUST NOT 运行测试、构建与 `verify`。
+所有测试组合通过后，工作流 MUST 产生一个名为 `verify` 的非矩阵汇总检查并使其在发布提交（即远端 bump 提交）上成功（供 `master` 规则集的必填状态检查识别）。任一静态校验或测试组合失败时 MUST NOT 进入构建与发布阶段。`Release Bump` 工作流 MUST NOT 包含测试、构建或 `verify` job。
 
 #### Scenario: 四平台测试全部通过
 
-- **WHEN** state=`bumped` 的 `releasing/ui-v0.19.0` run 中四个测试组合全部通过
+- **WHEN** state=`bumped` 的 `releasing/ui-v0.19.0` 触发 `Release Publish` 且四个测试组合全部通过
 - **THEN** 远端 bump 提交上存在名为 `verify` 且结论为成功的检查
 - **AND** 各平台构建任务随后开始
 
@@ -112,12 +117,13 @@
 
 #### Scenario: bump 轮次不运行测试
 
-- **WHEN** 首次推送 `releasing/ui-v0.19.0` 触发 state=`needs-bump` 的 run
-- **THEN** 测试、构建与 `verify` 任务不运行（跳过），仅 `validate` 与 `bump` 执行
+- **WHEN** 首次推送 `releasing/ui-v0.19.0` 触发 `Release Bump`
+- **THEN** Release Bump 只包含升版本准备 job，不运行测试、构建与 `verify`
+- **AND** 测试、构建与 `verify` 只属于由 `workflow_dispatch` 触发的 `Release Publish`
 
 ### Requirement: 四平台产物构建
 
-在 `verify` 通过后，`release-ci` MUST 构建并上传以下四个平台的产物，且构建任务 MUST 仅拥有只读仓库权限（`contents: read`）：
+在 `verify` 通过后，`Release Publish` MUST 构建并上传以下四个平台的产物，且构建任务 MUST 仅拥有只读仓库权限（`contents: read`）：
 
 - Windows x64：经 NSIS Modern UI 打出的安装包 `geekgeekrun-ui_<version>_x64_setup.exe`；
 - macOS x64：`geekgeekrun-ui_<version>_x64.dmg`；
@@ -138,7 +144,7 @@
 
 ### Requirement: 自动快进 master、打 tag 并发布正式 Release
 
-publish 任务 MUST 仅在 state=`bumped`、`verify` 与全部构建任务成功后运行，且 MUST 先确认 `origin/master` 仍是发布提交（发布分支 tip）的祖先：若不是（说明 `master` 已前进），MUST 失败并且 MUST NOT 把新 `master` 合并进发布分支后再推送，以失败提示重新发布。确认通过后 MUST 依次完成：
+publish 任务 MUST 仅在 `Release Publish` 的 `validate`（要求 state=`bumped`）、`verify` 与全部构建任务成功后运行，且 MUST 先确认 `origin/master` 仍是发布提交（发布分支 tip）的祖先：若不是（说明 `master` 已前进），MUST 失败并且 MUST NOT 把新 `master` 合并进发布分支后再推送，以失败提示重新发布。确认通过后 MUST 依次完成：
 
 1. 以 `GITHUB_TOKEN` 将 `master` 快进到发布提交（`master` 已指向该提交时跳过）；
 2. 在该提交上创建 tag `<component>-v<X.Y.Z>`（当前注册的 UI 组件为 `ui-v<X.Y.Z>`）；
@@ -170,26 +176,26 @@ publish 任务 MUST 具备幂等重跑能力：`master` 已指向发布提交时
 
 ### Requirement: 远端版本号升级与二次触发
 
-`release-ci` MUST 包含 `bump` job（`needs: validate`，权限 `contents: write` 与 `actions: write`）。当 `validate` 输出 state=`needs-bump` 时，`bump` job MUST：确认远端 tag `<component>-v<X.Y.Z>` 不存在（已存在则失败且不做任何修改）；在远端 runner 上把该组件注册的版本文件升级到分支名中的版本——`package.json` 的 `version`，以及若注册了 `build-info.json` 则同步 `version`、`name`、`buildVersion`（原值 +1）、`buildTime` 与 `buildHash`（当前 HEAD）；只暂存并提交这些版本文件，提交信息 MUST 为 `chore(release): <component>-v<X.Y.Z>`；以 `GITHUB_TOKEN` 将提交推送回 `releasing/<component>-v<X.Y.Z>`；随后以 `GITHUB_TOKEN` 调用 `workflow_dispatch` 在该发布分支上触发第二轮 `release-ci` run。当 state=`bumped` 时 `bump` job MUST 不修改任何文件、不推送、不 dispatch。
+`release-bump.yml`（名称 `Release Bump`）MUST 只包含一个执行 job，权限为 `contents: write` 与 `actions: write`。该 job MUST：校验分支名/组件/版本并判定 state（`needs-bump` / `bumped`）；当 state=`needs-bump` 时确认远端 tag `<component>-v<X.Y.Z>` 不存在（已存在则失败且不做任何修改），在远端 runner 上把该组件注册的版本文件升级到分支名中的版本——`package.json` 的 `version`，以及若注册了 `build-info.json` 则同步 `version`、`name`、`buildVersion`（原值 +1）、`buildTime` 与 `buildHash`（当前 HEAD）；只暂存并提交这些版本文件，提交信息 MUST 为 `chore(release): <component>-v<X.Y.Z>`；以 `GITHUB_TOKEN` 将提交推送回 `releasing/<component>-v<X.Y.Z>`。当 state=`bumped` 时 MUST 不修改任何文件、不提交、不推送。完成 bump 逻辑后（无论 state 为 `needs-bump` 还是 `bumped`），该 job MUST 以 `GITHUB_TOKEN` 调用 `workflow_dispatch` 在发布分支上触发 `release-publish.yml`。
 
-`release-ci` MUST 保证不会因远端 bump 提交形成循环：以 `GITHUB_TOKEN` 推送 bump 提交不会触发 push run，第二轮 run 只能由 `workflow_dispatch` 产生且此时分支版本已等于 `package.json` 版本（state=`bumped`，跳过 bump）。测试、`verify`、构建与 `publish` MUST 仅在 state=`bumped` 时运行。`verify` 检查 MUST 由第二轮（`workflow_dispatch`）run 产生并挂在远端 bump 提交上，使 `publish` 快进 `master` 时满足规则集必填检查。
+发布流程 MUST 保证不会因远端 bump 提交形成循环：以 `GITHUB_TOKEN` 推送 bump 提交不会触发 `release-bump.yml` 的 push run；`Release Publish` 只能由 `workflow_dispatch` 产生，其 `validate` 要求 state=`bumped`。`Release Publish` 的 `verify` 检查 MUST 挂在远端 bump 提交上，使 `publish` 快进 `master` 时满足规则集必填检查。
 
-`workflow_dispatch` 触发依赖 workflow 文件存在于仓库默认分支（`master`）；首次启用远端 bump 前 `master` 上的 `release-ci.yml` MUST 已包含 `workflow_dispatch` 触发。
+`workflow_dispatch` 触发依赖 workflow 文件存在于仓库默认分支（`master`）；首次启用发布流程前，`master` 上 MUST 已存在包含 `workflow_dispatch` 触发的 `release-publish.yml`（以及 `release-bump.yml`）。
 
 #### Scenario: 首次推送由远端完成版本升级并触发第二轮
 
 - **WHEN** 推送 `releasing/ui-v0.19.0` 且 `packages/ui/package.json` 版本为 `0.18.1`
-- **THEN** `validate` 输出 state=`needs-bump`，`bump` job 在远端写入 `package.json` 与 `build-info.json` 的版本 `0.19.0` 并提交 `chore(release): ui-v0.19.0`
-- **AND** bump 提交被以 `GITHUB_TOKEN` 推回 `releasing/ui-v0.19.0`，随后在该分支上触发第二轮 `release-ci` run
-- **AND** 第一轮 run 不运行测试、构建与 publish
+- **THEN** Release Bump 的 `validate` 输出 state=`needs-bump`，在远端写入 `package.json` 与 `build-info.json` 的版本 `0.19.0` 并提交 `chore(release): ui-v0.19.0`
+- **AND** bump 提交被以 `GITHUB_TOKEN` 推回 `releasing/ui-v0.19.0`，随后在该分支上以 `workflow_dispatch` 触发 `Release Publish`
+- **AND** Release Bump 不包含测试、构建与 publish
 
 #### Scenario: 第二轮 run 跳过 bump 并正常测试构建
 
-- **WHEN** 第二轮 run 在 bump 提交上执行（`packages/ui/package.json` 版本已为 `0.19.0`）
-- **THEN** `bump` job 不修改文件、不推送、不 dispatch
+- **WHEN** `Release Publish` 在 bump 提交上执行（`packages/ui/package.json` 版本已为 `0.19.0`）
+- **THEN** Release Publish 不包含 bump job，不修改任何版本文件
 - **AND** `verify` 检查在该 bump 提交上成功，后续构建与 publish 执行
 
 #### Scenario: tag 已存在时拒绝 bump
 
 - **WHEN** 推送 `releasing/ui-v0.19.0` 且远端已存在 tag `ui-v0.19.0`
-- **THEN** `bump` job 失败，不创建提交、不推送、不 dispatch
+- **THEN** Release Bump 失败，不创建提交、不推送、不 dispatch `Release Publish`
