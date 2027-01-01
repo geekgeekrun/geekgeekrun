@@ -65,11 +65,13 @@ import os from 'node:os'
 import path from 'node:path'
 
 /**
- * 傀儡启动后先写一个就绪文件，测试等到它再发信号。
+ * 傀儡先执行完初始化（例如注册 SIGTERM 处理函数）再写就绪文件，测试等到它再发信号。
  *
  * 不等的话，SIGTERM 会抢在处理函数注册之前到达（node 启动要几十毫秒），
  * 进程被默认处置直接杀死、退出码为 null——测到的就不是处理函数的行为了。
  * （这个坑我已经踩过一次：首版断言退出码 143，拿到的是 null。）
+ * 注意不能先写就绪文件再注册处理函数：文件写出后父进程可能立刻发信号，
+ * 仍会落在「写文件成功」与「注册处理函数」之间（macOS arm64 CI 上偶发 code=null）。
  */
 const readyFiles: string[] = []
 async function start(workerId: string, puppet: string) {
@@ -78,7 +80,7 @@ async function start(workerId: string, puppet: string) {
   const result = await svc.startTask({
     workerId,
     command: process.execPath,
-    args: ['-e', `require('fs').writeFileSync(${JSON.stringify(readyFile)}, '1'); ${puppet}`],
+    args: ['-e', `${puppet}; require('fs').writeFileSync(${JSON.stringify(readyFile)}, '1')`],
     owner: 'detached'
   })
   const deadline = Date.now() + 5000
