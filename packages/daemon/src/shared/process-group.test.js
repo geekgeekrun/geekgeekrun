@@ -211,19 +211,28 @@ describe('按命令行标记定位残骸', () => {
    * 不出现时找不到。至于各个流程有没有把 marker 放进命令行，
    * 那是各自的责任（自动开聊已通过临时 profile 目录名带上）。
    */
-  it('marker 出现在命令行里时能被找到', async () => {
-    const marker = `ggr-test-marker-${randomUUID()}`
-    const child = spawn(process.execPath, ['-e', `/*${marker}*/ setTimeout(()=>{}, 5000)`], {
-      stdio: 'ignore'
-    })
-    try {
-      await new Promise((r) => setTimeout(r, 300))
-      const pids = findProcessesMatching(marker)
-      expect(pids).toContain(child.pid)
-    } finally {
-      child.kill('SIGKILL')
-    }
-  })
+  it(
+    'marker 出现在命令行里时能被找到',
+    async () => {
+      const marker = `ggr-test-marker-${randomUUID()}`
+      // Windows 上 findProcessesMatching 走 PowerShell/WMI，CI runner 冷启动可能超过 1s；
+      // 子进程活够久 + 轮询重试，避免固定 300ms 后一次性快照查不到就误判。
+      const child = spawn(process.execPath, ['-e', `/*${marker}*/ setTimeout(()=>{}, 30000)`], {
+        stdio: 'ignore'
+      })
+      spawned.push(child)
+      try {
+        const found = await waitUntil(() => findProcessesMatching(marker).includes(child.pid), {
+          timeout: 15000,
+          interval: 300
+        })
+        expect(found).toBe(true)
+      } finally {
+        child.kill('SIGKILL')
+      }
+    },
+    30_000
+  )
 
   it('marker 不在任何命令行里时返回空', () => {
     expect(findProcessesMatching(`ggr-absent-${randomUUID()}`)).toEqual([])
