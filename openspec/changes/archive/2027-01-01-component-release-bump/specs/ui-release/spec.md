@@ -87,32 +87,6 @@
 - **WHEN** 使用 `--component foo` 且 `foo` 不在发布组件注册表中
 - **THEN** 命令报错退出且不创建任何分支
 
-### Requirement: 远端版本号升级与二次触发
-
-`release-ci` MUST 包含 `bump` job（`needs: validate`，权限 `contents: write` 与 `actions: write`）。当 `validate` 输出 state=`needs-bump` 时，`bump` job MUST：确认远端 tag `<component>-v<X.Y.Z>` 不存在（已存在则失败且不做任何修改）；在远端 runner 上把该组件注册的版本文件升级到分支名中的版本——`package.json` 的 `version`，以及若注册了 `build-info.json` 则同步 `version`、`name`、`buildVersion`（原值 +1）、`buildTime` 与 `buildHash`（当前 HEAD）；只暂存并提交这些版本文件，提交信息 MUST 为 `chore(release): <component>-v<X.Y.Z>`；以 `GITHUB_TOKEN` 将提交推送回 `releasing/<component>-v<X.Y.Z>`；随后以 `GITHUB_TOKEN` 调用 `workflow_dispatch` 在该发布分支上触发第二轮 `release-ci` run。当 state=`bumped` 时 `bump` job MUST 不修改任何文件、不推送、不 dispatch。
-
-`release-ci` MUST 保证不会因远端 bump 提交形成循环：以 `GITHUB_TOKEN` 推送 bump 提交不会触发 push run，第二轮 run 只能由 `workflow_dispatch` 产生且此时分支版本已等于 `package.json` 版本（state=`bumped`，跳过 bump）。测试、`verify`、构建与 `publish` MUST 仅在 state=`bumped` 时运行。`verify` 检查 MUST 由第二轮（`workflow_dispatch`）run 产生并挂在远端 bump 提交上，使 `publish` 快进 `master` 时满足规则集必填检查。
-
-`workflow_dispatch` 触发依赖 workflow 文件存在于仓库默认分支（`master`）；首次启用远端 bump 前 `master` 上的 `release-ci.yml` MUST 已包含 `workflow_dispatch` 触发。
-
-#### Scenario: 首次推送由远端完成版本升级并触发第二轮
-
-- **WHEN** 推送 `releasing/ui-v0.19.0` 且 `packages/ui/package.json` 版本为 `0.18.1`
-- **THEN** `validate` 输出 state=`needs-bump`，`bump` job 在远端写入 `package.json` 与 `build-info.json` 的版本 `0.19.0` 并提交 `chore(release): ui-v0.19.0`
-- **AND** bump 提交被以 `GITHUB_TOKEN` 推回 `releasing/ui-v0.19.0`，随后在该分支上触发第二轮 `release-ci` run
-- **AND** 第一轮 run 不运行测试、构建与 publish
-
-#### Scenario: 第二轮 run 跳过 bump 并正常测试构建
-
-- **WHEN** 第二轮 run 在 bump 提交上执行（`packages/ui/package.json` 版本已为 `0.19.0`）
-- **THEN** `bump` job 不修改文件、不推送、不 dispatch
-- **AND** `verify` 检查在该 bump 提交上成功，后续构建与 publish 执行
-
-#### Scenario: tag 已存在时拒绝 bump
-
-- **WHEN** 推送 `releasing/ui-v0.19.0` 且远端已存在 tag `ui-v0.19.0`
-- **THEN** `bump` job 失败，不创建提交、不推送、不 dispatch
-
 ### Requirement: release-ci 测试门禁与 verify 状态检查
 
 `release-ci` MUST 在 state=`bumped` 时于三个平台、四种架构组合上并行执行静态校验与单元测试：`windows-2022`（x64）、`ubuntu-22.04`（x64）、`macos-15-intel`（x64）、`macos-15`（arm64）。每个组合 MUST 运行 `verify:modules`、`verify:worker-clean`、`verify:typecheck-ratchet` 与单元测试；覆盖率门槛（`test:coverage`）MUST 至少在 ubuntu 组合上判定。
@@ -167,3 +141,31 @@ publish 任务 MUST 具备幂等重跑能力：`master` 已指向发布提交时
 
 - **WHEN** `ui-v0.19.0` tag 已存在但不指向发布提交
 - **THEN** publish 失败，不移动或覆盖该 tag，也不删除发布分支
+
+## ADDED Requirements
+
+### Requirement: 远端版本号升级与二次触发
+
+`release-ci` MUST 包含 `bump` job（`needs: validate`，权限 `contents: write` 与 `actions: write`）。当 `validate` 输出 state=`needs-bump` 时，`bump` job MUST：确认远端 tag `<component>-v<X.Y.Z>` 不存在（已存在则失败且不做任何修改）；在远端 runner 上把该组件注册的版本文件升级到分支名中的版本——`package.json` 的 `version`，以及若注册了 `build-info.json` 则同步 `version`、`name`、`buildVersion`（原值 +1）、`buildTime` 与 `buildHash`（当前 HEAD）；只暂存并提交这些版本文件，提交信息 MUST 为 `chore(release): <component>-v<X.Y.Z>`；以 `GITHUB_TOKEN` 将提交推送回 `releasing/<component>-v<X.Y.Z>`；随后以 `GITHUB_TOKEN` 调用 `workflow_dispatch` 在该发布分支上触发第二轮 `release-ci` run。当 state=`bumped` 时 `bump` job MUST 不修改任何文件、不推送、不 dispatch。
+
+`release-ci` MUST 保证不会因远端 bump 提交形成循环：以 `GITHUB_TOKEN` 推送 bump 提交不会触发 push run，第二轮 run 只能由 `workflow_dispatch` 产生且此时分支版本已等于 `package.json` 版本（state=`bumped`，跳过 bump）。测试、`verify`、构建与 `publish` MUST 仅在 state=`bumped` 时运行。`verify` 检查 MUST 由第二轮（`workflow_dispatch`）run 产生并挂在远端 bump 提交上，使 `publish` 快进 `master` 时满足规则集必填检查。
+
+`workflow_dispatch` 触发依赖 workflow 文件存在于仓库默认分支（`master`）；首次启用远端 bump 前 `master` 上的 `release-ci.yml` MUST 已包含 `workflow_dispatch` 触发。
+
+#### Scenario: 首次推送由远端完成版本升级并触发第二轮
+
+- **WHEN** 推送 `releasing/ui-v0.19.0` 且 `packages/ui/package.json` 版本为 `0.18.1`
+- **THEN** `validate` 输出 state=`needs-bump`，`bump` job 在远端写入 `package.json` 与 `build-info.json` 的版本 `0.19.0` 并提交 `chore(release): ui-v0.19.0`
+- **AND** bump 提交被以 `GITHUB_TOKEN` 推回 `releasing/ui-v0.19.0`，随后在该分支上触发第二轮 `release-ci` run
+- **AND** 第一轮 run 不运行测试、构建与 publish
+
+#### Scenario: 第二轮 run 跳过 bump 并正常测试构建
+
+- **WHEN** 第二轮 run 在 bump 提交上执行（`packages/ui/package.json` 版本已为 `0.19.0`）
+- **THEN** `bump` job 不修改文件、不推送、不 dispatch
+- **AND** `verify` 检查在该 bump 提交上成功，后续构建与 publish 执行
+
+#### Scenario: tag 已存在时拒绝 bump
+
+- **WHEN** 推送 `releasing/ui-v0.19.0` 且远端已存在 tag `ui-v0.19.0`
+- **THEN** `bump` job 失败，不创建提交、不推送、不 dispatch
