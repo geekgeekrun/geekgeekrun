@@ -53,7 +53,8 @@ export default defineConfig({
             'packages/ui/src/preload/**/*.{test,spec}.{ts,mjs,js}',
             'packages/ui/src/common/**/*.{test,spec}.{ts,mjs,js}',
             // 发布/构建脚本的纯逻辑单测（scripts 本身不计入覆盖率分母）
-            'packages/ui/scripts/**/*.{test,spec}.{ts,mjs,js}'
+            'packages/ui/scripts/**/*.{test,spec}.{ts,mjs,js}',
+            'scripts/**/*.{test,spec}.{ts,mjs,js}'
           ],
           exclude: COMMON_EXCLUDE
         }
