@@ -2,62 +2,28 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import * as url from 'node:url'
-import semver from 'semver'
-import increasePackageVersion, { computeNextVersion, isReleaseVersion } from './increase-package-version.mjs'
-import { RELEASE_BUMP_TYPES } from './increase-package-version.mjs'
+import {
+  compareVersions,
+  computeNextVersion,
+  getReleaseComponent,
+  isReleaseVersion,
+  normalizeReleaseTarget,
+  parseReleaseBranchName,
+  releaseBranchName,
+  releaseTagName
+} from '../../../../scripts/release-components.mjs'
 
 const __dirname = url.fileURLToPath(new URL('.', import.meta.url))
 
 export const REPO_ROOT = path.resolve(__dirname, '../../../..')
-export const PACKAGE_JSON_REL = 'packages/ui/package.json'
-export const BUILD_INFO_REL = 'packages/ui/src/common/build-info.json'
-export const RELEASE_BRANCH_PREFIX = 'releasing/'
-export const RELEASE_TAG_PREFIX = 'ui-v'
-export const RELEASE_BRANCH_RE = /^releasing\/ui-v(\d+\.\d+\.\d+)$/
+export const DEFAULT_COMPONENT = 'ui'
 
-/**
- * 把命令行/交互输入收敛为 patch | minor | major | x.y.z。
- * @param {unknown} raw
- * @returns {string}
- */
-export function normalizeReleaseTarget(raw) {
-  if (typeof raw !== 'string') {
-    throw new Error(`Release target must be a string (got ${typeof raw})`)
-  }
-  const value = raw.trim()
-  if (RELEASE_BUMP_TYPES.includes(value) || isReleaseVersion(value)) {
-    return value
-  }
-  throw new Error(
-    `Release target must be one of ${RELEASE_BUMP_TYPES.join('/')} or a strict x.y.z version (got '${raw}')`
-  )
-}
-
-/** @param {string} version */
-export function releaseBranchName(version) {
-  if (!isReleaseVersion(version)) {
-    throw new Error(`Release version is not strict x.y.z: ${version}`)
-  }
-  return `${RELEASE_BRANCH_PREFIX}${RELEASE_TAG_PREFIX}${version}`
-}
-
-/** @param {string} version */
-export function releaseTagName(version) {
-  if (!isReleaseVersion(version)) {
-    throw new Error(`Release version is not strict x.y.z: ${version}`)
-  }
-  return `${RELEASE_TAG_PREFIX}${version}`
-}
-
-/**
- * 从发布分支名解析版本；不匹配返回 null。
- * @param {string} branchName
- * @returns {string | null}
- */
-export function parseReleaseBranchName(branchName) {
-  const match = RELEASE_BRANCH_RE.exec(branchName ?? '')
-  return match ? match[1] : null
-}
+export {
+  normalizeReleaseTarget,
+  parseReleaseBranchName,
+  releaseBranchName,
+  releaseTagName
+} from '../../../../scripts/release-components.mjs'
 
 /**
  * `git merge` 输出是否表示「已经是最新，无需合并」。
@@ -67,9 +33,14 @@ export function isAlreadyUpToDateMerge(output) {
   return /Already up[- ]?to[- ]?date/i.test(output ?? '')
 }
 
-/** @param {string} repoRoot */
-export function readPackageVersion(repoRoot = REPO_ROOT) {
-  const packageJson = JSON.parse(fs.readFileSync(path.join(repoRoot, PACKAGE_JSON_REL), 'utf-8'))
+/**
+ * 读取组件的版本源 package.json 的 version。
+ * @param {string} repoRoot
+ * @param {string} component
+ */
+export function readPackageVersion(repoRoot = REPO_ROOT, component = DEFAULT_COMPONENT) {
+  const entry = getReleaseComponent(component)
+  const packageJson = JSON.parse(fs.readFileSync(path.join(repoRoot, entry.packageJson), 'utf-8'))
   return packageJson.version
 }
 
@@ -103,27 +74,29 @@ function remoteRefExists(git, remoteArgs, fullRef) {
 }
 
 /**
- * 执行发布前准备：从干净且最新的 dev 建 releasing/ui-vX.Y.Z，合入 origin/master，
- * 升版本一次提交，并推送发布分支触发 release-ci。
+ * 执行发布前准备：从干净且最新的 dev 建 releasing/<component>-vX.Y.Z，合入 origin/master，
+ * 并推送发布分支触发 release-ci。本命令不修改任何版本文件、不产生本地提交；
+ * 目标版本通过分支名传给远端，由 release-ci 的 bump job 完成版本号升级与提交。
  *
  * @param {{
  *   target: string,
+ *   component?: string,
  *   repoRoot?: string,
  *   git?: (args: string[], options?: { allowFailure?: boolean }) => { status: number, stdout: string, stderr: string },
- *   bumpVersion?: (target: string, options?: any) => Promise<{ version: string }>,
  *   log?: (...args: any[]) => void,
- *   readPackageVersion?: (repoRoot: string) => string
+ *   readPackageVersion?: (repoRoot: string, component: string) => string
  * }} options
  */
 export async function prepareRelease({
   target: rawTarget,
+  component = DEFAULT_COMPONENT,
   repoRoot = REPO_ROOT,
   git,
-  bumpVersion = increasePackageVersion,
   log = console.log,
   readPackageVersion: readVersion = readPackageVersion
 }) {
   const target = normalizeReleaseTarget(rawTarget)
+  const entry = getReleaseComponent(component)
   const runGit = git ?? createGitRunner(repoRoot)
 
   // 1) 必须从干净的 dev 分支执行
@@ -146,26 +119,26 @@ export async function prepareRelease({
     )
   }
 
-  // 3) 预计算目标版本并在创建分支前检查同名分支/tag 是否已存在
-  const devVersion = readVersion(repoRoot)
+  // 3) 只读计算目标版本，并在创建分支前检查同名分支/tag 是否已存在
+  const devVersion = readVersion(repoRoot, component)
   let masterVersion
   try {
     const masterPackageJson = JSON.parse(
-      runGit(['show', `origin/master:${PACKAGE_JSON_REL}`]).stdout
+      runGit(['show', `origin/master:${entry.packageJson}`]).stdout
     )
     masterVersion = masterPackageJson.version
   } catch (error) {
-    throw new Error(`Could not read version from origin/master:${PACKAGE_JSON_REL}: ${error.message}`)
+    throw new Error(`Could not read version from origin/master:${entry.packageJson}: ${error.message}`)
   }
   if (!isReleaseVersion(devVersion) || !isReleaseVersion(masterVersion)) {
     throw new Error(
       `Versions must be strict x.y.z (dev: '${devVersion}', master: '${masterVersion}')`
     )
   }
-  const baseVersion = semver.gt(masterVersion, devVersion) ? masterVersion : devVersion
+  const baseVersion = compareVersions(masterVersion, devVersion) > 0 ? masterVersion : devVersion
   const candidateVersion = computeNextVersion(baseVersion, target)
-  const branch = releaseBranchName(candidateVersion)
-  const tag = releaseTagName(candidateVersion)
+  const branch = releaseBranchName(component, candidateVersion)
+  const tag = releaseTagName(component, candidateVersion)
 
   if (refExists(runGit, `refs/heads/${branch}`)) {
     throw new Error(`Local branch already exists: ${branch}`)
@@ -203,8 +176,8 @@ export async function prepareRelease({
     log(`Merged origin/master into ${branch}.`)
   }
 
-  // 5) 以合入后的版本为准计算目标版本，并升版本（只写两个文件）
-  const currentVersion = readVersion(repoRoot)
+  // 5) 合入后再确认一次版本计算一致；不修改文件、不产生本地提交
+  const currentVersion = readVersion(repoRoot, component)
   const nextVersion = computeNextVersion(currentVersion, target)
   if (nextVersion !== candidateVersion) {
     cleanupReleaseBranch()
@@ -213,40 +186,13 @@ export async function prepareRelease({
     )
   }
 
-  const bumpResult = await bumpVersion(nextVersion, {
-    readHeadHash: () => runGit(['rev-parse', 'HEAD']).stdout.trim()
-  })
-  if (!bumpResult || bumpResult.version !== candidateVersion) {
-    cleanupReleaseBranch()
-    throw new Error(
-      `Version bump produced '${bumpResult?.version}', expected '${candidateVersion}'`
-    )
-  }
-
-  runGit(['add', '--', PACKAGE_JSON_REL, BUILD_INFO_REL])
-  const stagedFiles = runGit(['diff', '--cached', '--name-only'])
-    .stdout.split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .sort()
-  const expectedStaged = [PACKAGE_JSON_REL, BUILD_INFO_REL].sort()
-  if (JSON.stringify(stagedFiles) !== JSON.stringify(expectedStaged)) {
-    cleanupReleaseBranch()
-    throw new Error(
-      `Unexpected staged files for release commit: ${JSON.stringify(stagedFiles)} (expected ${JSON.stringify(expectedStaged)})`
-    )
-  }
-
-  const commitMessage = `chore(release): ${tag}`
-  runGit(['commit', '-m', commitMessage])
-
-  // 6) 推送发布分支触发 release-ci；不推 master、不建 tag
+  // 6) 推送发布分支触发 release-ci；远端 bump job 会升级版本文件并提交
   runGit(['push', '-u', 'origin', branch])
 
+  log(`Component:      ${component}`)
   log(`Version:        ${candidateVersion}`)
   log(`Release branch: ${branch}`)
-  log(`Commit:         ${commitMessage}`)
-  log('Release branch pushed. GitHub Actions release-ci will run tests and builds before merging into master.')
+  log('Release branch pushed. release-ci will bump the version files remotely and continue the release.')
 
-  return { branch, tag, version: candidateVersion, commitMessage }
+  return { component, branch, tag, version: candidateVersion }
 }

@@ -9,7 +9,6 @@ import {
 } from './release-flow.mjs'
 
 const PACKAGE_JSON_REL = 'packages/ui/package.json'
-const BUILD_INFO_REL = 'packages/ui/src/common/build-info.json'
 
 function ok(stdout = '') {
   return { status: 0, stdout, stderr: '' }
@@ -58,11 +57,6 @@ function baseOverrides(version = '0.18.0', { masterVersion = version, mergeStdou
     'switch -c releasing/ui-v0.19.0': ok(),
     'switch -c releasing/ui-v0.20.0': ok(),
     'merge --no-edit origin/master': ok(mergeStdout),
-    'rev-parse HEAD': ok('parent-sha\n'),
-    [`add -- ${PACKAGE_JSON_REL} ${BUILD_INFO_REL}`]: ok(),
-    'diff --cached --name-only': ok(`${PACKAGE_JSON_REL}\n${BUILD_INFO_REL}\n`),
-    'commit -m chore(release): ui-v0.19.0': ok(),
-    'commit -m chore(release): ui-v0.20.0': ok(),
     'push -u origin releasing/ui-v0.19.0': ok(),
     'push -u origin releasing/ui-v0.20.0': ok(),
     'merge --abort': ok(),
@@ -81,15 +75,24 @@ describe('纯函数', () => {
     expect(() => normalizeReleaseTarget(undefined)).toThrow(/must be a string/)
   })
 
-  it('releaseBranchName / releaseTagName 拒绝非严格版本', () => {
-    expect(releaseBranchName('0.19.0')).toBe('releasing/ui-v0.19.0')
-    expect(releaseTagName('0.19.0')).toBe('ui-v0.19.0')
-    expect(() => releaseBranchName('0.19.0-rc.1')).toThrow(/strict x\.y\.z/)
-    expect(() => releaseTagName('0.19')).toThrow(/strict x\.y\.z/)
+  it('releaseBranchName / releaseTagName 使用 component 段并拒绝非法输入', () => {
+    expect(releaseBranchName('ui', '0.19.0')).toBe('releasing/ui-v0.19.0')
+    expect(releaseTagName('ui', '0.19.0')).toBe('ui-v0.19.0')
+    expect(releaseBranchName('lib-a-b-c', '1.2.3')).toBe('releasing/lib-a-b-c-v1.2.3')
+    expect(releaseTagName('lib-a-b-c', '1.2.3')).toBe('lib-a-b-c-v1.2.3')
+    expect(() => releaseBranchName('ui', '0.19.0-rc.1')).toThrow(/strict x\.y\.z/)
+    expect(() => releaseTagName('ui', '0.19')).toThrow(/strict x\.y\.z/)
   })
 
-  it('parseReleaseBranchName 只认 releasing/ui-vX.Y.Z', () => {
-    expect(parseReleaseBranchName('releasing/ui-v0.19.0')).toBe('0.19.0')
+  it('parseReleaseBranchName 解析 component 与版本（含连字符组件名）', () => {
+    expect(parseReleaseBranchName('releasing/ui-v0.19.0')).toEqual({
+      component: 'ui',
+      version: '0.19.0'
+    })
+    expect(parseReleaseBranchName('releasing/lib-a-b-c-v1.2.3')).toEqual({
+      component: 'lib-a-b-c',
+      version: '1.2.3'
+    })
     expect(parseReleaseBranchName('releasing/ui-vtest')).toBeNull()
     expect(parseReleaseBranchName('refs/heads/releasing/ui-v0.19.0')).toBeNull()
     expect(parseReleaseBranchName(null)).toBeNull()
@@ -104,103 +107,93 @@ describe('纯函数', () => {
 })
 
 describe('prepareRelease', () => {
-  it('从最新 dev 建分支、合入 master（已最新跳过）、升版本提交并只推发布分支', async () => {
-    const { git, keys } = createFakeGit({
-      ...baseOverrides('0.18.0'),
-      [`show-ref --verify --quiet refs/heads/releasing/ui-v0.19.0`]: fail(),
-      [`show-ref --verify --quiet refs/tags/ui-v0.19.0`]: fail()
-    })
-    const bumpVersion = vi.fn(async (target) => ({ version: target }))
+  it('从最新 dev 建分支、合入 master（已最新跳过）并只推发布分支，不修改文件也不本地提交', async () => {
+    const { git, keys } = createFakeGit(baseOverrides('0.18.0'))
+    const readVersion = vi.fn(() => '0.18.0')
     const logs = []
     const result = await prepareRelease({
       target: 'minor',
       git,
-      bumpVersion,
       log: (...args) => logs.push(args.join(' ')),
-      readPackageVersion: () => '0.18.0'
+      readPackageVersion: readVersion
     })
 
     expect(result).toEqual({
+      component: 'ui',
       branch: 'releasing/ui-v0.19.0',
       tag: 'ui-v0.19.0',
-      version: '0.19.0',
-      commitMessage: 'chore(release): ui-v0.19.0'
+      version: '0.19.0'
     })
-    expect(bumpVersion).toHaveBeenCalledWith('0.19.0', expect.any(Object))
+    expect(readVersion).toHaveBeenCalledWith(expect.any(String), 'ui')
     expect(logs.some((line) => line.includes('skipping merge'))).toBe(true)
 
     const callKeys = keys()
     expect(callKeys).toContain('switch -c releasing/ui-v0.19.0')
-    expect(callKeys).toContain(
-      `add -- ${PACKAGE_JSON_REL} ${BUILD_INFO_REL}`
-    )
-    expect(callKeys).toContain('commit -m chore(release): ui-v0.19.0')
+    expect(callKeys).toContain('merge --no-edit origin/master')
     expect(callKeys).toContain('push -u origin releasing/ui-v0.19.0')
-    // 本地命令不得直接推 master、建 tag 或发布
+    // 本地命令不得改版本文件、不得暂存/提交、不得推 master 或建 tag
+    expect(callKeys.some((k) => k.startsWith('add'))).toBe(false)
+    expect(callKeys.some((k) => k.startsWith('commit'))).toBe(false)
     expect(callKeys.some((k) => k.startsWith('tag'))).toBe(false)
     expect(callKeys.some((k) => k.startsWith('push') && k.includes('master'))).toBe(false)
   })
 
   it('dev 落后于 master 时合入 master 的版本并在其上递增', async () => {
-    const { git, keys } = createFakeGit({
-      ...baseOverrides('0.18.0', { masterVersion: '0.18.2', mergeStdout: 'Fast-forward\n' }),
-      [`show-ref --verify --quiet refs/heads/releasing/ui-v0.19.0`]: fail(),
-      [`show-ref --verify --quiet refs/tags/ui-v0.19.0`]: fail()
-    })
-    const bumpVersion = vi.fn(async (target) => ({ version: target }))
+    const { git, keys } = createFakeGit(
+      baseOverrides('0.18.0', { masterVersion: '0.18.2', mergeStdout: 'Fast-forward\n' })
+    )
     const logs = []
     const result = await prepareRelease({
       target: 'minor',
       git,
-      bumpVersion,
       log: (...args) => logs.push(args.join(' ')),
       // 第一次读 dev（0.18.0），第二次读合入 master 后的版本（0.18.2）
       readPackageVersion: vi.fn().mockReturnValueOnce('0.18.0').mockReturnValueOnce('0.18.2')
     })
 
     expect(result.version).toBe('0.19.0')
-    expect(bumpVersion).toHaveBeenCalledWith('0.19.0', expect.any(Object))
     expect(keys()).toContain('merge --no-edit origin/master')
     expect(logs.some((line) => line.includes('Merged origin/master'))).toBe(true)
   })
 
   it('支持显式目标版本', async () => {
-    const { git } = createFakeGit({
-      ...baseOverrides('0.18.0'),
-      [`show-ref --verify --quiet refs/heads/releasing/ui-v0.20.0`]: fail(),
-      [`show-ref --verify --quiet refs/tags/ui-v0.20.0`]: fail()
-    })
+    const { git } = createFakeGit(baseOverrides('0.18.0'))
     const result = await prepareRelease({
       target: '0.20.0',
       git,
-      bumpVersion: async (target) => ({ version: target }),
       log: () => {},
       readPackageVersion: () => '0.18.0'
     })
     expect(result.branch).toBe('releasing/ui-v0.20.0')
     expect(result.tag).toBe('ui-v0.20.0')
+    expect(result.version).toBe('0.20.0')
+  })
+
+  it('未注册组件在创建分支前失败', async () => {
+    const { git, keys } = createFakeGit({})
+    await expect(
+      prepareRelease({ component: 'cli', target: 'minor', git, log: () => {} })
+    ).rejects.toThrow(/Unknown release component/)
+    expect(keys()).toEqual([])
   })
 
   it('合入 master 冲突时中止合并、切回 dev、删除发布分支并报错', async () => {
     const { git, keys } = createFakeGit({
       ...baseOverrides('0.18.0', { mergeStdout: '' }),
-      [`show-ref --verify --quiet refs/heads/releasing/ui-v0.19.0`]: fail(),
-      [`show-ref --verify --quiet refs/tags/ui-v0.19.0`]: fail(),
-      'merge --no-edit origin/master': fail('CONFLICT (content): Merge conflict in packages/ui/package.json\n')
+      'merge --no-edit origin/master': fail(
+        'CONFLICT (content): Merge conflict in packages/ui/package.json\n'
+      )
     })
-    const bumpVersion = vi.fn()
 
     await expect(
       prepareRelease({
         target: 'minor',
         git,
-        bumpVersion,
         log: () => {},
         readPackageVersion: () => '0.18.0'
       })
     ).rejects.toThrow(/Merging origin\/master/)
 
-    expect(bumpVersion).not.toHaveBeenCalled()
     const callKeys = keys()
     expect(callKeys).toContain('merge --abort')
     expect(callKeys).toContain('switch dev')
@@ -215,7 +208,7 @@ describe('prepareRelease', () => {
       'status --porcelain': ok(' M packages/ui/package.json\n')
     })
     await expect(
-      prepareRelease({ target: 'minor', git, bumpVersion: vi.fn(), log: () => {} })
+      prepareRelease({ target: 'minor', git, log: () => {} })
     ).rejects.toThrow(/not clean/)
     expect(keys()).not.toContain('switch -c releasing/ui-v0.19.0')
   })
@@ -225,7 +218,7 @@ describe('prepareRelease', () => {
       'rev-parse --abbrev-ref HEAD': ok('feature/x\n')
     })
     await expect(
-      prepareRelease({ target: 'minor', git, bumpVersion: vi.fn(), log: () => {} })
+      prepareRelease({ target: 'minor', git, log: () => {} })
     ).rejects.toThrow(/must be created from the 'dev' branch/)
   })
 
@@ -237,7 +230,7 @@ describe('prepareRelease', () => {
       'merge --ff-only origin/dev': fail('fatal: Not possible to fast-forward, aborting.\n')
     })
     await expect(
-      prepareRelease({ target: 'minor', git, bumpVersion: vi.fn(), log: () => {} })
+      prepareRelease({ target: 'minor', git, log: () => {} })
     ).rejects.toThrow(/cannot fast-forward/)
     expect(keys()).not.toContain('switch -c releasing/ui-v0.19.0')
   })
@@ -256,7 +249,6 @@ describe('prepareRelease', () => {
       prepareRelease({
         target: 'minor',
         git,
-        bumpVersion: vi.fn(),
         log: () => {},
         readPackageVersion: () => '0.18.0'
       })
@@ -277,7 +269,6 @@ describe('prepareRelease', () => {
       prepareRelease({
         target: 'minor',
         git,
-        bumpVersion: vi.fn(),
         log: () => {},
         readPackageVersion: () => '0.18.0'
       })
@@ -285,25 +276,19 @@ describe('prepareRelease', () => {
     expect(keys()).not.toContain('switch -c releasing/ui-v0.19.0')
   })
 
-  it('暂存区出现预期之外的文件时拒绝提交并清理分支', async () => {
-    const { git, keys } = createFakeGit({
-      ...baseOverrides('0.18.0'),
-      [`show-ref --verify --quiet refs/heads/releasing/ui-v0.19.0`]: fail(),
-      [`show-ref --verify --quiet refs/tags/ui-v0.19.0`]: fail(),
-      'diff --cached --name-only': ok(`${PACKAGE_JSON_REL}\n${BUILD_INFO_REL}\nsecrets.env\n`)
-    })
+  it('合入后版本计算与分支版本不一致时清理分支并报错', async () => {
+    const { git, keys } = createFakeGit(baseOverrides('0.18.0'))
     await expect(
       prepareRelease({
         target: 'minor',
         git,
-        bumpVersion: async (target) => ({ version: target }),
         log: () => {},
-        readPackageVersion: () => '0.18.0'
+        readPackageVersion: vi.fn().mockReturnValueOnce('0.18.0').mockReturnValueOnce('0.19.5')
       })
-    ).rejects.toThrow(/Unexpected staged files/)
+    ).rejects.toThrow(/does not match branch version/)
     const callKeys = keys()
     expect(callKeys).toContain('switch dev')
     expect(callKeys).toContain('branch -D releasing/ui-v0.19.0')
-    expect(callKeys.some((k) => k.startsWith('commit'))).toBe(false)
+    expect(callKeys.some((k) => k.startsWith('push'))).toBe(false)
   })
 })
