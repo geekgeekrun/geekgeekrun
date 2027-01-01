@@ -51,7 +51,10 @@ export default defineConfig({
             'packages/launch-bosszhipin-login-page-with-preload-extension/**/*.{test,spec}.{ts,mjs,js}',
             'packages/ui/src/main/**/*.{test,spec}.{ts,mjs,js}',
             'packages/ui/src/preload/**/*.{test,spec}.{ts,mjs,js}',
-            'packages/ui/src/common/**/*.{test,spec}.{ts,mjs,js}'
+            'packages/ui/src/common/**/*.{test,spec}.{ts,mjs,js}',
+            // 发布/构建脚本的纯逻辑单测（scripts 本身不计入覆盖率分母）
+            'packages/ui/scripts/**/*.{test,spec}.{ts,mjs,js}',
+            'scripts/**/*.{test,spec}.{ts,mjs,js}'
           ],
           exclude: COMMON_EXCLUDE
         }
@@ -66,6 +69,10 @@ export default defineConfig({
         test: {
           name: 'web',
           environment: 'happy-dom',
+          // 挂载完整 Element Plus 表单/下拉的组件测试在 CI 慢 runner（尤其 macOS）上
+          // 单次挂载/交互会超过 Vitest 默认 5s；放宽超时避免误报，逻辑不变。
+          testTimeout: 20000,
+          hookTimeout: 20000,
           setupFiles: ['./test/setup/home-isolation.ts', './test/setup/vue.ts'],
           include: [
             'packages/ui/src/renderer/**/*.{test,spec}.{ts,mjs,js}',

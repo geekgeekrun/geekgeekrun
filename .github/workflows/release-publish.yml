@@ -1,0 +1,429 @@
+# 发布第二阶段：Release Publish。
+#
+# 触发：仅 workflow_dispatch（由 Release Bump 在推回 bump 提交后调用，ref 为发布分支）。
+# 此时 github.sha 即远端 bump 提交；validate 要求 state=bumped，之后在四平台跑静态校验/
+# 单测并汇总为 verify 检查 → 四平台构建 → publish 以 GITHUB_TOKEN 快进 master、
+# 打 <component>-v<X.Y.Z> tag、发布正式 Release、最后删除发布分支。
+# 顶层只读，仅 publish job 拥有 contents: write。
+name: Release Publish
+
+run-name: Publish ${{ github.ref_name }}
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-22.04
+    outputs:
+      component: ${{ steps.meta.outputs.component }}
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      state: ${{ steps.meta.outputs.state }}
+      package_json: ${{ steps.meta.outputs.package_json }}
+      build_info: ${{ steps.meta.outputs.build_info }}
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20.16.0'
+
+      - name: Validate release branch and version
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch origin master --no-tags
+          if ! git merge-base --is-ancestor origin/master HEAD; then
+            echo "::error::origin/master is not an ancestor of $GITHUB_SHA; merge latest master into the release branch first"
+            exit 1
+          fi
+          node scripts/release-ci.mjs validate > release-meta.env
+          cat release-meta.env
+          state=$(grep '^state=' release-meta.env | cut -d= -f2)
+          if [[ "$state" != "bumped" ]]; then
+            echo "::error::Release branch version is not bumped (state=$state). Push the release branch to trigger Release Bump first."
+            exit 1
+          fi
+          cat release-meta.env >> "$GITHUB_OUTPUT"
+
+  test:
+    name: test (${{ matrix.name }})
+    needs: validate
+    runs-on: ${{ matrix.os }}
+    env:
+      PUPPETEER_SKIP_DOWNLOAD: 'true'
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: ubuntu-22.04
+            os: ubuntu-22.04
+            coverage: true
+          - name: windows-2022
+            os: windows-2022
+            coverage: false
+          - name: macos-15-intel
+            os: macos-15-intel
+            coverage: false
+          - name: macos-15
+            os: macos-15
+            coverage: false
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20.16.0'
+
+      - name: Install pnpm
+        run: npm i pnpm@8.15.9 -g
+
+      - name: Patch pnpm (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            // https://github.com/pnpm/pnpm/issues/5638
+            const path = require('path')
+            const fs = require('fs')
+            const childProcess = require('child_process')
+            const npmGlobalModuleFolder = childProcess.execSync('npm root -g').toString().trim()
+            const pnpmCjsFilePath = path.join(npmGlobalModuleFolder, 'pnpm/bin/pnpm.cjs')
+            let pnpmCjsFileContent = fs.readFileSync(pnpmCjsFilePath).toString().replace(/^(#!\/usr\/bin\/env node)/, '#!node')
+            fs.writeFileSync(pnpmCjsFilePath, pnpmCjsFileContent)
+
+      - name: Install dependencies
+        run: pnpm i --force
+
+      - name: Verify module resolution
+        run: pnpm run verify:modules
+
+      - name: Verify worker has no Electron UI deps
+        run: pnpm run verify:worker-clean
+
+      - name: Typecheck ratchet
+        run: pnpm run verify:typecheck-ratchet
+
+      - name: Unit tests + coverage gate
+        if: matrix.coverage
+        run: pnpm run test:coverage
+
+      - name: Unit tests
+        if: ${{ !matrix.coverage }}
+        run: pnpm run test:unit
+  # master 规则集的必填状态检查名就是这个非矩阵汇总 job 的 `verify`；
+  # 检查按 commit SHA 关联，发布提交在发布分支上通过 verify 后，publish 快进 master 才会被规则放行。
+  verify:
+    name: verify
+    needs:
+      - validate
+      - test
+    runs-on: ubuntu-22.04
+    steps:
+      - name: All release test combinations passed
+        run: echo "All release test combinations passed."
+  build_windows:
+    needs: verify
+    runs-on: windows-2022
+    env:
+      PUPPETEER_SKIP_DOWNLOAD: 'true'
+      VITE_APP_GTAG_API_SECRET: ${{ secrets.VITE_APP_GTAG_API_SECRET }}
+      VITE_APP_GTAG_MEASUREMENT_ID: ${{ secrets.VITE_APP_GTAG_MEASUREMENT_ID }}
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20.16.0'
+
+      - name: Install pnpm
+        run: |
+          npm i pnpm@8.15.9 -g
+
+      - name: Patch pnpm
+        uses: actions/github-script@v7
+        with:
+          script: |
+            // https://github.com/pnpm/pnpm/issues/5638
+            const path = require('path')
+            const fs = require('fs')
+            const childProcess = require('child_process')
+            const npmGlobalModuleFolder = childProcess.execSync('npm root -g').toString().trim()
+            const pnpmCjsFilePath = path.join(npmGlobalModuleFolder, 'pnpm/bin/pnpm.cjs')
+            let pnpmCjsFileContent = fs.readFileSync(pnpmCjsFilePath).toString().replace(/^(#!\/usr\/bin\/env node)/, '#!node')
+            fs.writeFileSync(pnpmCjsFilePath, pnpmCjsFileContent)
+
+      - name: Install dependencies
+        run: pnpm i --force
+
+      - name: Build unpacked app
+        working-directory: packages/ui
+        run: pnpm run build:unpack
+
+      - name: Download NSIS 3.13
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          $nupkg = Join-Path $env:RUNNER_TEMP 'nsis.install.3.13.0.nupkg'
+          $zip = "$nupkg.zip"
+          $extract = Join-Path $env:RUNNER_TEMP 'nsis.install.3.13.0'
+          $dir = Join-Path $env:RUNNER_TEMP 'nsis-3.13'
+          Invoke-WebRequest -Uri 'https://community.chocolatey.org/api/v2/package/nsis.install/3.13.0' -OutFile $nupkg -UseBasicParsing
+          Copy-Item -LiteralPath $nupkg -Destination $zip -Force
+          Expand-Archive -LiteralPath $zip -DestinationPath $extract -Force
+          $setup = Join-Path $extract 'tools\nsis-3.13-setup.exe'
+          if (-not (Test-Path -LiteralPath $setup)) { throw 'nsis-3.13-setup.exe not found in Chocolatey package' }
+          $p = Start-Process -FilePath $setup -ArgumentList @('/S', "/D=$dir") -PassThru -Wait
+          if ($p.ExitCode -notin @(0, 3010)) { throw "NSIS setup failed with exit code $($p.ExitCode)" }
+          $makensis = Get-ChildItem -LiteralPath $dir -Filter 'makensis.exe' -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $makensis) {
+            $fallback = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
+            if (Test-Path -LiteralPath $fallback) { $makensis = Get-Item -LiteralPath $fallback }
+          }
+          if (-not $makensis) { throw 'makensis.exe not found after installing NSIS 3.13' }
+          $nsisVersion = (& $makensis.FullName /VERSION).Trim()
+          if ($nsisVersion -ne 'v3.13') { throw "Expected NSIS v3.13, got $nsisVersion" }
+          "NSIS_DIR=$($makensis.DirectoryName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "NSIS $nsisVersion at $($makensis.DirectoryName)"
+
+      - name: Download NSIS Modern UI prebuilt bundle
+        shell: pwsh
+        env:
+          NSIS_PREBUILT_REPO: ${{ vars.NSIS_PREBUILT_REPO || 'geekgeekrun-maintainer/geekgeekrun-ui-modern-installer' }}
+          NSIS_PREBUILT_TAG: ${{ vars.NSIS_PREBUILT_TAG || 'ggr-installer-latest' }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          $repo = $env:NSIS_PREBUILT_REPO
+          $marker = $env:NSIS_PREBUILT_TAG
+          if ([string]::IsNullOrWhiteSpace($marker)) { $marker = 'ggr-installer-latest' }
+          if ($marker -eq 'ggr-installer-latest') {
+            $remote = @(& git ls-remote --tags "https://github.com/$repo.git")
+            if ($LASTEXITCODE) { throw "git ls-remote failed for $repo" }
+            $refs = @{}
+            foreach ($line in $remote) {
+              $m = [regex]::Match($line, '^([0-9a-f]{40})\s+refs/tags/(.+?)(\^\{\})?$')
+              if (-not $m.Success) { continue }
+              $sha = $m.Groups[1].Value
+              $name = $m.Groups[2].Value
+              $peeled = $m.Groups[3].Value
+              if ($peeled -or -not $refs.ContainsKey($name)) { $refs[$name] = $sha }
+            }
+            if (-not $refs.ContainsKey($marker)) { throw "Marker tag $marker not found in $repo" }
+            $markerCommit = $refs[$marker]
+            $candidates = @($refs.Keys |
+              Where-Object { $_ -match '^ggr-installer-\d{14}$' -and $refs[$_] -eq $markerCommit } |
+              Sort-Object -Descending)
+            if ($candidates.Count -eq 0) {
+              throw "No versioned ggr-installer-* tag points to $marker ($markerCommit)"
+            }
+            $tag = $candidates[0]
+            Write-Host "Resolved $marker ($markerCommit) -> $tag"
+          } else {
+            $tag = $marker
+          }
+          if ($tag -eq 'latest') {
+            $url = "https://github.com/$repo/releases/latest/download/nsis-modern-ui-prebuilt.zip"
+          } else {
+            $url = "https://github.com/$repo/releases/download/$tag/nsis-modern-ui-prebuilt.zip"
+          }
+          $zip = Join-Path $env:RUNNER_TEMP 'nsis-modern-ui-prebuilt.zip'
+          Invoke-WebRequest -Uri $url -OutFile $zip -UseBasicParsing
+          if (-not (Test-Path -LiteralPath $zip)) { throw "Prebuilt bundle download failed: $url" }
+          "NSIS_PREBUILT_BUNDLE=$zip" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "Downloaded $url ($([math]::Round((Get-Item $zip).Length / 1MB, 2)) MB)"
+
+      - name: Package installer with NSIS Modern UI
+        shell: pwsh
+        working-directory: packages/ui
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-nsis-installer.ps1 -SkipBuild -PrebuiltBundle $env:NSIS_PREBUILT_BUNDLE
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: binary-geekgeekrun-ui-windows-x64-${{ github.sha }}
+          path: |
+            ${{ github.workspace }}/packages/ui/dist/*.exe
+          overwrite: true
+  build_macos:
+    needs: verify
+    strategy:
+      matrix:
+        platform:
+          - os: macos-15-intel # for x64 build
+            arch: x64
+          - os: macos-15 # for arm64 build
+            arch: arm64
+    env:
+      PUPPETEER_SKIP_DOWNLOAD: 'true'
+      VITE_APP_GTAG_API_SECRET: ${{ secrets.VITE_APP_GTAG_API_SECRET }}
+      VITE_APP_GTAG_MEASUREMENT_ID: ${{ secrets.VITE_APP_GTAG_MEASUREMENT_ID }}
+    runs-on: ${{ matrix.platform.os }}
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20.16.0'
+
+      - name: Install pnpm
+        run: npm i pnpm@8.15.9 -g
+
+      - name: Install dependencies
+        run: pnpm i --force
+
+      - name: Build
+        working-directory: packages/ui
+        run: pnpm run build:make-dist-for-current-platform
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: binary-geekgeekrun-ui-macos-${{ matrix.platform.arch }}-${{ github.sha }}
+          path: |
+            ${{ github.workspace }}/packages/ui/dist/*.dmg
+          overwrite: true
+  build_linux:
+    needs: verify
+    runs-on: ubuntu-22.04
+    env:
+      PUPPETEER_SKIP_DOWNLOAD: 'true'
+      VITE_APP_GTAG_API_SECRET: ${{ secrets.VITE_APP_GTAG_API_SECRET }}
+      VITE_APP_GTAG_MEASUREMENT_ID: ${{ secrets.VITE_APP_GTAG_MEASUREMENT_ID }}
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20.16.0'
+
+      - name: Install pnpm
+        run: npm i pnpm@8.15.9 -g
+
+      - name: Install dependencies
+        run: pnpm i --force
+
+      - name: Build
+        working-directory: packages/ui
+        run: pnpm run build:make-dist-for-current-platform
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: binary-geekgeekrun-ui-linux-x64-${{ github.sha }}
+          path: |
+            ${{ github.workspace }}/packages/ui/dist/*.deb
+          overwrite: true
+  publish:
+    needs:
+      - validate
+      - verify
+      - build_windows
+      - build_macos
+      - build_linux
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          pattern: binary-geekgeekrun-ui-*
+          merge-multiple: true
+
+      - name: Publish release
+        shell: bash
+        env:
+          COMPONENT: ${{ needs.validate.outputs.component }}
+          VERSION: ${{ needs.validate.outputs.version }}
+          TAG: ${{ needs.validate.outputs.tag }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          head_sha=$(git rev-parse HEAD)
+          git fetch origin master --tags
+
+          # 1) master 必须是发布提交的祖先；构建期间前进则失败，不把新 master 合进来重推（产物会过期）
+          if ! git merge-base --is-ancestor origin/master HEAD; then
+            echo "::error::origin/master has advanced since the release branch was prepared; re-run the release."
+            exit 1
+          fi
+
+          # 2) tag 校验：已存在则必须指向发布提交；不存在留到 master 快进后再创建
+          tag_lines=$(git ls-remote --tags origin "refs/tags/$TAG")
+          remote_tag_sha=$(printf '%s\n' "$tag_lines" | awk '/\^\{\}$/ {print $1}' | tail -n 1)
+          if [[ -z "$remote_tag_sha" ]]; then
+            remote_tag_sha=$(printf '%s\n' "$tag_lines" | awk 'NF {print $1}' | head -n 1)
+          fi
+          if [[ -n "$remote_tag_sha" && "$remote_tag_sha" != "$head_sha" ]]; then
+            echo "::error::Tag $TAG already exists at $remote_tag_sha, expected $head_sha"
+            exit 1
+          fi
+
+          # 3) 快进 master（master 已指向发布提交则跳过）
+          origin_master_sha=$(git rev-parse origin/master)
+          if [[ "$origin_master_sha" == "$head_sha" ]]; then
+            echo "master already points to release commit; skipping push."
+          else
+            git push origin HEAD:refs/heads/master
+          fi
+
+          # 4) 创建 tag（已存在且指向发布提交则复用）
+          if [[ -n "$remote_tag_sha" ]]; then
+            echo "Tag $TAG already points to release commit; reusing."
+          else
+            git tag "$TAG" HEAD
+            git push origin "refs/tags/$TAG"
+          fi
+
+          # 5) 创建或续传正式 Release（非 prerelease，供 App 内更新器发现）
+          shopt -s nullglob
+          assets=(release-assets/*)
+          if (( ${#assets[@]} == 0 )); then
+            echo "::error::No release assets downloaded"
+            exit 1
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${assets[@]}" --clobber
+            gh release edit "$TAG" --prerelease=false --draft=false
+          else
+            gh release create "$TAG" "${assets[@]}" --target "$head_sha" --title "$TAG" --generate-notes
+          fi
+
+          # 6) 全部成功后删除发布分支（失败时保留以便重跑）
+          git push origin --delete "releasing/${COMPONENT}-v${VERSION}"

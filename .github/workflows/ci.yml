@@ -1,5 +1,8 @@
 # 推送与 PR 上的门槛。
 #
+# 触发范围：push 只在 master / dev 上触发（tag 不触发）；任意目标分支的 PR
+# 都会触发（pull_request 事件会随 PR 的新提交重新运行）。
+#
 # 为什么新增这条：在它之前，仓库里唯一的 workflow 是 `release-ui.yml`，只由
 # `ui-v*` tag 触发。也就是说**日常推送不跑任何检查**。后果是实测过的：
 # 一个 `try` 少了闭合花括号（`1825e16`）让 UI 连续 13 个提交、跨 8 个已归档变更
@@ -16,8 +19,11 @@ name: CI
 
 on:
   push:
+    # 推送只在主分支上跑门槛；其它分支靠提 PR（pull_request 事件）触发，
+    # 避免每推一个特性分支都跑一遍完整 CI。
     branches:
-      - '**'
+      - master
+      - dev
     tags-ignore:
       - '**'
   pull_request:

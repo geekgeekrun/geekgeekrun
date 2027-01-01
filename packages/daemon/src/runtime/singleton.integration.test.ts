@@ -82,6 +82,18 @@ const isAlive = (pid: number) => {
 }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
+async function waitUntil(
+  predicate: () => boolean,
+  { timeout = 5000, interval = 50 }: { timeout?: number; interval?: number } = {}
+): Promise<boolean> {
+  const deadline = Date.now() + timeout
+  while (Date.now() < deadline) {
+    if (predicate()) return true
+    await sleep(interval)
+  }
+  return predicate()
+}
+
 function tempLockPath(): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ggr-singleton-'))
   dirs.push(dir)
@@ -116,8 +128,12 @@ describe('并发抢锁', () => {
       expect(it.port).toBe(servingPort)
     }
 
-    // 复用方以 0 退出
-    await sleep(500)
+    // 复用方以 0 退出；慢 runner 上父进程观察到 exit 可能晚于固定 500ms，改为轮询等待
+    const exitedToSingle = await waitUntil(
+      () => contenders.filter((c) => c.exitCode === null && c.signalCode === null).length === 1,
+      { timeout: 10_000, interval: 50 }
+    )
+    expect(exitedToSingle).toBe(true)
     const stillAlive = contenders.filter((c) => c.exitCode === null && c.signalCode === null)
     expect(stillAlive).toHaveLength(1)
   }, 30_000)

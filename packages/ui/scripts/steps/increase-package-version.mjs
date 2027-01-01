@@ -1,32 +1,45 @@
 import path from 'path'
 import fs from 'fs'
-import { execSync } from 'child_process'
+import { execFileSync } from 'child_process'
 import * as url from 'url'
-import semver from 'semver'
+import {
+  bumpComponentVersion,
+  normalizeReleaseTarget
+} from '../../../../scripts/release-components.mjs'
 
 const __dirname = url.fileURLToPath(new URL('.', import.meta.url))
 
 export const PATH_TO_PACKAGE_JSON = path.join(__dirname, '../../package.json')
 export const PATH_TO_BUILD_INFO_JSON = path.join(__dirname, '../../src/common/build-info.json')
 
+export {
+  RELEASE_BUMP_TYPES,
+  buildBumpedArtifacts,
+  computeNextVersion,
+  isReleaseVersion
+} from '../../../../scripts/release-components.mjs'
+
 export const getPackageInfo = () => fs.readFileSync(PATH_TO_PACKAGE_JSON)
 export const getRuntimeConfig = () => fs.readFileSync(PATH_TO_BUILD_INFO_JSON)
 
 /**
- * @param {semver.ReleaseType} releaseType
+ * 升级组件版本号，只写该组件注册的版本文件（UI 为 package.json 与 build-info.json）。
+ * @param {string} target patch | minor | major | x.y.z
+ * @param {{ component?: string, now?: number, readHeadHash?: () => string }} [options]
+ * @returns {Promise<{ previousVersion: string, version: string }>}
  */
-export default async function increasePackageVersion(releaseType = 'prerelease') {
-  const runtimeConfig = JSON.parse(getRuntimeConfig().toString('utf-8'))
-  const packageInfo = JSON.parse(getPackageInfo().toString('utf-8'))
-  packageInfo.version = semver.inc(packageInfo.version, releaseType)
-
-  fs.writeFileSync(PATH_TO_PACKAGE_JSON, JSON.stringify(packageInfo, null, 2))
-
-  runtimeConfig.name = packageInfo.name
-  runtimeConfig.version = packageInfo.version
-  runtimeConfig.buildVersion =
-    typeof runtimeConfig.buildVersion === 'number' ? runtimeConfig.buildVersion + 1 : 1
-  runtimeConfig.buildTime = Number(new Date())
-  runtimeConfig.buildHash = execSync('git rev-parse HEAD').toString().trim()
-  fs.writeFileSync(PATH_TO_BUILD_INFO_JSON, JSON.stringify(runtimeConfig, null, 2))
+export default async function increasePackageVersion(target, options = {}) {
+  const normalizedTarget = normalizeReleaseTarget(target)
+  const headHash =
+    typeof options.readHeadHash === 'function'
+      ? options.readHeadHash()
+      : execFileSync('git', ['rev-parse', 'HEAD']).toString().trim()
+  const result = bumpComponentVersion({
+    component: options.component ?? 'ui',
+    version: normalizedTarget,
+    repoRoot: path.resolve(__dirname, '../../../..'),
+    headHash,
+    now: options.now
+  })
+  return { previousVersion: result.previousVersion, version: result.version }
 }

@@ -4,6 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import ElementPlus from 'element-plus'
 import MainLayout from './index.vue'
+import buildInfo from '../../../../common/build-info.json'
 
 const invoke = vi.fn()
 const send = vi.fn()
@@ -70,7 +71,7 @@ describe('MainLayout/index', () => {
   it('渲染侧边栏结构与当前版本信息', async () => {
     const wrapper = await mountLayout()
     const text = wrapper.text()
-    expect(text).toContain('当前版本: 0.17.5(42)')
+    expect(text).toContain(`当前版本: ${buildInfo.version}(${buildInfo.buildVersion})`)
     expect(text).toContain('项目首页')
     expect(text).toContain('反馈问题')
   })
