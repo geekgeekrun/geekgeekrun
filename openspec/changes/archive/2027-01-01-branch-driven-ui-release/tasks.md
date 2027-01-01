@@ -3,7 +3,7 @@
 - [x] 1.1 扩展 `packages/ui/scripts/steps/increase-package-version.mjs`：支持按 `patch|minor|major` 递增与按精确 `X.Y.Z` 设置版本，只写 `packages/ui/package.json` 与 `packages/ui/src/common/build-info.json`；新增单测覆盖递增、精确设置、非法版本拒绝。
 - [x] 1.2 新增 `packages/ui/scripts/steps/release-flow.mjs`：导出纯函数（解析目标版本、校验严格 `X.Y.Z`、计算下一版本、校验发布分支名、判断合并输出是否 Already up to date）与接受注入 git runner 的编排函数，覆盖 dev/branch 校验、`origin/dev` 快进、创建 `releasing/ui-vX.Y.Z`、合入 `origin/master`（已最新跳过、冲突中止并切回 dev 删除分支）、升版本提交、推送发布分支；单测覆盖 spec 中的冲突/不干净/已存在/非法版本场景。
 - [x] 1.3 重写 `packages/ui/scripts/release-new-version.mjs` 为 CLI：接受 `patch|minor|major|X.Y.Z` 参数，缺省交互选择；移除旧的 `release-version.mjs` 推 tag / `git add -A` 路径；确认 `pnpm --filter geekgeekrun-ui release` 入口仍可用。
-- [ ] 1.4 运行新增单测（`pnpm exec vitest run packages/ui/scripts`）通过。（待 devbox 恢复后执行；本次会话 devbox SSH 22 端口不可达，未在宿主机跑测试）
+- [x] 1.4 运行新增单测（`pnpm exec vitest run packages/ui/scripts`）通过。（devbox：2 个测试文件 / 36 个用例全部通过；会话中 devbox SSH 曾不可达，恢复后执行）
 
 ## 2. release-ci 工作流
 
@@ -20,6 +20,7 @@
 ## 4. 校验
 
 - [x] 4.1 运行 `openspec validate branch-driven-ui-release --strict` 通过。
-- [ ] 4.2 运行 `pnpm run verify:modules`、`pnpm run verify:worker-clean`、`pnpm run verify:typecheck-ratchet` 通过。
-- [ ] 4.3 运行 `pnpm test:unit` 全量通过。
-- [ ] 4.4 按 `CLAUDE.md` 流程归档本变更（`openspec archive branch-driven-ui-release --yes`）并单独提交。
+- [x] 4.2 运行 `pnpm run verify:modules`、`pnpm run verify:worker-clean`、`pnpm run verify:typecheck-ratchet` 通过。（devbox：917 个内部引用可解析；worker 依赖干净；类型错误 92 低于基线 93、语法错误 0）
+- [x] 4.3 运行 `pnpm test:unit` 全量通过。（devbox：287 个测试文件 / 2940 passed / 13 skipped；`pnpm test:coverage` 行覆盖率 85.44% ≥ 80%）
+  - 附带修复：`MainLayout/index.test.ts` 写死旧版本号 `0.17.5(42)`，dev 上 build-info 已是 `0.18.0(43)`，原本即红，且新发布流程升版本后每次都会失败；改为从 `build-info.json` 动态读取断言（提交 `5851c9e2`）。
+- [x] 4.4 按 `CLAUDE.md` 流程归档本变更（`openspec archive branch-driven-ui-release --yes`）并单独提交。
