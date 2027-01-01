@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { bumpComponentVersion, classifyReleaseBranch } from './release-components.mjs'
 
 /**
- * 供 release-ci workflow 的 validate job 调用：解析 GITHUB_REF_NAME 并判定发布状态。
+ * 供 Release Bump / Release Publish 工作流的 validate 步骤调用：解析 GITHUB_REF_NAME 并判定发布状态。
  * @param {{ branchName?: string, repoRoot?: string }} [options]
  */
 export function runValidate({
@@ -24,7 +24,7 @@ export function runValidate({
 }
 
 /**
- * 供 release-ci workflow 的 bump job 调用：在远端仓库写入目标组件的版本文件。
+ * 供 Release Bump 工作流调用：在远端仓库写入目标组件的版本文件。
  * @param {{ component: string, version: string, repoRoot?: string, headHash?: string, now?: number }} options
  */
 export function runBump({

@@ -1,20 +1,15 @@
-# UI 发布流水线。
+# 发布第二阶段：Release Publish。
 #
-# 触发：推送到 releasing/<component>-vX.Y.Z 发布分支（由本地 release 命令准备），
-# 以及 bump job 在远端升级版本后通过 workflow_dispatch 触发的第二轮 run。
-# 顺序：
-#   validate → bump（仅 state=needs-bump：远端写版本文件并提交，推回分支并 dispatch 第二轮）
-#            → test（三平台四架构）→ verify（规则集必填检查）→ 四平台构建 → publish
-# 第一轮 bump run 只跑 validate + bump；第二轮 run 的 github.sha 是 bump 提交，
-# verify 挂在它上面，publish 仅在全部通过后以 GITHUB_TOKEN 快进 master、
-# 打 <component>-v<X.Y.Z> tag、发布正式 Release，最后删除发布分支。
-# 任何失败都不合入、不发布，发布分支保留以便重跑。
-name: Release CI
+# 触发：仅 workflow_dispatch（由 Release Bump 在推回 bump 提交后调用，ref 为发布分支）。
+# 此时 github.sha 即远端 bump 提交；validate 要求 state=bumped，之后在四平台跑静态校验/
+# 单测并汇总为 verify 检查 → 四平台构建 → publish 以 GITHUB_TOKEN 快进 master、
+# 打 <component>-v<X.Y.Z> tag、发布正式 Release、最后删除发布分支。
+# 顶层只读，仅 publish job 拥有 contents: write。
+name: Release Publish
+
+run-name: Publish ${{ github.ref_name }}
 
 on:
-  push:
-    branches:
-      - 'releasing/*'
   workflow_dispatch:
 
 concurrency:
@@ -57,87 +52,16 @@ jobs:
           fi
           node scripts/release-ci.mjs validate > release-meta.env
           cat release-meta.env
+          state=$(grep '^state=' release-meta.env | cut -d= -f2)
+          if [[ "$state" != "bumped" ]]; then
+            echo "::error::Release branch version is not bumped (state=$state). Push the release branch to trigger Release Bump first."
+            exit 1
+          fi
           cat release-meta.env >> "$GITHUB_OUTPUT"
-
-  # 首次推送（state=needs-bump）：远端写版本文件、提交并推回发布分支，再用 workflow_dispatch
-  # 在该分支上触发第二轮 run（GITHUB_TOKEN 推送不会触发 push run，但 workflow_dispatch 会）。
-  # 第二轮 run 的 github.sha 即 bump 提交，verify 检查才会挂在要推给 master 的提交上。
-  bump:
-    needs: validate
-    runs-on: ubuntu-22.04
-    permissions:
-      contents: write
-      actions: write
-    env:
-      COMPONENT: ${{ needs.validate.outputs.component }}
-      VERSION: ${{ needs.validate.outputs.version }}
-      TAG: ${{ needs.validate.outputs.tag }}
-      PACKAGE_JSON: ${{ needs.validate.outputs.package_json }}
-      BUILD_INFO: ${{ needs.validate.outputs.build_info }}
-    steps:
-      - name: Checkout source
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20.16.0'
-
-      - name: Check tag does not exist
-        if: needs.validate.outputs.state == 'needs-bump'
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ -n "$(git ls-remote --tags origin "refs/tags/$TAG")" ]]; then
-            echo "::error::Tag $TAG already exists; refusing to bump."
-            exit 1
-          fi
-
-      - name: Bump version files
-        if: needs.validate.outputs.state == 'needs-bump'
-        run: node scripts/release-ci.mjs bump "$COMPONENT" "$VERSION"
-
-      - name: Commit and push bump commit
-        if: needs.validate.outputs.state == 'needs-bump'
-        shell: bash
-        run: |
-          set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          files=("$PACKAGE_JSON")
-          if [[ -n "$BUILD_INFO" ]]; then files+=("$BUILD_INFO"); fi
-          git add -- "${files[@]}"
-          staged=$(git diff --cached --name-only | sort | tr '\n' ' ' | sed 's/ $//')
-          expected=$(printf '%s\n' "${files[@]}" | sort | tr '\n' ' ' | sed 's/ $//')
-          if [[ "$staged" != "$expected" ]]; then
-            echo "::error::Unexpected staged files for bump commit: '$staged' (expected '$expected')"
-            exit 1
-          fi
-          git commit -m "chore(release): $TAG"
-          git push origin "HEAD:refs/heads/${GITHUB_REF_NAME}"
-
-      - name: Dispatch release pipeline on bumped commit
-        if: needs.validate.outputs.state == 'needs-bump'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          gh workflow run release-ci.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"
-          echo "Dispatched release-ci on $GITHUB_REF_NAME; the next run will test, build and publish."
-
-      - name: Version already bumped
-        if: needs.validate.outputs.state == 'bumped'
-        run: echo "Version already matches branch; continuing with the release pipeline."
 
   test:
     name: test (${{ matrix.name }})
-    needs:
-      - validate
-      - bump
-    if: needs.validate.outputs.state == 'bumped'
+    needs: validate
     runs-on: ${{ matrix.os }}
     env:
       PUPPETEER_SKIP_DOWNLOAD: 'true'
@@ -203,7 +127,6 @@ jobs:
       - name: Unit tests
         if: ${{ !matrix.coverage }}
         run: pnpm run test:unit
-
   # master 规则集的必填状态检查名就是这个非矩阵汇总 job 的 `verify`；
   # 检查按 commit SHA 关联，发布提交在发布分支上通过 verify 后，publish 快进 master 才会被规则放行。
   verify:
@@ -211,12 +134,10 @@ jobs:
     needs:
       - validate
       - test
-    if: needs.validate.outputs.state == 'bumped'
     runs-on: ubuntu-22.04
     steps:
       - name: All release test combinations passed
         run: echo "All release test combinations passed."
-
   build_windows:
     needs: verify
     runs-on: windows-2022
@@ -346,7 +267,6 @@ jobs:
           path: |
             ${{ github.workspace }}/packages/ui/dist/*.exe
           overwrite: true
-
   build_macos:
     needs: verify
     strategy:
@@ -387,7 +307,6 @@ jobs:
           path: |
             ${{ github.workspace }}/packages/ui/dist/*.dmg
           overwrite: true
-
   build_linux:
     needs: verify
     runs-on: ubuntu-22.04
@@ -421,7 +340,6 @@ jobs:
           path: |
             ${{ github.workspace }}/packages/ui/dist/*.deb
           overwrite: true
-
   publish:
     needs:
       - validate

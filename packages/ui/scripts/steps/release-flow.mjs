@@ -75,8 +75,8 @@ function remoteRefExists(git, remoteArgs, fullRef) {
 
 /**
  * 执行发布前准备：从干净且最新的 dev 建 releasing/<component>-vX.Y.Z，合入 origin/master，
- * 并推送发布分支触发 release-ci。本命令不修改任何版本文件、不产生本地提交；
- * 目标版本通过分支名传给远端，由 release-ci 的 bump job 完成版本号升级与提交。
+ * 并推送发布分支触发 Release Bump。本命令不修改任何版本文件、不产生本地提交；
+ * 目标版本通过分支名传给远端，由 Release Bump 工作流完成版本号升级与提交。
  *
  * @param {{
  *   target: string,
@@ -192,7 +192,7 @@ export async function prepareRelease({
   log(`Component:      ${component}`)
   log(`Version:        ${candidateVersion}`)
   log(`Release branch: ${branch}`)
-  log('Release branch pushed. release-ci will bump the version files remotely and continue the release.')
+  log('Release branch pushed. Release Bump will bump the version files remotely and trigger Release Publish.')
 
   return { component, branch, tag, version: candidateVersion }
 }
