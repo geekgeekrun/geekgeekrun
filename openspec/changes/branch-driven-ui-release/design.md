@@ -37,7 +37,7 @@
 
 ### D2：本地命令拆成「纯逻辑模块 + 可注入 git runner」
 
-把发布命令的实现放到 `packages/ui/scripts/steps/release-flow.mjs`：导出纯函数（解析目标版本、校验 semver/严格 `X.Y.Z`、生成下一个版本、校验分支名等）与一个接受注入 `runGit(args)` / `confirm` 的编排函数；`release-new-version.mjs` 只做 CLI 参数解析（`patch|minor|major|X.Y.Z`，缺省用 `@inquirer/prompts` 交互选择）并调用编排函数。`increase-package-version.mjs` 扩展为支持「精确设置版本」与「按类型递增」两种入口，仍只写 `package.json` 与 `build-info.json`。
+把发布命令的实现放到 `packages/ui/scripts/steps/release-flow.mjs`：导出纯函数（解析目标版本、校验 semver/严格 `X.Y.Z`、生成下一个版本、校验分支名等）与一个接受注入 `git` runner / `bumpVersion` / `log` 的编排函数；`release-new-version.mjs` 只做 CLI 参数解析（`patch|minor|major|X.Y.Z`，缺省用 `@inquirer/prompts` 交互选择）并调用编排函数。`increase-package-version.mjs` 扩展为支持「精确设置版本」与「按类型递增」两种入口，仍只写 `package.json` 与 `build-info.json`。
 
 - 理由：git 操作与冲突中止/清理分支的分支路径可以在单测里用假的 runner 完整覆盖，不需要真实仓库；CLI 保持薄。
 - 备选：像旧脚本一样 `execSync` 字符串拼接——无法单测且易受路径/空格影响；改用 `execFileSync('git', args)` 参数数组。
@@ -74,13 +74,14 @@ validate → test (matrix: windows-2022 / ubuntu-22.04 / macos-15-intel / macos-
 publish 单独一个 job，checkout `fetch-depth: 0` 并配置 git 身份（`github-actions[bot]`），`GH_TOKEN: ${{ github.token }}`：
 
 1. **快进前置校验**：`git fetch origin master --tags`；确认 `git merge-base --is-ancestor origin/master HEAD`。不成立立即失败并提示「master 已前进，请重新执行发布」；**不**把新 master 合进发布分支再推（那会让已构建产物与树不一致）。
-2. **tag 校验/创建**：`git ls-remote --tags origin refs/tags/ui-v<X.Y.Z>`。已存在且指向 `HEAD` → 复用；已存在但指向别的提交 → 失败；不存在 → `git tag ui-v<X.Y.Z> HEAD` 且 `git push origin refs/tags/ui-v<X.Y.Z>`。
+2. **tag 校验**：`git ls-remote --tags origin refs/tags/ui-v<X.Y.Z>`。已存在且指向 `HEAD` → 之后复用；已存在但指向别的提交 → 立即失败（连 master 都不动）；不存在 → 留到快进 master 后创建。
 3. **快进 master**：若 `origin/master` 已等于 `HEAD` 跳过；否则 `git push origin HEAD:refs/heads/master`（非 force）。
-4. **下载产物**（`actions/download-artifact@v4`，`pattern: binary-geekgeekrun-ui-*`，`merge-multiple: true`）。
-5. **发布 Release**：`gh release view ui-v<X.Y.Z>` 不存在 → `gh release create ui-v<X.Y.Z> --target <HEAD> --title ui-v<X.Y.Z> --generate-notes <产物...>`；已存在 → `gh release upload ui-v<X.Y.Z> <产物...> --clobber`，并确保 `--prerelease=false --draft=false`（`gh release edit`）。发布类型为正式（非 prerelease），发布说明由 `--generate-notes` 生成，使 App 更新器可见。
-6. **删除发布分支**：最后一步 `git push origin --delete releasing/ui-v<X.Y.Z>`。
+4. **创建 tag**：不存在时 `git tag ui-v<X.Y.Z> HEAD` 且 `git push origin refs/tags/ui-v<X.Y.Z>`；已存在且指向发布提交时复用。
+5. **下载产物**（`actions/download-artifact@v4`，`pattern: binary-geekgeekrun-ui-*`，`merge-multiple: true`）。
+6. **发布 Release**：`gh release view ui-v<X.Y.Z>` 不存在 → `gh release create ui-v<X.Y.Z> --target <HEAD> --title ui-v<X.Y.Z> --generate-notes <产物...>`；已存在 → `gh release upload ui-v<X.Y.Z> <产物...> --clobber`，并确保 `--prerelease=false --draft=false`（`gh release edit`）。发布类型为正式（非 prerelease），发布说明由 `--generate-notes` 生成，使 App 更新器可见。
+7. **删除发布分支**：最后一步 `git push origin --delete releasing/ui-v<X.Y.Z>`。
 
-- 顺序选择的理由：先确认 master 未前进再动任何 ref；tag 建好后再推 master 或反过来都可以，但先把 tag 校验掉可以在 tag 冲突时尽早失败、连 master 都不动；产物/Release 最后，失败时发布分支还在，重跑可按上述分支幂等续完。
+- 顺序选择的理由：先确认 master 未前进再动任何 ref；tag 只做校验不先创建，可以在 tag 冲突时尽早失败、连 master 都不动；master 快进后再创建 tag；产物/Release 最后，失败时发布分支还在，重跑可按上述分支幂等续完。
 - 备选：用 `ncipollo/release-action`——旧 workflow 用的就是它，但它把创建 tag/Release/附件揉在一起，幂等与 tag 指向校验不好做；改用 `gh` CLI + `git` 显式控制。
 - 注意：`GITHUB_TOKEN` 推 `master` 不会触发 `ci.yml`（GitHub 对 token 触发的推送抑制下游 workflow），测试已经在 `release-ci` 里跑过 `verify`，无需重复；若将来换成 PAT/App token 才会触发。
 - 删除发布分支用 `GITHUB_TOKEN`，`releasing/*` 不在 master ruleset 匹配范围，不受规则影响。

@@ -334,7 +334,7 @@ requirement，主 spec 里新增的 scenario 会让旧 delta「少了一条」�
 
 - 提交信息用 **conventional commits**（`feat` / `fix` / `refactor` / `chore` / `docs` + 作用域），
   **正文用中文**，说清楚**为什么**这么改，而不只是改了什么。
-- 发布 UI：推 `ui-v*` tag 触发 `.github/workflows/release-ui.yml`，在 windows-2022 上构建并发 release。
+- 发布 UI：在干净的 `dev` 分支执行 `pnpm --filter geekgeekrun-ui release -- <patch|minor|major|x.y.z>`（不带参数则交互选择 `patch` / `minor` / `major`）。命令会从 `dev` 创建 `releasing/ui-vX.Y.Z`、合入最新 `origin/master`（已最新跳过；冲突则中止并删除分支）、升版本一次提交（只改 `packages/ui/package.json` 与 `packages/ui/src/common/build-info.json`）并推送发布分支。`releasing/*` 只触发 `.github/workflows/release-ci.yml`（不触发 `ci.yml`）：`validate` 校验分支名/版本/tag 唯一性 → 三平台四架构单测（汇总检查名 `verify`，`master` 规则集必填）→ 四平台构建 → `publish` 以 `GITHUB_TOKEN` 快进 `master`、打 `ui-vX.Y.Z` tag、发布正式 Release（`--generate-notes`）、上传产物并删除发布分支；任一步失败不合入不发布、保留分支可重跑。`master` ruleset 需开启 `Require status checks to pass`（必填 `verify`）、`Restrict deletions`、`Block force pushes`，其余规则关闭且 bypass 留空。
 - **push 只能由用户自己做**：AI 助手不得在响应里建议或引导开发者 push，也不得通过提示词、
   skill 或任何工具调用执行 `git push`（含推分支、推 tag、`--force*`）。AI 只允许陈述
   「当前未推送 / 领先 N 个提交」这类事实；是否推送、何时推送由用户通过命令行或 GUI 自行决定。
