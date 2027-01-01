@@ -128,16 +128,22 @@ describe('getPreviewJobSnapshotRows', () => {
     expect(JSON.parse(rows[0].jobJson).encryptId).toBe('job-1')
   })
 
-  it('500 条职位快照在可接受时间内返回', async () => {
-    const ds = await db()
-    for (let index = 0; index < 500; index += 1) {
-      await seedJob(ds, index)
-    }
-    const startedAt = Date.now()
-    const rows = await getPreviewJobSnapshotRows(ds, 500)
-    const elapsed = Date.now() - startedAt
-    expect(rows).toHaveLength(500)
-    expect(rows.every((row) => row.bossJson && row.companyJson)).toBe(true)
-    expect(elapsed).toBeLessThan(5000)
-  })
+  it(
+    '500 条职位快照在可接受时间内返回',
+    async () => {
+      const ds = await db()
+      for (let index = 0; index < 500; index += 1) {
+        await seedJob(ds, index)
+      }
+      const startedAt = Date.now()
+      const rows = await getPreviewJobSnapshotRows(ds, 500)
+      const elapsed = Date.now() - startedAt
+      expect(rows).toHaveLength(500)
+      expect(rows.every((row) => row.bossJson && row.companyJson)).toBe(true)
+      expect(elapsed).toBeLessThan(5000)
+    },
+    // 造数包含 500×5 次 SQLite 写入，CI 慢 runner 上可能超过 Vitest 默认 5s；
+    // 这里要卡的是查询本身的 elapsed < 5000，不是造数耗时。
+    60_000
+  )
 })
