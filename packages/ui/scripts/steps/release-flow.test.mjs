@@ -35,6 +35,10 @@ function createFakeGit(overrides = {}) {
     } else if (override) {
       return override
     }
+    // show-ref --verify --quiet 默认按「ref 不存在」处理
+    if (key.startsWith('show-ref --verify --quiet ')) {
+      return fail()
+    }
     throw new Error(`Unexpected git call in test: git ${key}`)
   }
   return { git, calls, keys: () => calls.map((c) => c.args.join(' ')) }
@@ -58,6 +62,7 @@ function baseOverrides(version = '0.18.0', { masterVersion = version, mergeStdou
     [`add -- ${PACKAGE_JSON_REL} ${BUILD_INFO_REL}`]: ok(),
     'diff --cached --name-only': ok(`${PACKAGE_JSON_REL}\n${BUILD_INFO_REL}\n`),
     'commit -m chore(release): ui-v0.19.0': ok(),
+    'commit -m chore(release): ui-v0.20.0': ok(),
     'push -u origin releasing/ui-v0.19.0': ok(),
     'push -u origin releasing/ui-v0.20.0': ok(),
     'merge --abort': ok(),
