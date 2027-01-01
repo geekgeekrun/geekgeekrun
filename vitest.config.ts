@@ -68,6 +68,10 @@ export default defineConfig({
         test: {
           name: 'web',
           environment: 'happy-dom',
+          // 挂载完整 Element Plus 表单/下拉的组件测试在 CI 慢 runner（尤其 macOS）上
+          // 单次挂载/交互会超过 Vitest 默认 5s；放宽超时避免误报，逻辑不变。
+          testTimeout: 20000,
+          hookTimeout: 20000,
           setupFiles: ['./test/setup/home-isolation.ts', './test/setup/vue.ts'],
           include: [
             'packages/ui/src/renderer/**/*.{test,spec}.{ts,mjs,js}',
