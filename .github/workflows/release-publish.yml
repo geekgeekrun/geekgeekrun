@@ -2,8 +2,9 @@
 #
 # 触发：仅 workflow_dispatch（由 Release Bump 在推回 bump 提交后调用，ref 为发布分支）。
 # 此时 github.sha 即远端 bump 提交；validate 要求 state=bumped，之后在四平台跑静态校验/
-# 单测并汇总为 verify 检查 → 四平台构建 → publish 以 GITHUB_TOKEN 快进 master、
-# 打 <component>-v<X.Y.Z> tag、发布 prerelease Release（等待人工在 GitHub
+# 单测并汇总为 verify 检查 → 四平台构建（每个构建 job 打包完成后、上传产物前，在各自
+# runner 上针对 unpacked 产物运行 E2E 门禁；Linux 用 xvfb）→ publish 以 GITHUB_TOKEN
+# 快进 master、打 <component>-v<X.Y.Z> tag、发布 prerelease Release（等待人工在 GitHub
 # 页面手动改为正式 Release）、最后删除发布分支。
 # 顶层只读，仅 publish job 拥有 contents: write。
 name: Release Publish
@@ -261,6 +262,12 @@ jobs:
           & powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-nsis-installer.ps1 -SkipBuild -PrebuiltBundle $env:NSIS_PREBUILT_BUNDLE
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
+      - name: Install Playwright browsers
+        run: pnpm exec playwright install chromium firefox
+
+      - name: Run E2E tests against packaged app
+        run: pnpm test:e2e
+
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
@@ -301,6 +308,12 @@ jobs:
         working-directory: packages/ui
         run: pnpm run build:make-dist-for-current-platform
 
+      - name: Install Playwright browsers
+        run: pnpm exec playwright install chromium firefox
+
+      - name: Run E2E tests against packaged app
+        run: pnpm test:e2e
+
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
@@ -333,6 +346,17 @@ jobs:
       - name: Build
         working-directory: packages/ui
         run: pnpm run build:make-dist-for-current-platform
+
+      - name: Install xvfb and Electron runtime dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb libgtk-3-0 libnss3 libgbm1 libasound2
+
+      - name: Install Playwright browsers
+        run: pnpm exec playwright install --with-deps chromium firefox
+
+      - name: Run E2E tests against packaged app
+        run: xvfb-run --auto-servernum pnpm test:e2e
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
