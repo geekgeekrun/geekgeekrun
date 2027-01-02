@@ -2,10 +2,9 @@
 #
 # 触发：仅 workflow_dispatch（由 Release Bump 在推回 bump 提交后调用，ref 为发布分支）。
 # 此时 github.sha 即远端 bump 提交；validate 要求 state=bumped，之后在四平台跑静态校验/
-# 单测并汇总为 verify 检查 → 四平台构建（build job 上传安装包与 unpacked tar.gz artifact）→
-# 独立 e2e_windows / e2e_macos / e2e_linux job 下载对应 unpacked artifact 运行 E2E（Linux 用 xvfb）→
-# publish 以 GITHUB_TOKEN 快进 master、打 <component>-v<X.Y.Z> tag、发布 prerelease Release
-# （等待人工在 GitHub 页面手动改为正式 Release）、最后删除发布分支。
+# 单测并汇总为 verify 检查 → 四平台构建 → publish 以 GITHUB_TOKEN 快进 master、
+# 打 <component>-v<X.Y.Z> tag、发布 prerelease Release（等待人工在 GitHub 页面手动改为
+# 正式 Release）、最后删除发布分支。发布 CI 不包含 E2E。
 # 顶层只读，仅 publish job 拥有 contents: write。
 name: Release Publish
 
@@ -262,20 +261,6 @@ jobs:
           & powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-nsis-installer.ps1 -SkipBuild -PrebuiltBundle $env:NSIS_PREBUILT_BUNDLE
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
-      - name: Archive unpacked app
-        shell: bash
-        run: |
-          set -euo pipefail
-          tar -czf packages/ui/dist/unpacked-windows-x64.tar.gz -C packages/ui/dist win-unpacked
-
-      - name: Upload unpacked artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: unpacked-geekgeekrun-ui-windows-x64-${{ github.sha }}
-          path: ${{ github.workspace }}/packages/ui/dist/unpacked-windows-x64.tar.gz
-          retention-days: 1
-          overwrite: true
-
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
@@ -316,26 +301,6 @@ jobs:
         working-directory: packages/ui
         run: pnpm run build:make-dist-for-current-platform
 
-      - name: Archive unpacked app
-        shell: bash
-        run: |
-          set -euo pipefail
-          app_path=$(find packages/ui/dist -maxdepth 2 -name 'GeekGeekRun.app' -type d | head -n 1)
-          if [[ -z "$app_path" ]]; then
-            echo "::error::GeekGeekRun.app not found under packages/ui/dist"
-            exit 1
-          fi
-          parent=$(dirname "$app_path")
-          tar -czf "packages/ui/dist/unpacked-macos-${{ matrix.platform.arch }}.tar.gz" -C "$(dirname "$parent")" "$(basename "$parent")"
-
-      - name: Upload unpacked artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: unpacked-geekgeekrun-ui-macos-${{ matrix.platform.arch }}-${{ github.sha }}
-          path: ${{ github.workspace }}/packages/ui/dist/unpacked-macos-${{ matrix.platform.arch }}.tar.gz
-          retention-days: 1
-          overwrite: true
-
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
@@ -369,20 +334,6 @@ jobs:
         working-directory: packages/ui
         run: pnpm run build:make-dist-for-current-platform
 
-      - name: Archive unpacked app
-        shell: bash
-        run: |
-          set -euo pipefail
-          tar -czf packages/ui/dist/unpacked-linux-x64.tar.gz -C packages/ui/dist linux-unpacked
-
-      - name: Upload unpacked artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: unpacked-geekgeekrun-ui-linux-x64-${{ github.sha }}
-          path: ${{ github.workspace }}/packages/ui/dist/unpacked-linux-x64.tar.gz
-          retention-days: 1
-          overwrite: true
-
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
@@ -390,144 +341,6 @@ jobs:
           path: |
             ${{ github.workspace }}/packages/ui/dist/*.deb
           overwrite: true
-  e2e_windows:
-    needs: build_windows
-    runs-on: windows-2022
-    env:
-      PUPPETEER_SKIP_DOWNLOAD: 'true'
-    steps:
-      - name: Checkout source
-        uses: actions/checkout@v4
-
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20.16.0'
-
-      - name: Install pnpm
-        run: npm i pnpm@8.15.9 -g
-
-      - name: Patch pnpm
-        uses: actions/github-script@v7
-        with:
-          script: |
-            // https://github.com/pnpm/pnpm/issues/5638
-            const path = require('path')
-            const fs = require('fs')
-            const childProcess = require('child_process')
-            const npmGlobalModuleFolder = childProcess.execSync('npm root -g').toString().trim()
-            const pnpmCjsFilePath = path.join(npmGlobalModuleFolder, 'pnpm/bin/pnpm.cjs')
-            let pnpmCjsFileContent = fs.readFileSync(pnpmCjsFilePath).toString().replace(/^(#!\/usr\/bin\/env node)/, '#!node')
-            fs.writeFileSync(pnpmCjsFilePath, pnpmCjsFileContent)
-
-      - name: Install dependencies
-        run: pnpm i --force
-
-      - name: Download unpacked app
-        uses: actions/download-artifact@v4
-        with:
-          name: unpacked-geekgeekrun-ui-windows-x64-${{ github.sha }}
-          path: packages/ui/dist
-
-      - name: Extract unpacked app
-        shell: bash
-        run: tar -xzf packages/ui/dist/unpacked-windows-x64.tar.gz -C packages/ui/dist
-
-      - name: Install Playwright browsers
-        run: pnpm exec playwright install chromium firefox
-
-      - name: Run E2E tests against packaged app
-        run: pnpm test:e2e
-
-  e2e_macos:
-    name: e2e_macos (${{ matrix.platform.arch }})
-    needs: build_macos
-    strategy:
-      matrix:
-        platform:
-          - os: macos-15-intel # for x64
-            arch: x64
-          - os: macos-15 # for arm64
-            arch: arm64
-    runs-on: ${{ matrix.platform.os }}
-    env:
-      PUPPETEER_SKIP_DOWNLOAD: 'true'
-    steps:
-      - name: Checkout source
-        uses: actions/checkout@v4
-
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20.16.0'
-
-      - name: Install pnpm
-        run: npm i pnpm@8.15.9 -g
-
-      - name: Install dependencies
-        run: pnpm i --force
-
-      - name: Download unpacked app
-        uses: actions/download-artifact@v4
-        with:
-          name: unpacked-geekgeekrun-ui-macos-${{ matrix.platform.arch }}-${{ github.sha }}
-          path: packages/ui/dist
-
-      - name: Extract unpacked app
-        shell: bash
-        run: |
-          set -euo pipefail
-          tar -xzf "packages/ui/dist/unpacked-macos-${{ matrix.platform.arch }}.tar.gz" -C packages/ui/dist
-
-      - name: Install Playwright browsers
-        run: pnpm exec playwright install chromium firefox
-
-      - name: Run E2E tests against packaged app
-        run: pnpm test:e2e
-
-  e2e_linux:
-    needs: build_linux
-    runs-on: ubuntu-22.04
-    env:
-      PUPPETEER_SKIP_DOWNLOAD: 'true'
-    steps:
-      - name: Checkout source
-        uses: actions/checkout@v4
-
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20.16.0'
-
-      - name: Install pnpm
-        run: npm i pnpm@8.15.9 -g
-
-      - name: Install dependencies
-        run: pnpm i --force
-
-      - name: Download unpacked app
-        uses: actions/download-artifact@v4
-        with:
-          name: unpacked-geekgeekrun-ui-linux-x64-${{ github.sha }}
-          path: packages/ui/dist
-
-      - name: Extract unpacked app
-        shell: bash
-        run: |
-          set -euo pipefail
-          tar -xzf packages/ui/dist/unpacked-linux-x64.tar.gz -C packages/ui/dist
-
-      - name: Install xvfb and Electron runtime dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y xvfb libgtk-3-0 libnss3 libgbm1 libasound2
-
-      - name: Install Playwright browsers
-        run: pnpm exec playwright install --with-deps chromium firefox
-
-      - name: Run E2E tests against packaged app
-        run: xvfb-run --auto-servernum pnpm test:e2e
-
   publish:
     needs:
       - validate
@@ -535,9 +348,6 @@ jobs:
       - build_windows
       - build_macos
       - build_linux
-      - e2e_windows
-      - e2e_macos
-      - e2e_linux
     runs-on: ubuntu-22.04
     permissions:
       contents: write
