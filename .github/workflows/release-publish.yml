@@ -3,7 +3,8 @@
 # 触发：仅 workflow_dispatch（由 Release Bump 在推回 bump 提交后调用，ref 为发布分支）。
 # 此时 github.sha 即远端 bump 提交；validate 要求 state=bumped，之后在四平台跑静态校验/
 # 单测并汇总为 verify 检查 → 四平台构建 → publish 以 GITHUB_TOKEN 快进 master、
-# 打 <component>-v<X.Y.Z> tag、发布正式 Release、最后删除发布分支。
+# 打 <component>-v<X.Y.Z> tag、发布 prerelease Release（等待人工在 GitHub
+# 页面手动改为正式 Release）、最后删除发布分支。
 # 顶层只读，仅 publish job 拥有 contents: write。
 name: Release Publish
 
@@ -411,7 +412,9 @@ jobs:
             git push origin "refs/tags/$TAG"
           fi
 
-          # 5) 创建或续传正式 Release（非 prerelease，供 App 内更新器发现）
+          # 5) 创建或续传 prerelease Release：CI 只发 prerelease，需人工在 GitHub 页面
+          #    取消 prerelease 标记改为正式 Release 后，App 内更新器（只认非 prerelease）才可见。
+          #    重跑只补传产物，不改已有 Release 的 prerelease / draft 状态。
           shopt -s nullglob
           assets=(release-assets/*)
           if (( ${#assets[@]} == 0 )); then
@@ -420,9 +423,8 @@ jobs:
           fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "${assets[@]}" --clobber
-            gh release edit "$TAG" --prerelease=false --draft=false
           else
-            gh release create "$TAG" "${assets[@]}" --target "$head_sha" --title "$TAG" --generate-notes
+            gh release create "$TAG" "${assets[@]}" --target "$head_sha" --title "$TAG" --prerelease --generate-notes
           fi
 
           # 6) 全部成功后删除发布分支（失败时保留以便重跑）
